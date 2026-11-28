@@ -50,6 +50,7 @@ type Manager struct {
 }
 
 type entry struct {
+	searching     bool // protected by mu; the filesystem walk itself does not hold mu
 	hostConsole   *hostConsoleLog
 	mu            sync.Mutex
 	recovered     atomic.Bool
@@ -393,6 +394,10 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		}
 
 		return model.RuntimeStatus{}, errors.New("another server operation is in progress")
+	}
+
+	if q.Action.LocksFileSystem() && e.searching {
+		return model.RuntimeStatus{}, errors.New("wait for the filename search to finish")
 	}
 
 	if q.Action.LocksFileSystem() && m.fileOperations.Active(q.ServerID) {

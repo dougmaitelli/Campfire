@@ -89,9 +89,56 @@
   pointer-events: none;
 }
 
+.file-list tr[data-search-match]:focus {
+  background: var(--accent-subtle);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.file-navigation-bar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 16px;
+}
 .file-breadcrumbs {
-  margin-bottom: 16px;
+  min-width: 0;
   color: var(--muted);
+}
+.file-name-search {
+  position: absolute;
+  grid-column: 1 / 2;
+  inset-inline-end: 0;
+  /* Center the input row on the icon; results grow downward. */
+  inset-block-start: calc((100% - var(--control-height)) / 2 - 11px);
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(100%, 26rem);
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  & form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+  }
+  & input {
+    min-width: 0;
+    width: 100%;
+    height: var(--control-height);
+  }
+  & [role="status"]:not(:empty),
+  & ul {
+    margin-block: 8px 0;
+  }
+  & ul {
+    max-height: min(40vh, 20rem);
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
 }
 .file-breadcrumb-segment {
   display: inline-flex;

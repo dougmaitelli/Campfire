@@ -28,6 +28,10 @@ func relativeDataPath(value string) (string, error) {
 }
 
 func normalizeFileRequest(input *model.FileRequest) error {
+	if input.Operation == model.FileOperationSearch && !model.ValidFileSearchQuery(input.Query) {
+		return &model.FileError{Code: model.FileInvalid, Message: "Enter a filename or part of one (up to 255 bytes), not a path."}
+	}
+
 	var err error
 
 	input.Path, err = relativeDataPath(input.Path)
@@ -49,7 +53,7 @@ func normalizeFileRequest(input *model.FileRequest) error {
 		}
 	}
 
-	return nil
+	return input.ValidateBrowse()
 }
 
 func publicDataPath(value string, directory bool) string {

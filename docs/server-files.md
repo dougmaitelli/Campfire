@@ -30,6 +30,27 @@ Paths always start at this data root. For example, `/config/fabric/` is a folder
 and `/config/fabric/settings.json` is a file. A move destination has the same
 meaning regardless of which folder you are viewing.
 
+## Find a file
+
+Press **Ctrl+F** (**Cmd+F** on macOS) in the file browser, or choose the search
+icon at the right of the folder breadcrumbs. The search overlay finds filenames
+in the current folder and its subfolders. Press **Escape** to close it.
+Enter part of a name; matching ignores case and never reads file contents.
+Choose a match to go to its folder and highlight the file. This does not open,
+download, or check the file for bulk actions. Use the normal row actions to
+choose what to do next. Result paths are relative to the folder you searched. Search uses the same read access
+as browsing, and skips symbolic links, special files, and internal staging paths.
+
+Search and the file browser share a maximum folder depth of **64 from the server
+data root**. Starting a search in a subfolder does not reset this limit. Files
+in the last allowed folder are still visible; deeper folders are not shown.
+
+A browser listing shows at most **1,000 entries**. In a wider folder it shows a
+partial listing that includes the file you chose from search, even if it falls
+outside the first 1,000 entries. Search itself returns at most 100 matches and
+scans up to 10,000 entries for up to two seconds. Notices distinguish partial
+listings and incomplete search results from complete ones.
+
 ## Selecting and moving items
 
 Use the checkboxes to select files and folders. The header checkbox selects or
@@ -69,8 +90,7 @@ cancelled from the dialog.
 Dragging items already in the listing moves them; dragging files from your
 computer uploads them into the open folder. Dropping an OS file onto a folder row
 still uploads to the **open folder**, not that row. The **Move** and **Upload Files**
-buttons remain available without drag gestures. Expand **Selection shortcuts**
-above the listing for a reminder of the controls.
+buttons remain available without drag gestures.
 
 ## Uploads
 

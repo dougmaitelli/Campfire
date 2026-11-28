@@ -172,7 +172,7 @@ func previewRequest(r *http.Request) bool {
 	}
 
 	switch input.Operation {
-	case "list", "stat", "read", "read.chunk":
+	case "list", "search", "stat", "read", "read.chunk":
 		return true
 	default:
 		return false

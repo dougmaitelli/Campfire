@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -104,8 +105,16 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 		return model.FileResult{}, err
 	}
 
-	if !utils.IsValidResourceID(q.ServerID) || q.ServerID != d.ServerID || !ValidPath(q.Path, q.Operation == model.FileOperationList || q.Operation == model.FileOperationStat || q.Operation == model.FileOperationCompress || q.Operation.IsCompression()) {
+	if !utils.IsValidResourceID(q.ServerID) || q.ServerID != d.ServerID || !ValidPath(q.Path, q.Operation == model.FileOperationList || q.Operation == model.FileOperationSearch || q.Operation == model.FileOperationStat || q.Operation == model.FileOperationCompress || q.Operation.IsCompression()) {
 		return model.FileResult{}, Failure(model.FileInvalid, "Invalid file request.")
+	}
+
+	if err := q.ValidateBrowse(); err != nil {
+		return model.FileResult{}, err
+	}
+
+	if q.Browse != nil && q.Browse.Reveal != "" && !ValidPath(path.Join(q.Path, q.Browse.Reveal), false) {
+		return model.FileResult{}, Failure(model.FileInvalid, "Invalid filename to reveal.")
 	}
 
 	if len(q.Data) > model.FileLimit {
@@ -121,7 +130,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 	}
 
 	switch q.Operation {
-	case model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
+	case model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
 	default:
 		return model.FileResult{}, Failure(model.FileInvalid, "Unsupported file operation.")
 	}
@@ -137,7 +146,15 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 
 	defer func() { _ = root.Close() }()
 
-	m.pruneUploads(root, e)
+	// Search opens each directory component without following links. It must not
+	// trigger upload cleanup (which enumerates the entire volume root).
+	if q.Operation == model.FileOperationSearch {
+		return searchFiles(ctx, root, q, model.FileResult{ServerID: q.ServerID, Path: q.Path})
+	}
+
+	if q.Browse == nil {
+		m.pruneUploads(root, e)
+	}
 
 	if q.Operation.IsUpload() {
 		return m.uploadFile(ctx, d, root, volume, e, q)
@@ -162,13 +179,28 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 		}
 		defer func() { _ = directory.Close() }()
 
-		children, err := directory.ReadDir(1001)
+		children, err := directory.ReadDir(model.FileListingLimit + 1)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return result, Failure(model.FileInvalid, "Select a directory.")
 		}
 
-		if len(children) > 1000 {
-			return result, Failure(model.FileLimitExceeded, "Directories are limited to 1000 entries per listing.")
+		if len(children) > model.FileListingLimit {
+			if q.Browse == nil {
+				return result, Failure(model.FileLimitExceeded, "Directories are limited to 1000 entries per listing.")
+			}
+
+			result.Incomplete = true
+			children = children[:model.FileListingLimit]
+
+			name := q.Browse.Reveal
+			if name != "" && !slices.ContainsFunc(children, func(item os.DirEntry) bool { return item.Name() == name }) {
+				info, err := root.Lstat(path.Join(q.Path, name))
+				if err == nil {
+					children = append(children, fs.FileInfoToDirEntry(info))
+				} else if !errors.Is(err, os.ErrNotExist) {
+					return result, Failure(model.FileIO, "Could not inspect the requested file.")
+				}
+			}
 		}
 
 		result.Entries = make([]model.FileEntry, 0, len(children))
@@ -192,6 +224,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 			result.Entries = append(result.Entries, model.FileEntry{Name: child.Name(), Kind: kind, Mode: uint32(info.Mode().Perm()), Size: info.Size(), ModifiedAt: info.ModTime().UTC()})
 		}
 
+		result.BoundBrowserListing(q)
 		sort.Slice(result.Entries, func(i, j int) bool {
 			a, b := result.Entries[i], result.Entries[j]
 			if (a.Kind == model.FileKindDirectory) != (b.Kind == model.FileKindDirectory) {

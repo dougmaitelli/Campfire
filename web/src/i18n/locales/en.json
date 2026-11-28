@@ -1358,6 +1358,18 @@
       "unconfirmed": "Completion unconfirmed"
     }
   },
+  "fileSearch": {
+    "title": "Find a file",
+    "reveal": "Show in folder",
+    "partialFolder": "Showing a partial folder listing. The folder size or browsing depth limit was reached. Actions apply only to the items you select.",
+    "gone": "{{name}} is no longer in this folder. Search again to find its current location.",
+    "label": "Filename in {{directory}} and its subfolders",
+    "failed": "Could not search files.",
+    "searching": "Searching filenames…",
+    "matches_one": "{{count}} matching file.",
+    "matches_other": "{{count}} matching files.",
+    "partial": "Results are incomplete. A search limit was reached or a folder could not be scanned. Try a smaller folder."
+  },
   "serverFileBrowser": {
     "fileType": "Type",
     "folderType": "Folder",
@@ -1404,7 +1416,6 @@
     "invalidMoveDestination": "Choose a valid destination outside the selected folders.",
     "chooseDifferentFolder": "Choose a different destination folder.",
     "destinationConflict": "An item with the same name already exists in the destination.",
-    "moveHelp": "Drag a filename or selected row to a folder or breadcrumb, then confirm Move. You can also use the Move button. Existing items will not be overwritten.",
     "draggingItems_one": "Moving {{count}} item. Drop on a folder or breadcrumb to review the destination.",
     "draggingItems_other": "Moving {{count}} items. Drop on a folder or breadcrumb to review the destination.",
     "moveStopped": "{{confirmed}} of {{total}} moves confirmed. Stopped at {{name}}: {{message}} Items already moved have not been rolled back.",
@@ -1762,10 +1773,7 @@
     "records": "records",
     "selectAll": "Select all items",
     "selectEntry": "Select {{name}}",
-    "clearSelection": "Clear selection",
-    "selectionShortcuts": "Selection shortcuts",
-    "selectionHelp": "Select with checkboxes or row space. Shift selects a range; Ctrl/Cmd adds items. Focus a row to use arrow keys, type a name, select all with Ctrl/Cmd+A, or clear with Escape.",
-    "marqueeHelp": "Drag across unselected row space to select a group. Hold Ctrl/Cmd or Shift to add to the selection. Escape cancels the rectangle and restores the starting selection."
+    "clearSelection": "Clear selection"
   },
   "tokens": {
     "unexpectedAPITokenResponse": "Unexpected API token response."

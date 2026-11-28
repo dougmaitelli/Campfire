@@ -7,16 +7,6 @@
   outline-offset: -2px;
 }
 
-.table-selection-help {
-  color: var(--muted);
-  font-size: 13px;
-  margin-block: 0 8px;
-}
-
-.table-selection-help summary {
-  cursor: pointer;
-}
-
 .table-selection-surface {
   position: relative;
   padding-block: 6px;

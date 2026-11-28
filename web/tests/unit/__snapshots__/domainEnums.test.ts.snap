@@ -153,6 +153,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "Mkdir": "mkdir",
     "Read": "read",
     "Rename": "rename",
+    "Search": "search",
     "Stat": "stat",
     "UploadBegin": "upload.begin",
     "UploadCancel": "upload.cancel",

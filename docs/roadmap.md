@@ -34,7 +34,7 @@ scope and order may change.
 
 ## File management
 
-- [ ] **File search and inspection** — Search names and contents within scan limits,
+- [ ] **File content search and inspection** — Search file contents within scan limits,
       preview files, verify checksums, and see which files consume disk space.
 - [ ] **Bulk file changes** — Preview bulk renames and apply permission changes recursively.
 - [ ] **Archive browsing** — Inspect the contents of ordinary archives in the file
