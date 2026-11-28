@@ -50,7 +50,7 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 		}
 
 		for _, image := range images {
-			if _, err := m.Docker.Run(ctx, nil, "pull", image); err != nil {
+			if err := m.pullImage(ctx, e, image); err != nil {
 				return fmt.Errorf("pull server image: %w", err)
 			}
 		}

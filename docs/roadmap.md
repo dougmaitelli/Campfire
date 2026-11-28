@@ -22,17 +22,11 @@ scope and order may change.
       from secondary details and allow optional fields to be shown or hidden.
 - [ ] **Command snippets and history** — Save named commands and review an auditable
       history filtered by permission. Redact sensitive values and confirm before resending.
-- [ ] **Container image pull progress** — Show download and extraction progress by
-      layer, with an overall total when the size is known.
 - [ ] **Pop-out console** — Explore opening the console in a separate window without
       bypassing permissions or connection limits.
 
 ## Backups
 
-- [ ] **Calendar-based retention** — Keep daily, weekly, monthly, or yearly backups
-      and optionally organize them into named groups. Preview which backups would be
-      deleted when retention periods overlap, preserve pins, and keep separate rules
-      for full and save-data backups in local and remote storage.
 - [ ] **Storage-efficient backups** — Evaluate Restic and Kopia for sharing unchanged
       data across restore points, and Btrfs/ZFS snapshots for fast local recovery.
       Preserve existing local and S3 backup and restore workflows. Same-host snapshots
@@ -40,7 +34,6 @@ scope and order may change.
 
 ## File management
 
-- [ ] **Editor tabs** — Keep several server files open and switch between them while editing.
 - [ ] **File search and inspection** — Search names and contents within scan limits,
       preview files, verify checksums, and see which files consume disk space.
 - [ ] **Bulk file changes** — Preview bulk renames and apply permission changes recursively.

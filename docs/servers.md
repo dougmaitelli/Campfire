@@ -16,7 +16,9 @@ necessarily mean the game is ready for players; check its output during startup.
 ## Console
 
 The console shows installer output during installation and the game's standard
-output and error streams while running. Reading output requires
+output and error streams while running. When Spark explicitly pulls an image
+for an update, reinstall, or restore, the console shows Docker's own pull output.
+Reading output requires
 `server.console.read`; sending commands requires `server.console.write`. A Log
 viewer can follow output without power controls or command access. See the
 [permission hierarchy](/Campfire/authentication/#permission-hierarchy).

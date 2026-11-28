@@ -50,6 +50,7 @@ type Manager struct {
 }
 
 type entry struct {
+	hostConsole   *hostConsoleLog
 	mu            sync.Mutex
 	recovered     atomic.Bool
 	cancel        context.CancelFunc
@@ -430,6 +431,8 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	}
 
 	e.uploadQuotaMB = nil
+
+	e.hostConsole = nil
 
 	e.Status = model.RuntimeStatus{ServerID: q.ServerID, State: phase, OperationID: q.OperationID, Operation: q.Action, OperationState: model.OperationQueued, Progress: "Queued", Busy: true, FileSystemBusy: q.Action.LocksFileSystem()}
 	if err := m.persist(q.ServerID, e); err != nil {
