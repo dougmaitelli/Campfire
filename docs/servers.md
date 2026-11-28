@@ -25,6 +25,13 @@ CPU and memory graphs show measurements from the last hour; gaps indicate
 unavailable readings. Resource bars show current usage, including game-data disk
 usage. Disk usage has no history graph.
 
+**Uptime history** shows the last 24 hours of completed availability observations
+for this server, even if it is not on a public status page. Read the 15-minute
+bars from left to right. Green is online and ready, red is observed offline or
+not ready, and yellow is unknown (for example, a disconnected Spark). The
+percentages include unknown time. The end time can lag live status by up to
+five minutes; this is not an external connectivity test.
+
 ### Send a command
 
 Enter a game command and choose **Send command**. Commands go to the game's

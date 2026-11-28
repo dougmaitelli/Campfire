@@ -133,6 +133,7 @@ func (a *API) Handler() http.Handler {
 	server("POST /api/v1/servers/{id}/activity/{entryKey}/retry", accessperm.ServerView, a.retryActivityNotification)
 	server("POST /api/v1/servers/{id}/log-alerts/{alert}/dismiss", accessperm.ServerOperate, a.dismissLogAlert)
 	server("GET /api/v1/servers/{id}/events/{event}/media/{attachment}", accessperm.ServerView, a.gameMedia)
+	server("GET /api/v1/servers/{id}/availability/history", accessperm.ServerView, a.serverAvailabilityHistory)
 	server("GET /api/v1/servers/{id}/metrics/history", accessperm.ServerView, a.serverResourceHistory)
 	platform("POST /api/v1/servers", accessperm.ServersCreate, a.createServer)
 	server("GET /api/v1/servers/{id}/copy", accessperm.ServerConfigure, a.platformPermission(accessperm.ServersCreate, a.copyTemplate))

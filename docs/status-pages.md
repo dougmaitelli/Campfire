@@ -83,8 +83,7 @@ status. Campfire records elapsed availability with its three-second lifecycle
 collector, independently of resource sampling and public-page visits. Coverage
 is split across five-minute boundaries without dropping seconds, and stored in
 the resource-history buckets under the same retention setting (30 days by
-default). Resource compaction preserves availability coverage. Only public
-status pages currently display it.
+default). Resource compaction preserves availability coverage. The same history is available in the authenticated server console without publishing a status page.
 
 Data predating availability collection, missed observations, disconnected
 Sparks, and panel downtime remain unknown; older CPU readings are not treated

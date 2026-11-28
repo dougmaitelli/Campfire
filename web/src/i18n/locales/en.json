@@ -283,6 +283,13 @@
   "portGroups": {
     "containerPort": "→ {{port}} in container"
   },
+  "uptimeHistory": {
+    "title": "Uptime history",
+    "period": "Last 24 hours · 15-minute bars, oldest first · Through {{time}}",
+    "loading": "Loading uptime history…",
+    "unavailable": "Uptime history could not be refreshed.",
+    "invalid": "Unexpected uptime history response."
+  },
   "resourceHistory": {
     "chartLabel": "{{resource}} usage history",
     "lastHour": "Last hour",

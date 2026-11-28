@@ -40,6 +40,7 @@ import { ResourceTiles } from "../components/metrics/ResourceTiles";
 import { GameStateReadings } from "../components/servers/GameStateReadings";
 import { ServerActivity } from "../components/servers/ServerActivity";
 import { ResourceGraphs } from "../components/metrics/ResourceGraphs";
+import { ServerUptimeHistory } from "../components/servers/ServerUptimeHistory";
 import { ServerConsole } from "../components/servers/ServerConsole";
 import { ServerFileBrowser } from "../components/servers/ServerFileBrowser";
 import { ServerBackups } from "../components/servers/ServerBackups";
@@ -504,6 +505,7 @@ export function ServerOperationsPage({
                       cpuLimit={server.cpu_limit}
                       memoryMB={server.memory_mb}
                     />
+                    <ServerUptimeHistory serverID={server.id} />
                   </>
                 )}
                 {activeTab === "files" && (

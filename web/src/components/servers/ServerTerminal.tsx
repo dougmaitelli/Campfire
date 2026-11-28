@@ -241,7 +241,7 @@ export function ServerTerminal({
   }, [serverID, streamKey, streamMode]);
   return (
     <div
-      className="server-terminal"
+      className="server-terminal console-panel"
       onKeyDownCapture={(event) => {
         if (
           (event.ctrlKey || event.metaKey) &&

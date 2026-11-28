@@ -18,8 +18,6 @@ scope and order may change.
 
 ## Game console
 
-- [ ] **Uptime graph** — Show the server's availability history alongside its
-      current status in the game console.
 - [ ] **Secondary and optional game-state fields** — Distinguish primary readings
       from secondary details and allow optional fields to be shown or hidden.
 - [ ] **Command snippets and history** — Save named commands and review an auditable
