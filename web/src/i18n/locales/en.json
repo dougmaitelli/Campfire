@@ -1178,6 +1178,25 @@
     "serverDetailsAndConfiguration": "Server details and configuration.",
     "unexpectedServerDetailsResponse": "Unexpected server details response."
   },
+  "backupAutomation": {
+    "title": "Scheduled backups",
+    "create": "Create a backup schedule",
+    "validateTiming": "Choose a valid schedule before continuing.",
+    "description": "Create a full-backup schedule when this server is saved. Manage it later in Schedules.",
+    "none": "No schedule",
+    "name": "Scheduled full backup",
+    "localPolicy": "Local retention",
+    "remotePolicy": "S3 retention",
+    "customLimits": "Custom count and age limits",
+    "weeklyPolicy": "7 daily and 4 weekly copies",
+    "threeDailyPolicy": "3 daily copies",
+    "sevenDailyPolicy": "7 daily copies",
+    "monthlyPolicy": "7 daily, 4 weekly and 3 monthly copies",
+    "loading": "Loading backup schedules…",
+    "paused": "Paused",
+    "loadFailed": "Could not load backup schedules.",
+    "saveFailed": "Server saved, but the backup schedule could not be confirmed. Retry saving. {{cause}}"
+  },
   "serverDrawer": {
     "publicGameAddress": "Public game address",
     "publicGameAddressHelp": "Optional override. Enter a complete IP, hostname, URL or connection string, including any needed port. Leave empty to use the Spark’s default public host and the primary game port. This does not configure networking.",
@@ -1257,7 +1276,7 @@
     "use0ForUnlimitedHardLimitsRequireDiskQuotaSupport": "Use 0 for unlimited. Hard limits require disk quota support on the Spark.",
     "waitForServerAccessToLoad": "Wait for server access to load.",
     "youCanEditTheNameAndDescriptionDuringAnOperation": "You can edit the name, description and public game address during an operation. Game settings, resources and ports are locked until it finishes.",
-    "zeroDisablesALimitLocalAndS3CopiesExpireIndependently": "Zero disables a limit. Local and S3 copies expire independently. A local copy awaiting a required S3 upload is retained until sync succeeds."
+    "zeroDisablesALimitLocalAndS3CopiesExpireIndependently": "For custom retention, zero disables that limit. These settings apply to manual and scheduled backups. Local and S3 copies expire independently. A local copy awaiting a required S3 upload is retained until sync succeeds."
   },
   "fileExtraction": {
     "resolveConflict": "Resolve extraction conflict",

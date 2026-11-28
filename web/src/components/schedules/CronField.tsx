@@ -1,4 +1,4 @@
-import { API_READ_TIMEOUT_MS } from "../../api/client";
+import type { CronPreview } from "../../hooks/useCronPreview";
 import i18n from "../../i18n";
 import { useTranslation } from "react-i18next";
 import { Fieldset } from "../forms/Fieldset";
@@ -7,8 +7,7 @@ import { TextInput } from "../forms/TextInput";
 import { Select } from "../forms/Select";
 import { Button } from "../forms/Button";
 import { InlineMessage } from "../status/InlineMessage";
-import { useEffect, useId, useState } from "react";
-import { previewSchedule } from "../../api/activity";
+import { useId } from "react";
 import { cronPresets as presets } from "../../config/cronPresets";
 import "./cron-field.css";
 
@@ -25,60 +24,19 @@ export function CronField({
   timeZone,
   onChange,
   onTimeZoneChange,
-  onValidated,
+  preview,
   disabled,
 }: {
   expression: string;
   timeZone: string;
   onChange: (value: string) => void;
   onTimeZoneChange: (value: string) => void;
-  onValidated: (key: string) => void;
+  preview: CronPreview;
   disabled: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
   const normalized = expression.trim().replace(/\s+/g, " ");
-  const key = `${normalized}\n${timeZone}`;
-  const [preview, setPreview] = useState<{
-    key: string;
-    next: number[];
-    error: string | null;
-  } | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void previewSchedule(
-        normalized,
-        timeZone,
-        AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(API_READ_TIMEOUT_MS),
-        ]),
-      )
-        .then((next) => {
-          if (!controller.signal.aborted) {
-            setPreview({ key, next, error: null });
-            onValidated(key);
-          }
-        })
-        .catch((cause: unknown) => {
-          if (!controller.signal.aborted)
-            setPreview({
-              key,
-              next: [],
-              error:
-                cause instanceof Error
-                  ? cause.message
-                  : i18n.t("cronField.unableToPreviewSchedule"),
-            });
-        });
-    }, 300);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [normalized, timeZone, key, onValidated]);
-  const current = preview?.key === key ? preview : null;
   const tokens = normalized ? normalized.split(" ") : [];
   const zones = Array.from(
     new Set(
@@ -116,7 +74,7 @@ export function CronField({
           autoComplete="off"
           spellCheck={false}
           aria-describedby={`${id}-help ${id}-preview`}
-          aria-invalid={!!current?.error}
+          aria-invalid={preview.status === "error"}
           onChange={(event) => onChange(event.target.value)}
         />
       </FormField>
@@ -166,13 +124,13 @@ export function CronField({
           {presets.find((preset) => preset.value === normalized)?.description ??
             t("cronField.customCronSchedule")}
         </p>
-        {current?.error ? (
-          <InlineMessage role="alert">{current.error}</InlineMessage>
-        ) : current ? (
+        {preview.status === "error" ? (
+          <InlineMessage role="alert">{preview.message}</InlineMessage>
+        ) : preview.status === "valid" ? (
           <>
             <span className="field-help">{t("cronField.nextRuns")}</span>
             <ul>
-              {current.next.map((timestamp) => (
+              {preview.next.map((timestamp) => (
                 <li key={timestamp}>
                   <time dateTime={new Date(timestamp * 1000).toISOString()}>
                     {format(timestamp)}

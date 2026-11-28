@@ -140,7 +140,7 @@ func (s *BackupService) validatePolicy(p model.BackupPolicy) error {
 
 	for _, mode := range []model.BackupMode{model.BackupModeFull, model.BackupModeSavedata} {
 		retention := p.Retention(mode)
-		if retention.LocalKeepLast < 0 || retention.LocalKeepLast > limits.BackupRetentionCopies || retention.RemoteKeepLast < 0 || retention.RemoteKeepLast > limits.BackupRetentionCopies || retention.LocalMaxAgeDays < 0 || retention.LocalMaxAgeDays > limits.BackupRetentionDays || retention.RemoteMaxAgeDays < 0 || retention.RemoteMaxAgeDays > limits.BackupRetentionDays {
+		if !retention.LocalPreset.Valid() || !retention.RemotePreset.Valid() || retention.LocalKeepLast < 0 || retention.LocalKeepLast > limits.BackupRetentionCopies || retention.RemoteKeepLast < 0 || retention.RemoteKeepLast > limits.BackupRetentionCopies || retention.LocalMaxAgeDays < 0 || retention.LocalMaxAgeDays > limits.BackupRetentionDays || retention.RemoteMaxAgeDays < 0 || retention.RemoteMaxAgeDays > limits.BackupRetentionDays {
 			return repository.ErrAccessInput
 		}
 	}

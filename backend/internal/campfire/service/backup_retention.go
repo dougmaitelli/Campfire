@@ -15,33 +15,11 @@ func expiredBackup(row database.Backup, days int, now time.Time) bool {
 }
 
 func remoteCandidates(rows []database.Backup, p model.BackupPolicy, now time.Time) map[string]bool {
-	result := make(map[string]bool)
-	index := make(map[model.BackupMode]int)
-
-	for _, row := range rows {
-		if row.Deleting || row.NoRemote || (!row.Local && !row.Remote) {
-			continue
-		}
-
-		if row.Pinned {
-			if p.Storage == model.BackupStorageS3 {
-				result[row.Name] = true
-			}
-
-			continue
-		}
-
-		mode := row.Mode.Normalized()
-		limits := p.Retention(mode)
-
-		if p.Storage == model.BackupStorageS3 && (limits.RemoteKeepLast == 0 || index[mode] < limits.RemoteKeepLast) && !expiredBackup(row, limits.RemoteMaxAgeDays, now) {
-			result[row.Name] = true
-		}
-
-		index[mode]++
+	if p.Storage != model.BackupStorageS3 {
+		return nil
 	}
 
-	return result
+	return retainedCopies(rows, p, true, func(row database.Backup) bool { return !row.Deleting && !row.NoRemote && (row.Local || row.Remote) }, now)
 }
 
 func (s *BackupService) reconcile(ctx context.Context, id string) error {
@@ -57,6 +35,19 @@ func (s *BackupService) reconcile(ctx context.Context, id string) error {
 	}
 
 	for _, row := range rows {
+		// Explicit S3 deletions set NoRemote (and whole-archive deletes set Deleting).
+		// Retain the durable checkpoint for uncertain automatic deletions until sync resumes.
+		if row.RemoteDeleting && !row.Deleting && !row.NoRemote {
+			policy, err := s.Store.Policy(ctx, id)
+			if err != nil {
+				return err
+			}
+
+			if policy.Storage != model.BackupStorageS3 {
+				continue
+			}
+		}
+
 		if row.Deleting || row.LocalDeleting || row.RemoteDeleting {
 			if err := s.deleteCopies(ctx, row); err != nil {
 				_ = s.Store.Update(ctx, id, row.Name, map[string]any{"error": "Deletion is pending; verify Spark and S3 availability."})
@@ -64,12 +55,12 @@ func (s *BackupService) reconcile(ctx context.Context, id string) error {
 		}
 	}
 
-	p, err := s.Store.Policy(ctx, id)
+	rows, err = s.Store.List(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	rows, err = s.Store.List(ctx, id)
+	p, err := s.Store.Policy(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -97,35 +88,30 @@ func (s *BackupService) reconcile(ctx context.Context, id string) error {
 
 	eligible = remoteCandidates(rows, p, now)
 
-	localIndex, remoteIndex := make(map[model.BackupMode]int), make(map[model.BackupMode]int)
+	ready := func(row database.Backup) bool { return !row.Deleting && !row.LocalDeleting && !row.RemoteDeleting }
+	localKeep := retainedCopies(rows, p, false, func(row database.Backup) bool { return ready(row) && row.Local }, now)
+
+	var remoteKeep map[string]bool
+	if p.Storage == model.BackupStorageS3 {
+		remoteKeep = retainedCopies(rows, p, true, func(row database.Backup) bool { return ready(row) && row.Remote }, now)
+	}
 
 	for _, row := range rows {
 		if row.Pinned || row.Deleting || row.LocalDeleting || row.RemoteDeleting {
 			continue
 		}
 
-		removeLocal, removeRemote := false, false
-		mode := row.Mode.Normalized()
-		limits := p.Retention(mode)
+		removeLocal := row.Local && !localKeep[row.Name] && (!eligible[row.Name] || row.Remote)
 
-		if row.Local {
-			removeLocal = limits.LocalKeepLast > 0 && localIndex[mode] >= limits.LocalKeepLast || expiredBackup(row, limits.LocalMaxAgeDays, now)
-			localIndex[mode]++
-
-			if eligible[row.Name] && !row.Remote {
-				removeLocal = false
-			}
-		}
-
-		if row.Remote {
-			removeRemote = limits.RemoteKeepLast > 0 && remoteIndex[mode] >= limits.RemoteKeepLast || expiredBackup(row, limits.RemoteMaxAgeDays, now)
-			remoteIndex[mode]++
+		removeRemote := p.Storage == model.BackupStorageS3 && row.Remote && !remoteKeep[row.Name]
+		if discoverErr != nil && p.Retention(row.Mode).LocalPreset != model.RetentionCustom {
+			removeLocal = false
 		}
 
 		if removeLocal || removeRemote {
 			row.LocalDeleting, row.RemoteDeleting = removeLocal, removeRemote
 
-			claimed, err := s.Store.BeginDeletion(ctx, id, row.Name, repository.BackupDeletion{ArchiveID: row.ID, Local: removeLocal, Remote: removeRemote})
+			claimed, err := s.Store.ClaimRetentionDeletion(ctx, id, row.Name, p, repository.BackupDeletion{ArchiveID: row.ID, Local: removeLocal, Remote: removeRemote})
 			if err != nil {
 				return err
 			}

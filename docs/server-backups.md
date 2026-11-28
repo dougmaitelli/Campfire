@@ -58,6 +58,35 @@ restart sequence described below.
 
 ### Scheduled backups
 
+When creating a server, use **Scheduled backups** above the retention limits in
+**Backups**. Leave **Create a backup schedule** unchecked to skip automation.
+Enable it to schedule a full backup using the same timing controls as **Schedules**:
+choose a recurring preset or enter a custom cron expression, select a time zone,
+and check the next runs. Schedules created here are always recurring. Use **Schedules**
+for a one-off backup. When editing a
+server, this section lists its backup schedules, including those created in
+**Schedules**. Follow a schedule link to change its cadence, time zone or backup mode.
+
+Retention applies to all backups on the server, whether manual or scheduled.
+For full and save-data backups, choose **Local retention** and **S3 retention**
+independently. S3 retention controls are shown only when **Background S3 sync**
+is enabled for this server. Turning sync off pauses uploads and automatic S3
+expiry without resetting the settings. Local retention and explicit deletes are
+unchanged. An S3 deletion already in flight can finish; retries of pending
+automatic S3 deletions wait until sync is enabled again.
+Custom retention uses the count and age limits; selecting a
+calendar preset replaces those limits for that location. Choose 3 daily copies,
+7 daily copies, 7 daily plus 4 weekly copies, or 7 daily plus 4 weekly and 3
+monthly copies. Weekly periods use ISO weeks.
+The newest successful capture in each UTC period wins; overlapping periods need
+only one copy. Empty periods do not trigger backups. Pinned copies are always
+kept and do not consume a slot. Local and S3 copies are evaluated separately.
+
+For example, keep the three latest full backups locally and use the weekly
+preset for full backups in S3. Changing a retention rule affects existing as
+well as future unpinned copies at that location. It does not create a schedule
+or enable S3 synchronization.
+
 Backup schedules offer **Stop server during backup**. When selected, Spark stops
 a running server, creates the backup, and attempts to start it again even if
 backup creation fails. A server that was already stopped remains stopped. The

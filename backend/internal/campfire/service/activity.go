@@ -229,8 +229,15 @@ func (s *ActivityService) Save(ctx context.Context, principal Principal, item da
 		return database.Schedule{}, err
 	}
 
+	if item.InitialBackup && (!create || item.Action != model.ServerActionBackup) {
+		return database.Schedule{}, repository.ErrAccessInput
+	}
+
 	if create {
 		item.ID = rand.Text()
+		if item.InitialBackup {
+			item.InitialServerID = &item.ServerID
+		}
 	} else {
 		old, err := s.Store.Schedule(ctx, item.ID)
 		if err != nil {
@@ -399,6 +406,7 @@ func (s *ActivityService) attempt(ctx context.Context, principal Principal, old 
 	run.AuthorizationScopes = principal.TokenScopes
 	if old.Action == model.ServerActionBackup {
 		run.BackupMode = old.BackupMode.Normalized()
+
 		run.BackupStopServer = old.BackupStopServer
 	}
 

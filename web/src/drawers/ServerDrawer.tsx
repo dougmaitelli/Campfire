@@ -1,4 +1,14 @@
-import { BackupMode, BackupStorage, VariableType } from "../contracts/domains";
+import { ExistingBackupSchedules } from "../components/servers/BackupScheduleFields";
+import {
+  syncInitialBackupSchedule,
+  type InitialBackupAttempt,
+} from "../api/initialBackupSchedule";
+import {
+  BackupMode,
+  BackupStorage,
+  ScheduleAction,
+  VariableType,
+} from "../contracts/domains";
 import { ResourceLimits } from "../config/policies";
 import i18n from "../i18n";
 import { BackupRetentionFields } from "../components/servers/BackupRetentionFields";
@@ -11,6 +21,8 @@ import { EditableList } from "../components/forms/EditableList";
 import { ServerVariableField } from "../components/servers/ServerVariableField";
 import "./server-drawer.css";
 import { TextInput } from "../components/forms/TextInput";
+import { RecurringTimingFields } from "../components/schedules/ScheduleTimingFields";
+import { useScheduleTiming } from "../hooks/useScheduleTiming";
 import { CheckboxField } from "../components/forms/CheckboxField";
 import { ToggleSwitch } from "../components/forms/ToggleSwitch";
 import { Textarea } from "../components/forms/Textarea";
@@ -249,6 +261,10 @@ export function ServerDrawer({
             remote_max_age_days: 0,
           },
   );
+  const [createSchedule, setCreateSchedule] = useState(false);
+  const backupTiming = useScheduleTiming(undefined, createSchedule && !server);
+  const [scheduleSaved, setScheduleSaved] = useState(false);
+  const scheduleAttempt = useRef<InitialBackupAttempt>({});
   const [policyError, setPolicyError] = useState<string | null>(null);
   const [s3Available, setS3Available] = useState(s3Configured);
   const [policyDirty, setPolicyDirty] = useState(false);
@@ -280,6 +296,10 @@ export function ServerDrawer({
   );
   const spark = sparkChoices.find((item) => item.id === value.spark_id);
   const ember = embers.find((item) => item.id === value.ember_id);
+  const savedataAvailable = server
+    ? server.savedata_available === true
+    : ((backup?.ember ?? copy?.ember ?? ember)?.savedata_paths?.length ?? 0) >
+      0;
   const gameAddressDefault =
     spark?.game_address ??
     (value.spark_id === server?.spark_id ? server.game_address_default : "");
@@ -325,8 +345,14 @@ export function ServerDrawer({
     setPolicyDirty(true);
   }
 
+  const backupTimingReady =
+    !!server || !createSchedule || scheduleSaved || backupTiming.valid;
   async function finish() {
     if (submitting.current) return;
+    if (!backupTimingReady) {
+      setError(t("backupAutomation.validateTiming"));
+      return;
+    }
     const integrationError = integrations.validate();
     if (integrationError) {
       setError(integrationError);
@@ -382,6 +408,34 @@ export function ServerDrawer({
               );
       if (!server) {
         setCreatedServer(saved);
+      }
+      if (!server && !scheduleSaved) {
+        try {
+          await syncInitialBackupSchedule(
+            scheduleAttempt.current,
+            createSchedule
+              ? {
+                  server_id: saved.id,
+                  name: t("backupAutomation.name"),
+                  action: ScheduleAction.Backup,
+                  backup_mode: BackupMode.Full,
+                  ...backupTiming.input,
+                  command: "",
+                  enabled: true,
+                  only_when_running: false,
+                }
+              : null,
+          );
+          setScheduleSaved(createSchedule);
+        } catch (cause) {
+          onSaved(saved);
+          throw new Error(
+            t("backupAutomation.saveFailed", {
+              cause: cause instanceof Error ? cause.message : "",
+            }),
+            { cause },
+          );
+        }
       }
       if (!copy && policyDirty && backupPolicy) {
         try {
@@ -1115,6 +1169,7 @@ export function ServerDrawer({
           ? [
               {
                 id: "backups",
+                canAdvance: backupTimingReady,
                 title: t("common.backups"),
                 content: policyError ? (
                   <InlineMessage role="alert">{policyError}</InlineMessage>
@@ -1146,30 +1201,62 @@ export function ServerDrawer({
                         )}
                       </p>
                     )}
+                    {!server ? (
+                      <Fieldset disabled={scheduleSaved}>
+                        <legend>{t("backupAutomation.title")}</legend>
+                        <CheckboxField
+                          checked={createSchedule}
+                          onChange={(event) =>
+                            setCreateSchedule(event.target.checked)
+                          }
+                        >
+                          {t("backupAutomation.create")}
+                        </CheckboxField>
+                        {createSchedule && (
+                          <>
+                            <p className="field-help">
+                              {t("backupAutomation.description")}
+                            </p>
+                            <RecurringTimingFields
+                              timing={backupTiming}
+                              disabled={busy || scheduleSaved}
+                            />
+                          </>
+                        )}
+                      </Fieldset>
+                    ) : (
+                      canPerformServer(server, "readSchedules") && (
+                        <ExistingBackupSchedules serverID={server.id} />
+                      )
+                    )}
                     <BackupRetentionFields
                       mode={BackupMode.Full}
+                      s3Enabled={backupPolicy.storage === BackupStorage.S3}
                       value={backupPolicy}
                       onChange={(limits) =>
                         changeBackupPolicy({ ...backupPolicy, ...limits })
                       }
                     />
-                    <BackupRetentionFields
-                      mode={BackupMode.Savedata}
-                      value={
-                        backupPolicy.savedata ?? {
-                          local_keep_last: 0,
-                          local_max_age_days: 0,
-                          remote_keep_last: 0,
-                          remote_max_age_days: 0,
+                    {savedataAvailable && (
+                      <BackupRetentionFields
+                        mode={BackupMode.Savedata}
+                        s3Enabled={backupPolicy.storage === BackupStorage.S3}
+                        value={
+                          backupPolicy.savedata ?? {
+                            local_keep_last: 0,
+                            local_max_age_days: 0,
+                            remote_keep_last: 0,
+                            remote_max_age_days: 0,
+                          }
                         }
-                      }
-                      onChange={(limits) =>
-                        changeBackupPolicy({
-                          ...backupPolicy,
-                          savedata: limits,
-                        })
-                      }
-                    />
+                        onChange={(limits) =>
+                          changeBackupPolicy({
+                            ...backupPolicy,
+                            savedata: limits,
+                          })
+                        }
+                      />
+                    )}
                     <p className="field-help">
                       {t(
                         "serverDrawer.zeroDisablesALimitLocalAndS3CopiesExpireIndependently",

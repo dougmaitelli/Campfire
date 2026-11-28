@@ -28,6 +28,7 @@ export interface Schedule {
   created_at: number;
 }
 export interface ScheduleInput {
+  initial_backup?: boolean;
   backup_stop_server?: boolean;
   backup_mode?: BackupMode;
   next_run_at?: number;
@@ -149,8 +150,12 @@ async function collection<T>(
     throw new Error(i18n.t("activity.unexpectedActivityResponse"));
   return body;
 }
-export function listSchedules(signal: AbortSignal) {
-  return collection("/api/v1/schedules", signal, isSchedule);
+export function listSchedules(signal: AbortSignal, serverID?: string) {
+  return collection(
+    `/api/v1/schedules${serverID ? `?server_id=${encodeURIComponent(serverID)}` : ""}`,
+    signal,
+    isSchedule,
+  );
 }
 export function listExecutions(
   signal: AbortSignal,

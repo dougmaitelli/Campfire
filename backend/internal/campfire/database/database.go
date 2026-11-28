@@ -27,7 +27,7 @@ type Database struct {
 // Marker 2 is reserved for an equivalent schema accepted by the adoption path.
 // Future schema changes must use a marker above 2 to avoid treating a different
 // schema as a metadata-only adoption.
-const schemaVersion = 13
+const schemaVersion = 14
 
 // Open accepts a SQLite file path or a postgres:// / postgresql:// URL.
 // It initializes the same transactional baseline schema on either backend.
@@ -290,6 +290,28 @@ func migrate(db *gorm.DB) error {
 		if !tx.Migrator().HasColumn(&ServerIntegration{}, "DeletedPageTitle") {
 			if err := tx.Migrator().AddColumn(&ServerIntegration{}, "DeletedPageTitle"); err != nil {
 				return err
+			}
+		}
+
+		if versions[0] < 14 {
+			if !tx.Migrator().HasColumn(&Schedule{}, "InitialServerID") {
+				if err := tx.Migrator().AddColumn(&Schedule{}, "InitialServerID"); err != nil {
+					return err
+				}
+			}
+
+			if !tx.Migrator().HasIndex(&Schedule{}, "InitialServerID") {
+				if err := tx.Migrator().CreateIndex(&Schedule{}, "InitialServerID"); err != nil {
+					return err
+				}
+			}
+
+			for _, field := range []string{"LocalPreset", "RemotePreset", "SavedataLocalPreset", "SavedataRemotePreset"} {
+				if !tx.Migrator().HasColumn(&BackupPolicy{}, field) {
+					if err := tx.Migrator().AddColumn(&BackupPolicy{}, field); err != nil {
+						return err
+					}
+				}
 			}
 		}
 

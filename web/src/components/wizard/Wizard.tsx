@@ -20,6 +20,7 @@ export interface WizardStep {
   title: string;
   content: ReactNode;
   validate?: () => string | null;
+  canAdvance?: boolean;
   changed?: boolean | undefined;
 }
 
@@ -100,7 +101,8 @@ export function Wizard({
   const message = validationError ?? error ?? (fieldsValid ? stepError : null);
 
   function validateCurrentStep() {
-    if (busy || !form?.reportValidity()) return false;
+    if (busy || step?.canAdvance === false || !form?.reportValidity())
+      return false;
     const message = step?.validate?.() ?? null;
     setValidationError(message);
     if (message) return false;
@@ -174,7 +176,9 @@ export function Wizard({
               aria-description={item.changed ? t("changes.step") : undefined}
               title={item.changed ? t("changes.step") : undefined}
               disabled={
-                busy || (!allowAllSteps && position > completedThrough + 1)
+                busy ||
+                (position > index && step.canAdvance === false) ||
+                (!allowAllSteps && position > completedThrough + 1)
               }
               aria-current={index === position ? "step" : undefined}
               onClick={() => goToStep(position)}
@@ -232,7 +236,12 @@ export function Wizard({
         type="submit"
         form={formID}
         variant="primary"
-        disabled={busy || !fieldsValid || stepError !== null}
+        disabled={
+          busy ||
+          step.canAdvance === false ||
+          !fieldsValid ||
+          stepError !== null
+        }
         loading={busy}
         loadingLabel={t("wizard.saving")}
       >

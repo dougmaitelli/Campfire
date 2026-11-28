@@ -10,16 +10,20 @@ import (
 
 // BackupPolicy holds opt-in retention and the chosen storage backend.
 type BackupPolicy struct {
-	SavedataLocalKeepLast    int                 `gorm:"not null;default:0"`
-	SavedataLocalMaxAgeDays  int                 `gorm:"not null;default:0"`
-	SavedataRemoteKeepLast   int                 `gorm:"not null;default:0"`
-	SavedataRemoteMaxAgeDays int                 `gorm:"not null;default:0"`
-	ServerID                 string              `gorm:"type:text;primaryKey"`
-	Storage                  model.BackupStorage `gorm:"type:text;not null"`
-	LocalKeepLast            int                 `gorm:"not null"`
-	LocalMaxAgeDays          int                 `gorm:"not null"`
-	RemoteKeepLast           int                 `gorm:"not null"`
-	RemoteMaxAgeDays         int                 `gorm:"not null"`
+	LocalPreset              model.RetentionPreset `gorm:"not null;default:''"`
+	RemotePreset             model.RetentionPreset `gorm:"not null;default:''"`
+	SavedataLocalPreset      model.RetentionPreset `gorm:"not null;default:''"`
+	SavedataRemotePreset     model.RetentionPreset `gorm:"not null;default:''"`
+	SavedataLocalKeepLast    int                   `gorm:"not null;default:0"`
+	SavedataLocalMaxAgeDays  int                   `gorm:"not null;default:0"`
+	SavedataRemoteKeepLast   int                   `gorm:"not null;default:0"`
+	SavedataRemoteMaxAgeDays int                   `gorm:"not null;default:0"`
+	ServerID                 string                `gorm:"type:text;primaryKey"`
+	Storage                  model.BackupStorage   `gorm:"type:text;not null"`
+	LocalKeepLast            int                   `gorm:"not null"`
+	LocalMaxAgeDays          int                   `gorm:"not null"`
+	RemoteKeepLast           int                   `gorm:"not null"`
+	RemoteMaxAgeDays         int                   `gorm:"not null"`
 }
 
 // Backup retains archive identity across Spark moves and panel restarts.

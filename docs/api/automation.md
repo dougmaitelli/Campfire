@@ -33,7 +33,7 @@ For example, this `POST /schedules` body creates a **disabled** daily restart. S
 }
 ```
 
-Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, and `command`. A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Scheduled work retains the author's token scopes and rechecks account access at dispatch. See [schedule syntax and execution behavior](/Campfire/schedules/).
+Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, and `command`. A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules. On backup schedule creation, `initial_backup: true` makes wizard retries idempotent for that server; it does not create a separate kind of automation. Scheduled work retains the author's token scopes and rechecks account access at dispatch. See [schedule syntax and execution behavior](/Campfire/schedules/).
 
 Use the returned run `id` to identify the attempt in execution history. Inspect `state`, `message`, `started_at`, and `finished_at`. Terminal states include `succeeded`, `failed`, `interrupted`, `cancelled`, and `skipped`.
 

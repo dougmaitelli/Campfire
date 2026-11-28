@@ -39,19 +39,21 @@ For a chunked upload, post these operations to the same files endpoint in order:
 
 A library entry has an `id`, a server-side archive `name`, and an editable `display_name`. Use `id` in library URLs and `name` in per-server URLs and restore requests. To create or restore a backup, use [server actions](/Campfire/api/servers/#configuration-and-lifecycle).
 
-| Method and path                       | Required scope                        | Request and result                                                                                                                         |
-| ------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /servers/{id}/backups`           | `server.backups.read`                 | Lists server `entries`, including archive names, sizes, and available storage metadata.                                                    |
-| `GET /servers/{id}/backups/{name}`    | `server.backups.download`             | Streams an `application/gzip` archive.                                                                                                     |
-| `PATCH /servers/{id}/backups/{name}`  | `server.backups.create`               | Send `display_name`, `pinned`, or both. Returns updated metadata.                                                                          |
-| `DELETE /servers/{id}/backups/{name}` | `server.backups.delete`               | Queues deletion. Returns `202` with `{"state":"deleting"}`.                                                                                |
-| `GET /servers/{id}/backup-policy`     | `server.configure`                    | Returns `policy` and `s3_available`.                                                                                                       |
-| `PUT /servers/{id}/backup-policy`     | `server.configure`                    | Send the policy object itself, including `storage`, local and remote retention limits, and `savedata` retention. Returns the saved policy. |
-| `GET /backups`                        | Filtered by archive access            | Array of visible library archives. Each has `can_download`, `can_edit`, `can_delete`, and `can_create_server`.                             |
-| `GET /backups/{backupID}`             | `server.backups.download` on archive  | Streams the library archive.                                                                                                               |
-| `PATCH /backups/{backupID}`           | `server.backups.create` on archive    | Send `display_name` or `pinned`. Returns updated metadata.                                                                                 |
-| `DELETE /backups/{backupID}`          | `server.backups.delete` on archive    | Queues deletion. Returns `202`.                                                                                                            |
-| `POST /backups/{backupID}/prepare`    | Archive download and `servers.create` | Prepare an existing library backup for server creation. Returns an import preview with a `token`.                                          |
+| Method and path                       | Required scope                        | Request and result                                                                                                                           |
+| ------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /servers/{id}/backups`           | `server.backups.read`                 | Lists server `entries`, including archive names, sizes, and available storage metadata.                                                      |
+| `GET /servers/{id}/backups/{name}`    | `server.backups.download`             | Streams an `application/gzip` archive.                                                                                                       |
+| `PATCH /servers/{id}/backups/{name}`  | `server.backups.create`               | Send `display_name`, `pinned`, or both. Returns updated metadata.                                                                            |
+| `DELETE /servers/{id}/backups/{name}` | `server.backups.delete`               | Queues deletion. Returns `202` with `{"state":"deleting"}`.                                                                                  |
+| `GET /servers/{id}/backup-policy`     | `server.configure`                    | Returns `policy` and `s3_available`.                                                                                                         |
+| `PUT /servers/{id}/backup-policy`     | `server.configure`                    | Send the policy object itself, including `storage`, local and remote retention settings, and `savedata` retention. Returns the saved policy. |
+| `GET /backups`                        | Filtered by archive access            | Array of visible library archives. Each has `can_download`, `can_edit`, `can_delete`, and `can_create_server`.                               |
+| `GET /backups/{backupID}`             | `server.backups.download` on archive  | Streams the library archive.                                                                                                                 |
+| `PATCH /backups/{backupID}`           | `server.backups.create` on archive    | Send `display_name` or `pinned`. Returns updated metadata.                                                                                   |
+| `DELETE /backups/{backupID}`          | `server.backups.delete` on archive    | Queues deletion. Returns `202`.                                                                                                              |
+| `POST /backups/{backupID}/prepare`    | Archive download and `servers.create` | Prepare an existing library backup for server creation. Returns an import preview with a `token`.                                            |
+
+Set `local_preset` and `remote_preset` independently at the top level for full backups and inside `savedata` for save-data backups. An empty or omitted preset uses that location’s count and age limits. `daily_3` and `daily_7` keep 3 or 7 daily recovery points. `weekly` keeps 7 daily and 4 weekly points; `monthly` keeps 7 daily, 4 weekly and 3 monthly points. Numeric limits do not apply to a location while its preset is active. These settings apply regardless of how a backup was created.
 
 Linked archives use the original server's access rules. Independent library archives use archive ownership and account permissions. See [backup modes and storage policy](/Campfire/server-backups/) for the meaning of each retention setting.
 
