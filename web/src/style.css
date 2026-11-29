@@ -1,6 +1,9 @@
 @import "./themes/campfire.css";
 @import "./themes/parchment.css";
 @import "./themes/fjord.css";
+@import "./themes/mocha.css";
+@import "./themes/emerald.css";
+@import "./themes/porcelain.css";
 
 :focus-visible {
   outline: var(--focus-width) solid var(--accent);

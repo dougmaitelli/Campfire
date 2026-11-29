@@ -157,6 +157,22 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
     });
     expect(contrast).toBeGreaterThanOrEqual(4.5);
     expect(streams).toBe(originalStreams);
+    for (const [name, scheme, background] of [
+      ["Mocha", "dark", "rgb(30, 30, 46)"],
+      ["Emerald", "dark", "rgb(16, 37, 30)"],
+      ["Porcelain", "light", "rgb(238, 243, 248)"],
+    ] as const) {
+      await change(name);
+      await expect(root).toHaveCSS("color-scheme", scheme);
+      await expect(page.locator("body")).toHaveCSS(
+        "background-color",
+        background,
+      );
+      await expect(other.locator("html")).toHaveAttribute(
+        "data-theme",
+        name.toLowerCase(),
+      );
+    }
     await change("Fjord");
     await expect(root).toHaveCSS("color-scheme", "dark");
     await page.reload();

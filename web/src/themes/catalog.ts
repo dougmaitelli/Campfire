@@ -1,6 +1,13 @@
 import { isRecord } from "../utils/validation";
 
-export const builtIns = ["campfire", "parchment", "fjord"] as const;
+export const builtIns = [
+  "campfire",
+  "parchment",
+  "fjord",
+  "mocha",
+  "emerald",
+  "porcelain",
+] as const;
 export type BaseTheme = (typeof builtIns)[number];
 export type ThemeKey = BaseTheme | `${string}.json`;
 export interface InstalledTheme {

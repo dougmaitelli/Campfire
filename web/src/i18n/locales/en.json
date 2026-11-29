@@ -328,6 +328,9 @@
     "campfire": "Campfire (default)",
     "parchment": "Parchment",
     "fjord": "Fjord",
+    "mocha": "Mocha",
+    "emerald": "Emerald",
+    "porcelain": "Porcelain",
     "localPreference": "Applies immediately in this browser."
   },
   "accountMenu": {

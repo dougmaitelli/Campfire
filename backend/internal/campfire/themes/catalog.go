@@ -67,7 +67,7 @@ func (c *Catalog) Register(file string, m Manifest) error {
 	}
 
 	m.Name = strings.TrimSpace(m.Name)
-	if m.Version != 1 || m.Name == "" || utf8.RuneCountInString(m.Name) > 80 || strings.ContainsFunc(m.Name, unicode.IsControl) || !slices.Contains([]string{"campfire", "parchment", "fjord"}, m.Base) {
+	if m.Version != 1 || m.Name == "" || utf8.RuneCountInString(m.Name) > 80 || strings.ContainsFunc(m.Name, unicode.IsControl) || !slices.Contains([]string{"campfire", "parchment", "fjord", "mocha", "emerald", "porcelain"}, m.Base) {
 		return errors.New("expected version 1, a display name, and a built-in base")
 	}
 

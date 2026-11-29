@@ -64,6 +64,15 @@ func TestDirectoryBudgetCountsNonThemeFiles(t *testing.T) {
 	}
 }
 
+func TestAdditionalBuiltinBases(t *testing.T) {
+	var c Catalog
+	for _, base := range []string{"mocha", "emerald", "porcelain"} {
+		if err := c.Register(base+".json", Manifest{Version: 1, Name: "Variant", Base: base, Tokens: map[string]string{}}); err != nil {
+			t.Fatal(base, err)
+		}
+	}
+}
+
 func TestFocusWidthCannotHideFocus(t *testing.T) {
 	for _, value := range []string{"0px", "1.99px", "2px", "3.75px", "4px", "4.01px"} {
 		var c Catalog
