@@ -31,6 +31,11 @@ const APITokensDrawer = lazy(() =>
     default: module.APITokensDrawer,
   })),
 );
+const PersonalHistoryDrawer = lazy(() =>
+  import("./PersonalHistoryDrawer").then((module) => ({
+    default: module.PersonalHistoryDrawer,
+  })),
+);
 const SessionsDrawer = lazy(() =>
   import("./SessionsDrawer").then((module) => ({
     default: module.SessionsDrawer,
@@ -77,7 +82,7 @@ export function UserDrawer({
   const [saving, setBusy] = useState(false);
   const [securityBusy, setSecurityBusy] = useState(false);
   const [accountDrawer, setAccountDrawer] = useState<
-    "tokens" | "sessions" | null
+    "tokens" | "sessions" | "history" | null
   >(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [factorPromptOpen, setFactorPromptOpen] = useState(false);
@@ -201,6 +206,12 @@ export function UserDrawer({
                 icon: "devices",
                 disabled: busy,
                 onSelect: () => setAccountDrawer("sessions"),
+              },
+              {
+                label: t("fleet.history"),
+                icon: "audit",
+                disabled: busy,
+                onSelect: () => setAccountDrawer("history"),
               },
             ]
           : undefined
@@ -417,7 +428,9 @@ export function UserDrawer({
           accountDrawer &&
           createPortal(
             <Suspense fallback={null}>
-              {accountDrawer === "tokens" ? (
+              {accountDrawer === "history" ? (
+                <PersonalHistoryDrawer onClose={() => setAccountDrawer(null)} />
+              ) : accountDrawer === "tokens" ? (
                 <APITokensDrawer onClose={() => setAccountDrawer(null)} />
               ) : (
                 <SessionsDrawer onClose={() => setAccountDrawer(null)} />

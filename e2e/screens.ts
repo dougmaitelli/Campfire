@@ -4,7 +4,7 @@ import { expect } from "./fixtures";
 
 export async function openProfileAction(
   page: Page,
-  name: "API tokens" | "Active sessions",
+  name: "API tokens" | "Active sessions" | "My action history",
 ) {
   await page.getByRole("button", { name: "My profile", exact: true }).click();
   const profile = page.getByRole("dialog", { name: "My profile", exact: true });

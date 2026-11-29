@@ -15,6 +15,10 @@ var ErrDisconnected = errors.New("spark disconnected")
 
 func validResponse(response protocol.CommandResponse) bool {
 	count := 0
+	if response.Diagnostics != nil {
+		count++
+	}
+
 	if response.Prune != nil {
 		count++
 	}

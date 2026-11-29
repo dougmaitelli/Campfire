@@ -23,7 +23,7 @@ class FakeEventSource extends EventTarget {
   }
 }
 
-function subscribe(mode: ConsoleStreamMode) {
+function subscribe(mode: ConsoleStreamMode, preserveTimestamps = false) {
   const stream = new FakeEventSource();
   const connections: { label: string; tone: string }[] = [];
   const output: { content: string; replace: boolean }[] = [];
@@ -32,6 +32,7 @@ function subscribe(mode: ConsoleStreamMode) {
     {
       url: "/console/stream",
       mode,
+      preserveTimestamps,
       onConnection: (value) => connections.push(value),
       onOutput: (content, replace) => output.push({ content, replace }),
     },
@@ -53,7 +54,10 @@ test("completed stopped-server logs close the stream and stay steady", () => {
     connections.map((value) => value.label),
     ["Loading logs…", "Stopped"],
   );
-  assert.deepEqual(output, [{ content: "Install Complete\n", replace: true }]);
+  assert.deepEqual(output, [
+    { content: "", replace: true },
+    { content: "Install Complete\n", replace: false },
+  ]);
 });
 
 test("failed stopped-server log requests do not automatically reconnect", () => {
@@ -64,17 +68,30 @@ test("failed stopped-server log requests do not automatically reconnect", () => 
   assert.deepEqual(output, []);
 });
 
-test("live connection retries preserve output until new data arrives", () => {
+test("live reconnect resets the terminal even when the new replay is empty", () => {
   const { stream, output, close } = subscribe("live");
   stream.emit("ready");
   stream.emit("output", { content: "Running\n" });
   stream.disconnect();
   assert.notEqual(stream.readyState, stream.CLOSED);
-  assert.deepEqual(output, [{ content: "Running\n", replace: true }]);
+  assert.deepEqual(output, [
+    { content: "", replace: true },
+    { content: "Running\n", replace: false },
+    { content: "", replace: true },
+  ]);
   stream.emit("output", { content: "Running again\n" });
-  assert.equal(output.at(-1)?.replace, true);
+  assert.equal(output.at(-1)?.replace, false);
   close();
   assert.equal(stream.readyState, stream.CLOSED);
+});
+
+test("Spark stream preserves dates across midnight and equal times on different days", () => {
+  const { stream, output } = subscribe("live", true);
+  stream.emit("ready");
+  const content =
+    "2026-03-01T08:00:00Z INFO · Spark connected\n2026-03-02T08:00:00Z INFO · Spark connected\n";
+  stream.emit("output", { content });
+  assert.equal(output.at(-1)?.content, content);
 });
 
 test("waiting for runtime status does not open a stream", () => {
@@ -91,7 +108,8 @@ test("a new operation can open a live stream after stopped logs finish", () => {
   active.stream.emit("output", { content: "Installing again\n" });
   assert.equal(active.connections.at(-1)?.label, "Live");
   assert.deepEqual(active.output, [
-    { content: "Installing again\n", replace: true },
+    { content: "", replace: true },
+    { content: "Installing again\n", replace: false },
   ]);
   active.close();
 });

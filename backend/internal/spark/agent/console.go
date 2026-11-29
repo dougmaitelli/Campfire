@@ -102,7 +102,7 @@ func (s *consoleStreams) acknowledge(id string) {
 }
 
 func (s *consoleStreams) open(ctx context.Context, node string, frame protocol.ConsoleFrame, store *ConfigurationStore, send func(protocol.Message) error) error {
-	if frame.ID == "" || len(frame.ID) > 128 || !utils.IsValidResourceID(frame.ServerID) || frame.Event != (model.ConsoleEvent{}) {
+	if frame.ID == "" || len(frame.ID) > 128 || (frame.SparkLogs && frame.ServerID != "") || (!frame.SparkLogs && !utils.IsValidResourceID(frame.ServerID)) || frame.Event != (model.ConsoleEvent{}) {
 		return errors.New("invalid console open")
 	}
 
@@ -154,7 +154,13 @@ func (s *consoleStreams) open(ctx context.Context, node string, frame protocol.C
 			return send(protocol.Message{Type: protocol.MessageTypeConsole, Console: &packet})
 		}
 
-		err := store.streamConsole(ctx, node, frame.ServerID, emit)
+		var err error
+		if frame.SparkLogs {
+			err = recentSparkLogs.stream(ctx, emit)
+		} else {
+			err = store.streamConsole(ctx, node, frame.ServerID, emit)
+		}
+
 		if ctx.Err() == nil {
 			event := model.ConsoleEvent{End: true}
 			if err != nil {

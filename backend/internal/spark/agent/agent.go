@@ -562,6 +562,12 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 				return errors.New("missing console stream")
 			}
 
+			if message.Console.SparkLogs {
+				if err := protocol.Require(welcome.Capabilities, protocol.CapabilityDiagnostics); err != nil {
+					return err
+				}
+			}
+
 			if err := streams.open(ctx, id, *message.Console, configurations, send); err != nil {
 				return err
 			}
@@ -615,6 +621,29 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 				}
 
 				break
+			}
+
+			if cmd := message.Command; cmd.Name == protocol.DiagnoseSpark {
+				if !configurations.diagnosticSlot.TryLock() {
+					reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.ErrorRuntimeRejected, Message: "Host sample already in progress"}}
+					outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
+
+					break
+				}
+				// Filesystem I/O is not cancellable. Do not wait for it on disconnect;
+				// the store-wide slot bounds workers across reconnects.
+				go func() {
+					defer configurations.diagnosticSlot.Unlock()
+
+					reply := configurations.executeNegotiated(ctx, id, *cmd, welcome.Capabilities)
+					if ctx.Err() == nil {
+						if err := send(protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}); err != nil {
+							cancel()
+						}
+					}
+				}()
+
+				continue
 			}
 
 			var response protocol.CommandResponse

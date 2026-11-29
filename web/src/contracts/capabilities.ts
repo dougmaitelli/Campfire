@@ -1,4 +1,5 @@
 export enum Capability {
+  Diagnostics = "spark.diagnostics.v1",
   GameMedia = "server.game-media.v1",
   GameIntegration = "server.game-integration.v1",
   GameEvents = "server.game-events.v1",

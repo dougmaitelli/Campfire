@@ -18,6 +18,7 @@ func (a *API) Handler() http.Handler {
 	}
 
 	mux.HandleFunc("GET /api/v1/auth/session", a.authSession)
+	mux.HandleFunc("GET /api/v1/auth/profile/history", a.activityEnabled(a.personalHistory))
 	mux.HandleFunc("GET /api/v1/auth/profile", a.readProfile)
 	mux.HandleFunc("PUT /api/v1/auth/profile", a.updateProfile)
 	mux.HandleFunc("GET /api/v1/auth/mfa", a.mfaStatus)
@@ -89,6 +90,8 @@ func (a *API) Handler() http.Handler {
 	platform("POST /api/v1/sparks/{id}/update", accessperm.SparksManage, a.updateSparkClient)
 	platform("POST /api/v1/sparks/{id}/prune", accessperm.SparksManage, a.pruneSpark)
 	platform("GET /api/v1/sparks/{id}", accessperm.SparksManage, a.getSpark)
+	platform("GET /api/v1/sparks/{id}/logs/stream", accessperm.SparksManage, a.streamSparkLogs)
+	platform("GET /api/v1/sparks/{id}/diagnostics", accessperm.SparksManage, a.sparkDiagnostics)
 	platform("GET /api/v1/sparks/{id}/metrics/history", accessperm.SparksManage, a.sparkResourceHistory)
 	platform("PATCH /api/v1/sparks/{id}", accessperm.SparksManage, a.updateSpark)
 	platform("DELETE /api/v1/sparks/{id}", accessperm.SparksManage, a.deleteSpark)

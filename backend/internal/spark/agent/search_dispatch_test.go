@@ -29,13 +29,21 @@ func (r *waitingSearchRuntime) Files(ctx context.Context, _ model.Deployment, _ 
 func (*waitingSearchRuntime) Execute(_ context.Context, d model.Deployment, _ model.RuntimeRequest) (model.RuntimeStatus, error) {
 	return model.RuntimeStatus{ServerID: d.ServerID}, nil
 }
-func TestSessionReadsStatusWhileFilenameSearchIsPaused(t *testing.T) {
+func TestSessionReadsStatusWhileSearchAndHostProbeArePaused(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	rt := &waitingSearchRuntime{make(chan struct{}), make(chan struct{})}
 
-	store := &ConfigurationStore{Directory: t.TempDir(), Runtime: rt}
+	probeStarted, releaseProbe := make(chan struct{}), make(chan struct{})
+	defer close(releaseProbe)
+
+	store := &ConfigurationStore{Directory: t.TempDir(), Runtime: rt, sampleHost: func(string) *model.SparkDiagnostics {
+		close(probeStarted)
+		<-releaseProbe
+
+		return &model.SparkDiagnostics{ClockMS: 1}
+	}}
 	for _, id := range []string{"one", "two"} {
 		if _, err := store.Deploy(ctx, "node", deploymentFixture("node", id)); err != nil {
 			t.Fatal(err)
@@ -101,6 +109,20 @@ func TestSessionReadsStatusWhileFilenameSearchIsPaused(t *testing.T) {
 	case <-rt.started:
 	case <-ctx.Done():
 		t.Fatal("search did not start")
+	}
+
+	send(protocol.Command{ID: "probe", Name: protocol.DiagnoseSpark})
+
+	select {
+	case <-probeStarted:
+	case <-ctx.Done():
+		t.Fatal("probe did not start")
+	}
+
+	send(protocol.Command{ID: "probe2", Name: protocol.DiagnoseSpark})
+
+	if r := read().Response; r == nil || r.ID != "probe2" || r.Error == nil {
+		t.Fatal("second probe not rejected", r)
 	}
 
 	send(protocol.Command{ID: "status", Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{ServerID: "two", Action: model.ServerActionStatus}})

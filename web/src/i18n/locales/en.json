@@ -508,6 +508,7 @@
     }
   },
   "common": {
+    "refresh": "Refresh",
     "retry": "Retry",
     "statusPages": "Status pages",
     "createAction": "Create",
@@ -1358,6 +1359,37 @@
       "unconfirmed": "Completion unconfirmed"
     }
   },
+  "fleet": {
+    "history": "My action history",
+    "historyDescription": "Your 50 most recent retained audit records, including actions attributed to your API tokens. Unattributed and other users’ actions are not included.",
+    "retention": "Audit retention: {{days}} days.",
+    "noExpiry": "Audit records have no configured age limit.",
+    "noHistory": "No retained actions for this account.",
+    "connection": "Connection",
+    "protocol": "Protocol · agent version",
+    "observed": "Spark time at measurement",
+    "rtt": "Probe round trip",
+    "milliseconds": "{{value}} ms",
+    "offset": "Estimated clock offset (Spark minus panel)",
+    "load": "Host load average (1 minute)",
+    "logicalCPUs_one": "{{count}} logical CPU",
+    "logicalCPUs_other": "{{count}} logical CPUs",
+    "ram": "Host memory (non-free / total)",
+    "disk": "Spark data filesystem",
+    "diskUsed": "{{used}} / {{total}} used",
+    "diskAvailable": "{{value}} available",
+    "logs": "Recent Spark logs",
+    "searchLogs": "Search Spark logs",
+    "invalid": "Unexpected history or diagnostics response.",
+    "failed": "Could not read the snapshot.",
+    "status": {
+      "connected": "Connected",
+      "offline": "Offline",
+      "disabled": "Disabled",
+      "unsupported": "Connected · update the Spark for live diagnostics",
+      "unavailable": "Live diagnostic probe unavailable"
+    }
+  },
   "fileSearch": {
     "title": "Find a file",
     "reveal": "Show in folder",
@@ -1614,6 +1646,9 @@
     "updating": "Updating…"
   },
   "sparkDetailsDrawer": {
+    "tabs": "Spark details",
+    "overview": "Overview",
+    "diagnostics": "Diagnostics",
     "editSpark": "Edit Spark",
     "sparkDetailsAndConfiguredCapacity": "Spark details and configured capacity.",
     "unexpectedSparkDetailsResponse": "Unexpected Spark details response."

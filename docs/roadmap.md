@@ -61,15 +61,6 @@ scope and order may change.
       link steps with waits, timeouts, conditions, and failure handling. Keep simple
       schedules available and check permissions when each action runs.
 
-## Fleet operations
-
-- [ ] **Spark diagnostics** — Give authorized operators access to recent Spark logs,
-      host resource metrics, clock and connection diagnostics, and backup outcome summaries.
-- [ ] **Bulk fleet actions** — Run copy, transfer, and configuration operations across
-      servers and see which succeeded, failed, or need a retry.
-- [ ] **Personal action history** — Let users review their own recent actions with
-      explicit visibility and retention limits.
-
 ## Server lifecycle
 
 - [ ] **Configurable restart policies** — Let administrators choose when servers

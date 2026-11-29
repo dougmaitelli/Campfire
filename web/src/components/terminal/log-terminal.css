@@ -18,7 +18,7 @@
   }
 }
 .server-terminal-screen {
-  height: clamp(260px, 45dvh, 640px);
+  height: var(--terminal-screen-height, clamp(260px, 45dvh, 640px));
   padding: 8px 20px 16px;
   overflow: hidden;
   background: var(--console-bg);

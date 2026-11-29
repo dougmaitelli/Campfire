@@ -58,6 +58,7 @@ const (
 	CapabilityReinstall        = "server.reinstall.v1"
 	CapabilitySelfUpdate       = "spark.self-update.v1"
 	CapabilitySelfReinstall    = "spark.self-reinstall.v1"
+	CapabilityDiagnostics      = "spark.diagnostics.v1"
 	CapabilityPrune            = "spark.prune.v1"
 	CapabilityGameIntegration  = "server.game-integration.v1"
 	CapabilityGameEvents       = "server.game-events.v1"
@@ -68,7 +69,7 @@ const (
 
 // SupportedCapabilities returns a fresh catalog of features implemented here.
 func SupportedCapabilities() []string {
-	return []string{CapabilityConfigure, CapabilityLifecycle, CapabilityFiles, CapabilityFileTransfer, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFilePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
+	return []string{CapabilityConfigure, CapabilityLifecycle, CapabilityFiles, CapabilityFileTransfer, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFilePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
 }
 
 // ValidCapabilities bounds handshake input while allowing unknown future names.
@@ -141,6 +142,7 @@ func Require(negotiated []string, required ...string) error {
 }
 
 var commandCapabilities = map[CommandName][]string{
+	DiagnoseSpark:   {CapabilityDiagnostics},
 	PruneSpark:      {CapabilityPrune},
 	UpdateSpark:     {CapabilitySelfUpdate},
 	ReinstallSpark:  {CapabilitySelfReinstall},

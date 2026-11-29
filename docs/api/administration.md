@@ -25,24 +25,26 @@ For example, to grant a user a server role, look up the role in the server's `/a
 
 All routes in this group require `sparks.manage`. A Spark represents one game host. Its configuration includes `name`, `description`, `disabled`, `game_address`, resource limits (`cpu_limit`, `memory_mb`, `disk_mb`), and `port_allocations`. A port allocation contains `bind_ip`, `start`, `end`, and `protocol`.
 
-| Method and path                               | Request and result                                                                                                                                 |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /sparks`                                 | Array of registered Sparks and their connectivity information.                                                                                     |
-| `POST /sparks`                                | Send the Spark configuration. Returns `201` with the Spark and its `Location`.                                                                     |
-| `GET /sparks/{id}`                            | Read one Spark.                                                                                                                                    |
-| `PATCH /sparks/{id}`                          | Send the changed configuration fields. Returns the updated Spark.                                                                                  |
-| `DELETE /sparks/{id}`                         | Remove the Spark registration when eligible.                                                                                                       |
-| `POST /sparks/{id}/enrollment`                | Send `{}` to issue an enrollment credential for an enabled Spark. Returns `201` with `token` and `expires_at`.                                     |
-| `GET /sparks/{id}/metrics/history`            | CPU and memory history. Uses the same `from`, `to`, and `limit` parameters as [server history](/Campfire/api/servers/#inventory-and-measurements). |
-| `GET /sparks/update-status`                   | Read panel-wide Spark release and update-check status.                                                                                             |
-| `POST /sparks/{id}/update`                    | Send `version` and optionally `force` to reinstall that version. Returns `202` with `version`.                                                     |
-| `POST /sparks/{id}/prune`                     | Send `{}` to remove eligible unused Docker resources and return the prune result.                                                                  |
-| `GET /sparks/access-options`                  | Lists possible user and role subjects for Spark access.                                                                                            |
-| `GET /sparks/{id}/access`                     | Returns current `grants`, `subject_users`, and `subject_roles`.                                                                                    |
-| `POST /sparks/{id}/access/grants`             | Grant provisioning access to one `username` or platform `role_id`. Returns `204`.                                                                  |
-| `DELETE /sparks/{id}/access/grants/{grantID}` | Remove a provisioning grant.                                                                                                                       |
-| `GET /sparks/{id}/roles`                      | Read the `role_ids` assigned to this Spark.                                                                                                        |
-| `PUT /sparks/{id}/roles`                      | Replace the assigned role list with `{"role_ids":[…]}`.                                                                                            |
+| Method and path                               | Request and result                                                                                                                                                                            |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /sparks`                                 | Array of registered Sparks and their connectivity information.                                                                                                                                |
+| `POST /sparks`                                | Send the Spark configuration. Returns `201` with the Spark and its `Location`.                                                                                                                |
+| `GET /sparks/{id}`                            | Read one Spark.                                                                                                                                                                               |
+| `PATCH /sparks/{id}`                          | Send the changed configuration fields. Returns the updated Spark.                                                                                                                             |
+| `DELETE /sparks/{id}`                         | Remove the Spark registration when eligible.                                                                                                                                                  |
+| `POST /sparks/{id}/enrollment`                | Send `{}` to issue an enrollment credential for an enabled Spark. Returns `201` with `token` and `expires_at`.                                                                                |
+| `GET /sparks/{id}/logs/stream`                | Stream retained and new allowlisted Spark log messages as server-sent events (`sparks.manage`).                                                                                               |
+| `GET /sparks/{id}/diagnostics`                | Probe the node on demand (`sparks.manage`). Returns connection status, negotiated version, and optional host measurements. See [Spark diagnostics](/Campfire/spark-agent/#spark-diagnostics). |
+| `GET /sparks/{id}/metrics/history`            | CPU and memory history. Uses the same `from`, `to`, and `limit` parameters as [server history](/Campfire/api/servers/#inventory-and-measurements).                                            |
+| `GET /sparks/update-status`                   | Read panel-wide Spark release and update-check status.                                                                                                                                        |
+| `POST /sparks/{id}/update`                    | Send `version` and optionally `force` to reinstall that version. Returns `202` with `version`.                                                                                                |
+| `POST /sparks/{id}/prune`                     | Send `{}` to remove eligible unused Docker resources and return the prune result.                                                                                                             |
+| `GET /sparks/access-options`                  | Lists possible user and role subjects for Spark access.                                                                                                                                       |
+| `GET /sparks/{id}/access`                     | Returns current `grants`, `subject_users`, and `subject_roles`.                                                                                                                               |
+| `POST /sparks/{id}/access/grants`             | Grant provisioning access to one `username` or platform `role_id`. Returns `204`.                                                                                                             |
+| `DELETE /sparks/{id}/access/grants/{grantID}` | Remove a provisioning grant.                                                                                                                                                                  |
+| `GET /sparks/{id}/roles`                      | Read the `role_ids` assigned to this Spark.                                                                                                                                                   |
+| `PUT /sparks/{id}/roles`                      | Replace the assigned role list with `{"role_ids":[…]}`.                                                                                                                                       |
 
 ## Embers
 
@@ -82,27 +84,28 @@ User IDs and role IDs are numbers. For an administrative user edit, prefer `PATC
 
 These routes serve the panel's interactive flows. Bearer credentials are rejected on `/auth/*` and `/tokens`, including token listing. For an external client, [create a personal token in the profile drawer](/Campfire/api/#make-your-first-request). Setup, login, session discovery, and the OIDC redirect/callback can be reached before a session exists. Authenticated browser writes require the session's `X-CSRF-Token`.
 
-| Method and path                       | Purpose                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `GET /auth/session`                   | Discover sign-in/setup state or read the current session and CSRF token.                                     |
-| `POST /auth/setup`                    | Complete first-administrator setup with the host-issued setup token.                                         |
-| `POST /auth/login`                    | Sign in with local credentials and an MFA code when required.                                                |
-| `POST /auth/logout`                   | End the current sign-in.                                                                                     |
-| `GET /auth/oidc/start`                | Begin an OpenID Connect redirect.                                                                            |
-| `GET /auth/oidc/callback`             | Complete the provider's redirect.                                                                            |
-| `POST /auth/oidc/link`                | Begin linking the signed-in account. Returns a provider URL.                                                 |
-| `GET /auth/profile`                   | Read the current user's profile and local-password status.                                                   |
-| `PUT /auth/profile`                   | Edit profile fields or change a local password with current credentials.                                     |
-| `GET /auth/mfa`                       | Read enrollment and device status.                                                                           |
-| `POST /auth/mfa/enroll`               | Begin an authenticator enrollment with a device `name`. Returns setup information and a QR code.             |
-| `POST /auth/mfa/confirm`              | Confirm the pending enrollment using `code`.                                                                 |
-| `DELETE /auth/mfa/devices/{deviceID}` | Remove an enrolled device with a verification `code`.                                                        |
-| `DELETE /auth/mfa`                    | Disable the user's MFA with `password` and `code`.                                                           |
-| `GET /auth/sessions`                  | List the user's active sessions.                                                                             |
-| `DELETE /auth/sessions/{id}`          | Revoke one session.                                                                                          |
-| `DELETE /auth/sessions`               | Revoke other sessions.                                                                                       |
-| `POST /auth/view-as`                  | Start an administrator preview of a `user_id`.                                                               |
-| `DELETE /auth/view-as`                | End that preview.                                                                                            |
-| `GET /tokens`                         | Read the caller's token metadata, scopes, and server permission catalog.                                     |
-| `POST /tokens`                        | Send `name`, `expires_in_days`, and `scopes`. Returns `201` with `token` metadata and the one-time `secret`. |
-| `DELETE /tokens/{tokenID}`            | Revoke a personal API token. Returns `204`.                                                                  |
+| Method and path                       | Purpose                                                                                                                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/session`                   | Discover sign-in/setup state or read the current session and CSRF token.                                                                                                                          |
+| `POST /auth/setup`                    | Complete first-administrator setup with the host-issued setup token.                                                                                                                              |
+| `POST /auth/login`                    | Sign in with local credentials and an MFA code when required.                                                                                                                                     |
+| `POST /auth/logout`                   | End the current sign-in.                                                                                                                                                                          |
+| `GET /auth/oidc/start`                | Begin an OpenID Connect redirect.                                                                                                                                                                 |
+| `GET /auth/oidc/callback`             | Complete the provider's redirect.                                                                                                                                                                 |
+| `POST /auth/oidc/link`                | Begin linking the signed-in account. Returns a provider URL.                                                                                                                                      |
+| `GET /auth/profile/history`           | Browser session only; unavailable in View as. Returns `items` (up to 50 newest retained audit records attributed to this user ID) and `retention_days` (0 means no age limit). No actor selector. |
+| `GET /auth/profile`                   | Read the current user's profile and local-password status.                                                                                                                                        |
+| `PUT /auth/profile`                   | Edit profile fields or change a local password with current credentials.                                                                                                                          |
+| `GET /auth/mfa`                       | Read enrollment and device status.                                                                                                                                                                |
+| `POST /auth/mfa/enroll`               | Begin an authenticator enrollment with a device `name`. Returns setup information and a QR code.                                                                                                  |
+| `POST /auth/mfa/confirm`              | Confirm the pending enrollment using `code`.                                                                                                                                                      |
+| `DELETE /auth/mfa/devices/{deviceID}` | Remove an enrolled device with a verification `code`.                                                                                                                                             |
+| `DELETE /auth/mfa`                    | Disable the user's MFA with `password` and `code`.                                                                                                                                                |
+| `GET /auth/sessions`                  | List the user's active sessions.                                                                                                                                                                  |
+| `DELETE /auth/sessions/{id}`          | Revoke one session.                                                                                                                                                                               |
+| `DELETE /auth/sessions`               | Revoke other sessions.                                                                                                                                                                            |
+| `POST /auth/view-as`                  | Start an administrator preview of a `user_id`.                                                                                                                                                    |
+| `DELETE /auth/view-as`                | End that preview.                                                                                                                                                                                 |
+| `GET /tokens`                         | Read the caller's token metadata, scopes, and server permission catalog.                                                                                                                          |
+| `POST /tokens`                        | Send `name`, `expires_in_days`, and `scopes`. Returns `201` with `token` metadata and the one-time `secret`.                                                                                      |
+| `DELETE /tokens/{tokenID}`            | Revoke a personal API token. Returns `204`.                                                                                                                                                       |

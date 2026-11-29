@@ -191,6 +191,14 @@ persists across reloads, and applies to other tabs using that session. Open tabs
 refresh when the preview starts or stops. Start, stop, and rejected changes are
 audited under the real administrator's account.
 
+From **My profile → Actions → My action history**, a signed-in user can review
+the newest 50 retained audit records attributed to their account, including API
+token actions. The list contains time, action, target identifier and outcome,
+not request bodies, commands or credentials. The panel’s audit retention applies
+(default 90 days; 0 disables age-based expiry). It is not a complete login or
+server activity feed: unauthenticated and unattributed events are not included.
+The history is unavailable to bearer tokens and during **View as**.
+
 Permissions are rechecked on subsequent requests, including live console
 reauthorization. Disabling or deleting the selected account blocks further preview
 requests; refreshing the session ends the preview and explicitly returns to the

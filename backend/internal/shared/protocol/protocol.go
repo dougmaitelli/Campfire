@@ -54,6 +54,9 @@ const UpdateSpark CommandName = "spark.update"
 // ReinstallSpark replaces the agent executable regardless of its current version.
 const ReinstallSpark CommandName = "spark.reinstall"
 
+// DiagnoseSpark reads a bounded snapshot without modifying the node.
+const DiagnoseSpark CommandName = "spark.diagnostics"
+
 // PruneSpark removes unused Campfire Docker resources on a node.
 const PruneSpark CommandName = "spark.prune"
 
@@ -86,6 +89,7 @@ func (e *CommandError) Error() string { return string(e.Code) + ": " + e.Message
 
 // CommandResponse completes exactly one request on the originating session.
 type CommandResponse struct {
+	Diagnostics  *model.SparkDiagnostics     `json:"diagnostics,omitempty"`
 	Prune        *model.PruneResult          `json:"prune,omitempty"`
 	ID           string                      `json:"id"`
 	Receipt      *model.ConfigurationReceipt `json:"receipt,omitempty"`
@@ -135,7 +139,8 @@ type GameAck struct {
 
 // ConsoleFrame identifies one bounded console stream message on its originating session.
 type ConsoleFrame struct {
-	ID       string             `json:"id"`
-	ServerID string             `json:"server_id"`
-	Event    model.ConsoleEvent `json:"event"`
+	SparkLogs bool               `json:"spark_logs,omitempty"`
+	ID        string             `json:"id"`
+	ServerID  string             `json:"server_id"`
+	Event     model.ConsoleEvent `json:"event"`
 }

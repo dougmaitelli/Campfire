@@ -87,7 +87,7 @@ func (r *Runtime) SparkFeatures(id string) (int, string, []string) {
 
 	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilitySelfReinstall, protocol.CapabilityPrune}
 
-	features = append(features, protocol.CapabilityFileSearch, protocol.CapabilityFilePermissions, protocol.CapabilityJobs)
+	features = append(features, protocol.CapabilityDiagnostics, protocol.CapabilityFileSearch, protocol.CapabilityFilePermissions, protocol.CapabilityJobs)
 	if r.games != nil {
 		features = append(features, protocol.CapabilityGameIntegration, protocol.CapabilityGameEvents, protocol.CapabilityGameRegistration)
 		if r.games.Media != nil {
@@ -100,6 +100,32 @@ func (r *Runtime) SparkFeatures(id string) (int, string, []string) {
 	}
 
 	return protocol.ProtocolVersion, version, features
+}
+
+// SparkLogs opens the synthetic Spark log feed for development.
+func (r *Runtime) SparkLogs(ctx context.Context, _ string, emit func(model.ConsoleEvent) error) error {
+	if err := emit(model.ConsoleEvent{Ready: true}); err != nil {
+		return err
+	}
+
+	if err := emit(model.ConsoleEvent{Content: "INFO · Mock Spark diagnostic sample\n"}); err != nil {
+		return err
+	}
+
+	<-ctx.Done()
+
+	return ctx.Err()
+}
+
+// ReadDiagnostics exposes deterministic synthetic host metrics in dev-mock mode only.
+func (r *Runtime) ReadDiagnostics(_ context.Context, id string) (*model.SparkDiagnostics, error) {
+	if !r.Connected(id) {
+		return nil, errors.New("mock Spark is offline")
+	}
+
+	now := time.Now()
+
+	return &model.SparkDiagnostics{ClockMS: now.UnixMilli(), Load1: new(0.75), LogicalCPUs: new(4), MemoryTotalBytes: new(uint64(16 << 30)), MemoryFreeBytes: new(uint64(6 << 30)), DiskAvailableBytes: new(uint64(30 << 30)), DiskTotalBytes: new(uint64(100 << 30)), DiskUsedBytes: new(uint64(68 << 30))}, nil
 }
 
 func (r *Runtime) load(ctx context.Context, spark, id string) (runtimeRecord, error) {
