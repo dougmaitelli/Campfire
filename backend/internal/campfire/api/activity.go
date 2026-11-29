@@ -120,7 +120,7 @@ func (a *API) auditRequests(mux *http.ServeMux, next http.Handler) http.Handler 
 		state := &auditRequest{event: &event, activity: a.activity, quiet: policy.quiet || policy.files}
 		if !state.quiet {
 			if err := state.begin(r); err != nil {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "audit storage unavailable; action was not performed"})
+				writeMessage(w, http.StatusServiceUnavailable, auditUnavailable, nil)
 				return
 			}
 		}
@@ -207,7 +207,7 @@ func (a *API) previewSchedule(w http.ResponseWriter, r *http.Request) {
 
 	next, err := recurrence.Next(input.Cron, input.TimeZone, a.now(), 3)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeValidation(w, "schedule.cron", err)
 		return
 	}
 

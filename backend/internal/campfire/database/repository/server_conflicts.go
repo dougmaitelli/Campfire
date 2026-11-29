@@ -7,7 +7,8 @@ import (
 	"gorm.io/gorm"
 )
 
-const serverNameConflictMessage = "A server with this name already exists."
+// ErrServerNameConflict identifies a duplicate name independently of its presentation.
+const ErrServerNameConflict serverConflictError = "A server with this name already exists."
 
 type serverConflictError string
 
@@ -21,7 +22,7 @@ func checkServerName(tx *gorm.DB, server model.Server) error {
 	}
 
 	if count > 0 {
-		return serverConflictError(serverNameConflictMessage)
+		return ErrServerNameConflict
 	}
 
 	return nil

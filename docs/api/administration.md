@@ -90,6 +90,8 @@ User IDs and role IDs are numbers. For an administrative user edit, prefer `PATC
 
 ## Browser account routes
 
+Localized API errors keep the `error` string and include a stable `code` and `Content-Language`. Send `Accept-Language` to request a supported language; regional variants like `pt-BR` resolve to `pt`. Without a supported request language, Campfire uses the signed-in account preference, then English. Inbox messages use the recipient’s account preference instead.
+
 These routes serve the panel's interactive flows. Bearer credentials are rejected on `/auth/*` and `/tokens`, including token listing. For an external client, [create a personal token in the profile drawer](/Campfire/api/#make-your-first-request). Setup, login, session discovery, and the OIDC redirect/callback can be reached before a session exists. Authenticated browser writes require the session's `X-CSRF-Token`.
 
 | Method and path                       | Purpose                                                                                                                                                                                           |
@@ -103,7 +105,7 @@ These routes serve the panel's interactive flows. Bearer credentials are rejecte
 | `POST /auth/oidc/link`                | Begin linking the signed-in account. Returns a provider URL.                                                                                                                                      |
 | `GET /auth/profile/history`           | Browser session only; unavailable in View as. Returns `items` (up to 50 newest retained audit records attributed to this user ID) and `retention_days` (0 means no age limit). No actor selector. |
 | `GET /auth/profile`                   | Read the current user's profile and local-password status.                                                                                                                                        |
-| `PUT /auth/profile`                   | Edit profile fields or change a local password with current credentials.                                                                                                                          |
+| `PUT /auth/profile`                   | Edit profile fields, including optional `language` (`en`, `pt`, or `""` for browser default), or change a local password with current credentials.                                                |
 | `GET /auth/mfa`                       | Read enrollment and device status.                                                                                                                                                                |
 | `POST /auth/mfa/enroll`               | Begin an authenticator enrollment with a device `name`. Returns setup information and a QR code.                                                                                                  |
 | `POST /auth/mfa/confirm`              | Confirm the pending enrollment using `code`.                                                                                                                                                      |

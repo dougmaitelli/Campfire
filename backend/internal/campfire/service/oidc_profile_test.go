@@ -61,11 +61,11 @@ func TestOIDCUserInfoProfileManagement(t *testing.T) {
 		t.Fatal("missing claims should preserve externally managed values", missing.User, err)
 	}
 
-	if _, err := auth.UpdateProfile(t.Context(), raw, &changed, nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
+	if _, err := auth.UpdateProfile(t.Context(), raw, &changed, nil, nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("missing name claim allowed local editing", err)
 	}
 
-	if _, err := auth.UpdateProfile(t.Context(), raw, nil, &changedEmail, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
+	if _, err := auth.UpdateProfile(t.Context(), raw, nil, &changedEmail, nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("missing email claim allowed local editing", err)
 	}
 
@@ -107,11 +107,11 @@ func TestLinkProtectsExistingLocalSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := auth.UpdateProfile(t.Context(), raw, new("Override"), nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
+	if _, err := auth.UpdateProfile(t.Context(), raw, new("Override"), nil, nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("linked password session could edit the name", err)
 	}
 
-	if _, err := auth.UpdateProfile(t.Context(), raw, nil, nil, "Replacement password1!", password, ""); err != nil {
+	if _, err := auth.UpdateProfile(t.Context(), raw, nil, nil, nil, "Replacement password1!", password, ""); err != nil {
 		t.Fatal("linked password session could not change its password", err)
 	}
 }

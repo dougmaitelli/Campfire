@@ -4,11 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"strings"
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // Ember errors describe invalid definitions and unknown imports.
@@ -78,11 +78,11 @@ func validateEmber(ember *model.Ember) error {
 	}
 
 	if err := ember.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidEmber, err)
+		return validation.Detail(ErrInvalidEmber, "%v", err)
 	}
 
 	if len(ember.Variables) > 128 || len(ember.Images) > 32 || len(ember.RequiredPorts) > 32 || strings.TrimSpace(ember.Startup) == "" && len(ember.StartupCommands) == 0 {
-		return fmt.Errorf("%w: definition exceeds limits or has no startup command", ErrInvalidEmber)
+		return validation.Detail(ErrInvalidEmber, "definition exceeds limits or has no startup command")
 	}
 
 	// Validate the source schema before projecting supported older inputs into

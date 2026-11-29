@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"math"
 	"math/big"
 	"net/url"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"campfire/internal/shared/validation"
 )
 
 var integerValue = regexp.MustCompile(`^[+-]?(0|[1-9][0-9]*)$`)
@@ -18,19 +19,19 @@ var numericValue = regexp.MustCompile(`^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+
 
 func decimalNumber(value string) (*big.Rat, error) {
 	if len(value) > 8192 || !numericValue.MatchString(value) {
-		return nil, errors.New("value must be a decimal number")
+		return nil, validation.New("value must be a decimal number")
 	}
 
 	if _, exponent, ok := strings.Cut(strings.ToLower(value), "e"); ok {
 		power, err := strconv.Atoi(exponent)
 		if err != nil || power < -10000 || power > 10000 {
-			return nil, errors.New("decimal exponent exceeds supported limits")
+			return nil, validation.New("decimal exponent exceeds supported limits")
 		}
 	}
 
 	number, ok := new(big.Rat).SetString(value)
 	if !ok {
-		return nil, errors.New("invalid decimal number")
+		return nil, validation.New("invalid decimal number")
 	}
 
 	return number, nil
@@ -45,12 +46,12 @@ func NumericBound(value string) (float64, error) {
 
 	number, err := strconv.ParseFloat(value, 64)
 	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
-		return 0, errors.New("numeric bound must be finite")
+		return 0, validation.New("numeric bound must be finite")
 	}
 
 	encoded, err := decimalNumber(strconv.FormatFloat(number, 'g', -1, 64))
 	if err != nil || exact.Cmp(encoded) != 0 {
-		return 0, errors.New("numeric bound cannot be represented without rounding")
+		return 0, validation.New("numeric bound cannot be represented without rounding")
 	}
 
 	return number, nil
@@ -71,43 +72,43 @@ type VariableValidation struct {
 // Validate checks that constraints are finite, bounded and internally consistent.
 func (v VariableValidation) Validate() error {
 	if !slices.Contains([]VariableType{VariableString, VariableInteger, VariableNumeric, VariableBoolean}, v.Type) {
-		return errors.New("unsupported variable type")
+		return validation.New("unsupported variable type")
 	}
 
 	if v.Format != "" && (v.Format != VariableFormatURL || v.Type != VariableString) {
-		return errors.New("unsupported variable format for this type")
+		return validation.New("unsupported variable format for this type")
 	}
 
 	for _, bound := range []*float64{v.Min, v.Max} {
 		if bound != nil && (math.IsNaN(*bound) || math.IsInf(*bound, 0)) {
-			return errors.New("invalid numeric bound")
+			return validation.New("invalid numeric bound")
 		}
 	}
 
 	if (v.Min != nil || v.Max != nil) && v.Type != VariableInteger && v.Type != VariableNumeric {
-		return errors.New("numeric bounds require a numeric variable")
+		return validation.New("numeric bounds require a numeric variable")
 	}
 
 	if v.Min != nil && v.Max != nil && *v.Min > *v.Max {
-		return errors.New("minimum exceeds maximum")
+		return validation.New("minimum exceeds maximum")
 	}
 
 	for _, bound := range []*int{v.MinLength, v.MaxLength} {
 		if bound != nil && (*bound < 0 || *bound > 8192) {
-			return errors.New("invalid variable length")
+			return validation.New("invalid variable length")
 		}
 	}
 
 	if (v.MinLength != nil || v.MaxLength != nil) && v.Type != VariableString {
-		return errors.New("length bounds require a string variable")
+		return validation.New("length bounds require a string variable")
 	}
 
 	if v.MinLength != nil && v.MaxLength != nil && *v.MinLength > *v.MaxLength {
-		return errors.New("minimum length exceeds maximum")
+		return validation.New("minimum length exceeds maximum")
 	}
 
 	if len(v.Choices) > 128 {
-		return errors.New("too many variable choices")
+		return validation.New("too many variable choices")
 	}
 
 	return nil
@@ -116,7 +117,7 @@ func (v VariableValidation) Validate() error {
 // ValidateValue applies native patterns and imported rules at both panel and Spark boundaries.
 func (v Variable) ValidateValue(value string) error {
 	if len(value) > 8192 || strings.ContainsRune(value, 0) || !utf8.ValidString(value) || v.Required && (value == "" || v.Validation != nil && strings.Trim(value, " \t\r\n\v") == "") {
-		return errors.New("invalid variable value")
+		return validation.New("invalid variable value")
 	}
 
 	rules := v.Validation
@@ -127,7 +128,7 @@ func (v Variable) ValidateValue(value string) error {
 	if v.Pattern != "" {
 		pattern, err := regexp.Compile(v.Pattern)
 		if err != nil || !pattern.MatchString(value) {
-			return errors.New("value does not match its pattern")
+			return validation.New("value does not match its pattern")
 		}
 	}
 
@@ -142,21 +143,21 @@ func (v Variable) ValidateValue(value string) error {
 	if rules.Format == VariableFormatURL && value != "" {
 		parsed, err := url.Parse(value)
 		if err != nil || !parsed.IsAbs() || parsed.Hostname() == "" || parsed.Opaque != "" || strings.Contains(value, "\\") || strings.ContainsFunc(value, func(ch rune) bool { return unicode.IsSpace(ch) || unicode.IsControl(ch) }) {
-			return errors.New("value must be an absolute URL with a host")
+			return validation.New("value must be an absolute URL with a host")
 		}
 	}
 
 	if len(rules.Choices) > 0 && !slices.Contains(rules.Choices, value) {
-		return errors.New("value is not an allowed choice")
+		return validation.New("value is not an allowed choice")
 	}
 
 	length := utf8.RuneCountInString(value)
 	if rules.MinLength != nil && length < *rules.MinLength || rules.MaxLength != nil && length > *rules.MaxLength {
-		return errors.New("value is outside its length bounds")
+		return validation.New("value is outside its length bounds")
 	}
 
 	if rules.Type == VariableBoolean && value != "0" && value != "1" {
-		return errors.New("boolean value must be 0 or 1")
+		return validation.New("boolean value must be 0 or 1")
 	}
 
 	if rules.Type == VariableInteger || rules.Type == VariableNumeric {
@@ -166,19 +167,19 @@ func (v Variable) ValidateValue(value string) error {
 
 		if rules.Type == VariableInteger {
 			if !integerValue.MatchString(text) {
-				return errors.New("value must be an integer")
+				return validation.New("value must be an integer")
 			}
 
 			integer, err := strconv.ParseInt(text, 10, 64)
 			if err != nil {
-				return errors.New("value must be an integer")
+				return validation.New("value must be an integer")
 			}
 
 			number = new(big.Rat).SetInt64(integer)
 		} else {
 			parsed, err := decimalNumber(text)
 			if err != nil {
-				return errors.New("value must be numeric")
+				return validation.New("value must be numeric")
 			}
 
 			number = parsed
@@ -199,7 +200,7 @@ func (v Variable) ValidateValue(value string) error {
 
 			comparison := number.Cmp(exact)
 			if bound.minimum && comparison < 0 || !bound.minimum && comparison > 0 {
-				return errors.New("value is outside its numeric bounds")
+				return validation.New("value is outside its numeric bounds")
 			}
 		}
 	}

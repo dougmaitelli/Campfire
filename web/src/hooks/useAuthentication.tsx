@@ -1,5 +1,5 @@
 import { BrowserEvent, StorageKey } from "../config/browser";
-import i18n from "../i18n";
+import i18n, { resolvePanelLanguage } from "../i18n";
 import { useTranslation } from "react-i18next";
 import {
   createContext,
@@ -37,6 +37,9 @@ export function AuthenticationProvider({ children }: { children: ReactNode }) {
   const accept = useCallback((next: AuthState) => {
     generation.current += 1;
     setCSRFToken(next.csrf_token ?? "");
+    void i18n.changeLanguage(
+      resolvePanelLanguage(next.authenticated ? next.language : undefined),
+    );
     setSession((previous) => ({
       ...next,
       local_login: next.local_login ?? previous?.local_login ?? true,

@@ -123,7 +123,7 @@ func auditFileRequest(w http.ResponseWriter, r *http.Request, operation model.Fi
 
 	if !state.quiet {
 		if err := state.begin(r); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "audit storage unavailable; action was not performed"})
+			writeMessage(w, http.StatusServiceUnavailable, auditUnavailable, nil)
 			return false
 		}
 	}

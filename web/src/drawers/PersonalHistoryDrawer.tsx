@@ -1,3 +1,4 @@
+import { formattingLocale } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { Drawer } from "../components/layout/Drawer";
 import { Button } from "../components/forms/Button";
@@ -43,7 +44,9 @@ export function PersonalHistoryDrawer({ onClose }: { onClose: () => void }) {
                       {data.items.map((a) => (
                         <tr key={a.id}>
                           <td>
-                            {new Date(a.created_at * 1000).toLocaleString()}
+                            {new Date(a.created_at * 1000).toLocaleString(
+                              formattingLocale(),
+                            )}
                           </td>
                           <td>{a.action}</td>
                           <td>{a.target || "—"}</td>

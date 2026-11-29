@@ -6,7 +6,7 @@ import {
   ExtractionState,
 } from "../../contracts/domains";
 import { API_READ_TIMEOUT_MS } from "../../api/client";
-import i18n from "../../i18n";
+import i18n, { formattingLocale } from "../../i18n";
 import { useTranslation, Trans } from "react-i18next";
 import { PrerequisiteNote } from "../status/PrerequisiteNote";
 import { ActionGroup } from "../layout/ActionGroup";
@@ -1212,7 +1212,9 @@ export function ServerFileBrowser({
                       </td>
                       <td className="table-fit file-entry-meta table-date">
                         <time dateTime={entry.modified_at}>
-                          {new Date(entry.modified_at).toLocaleString()}
+                          {new Date(entry.modified_at).toLocaleString(
+                            formattingLocale(),
+                          )}
                         </time>
                       </td>
                       <td className="table-actions">

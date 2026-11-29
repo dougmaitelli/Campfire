@@ -191,5 +191,5 @@ func (a *API) Handler() http.Handler {
 	root.HandleFunc("GET /api/v1/public/status-pages/{slug}", a.publicStatusHandler())
 	root.Handle("/", a.auditRequests(mux, a.authenticate(mux)))
 
-	return root
+	return negotiateLanguage(root)
 }

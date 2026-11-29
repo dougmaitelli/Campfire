@@ -942,8 +942,14 @@
     "markReadTitle": "Mark read: {{title}}",
     "noNotifications": "No notifications.",
     "notifications": "notifications",
-    "severityCritical": "Critical",
-    "severityError": "Error",
+    "kindAlert": "Alert",
+    "kindBackup": "Backup",
+    "kindHealth": "Health",
+    "kindRecovery": "Recovery",
+    "kindSchedule": "Schedule",
+    "kindTest": "Test",
+    "severityFailure": "Failure",
+    "severitySuccess": "Success",
     "severityInfo": "Info",
     "severityWarning": "Warning",
     "unableToLoadNotifications": "Unable to load notifications.",
@@ -980,6 +986,7 @@
     "usageAgainstAllocation": "{{label}} usage against allocation"
   },
   "resourceReadings": {
+    "coreCount": "{{value}} cores",
     "containerMemoryUseExcludingReclaimableFileCache": "Container memory use, excluding reclaimable file cache.",
     "gameData": "Game data",
     "cpuShareOfAllocatedCores": "CPU use as a percentage of allocated cores.",
@@ -2078,6 +2085,8 @@
     "unmet": "Not satisfied"
   },
   "profile": {
+    "language": "Language",
+    "browserLanguage": "Use browser language",
     "title": "My profile",
     "description": "Edit your profile and manage account security.",
     "save": "Save profile",

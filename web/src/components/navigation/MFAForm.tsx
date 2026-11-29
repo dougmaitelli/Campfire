@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useId, useRef, useState } from "react";
 import { BaseDialog, type BaseDialogProps } from "../layout/BaseDialog";
 import { useTranslation } from "react-i18next";
@@ -119,9 +120,9 @@ export function MFAForm({ onComplete, onClose, onBusy }: MFAFormProps) {
             </div>
             <p className="field-help">
               {t("mfa.setupExpires", {
-                time: new Date(
-                  enrollment.expires_at * 1000,
-                ).toLocaleTimeString(),
+                time: new Date(enrollment.expires_at * 1000).toLocaleTimeString(
+                  formattingLocale(),
+                ),
               })}
             </p>
             <FormField label={t("mfa.authenticatorCode")}>

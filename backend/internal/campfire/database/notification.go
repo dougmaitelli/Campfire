@@ -1,9 +1,13 @@
 package database
 
-import "campfire/internal/shared/model"
+import (
+	"campfire/internal/campfire/locale"
+	"campfire/internal/shared/model"
+)
 
 // Notification is an immutable message; read state belongs to each recipient.
 type Notification struct {
+	Message    *locale.Notification       `gorm:"type:text;serializer:json" json:"-"`
 	ID         int64                      `gorm:"primaryKey;autoIncrement" json:"id"`
 	SourceKey  string                     `gorm:"type:text;not null;default:'';index" json:"source_key,omitempty"`
 	TargetType model.NotificationTarget   `gorm:"type:text;not null;index:notification_target,priority:1" json:"target_type"`

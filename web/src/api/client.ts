@@ -36,12 +36,19 @@ export function setCSRFToken(token: string) {
   csrfToken = token;
 }
 
+export function apiHeaders(initial?: HeadersInit) {
+  const headers = new Headers(initial);
+  if (!headers.has("Accept-Language"))
+    headers.set("Accept-Language", i18n.resolvedLanguage ?? "en");
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  return headers;
+}
+
 export async function apiFetch(
   url: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  const headers = new Headers(init.headers);
-  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  const headers = apiHeaders(init.headers);
   if (
     !["GET", "HEAD", "OPTIONS"].includes((init.method ?? "GET").toUpperCase())
   )
@@ -77,7 +84,7 @@ export function jsonRequest(
   body: unknown,
   init: Omit<RequestInit, "body"> = {},
 ): RequestInit {
-  const headers = new Headers(init.headers);
+  const headers = apiHeaders(init.headers);
   headers.set("Content-Type", "application/json");
   return {
     ...init,

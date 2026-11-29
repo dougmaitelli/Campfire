@@ -1,7 +1,7 @@
 package api
 
 import (
-	"fmt"
+	"campfire/internal/shared/validation"
 	"net/http"
 
 	"campfire/internal/campfire/service"
@@ -54,13 +54,19 @@ func (a *API) fetchEmberUpdate(w http.ResponseWriter, r *http.Request, download 
 
 	if download {
 		if item.Error != "" {
-			writeError(w, fmt.Errorf("%w: %s", service.ErrInvalidEmber, item.Error))
+			writeError(w, validation.Detail(service.ErrInvalidEmber, "%v", item.Diagnostic))
 			return
 		}
 
-		writeJSON(w, http.StatusOK, preview)
+		writeJSON(w, http.StatusOK, preview.Localized(responseLanguage(w)))
 
 		return
+	}
+
+	if item.Diagnostic != nil && responseLanguage(w) == "pt" {
+		if text := portugueseDetail(item.Diagnostic); text != "" {
+			item.Error = text
+		}
 	}
 
 	writeJSON(w, http.StatusOK, item)

@@ -1,5 +1,5 @@
 import type { CronPreview } from "../../hooks/useCronPreview";
-import i18n from "../../i18n";
+import i18n, { formattingLocale } from "../../i18n";
 import { useTranslation } from "react-i18next";
 import { Fieldset } from "../forms/Fieldset";
 import { FormField } from "../forms/FormField";
@@ -50,7 +50,7 @@ export function CronField({
   );
   function format(timestamp: number) {
     try {
-      return new Intl.DateTimeFormat(undefined, {
+      return new Intl.DateTimeFormat(formattingLocale(), {
         timeZone,
         weekday: "short",
         month: "short",

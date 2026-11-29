@@ -2,6 +2,7 @@ package discord
 
 import (
 	"bytes"
+	"campfire/internal/shared/validation"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -61,7 +62,7 @@ func (r *rateLimits) check(owner, route string, now time.Time) error {
 	}
 
 	if until.After(now) {
-		return &Failure{Cause: &Error{"Discord's rate limit was reached. Delivery will resume after the requested delay."}, RetryAfter: until.Sub(now), Global: global.After(now)}
+		return &Failure{Cause: Problem(validation.New("Discord's rate limit was reached. Delivery will resume after the requested delay.")), RetryAfter: until.Sub(now), Global: global.After(now)}
 	}
 
 	return nil
@@ -120,7 +121,7 @@ func (r *rateLimits) record(owner, route, major string, response *http.Response,
 
 func (c *Client) do(ctx context.Context, token, method, path string, payload, output any) error {
 	if len(token) == 0 || len(token) > 512 || strings.ContainsAny(token, " \t\r\n") {
-		return &Failure{Cause: &Error{"Enter a valid Discord bot token."}, Permanent: true}
+		return &Failure{Cause: Problem(validation.New("Enter a valid Discord bot token.")), Permanent: true}
 	}
 
 	owner, route, major := rateKeys(token, method, path)
@@ -137,7 +138,7 @@ func (c *Client) do(ctx context.Context, token, method, path string, payload, ou
 	} else if payload != nil {
 		data, err := json.Marshal(payload)
 		if err != nil {
-			return &Failure{Cause: &Error{"Unable to prepare the Discord request."}, Permanent: true}
+			return &Failure{Cause: Problem(validation.New("Unable to prepare the Discord request.")), Permanent: true}
 		}
 
 		body = bytes.NewReader(data)
@@ -145,7 +146,7 @@ func (c *Client) do(ctx context.Context, token, method, path string, payload, ou
 
 	request, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
-		return &Failure{Cause: &Error{"Unable to prepare the Discord request."}, Permanent: true}
+		return &Failure{Cause: Problem(validation.New("Unable to prepare the Discord request.")), Permanent: true}
 	}
 
 	request.Header.Set("Authorization", "Bot "+token)
@@ -156,7 +157,7 @@ func (c *Client) do(ctx context.Context, token, method, path string, payload, ou
 
 	response, err := c.http.Do(request)
 	if err != nil {
-		return &Failure{Cause: &Error{"Discord could not be reached. Check the panel's network connection and try again."}, Uncertain: mutating}
+		return &Failure{Cause: Problem(validation.New("Discord could not be reached. Check the panel's network connection and try again.")), Uncertain: mutating}
 	}
 
 	defer func() { _ = response.Body.Close() }()
@@ -188,7 +189,7 @@ func (c *Client) do(ctx context.Context, token, method, path string, payload, ou
 
 	switch response.StatusCode {
 	case http.StatusUnauthorized:
-		return &Failure{Cause: &Error{"Discord rejected the bot token. Replace it with a valid bot token."}, Permanent: true, Blocked: true, Global: true}
+		return &Failure{Cause: Problem(validation.New("Discord rejected the bot token. Replace it with a valid bot token.")), Permanent: true, Blocked: true, Global: true}
 	case http.StatusForbidden, http.StatusNotFound:
 		var problem struct {
 			Code int `json:"code"`
@@ -197,17 +198,17 @@ func (c *Client) do(ctx context.Context, token, method, path string, payload, ou
 			_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&problem)
 		}
 
-		return &Failure{Cause: &Error{"Discord access is unavailable. Check the bot's server membership and channel permissions."}, Permanent: true, Blocked: true, UnknownMessage: response.StatusCode == http.StatusNotFound && problem.Code == 10008}
+		return &Failure{Cause: Problem(validation.New("Discord access is unavailable. Check the bot's server membership and channel permissions.")), Permanent: true, Blocked: true, UnknownMessage: response.StatusCode == http.StatusNotFound && problem.Code == 10008}
 	case http.StatusTooManyRequests:
-		return &Failure{Cause: &Error{"Discord's rate limit was reached. Delivery will resume after the requested delay."}, RetryAfter: delay, Global: global}
+		return &Failure{Cause: Problem(validation.New("Discord's rate limit was reached. Delivery will resume after the requested delay.")), RetryAfter: delay, Global: global}
 	}
 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return &Failure{Cause: &Error{"Discord could not complete the request. Check the integration and try again."}, Permanent: response.StatusCode < 500, Uncertain: mutating && response.StatusCode >= 500}
+		return &Failure{Cause: Problem(validation.New("Discord could not complete the request. Check the integration and try again.")), Permanent: response.StatusCode < 500, Uncertain: mutating && response.StatusCode >= 500}
 	}
 
 	if output != nil && json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(output) != nil {
-		return &Failure{Cause: &Error{"Discord returned an invalid response."}, Uncertain: mutating}
+		return &Failure{Cause: Problem(validation.New("Discord returned an invalid response.")), Uncertain: mutating}
 	}
 
 	return nil

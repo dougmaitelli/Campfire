@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AvailabilityHistory as History } from "../../api/availabilityHistory";
@@ -44,7 +45,7 @@ export function AvailabilityHistory({
     online: percent.format(online / duration),
     offline: percent.format(offline / duration),
     unknown: percent.format((duration - online - offline) / duration),
-    time: new Date(history.to * 1000).toLocaleString(),
+    time: new Date(history.to * 1000).toLocaleString(formattingLocale()),
   });
   // Combine three retained samples into wider, fifteen-minute display bars.
   const samplesPerBar = 3;
@@ -127,7 +128,9 @@ export function AvailabilityHistory({
         </div>
         <small>
           {t("uptimeHistory.period", {
-            time: new Date(history.to * 1000).toLocaleString(),
+            time: new Date(history.to * 1000).toLocaleString(
+              formattingLocale(),
+            ),
           })}
         </small>
       </figcaption>

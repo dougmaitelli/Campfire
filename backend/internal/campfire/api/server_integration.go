@@ -23,7 +23,7 @@ func (a *API) serverDiscordCard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if a.deployment == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server-card preview unavailable"})
+		writeMessage(w, http.StatusServiceUnavailable, cardUnavailable, nil)
 		return
 	}
 
@@ -70,7 +70,7 @@ func (a *API) retryServerDiscordCard(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) integrationServerPermissions(w http.ResponseWriter, r *http.Request) ([]model.PermissionID, bool) {
 	if a.integrations == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "integrations unavailable"})
+		writeMessage(w, http.StatusServiceUnavailable, integrationsUnavailable, nil)
 		return nil, false
 	}
 

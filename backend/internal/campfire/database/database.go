@@ -27,7 +27,7 @@ type Database struct {
 // Marker 2 is reserved for an equivalent schema accepted by the adoption path.
 // Future schema changes must use a marker above 2 to avoid treating a different
 // schema as a metadata-only adoption.
-const schemaVersion = 14
+const schemaVersion = 15
 
 // Open accepts a SQLite file path or a postgres:// / postgresql:// URL.
 // It initializes the same transactional baseline schema on either backend.
@@ -309,6 +309,19 @@ func migrate(db *gorm.DB) error {
 			for _, field := range []string{"LocalPreset", "RemotePreset", "SavedataLocalPreset", "SavedataRemotePreset"} {
 				if !tx.Migrator().HasColumn(&BackupPolicy{}, field) {
 					if err := tx.Migrator().AddColumn(&BackupPolicy{}, field); err != nil {
+						return err
+					}
+				}
+			}
+		}
+
+		if versions[0] < 15 {
+			for _, field := range []struct {
+				model any
+				name  string
+			}{{&User{}, "Language"}, {&Notification{}, "Message"}} {
+				if !tx.Migrator().HasColumn(field.model, field.name) {
+					if err := tx.Migrator().AddColumn(field.model, field.name); err != nil {
 						return err
 					}
 				}

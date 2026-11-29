@@ -97,7 +97,7 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "same-origin")
 
 		if a.auth == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "administrator authentication is not configured"})
+			writeMessage(w, http.StatusServiceUnavailable, adminNotConfigured, nil)
 			return
 		}
 
@@ -114,7 +114,7 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 			}
 
 			if origin := r.Header.Get("Origin"); origin != "" && origin != expected || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin requests are not allowed"})
+				writeMessage(w, http.StatusForbidden, crossOrigin, nil)
 				return
 			}
 		}
@@ -126,6 +126,7 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 				return
 			}
 
+			accountLanguage(w, principal.Language)
 			auditActor(r, principal)
 
 			if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") || r.URL.Path == "/api/v1/tokens" || strings.HasPrefix(r.URL.Path, "/api/v1/tokens/") {
@@ -151,9 +152,11 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 			return
 		}
 
+		accountLanguage(w, session.User.Language)
+
 		if unsafe && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(session.CSRF)) != 1 {
 			auditActor(r, service.PrincipalFromSession(session))
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid CSRF token; reload and try again"})
+			writeMessage(w, http.StatusForbidden, csrf, nil)
 
 			return
 		}
@@ -169,7 +172,7 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 			principal, preview, err = a.browserPrincipal(r, session)
 			if err == nil && preview != nil && !previewRequest(r) {
 				auditDetail(r, "auth.view_as.read_only", fmt.Sprintf("user:%d", principal.UserID))
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "View as is read-only. Return to Admin to make changes."})
+				writeMessage(w, http.StatusForbidden, previewReadOnly, nil)
 
 				return
 			}
@@ -188,18 +191,20 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 func writeAuthError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrMFARequired):
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": err.Error(), "two_factor_required": true})
+		writeMessage(w, http.StatusUnauthorized, knownErrors[repository.ErrMFARequired], map[string]any{"two_factor_required": true})
 	case errors.Is(err, service.ErrMFACode):
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		writeMessage(w, http.StatusUnauthorized, knownErrors[service.ErrMFACode], nil)
 	case errors.Is(err, service.ErrAuthentication):
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in with valid account credentials"})
+		writeMessage(w, http.StatusUnauthorized, credentials, nil)
 	case errors.Is(err, service.ErrAdminExists):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-	case errors.Is(err, service.ErrAuthInput), errors.Is(err, repository.ErrEmailRequired):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeMessage(w, http.StatusConflict, knownErrors[service.ErrAdminExists], nil)
+	case errors.Is(err, repository.ErrEmailRequired):
+		writeMessage(w, http.StatusBadRequest, knownErrors[repository.ErrEmailRequired], nil)
+	case errors.Is(err, service.ErrAuthInput):
+		writeMessage(w, http.StatusBadRequest, knownErrors[service.ErrAuthInput], nil)
 	case errors.Is(err, service.ErrAuthRate):
 		w.Header().Set("Retry-After", "60")
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": err.Error()})
+		writeMessage(w, http.StatusTooManyRequests, knownErrors[service.ErrAuthRate], nil)
 	default:
 		writeError(w, err)
 	}
@@ -279,7 +284,7 @@ func (a *API) authAttempt(w http.ResponseWriter, r *http.Request, setup bool) {
 	}
 
 	if !localLogin {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "local login is disabled; sign in with OIDC"})
+		writeMessage(w, http.StatusForbidden, localLoginDisabled, nil)
 		return
 	}
 

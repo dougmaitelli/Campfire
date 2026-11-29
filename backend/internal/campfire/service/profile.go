@@ -6,12 +6,17 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/locale"
 	"campfire/internal/shared/utils"
 )
 
 // UpdateProfile updates the authenticated account's display details. A password
 // change requires the current password and any enrolled second factor.
-func (s *AuthService) UpdateProfile(ctx context.Context, token string, name, email *string, password, currentPassword, code string) (database.User, error) {
+func (s *AuthService) UpdateProfile(ctx context.Context, token string, name, email, language *string, password, currentPassword, code string) (database.User, error) {
+	if language != nil && *language != "" && !locale.Supported(*language) {
+		return database.User{}, repository.ErrAccessInput
+	}
+
 	if name != nil {
 		trimmed := strings.TrimSpace(*name)
 		if !validDisplayName(trimmed) {
@@ -78,5 +83,5 @@ func (s *AuthService) UpdateProfile(ctx context.Context, token string, name, ema
 		}
 	}
 
-	return s.store.UpdateProfile(ctx, session, name, changedEmail, encoded, proof, s.now())
+	return s.store.UpdateProfile(ctx, session, name, changedEmail, language, encoded, proof, s.now())
 }

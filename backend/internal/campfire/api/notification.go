@@ -11,7 +11,7 @@ import (
 func (a *API) notificationsEnabled(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if a.notifications == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "notifications unavailable"})
+			writeMessage(w, http.StatusServiceUnavailable, notificationsUnavailable, nil)
 			return
 		}
 
@@ -74,7 +74,7 @@ func (a *API) readAllNotifications(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if input.ThroughID < 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid notification watermark"})
+		writeMessage(w, http.StatusBadRequest, invalidWatermark, nil)
 		return
 	}
 

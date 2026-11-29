@@ -1,4 +1,4 @@
-import i18n from "../i18n";
+import i18n, { formattingLocale } from "../i18n";
 import { useTranslation, Trans } from "react-i18next";
 import { FormField } from "../components/forms/FormField";
 import { Button } from "../components/forms/Button";
@@ -238,7 +238,11 @@ export function EnrollSparkDrawer({
                 t={t}
                 components={{
                   newDateEnrollment: (
-                    <>{new Date(enrollment.expires_at).toLocaleString()}</>
+                    <>
+                      {new Date(enrollment.expires_at).toLocaleString(
+                        formattingLocale(),
+                      )}
+                    </>
                   ),
                 }}
               />

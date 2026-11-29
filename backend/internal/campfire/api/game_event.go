@@ -10,7 +10,7 @@ import (
 
 func (a *API) gameEventFilterOptions(w http.ResponseWriter, r *http.Request) {
 	if a.deployment == nil || a.deployment.Games == nil || a.deployment.Games.Events == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "game events unavailable"})
+		writeMessage(w, http.StatusServiceUnavailable, eventsUnavailable, nil)
 		return
 	}
 
@@ -25,7 +25,7 @@ func (a *API) gameEventFilterOptions(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) gameEvents(w http.ResponseWriter, r *http.Request) {
 	if a.deployment == nil || a.deployment.Games == nil || a.deployment.Games.Events == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "game events unavailable"})
+		writeMessage(w, http.StatusServiceUnavailable, eventsUnavailable, nil)
 		return
 	}
 
@@ -42,7 +42,7 @@ func (a *API) gameEvents(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if len(values) != 1 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "use each game event field filter once"})
+			writeMessage(w, http.StatusBadRequest, duplicateEventFilter, nil)
 			return
 		}
 
@@ -53,7 +53,7 @@ func (a *API) gameEvents(w http.ResponseWriter, r *http.Request) {
 		if raw := r.URL.Query().Get(name); raw != "" {
 			value, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil || value < 1 || value > 253402300799 {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid game event cursor or time range"})
+				writeMessage(w, http.StatusBadRequest, invalidEventRange, nil)
 				return
 			}
 
@@ -62,7 +62,7 @@ func (a *API) gameEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if query.From > 0 && query.To > 0 && query.From >= query.To || !query.ValidFilters() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid game event filter"})
+		writeMessage(w, http.StatusBadRequest, invalidEventFilter, nil)
 		return
 	}
 

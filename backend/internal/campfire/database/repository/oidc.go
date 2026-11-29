@@ -4,13 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/utils"
+	"campfire/internal/shared/validation"
 
 	"gorm.io/gorm"
 )
@@ -224,7 +224,7 @@ func (r *AccessRepository) checkOIDCLinkEmail(tx *gorm.DB, email string) error {
 	for _, candidate := range candidates {
 		if utils.NormalizeEmail(candidate.Email) == email {
 			if username != "" {
-				return fmt.Errorf("%w: multiple OIDC accounts list this email. Confirm the intended username with your provider before assigning access in Users", ErrAccessConflict)
+				return validation.Detail(ErrAccessConflict, "multiple OIDC accounts list this email. Confirm the intended username with your provider before assigning access in Users")
 			}
 
 			username = candidate.Username
@@ -232,7 +232,7 @@ func (r *AccessRepository) checkOIDCLinkEmail(tx *gorm.DB, email string) error {
 	}
 
 	if username != "" {
-		return fmt.Errorf("%w: OIDC account %q already lists this email. Confirm the account with your provider before assigning access in Users", ErrAccessConflict, username)
+		return validation.Detail(ErrAccessConflict, "OIDC account %q already lists this email. Confirm the account with your provider before assigning access in Users", username)
 	}
 
 	return nil

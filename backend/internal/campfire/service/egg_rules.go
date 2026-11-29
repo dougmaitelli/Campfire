@@ -2,13 +2,12 @@ package service
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 func splitEggRules(text string) ([]string, error) {
@@ -18,7 +17,7 @@ func splitEggRules(text string) ([]string, error) {
 		end := strings.IndexByte(text, '|')
 		if strings.HasPrefix(text, "regex:") {
 			if len(text) < 8 || !strings.ContainsRune("/~#%", rune(text[6])) {
-				return nil, errors.New("use a supported delimited regex")
+				return nil, validation.New("use a supported delimited regex")
 			}
 
 			delimiter := text[6]
@@ -53,7 +52,7 @@ func splitEggRules(text string) ([]string, error) {
 			}
 
 			if closing < 0 {
-				return nil, errors.New("unterminated regex rule")
+				return nil, validation.New("unterminated regex rule")
 			}
 
 			end = strings.IndexByte(text[closing+1:], '|')
@@ -68,7 +67,7 @@ func splitEggRules(text string) ([]string, error) {
 		}
 
 		if end == 0 {
-			return nil, errors.New("empty validation rule")
+			return nil, validation.New("empty validation rule")
 		}
 
 		rules = append(rules, text[:end])
@@ -80,19 +79,19 @@ func splitEggRules(text string) ([]string, error) {
 
 func eggRegex(value string) (string, error) {
 	if len(value) < 2 || !strings.ContainsRune("/~#%", rune(value[0])) {
-		return "", errors.New("unsupported regex delimiter")
+		return "", validation.New("unsupported regex delimiter")
 	}
 
 	end := strings.LastIndexByte(value, value[0])
 	if end < 1 {
-		return "", errors.New("unterminated regex")
+		return "", validation.New("unterminated regex")
 	}
 
 	flags := ""
 
 	for _, flag := range value[end+1:] {
 		if !strings.ContainsRune("ims", flag) {
-			return "", errors.New("unsupported PCRE modifier; only i, m and s are supported")
+			return "", validation.New("unsupported PCRE modifier; only i, m and s are supported")
 		}
 
 		flags += string(flag)
@@ -104,11 +103,11 @@ func eggRegex(value string) (string, error) {
 	}
 
 	if len(pattern) > 512 {
-		return "", errors.New("regex exceeds 512 bytes")
+		return "", validation.New("regex exceeds 512 bytes")
 	}
 
 	if _, err := regexp.Compile(pattern); err != nil {
-		return "", errors.New("regex is outside the supported RE2 subset (no lookarounds or backreferences)")
+		return "", validation.New("regex is outside the supported RE2 subset (no lookarounds or backreferences)")
 	}
 
 	return pattern, nil
@@ -127,21 +126,21 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 
 			rules = parsed
 		} else if err := json.Unmarshal(raw, &rules); err != nil {
-			return model.Variable{}, errors.New("rules must be a string or string array")
+			return model.Variable{}, validation.New("rules must be a string or string array")
 		}
 	}
 
 	variable := model.Variable{Validation: &model.VariableValidation{Type: model.VariableString}}
-	validation := variable.Validation
+	constraints := variable.Validation
 
 	for _, rule := range rules {
 		switch rule {
 		case "integer", "numeric", "boolean":
-			if validation.Type != model.VariableString && validation.Type != model.VariableType(rule) {
-				return variable, errors.New("conflicting variable types")
+			if constraints.Type != model.VariableString && constraints.Type != model.VariableType(rule) {
+				return variable, validation.New("conflicting variable types")
 			}
 
-			validation.Type = model.VariableType(rule)
+			constraints.Type = model.VariableType(rule)
 		}
 	}
 
@@ -151,13 +150,13 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 		case "required":
 			variable.Required = true
 		case "nullable":
-			validation.Nullable = true
+			constraints.Nullable = true
 		case "string", "integer", "numeric", "boolean":
 		case "url":
-			validation.Format = model.VariableFormatURL
+			constraints.Format = model.VariableFormatURL
 		case "regex":
 			if !hasArg || variable.Pattern != "" {
-				return variable, errors.New("only one delimited regex rule is supported")
+				return variable, validation.New("only one delimited regex rule is supported")
 			}
 
 			pattern, err := eggRegex(arg)
@@ -167,25 +166,25 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 
 			variable.Pattern = pattern
 		case "in":
-			if !hasArg || len(validation.Choices) > 0 {
-				return variable, errors.New("invalid choice rule")
+			if !hasArg || len(constraints.Choices) > 0 {
+				return variable, validation.New("invalid choice rule")
 			}
 
 			if strings.ContainsAny(arg, "\"\\") {
-				return variable, errors.New("quoted or escaped choice lists are unsupported")
+				return variable, validation.New("quoted or escaped choice lists are unsupported")
 			}
 
-			validation.Choices = strings.Split(arg, ",")
+			constraints.Choices = strings.Split(arg, ",")
 		case "min", "max", "between", "size":
 			if !hasArg {
-				return variable, errors.New("validation bound requires a value")
+				return variable, validation.New("validation bound requires a value")
 			}
 
 			bounds := []string{arg}
 			if name == "between" {
 				bounds = strings.Split(arg, ",")
 				if len(bounds) != 2 {
-					return variable, errors.New("between requires two bounds")
+					return variable, validation.New("between requires two bounds")
 				}
 			}
 
@@ -193,47 +192,47 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 				minimum := name == "min" || name == "between" && index == 0 || name == "size"
 				maximum := name == "max" || name == "between" && index == 1 || name == "size"
 
-				switch validation.Type {
+				switch constraints.Type {
 				case model.VariableInteger, model.VariableNumeric:
 					value, err := model.NumericBound(bound)
 					if err != nil {
-						return variable, errors.New("invalid numeric bound")
+						return variable, validation.New("invalid numeric bound")
 					}
 
-					if minimum && (validation.Min == nil || value > *validation.Min) {
-						validation.Min = new(value)
+					if minimum && (constraints.Min == nil || value > *constraints.Min) {
+						constraints.Min = new(value)
 					}
 
-					if maximum && (validation.Max == nil || value < *validation.Max) {
-						validation.Max = new(value)
+					if maximum && (constraints.Max == nil || value < *constraints.Max) {
+						constraints.Max = new(value)
 					}
 				case model.VariableString:
 					value, err := strconv.Atoi(bound)
 					if err != nil {
-						return variable, errors.New("string bounds must be character counts")
+						return variable, validation.New("string bounds must be character counts")
 					}
 
-					if minimum && (validation.MinLength == nil || value > *validation.MinLength) {
-						validation.MinLength = new(value)
+					if minimum && (constraints.MinLength == nil || value > *constraints.MinLength) {
+						constraints.MinLength = new(value)
 					}
 
-					if maximum && (validation.MaxLength == nil || value < *validation.MaxLength) {
-						validation.MaxLength = new(value)
+					if maximum && (constraints.MaxLength == nil || value < *constraints.MaxLength) {
+						constraints.MaxLength = new(value)
 					}
 				default:
-					return variable, errors.New("boolean bounds are unsupported")
+					return variable, validation.New("boolean bounds are unsupported")
 				}
 			}
 		default:
-			return variable, fmt.Errorf("unsupported validation rule %q", name)
+			return variable, validation.New("unsupported validation rule %q", name)
 		}
 
 		if hasArg && name != "regex" && name != "in" && name != "min" && name != "max" && name != "between" && name != "size" {
-			return variable, errors.New("unexpected validation rule argument")
+			return variable, validation.New("unexpected validation rule argument")
 		}
 	}
 
-	if err := validation.Validate(); err != nil {
+	if err := constraints.Validate(); err != nil {
 		return variable, err
 	}
 

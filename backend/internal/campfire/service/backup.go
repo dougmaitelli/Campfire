@@ -1,6 +1,7 @@
 package service
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -53,7 +54,7 @@ func (s *BackupService) acquire(id string) (func(), error) {
 	defer s.mu.Unlock()
 
 	if s.active[id] {
-		return nil, &model.FileError{Code: model.FileBusy, Message: "Wait for backup synchronization or deletion to finish."}
+		return nil, model.FileProblem(model.FileBusy, validation.New("Wait for backup synchronization or deletion to finish."))
 	}
 
 	s.active[id] = true
@@ -146,7 +147,7 @@ func (s *BackupService) validatePolicy(p model.BackupPolicy) error {
 	}
 
 	if p.Storage == model.BackupStorageS3 && s.Remote == nil {
-		return &model.FileError{Code: model.FileInvalid, Message: "S3 backup storage is not configured."}
+		return model.FileProblem(model.FileInvalid, validation.New("S3 backup storage is not configured."))
 	}
 
 	return nil
@@ -305,7 +306,7 @@ func (s *BackupService) Catalog(ctx context.Context) ([]model.CatalogBackup, err
 
 func (s *BackupService) storage(row database.Backup) (BackupStorage, error) {
 	if s.Remote == nil || row.StoreID != s.Remote.ID() {
-		return nil, &model.FileError{Code: model.FileIO, Message: "This backup's S3 storage configuration is unavailable."}
+		return nil, model.FileProblem(model.FileIO, validation.New("This backup's S3 storage configuration is unavailable."))
 	}
 
 	return s.Remote, nil

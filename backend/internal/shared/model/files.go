@@ -117,8 +117,15 @@ type FileResult struct {
 
 // FileError is a transport-independent, safe error exposed to operators.
 type FileError struct {
+	reason  error
 	Code    FileErrorCode
 	Message string
 }
 
+// FileProblem preserves an authored diagnostic under its protocol category. Errors
+// received from a Spark carry only its original message, not a local template.
+func FileProblem(code FileErrorCode, reason error) *FileError {
+	return &FileError{Code: code, Message: reason.Error(), reason: reason}
+}
+func (e *FileError) Unwrap() error { return e.reason }
 func (e *FileError) Error() string { return e.Message }

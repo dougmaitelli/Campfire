@@ -6,11 +6,6 @@ description: Planned improvements to Campfire.
 Features we want to add to Campfire. This list is not a release schedule;
 scope and order may change.
 
-## Internationalization
-
-- [ ] **Backend internationalization (i18n)** — Support localized user-facing
-      messages from the backend, including errors and notifications.
-
 ## Notifications
 
 - [ ] **PWA push notifications** — Receive server alerts through browser push

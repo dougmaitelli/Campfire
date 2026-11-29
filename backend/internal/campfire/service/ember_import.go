@@ -3,10 +3,11 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 
+	"campfire/internal/campfire/locale"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // ImportOptions controls explicit selection and acknowledgement during conversion.
@@ -18,6 +19,7 @@ type ImportOptions struct {
 
 // ImportIssue identifies a field that needs attention before an Egg can be used.
 type ImportIssue struct {
+	reason        error
 	Field         string `json:"field"`
 	Message       string `json:"message"`
 	Informational bool   `json:"informational,omitempty"`
@@ -32,15 +34,38 @@ type EmberPreview struct {
 	Errors     []ImportIssue `json:"errors"`
 }
 
-func (p *EmberPreview) fail(field, message string) {
-	p.Errors = append(p.Errors, ImportIssue{Field: field, Message: message})
-}
-func (p *EmberPreview) warn(field, message string) {
-	p.Warnings = append(p.Warnings, ImportIssue{Field: field, Message: message})
+// Localized returns a presentation copy, never modifying the imported definition,
+// its origin metadata or any preview cached by the update service.
+func (p EmberPreview) Localized(language string) EmberPreview {
+	if language != "pt" {
+		return p
+	}
+
+	translate := func(issues []ImportIssue) []ImportIssue {
+		items := slices.Clone(issues)
+		for i := range items {
+			if text := locale.PortugueseValidation(items[i].reason); text != "" {
+				items[i].Message = text
+			}
+		}
+
+		return items
+	}
+	p.Errors = translate(p.Errors)
+	p.Warnings = translate(p.Warnings)
+
+	return p
 }
 
-func (p *EmberPreview) note(field, message string) {
-	p.Warnings = append(p.Warnings, ImportIssue{Field: field, Message: message, Informational: true})
+func (p *EmberPreview) fail(field string, message error) {
+	p.Errors = append(p.Errors, ImportIssue{Field: field, Message: message.Error(), reason: message})
+}
+func (p *EmberPreview) warn(field string, message error) {
+	p.Warnings = append(p.Warnings, ImportIssue{Field: field, Message: message.Error(), reason: message})
+}
+
+func (p *EmberPreview) note(field string, message error) {
+	p.Warnings = append(p.Warnings, ImportIssue{Field: field, Message: message.Error(), reason: message, Informational: true})
 }
 
 // PreviewEmber auto-detects native Embers and supported Egg exports without executing scripts.
@@ -49,7 +74,7 @@ func PreviewEmber(data []byte, options ImportOptions) EmberPreview {
 
 	normalized, err := definitionDocument(data)
 	if err != nil {
-		report.fail("definition", err.Error())
+		report.fail("definition", err)
 		return report
 	}
 
@@ -60,7 +85,7 @@ func PreviewEmber(data []byte, options ImportOptions) EmberPreview {
 		} `json:"meta"`
 	}
 	if err := json.Unmarshal(normalized, &marker); err != nil {
-		report.fail("definition", "Invalid format marker.")
+		report.fail("definition", validation.New("Invalid format marker."))
 		return report
 	}
 
@@ -69,12 +94,12 @@ func PreviewEmber(data []byte, options ImportOptions) EmberPreview {
 	if marker.Schema != nil {
 		report.Format = "ember"
 		if marker.Meta.Version != "" {
-			report.fail("meta.version", "Do not mix Ember and Egg schemas.")
+			report.fail("meta.version", validation.New("Do not mix Ember and Egg schemas."))
 			return report
 		}
 
 		if err := strictDefinition(normalized, &ember); err != nil {
-			report.fail("definition", err.Error())
+			report.fail("definition", err)
 			return report
 		}
 	} else {
@@ -83,7 +108,7 @@ func PreviewEmber(data []byte, options ImportOptions) EmberPreview {
 		case "PTDL_v1", "PTDL_v2", "PLCN_v1", "PLCN_v2", "PLCN_v3":
 			ember = convertEgg(normalized, &report)
 		default:
-			report.fail("meta.version", "Supported Egg versions are PTDL_v1/v2 and PLCN_v1/v2/v3.")
+			report.fail("meta.version", validation.New("Supported Egg versions are PTDL_v1/v2 and PLCN_v1/v2/v3."))
 			return report
 		}
 	}
@@ -99,7 +124,7 @@ func PreviewEmber(data []byte, options ImportOptions) EmberPreview {
 
 	if len(report.Errors) == 0 {
 		if err := validateEmber(&ember); err != nil {
-			report.fail("ember", err.Error())
+			report.fail("ember", err)
 		}
 	}
 
@@ -114,11 +139,11 @@ func PreviewEmber(data []byte, options ImportOptions) EmberPreview {
 func (s *EmberService) ImportDefinition(ctx context.Context, data []byte, options ImportOptions) (model.Ember, error) {
 	report := PreviewEmber(data, options)
 	if len(report.Errors) > 0 {
-		return model.Ember{}, fmt.Errorf("%w: %s: %s", ErrInvalidEmber, report.Errors[0].Field, report.Errors[0].Message)
+		return model.Ember{}, validation.Detail(ErrInvalidEmber, "%s: %v", report.Errors[0].Field, report.Errors[0].reason)
 	}
 
 	if slices.ContainsFunc(report.Warnings, func(issue ImportIssue) bool { return !issue.Informational }) && !options.AcknowledgeWarnings {
-		return model.Ember{}, fmt.Errorf("%w: review and acknowledge compatibility warnings before importing", ErrInvalidEmber)
+		return model.Ember{}, validation.Detail(ErrInvalidEmber, "review and acknowledge compatibility warnings before importing")
 	}
 
 	if options.ReplaceID != "" {

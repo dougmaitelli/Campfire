@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useCallback, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { listExecutions } from "../../api/activity";
@@ -27,7 +28,7 @@ export function ScheduleExecutionHistory({
   const history = usePagedCollection(load, navigation.page);
   const { items } = history;
   const when = (value: number) =>
-    value ? new Date(value * 1000).toLocaleString() : "—";
+    value ? new Date(value * 1000).toLocaleString(formattingLocale()) : "—";
   return (
     <section aria-labelledby={titleID}>
       <h3 id={titleID}>{t("schedulesPage.executionHistory")}</h3>

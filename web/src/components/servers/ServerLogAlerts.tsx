@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { lazy, Suspense, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Server } from "../../api/servers";
@@ -97,7 +98,9 @@ export function ServerLogAlerts({
                 <time
                   dateTime={new Date(alert.detected_at * 1000).toISOString()}
                 >
-                  {new Date(alert.detected_at * 1000).toLocaleString()}
+                  {new Date(alert.detected_at * 1000).toLocaleString(
+                    formattingLocale(),
+                  )}
                 </time>
               </p>
               {canReadConsole && alert.line && (

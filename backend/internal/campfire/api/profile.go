@@ -23,6 +23,7 @@ func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Name            *string `json:"name"`
 		Email           *string `json:"email"`
+		Language        *string `json:"language"`
 		Password        string  `json:"password"`
 		CurrentPassword string  `json:"current_password"`
 		Code            string  `json:"code"`
@@ -31,7 +32,7 @@ func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := a.auth.UpdateProfile(r.Context(), browserToken(r), input.Name, input.Email, input.Password, input.CurrentPassword, input.Code)
+	user, err := a.auth.UpdateProfile(r.Context(), browserToken(r), input.Name, input.Email, input.Language, input.Password, input.CurrentPassword, input.Code)
 	if err != nil {
 		writeMFAError(w, err)
 		return

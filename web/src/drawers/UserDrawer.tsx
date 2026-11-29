@@ -4,7 +4,7 @@ import { saveProfile } from "../api/profile";
 import { AdminMFAReset } from "../components/navigation/AdminMFAReset";
 import { RoleScope } from "../contracts/domains";
 import { AccountLimits, BuiltinRole } from "../config/policies";
-import i18n from "../i18n";
+import i18n, { supportedLanguages } from "../i18n";
 import { useTranslation, Trans } from "react-i18next";
 import { ThemeField } from "../components/forms/ThemeField";
 import { FormField } from "../components/forms/FormField";
@@ -71,6 +71,7 @@ export function UserDrawer({
     : (!user && !canPreProvision) || session?.local_login !== false;
   const [username, setUsername] = useState(user?.username ?? "");
   const [originalUser] = useState(user);
+  const [language, setLanguage] = useState(user?.language ?? "");
   const [name, setName] = useState(user?.name ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const providerName = !!user?.oidc_name_managed;
@@ -165,6 +166,7 @@ export function UserDrawer({
             passwordToSave,
             currentPassword,
             factorCode ?? "",
+            language === (originalUser?.language ?? "") ? undefined : language,
           )
         : await saveUser(
             {
@@ -332,7 +334,27 @@ export function UserDrawer({
             onChange={(event) => setEmail(event.target.value)}
           />
         </FormField>
-        {profile && <ThemeField />}
+        {profile && (
+          <>
+            <FormField label={t("profile.language")}>
+              <Select
+                id="profile-language"
+                value={language || "auto"}
+                onValueChange={(value) =>
+                  setLanguage(value === "auto" ? "" : String(value))
+                }
+              >
+                <option value="auto">{t("profile.browserLanguage")}</option>
+                {supportedLanguages.map((tag) => (
+                  <option key={tag} lang={tag} value={tag}>
+                    {new Intl.DisplayNames([tag], { type: "language" }).of(tag)}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <ThemeField />
+          </>
+        )}
         {showPassword && (
           <FormField
             label={

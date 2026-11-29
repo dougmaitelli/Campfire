@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { terminalAppearance } from "./terminalAppearance";
 import { subscribeTheme } from "../../themes/theme";
 import { useTranslation } from "react-i18next";
@@ -73,9 +74,9 @@ export function LogTerminal({
     current:
       results.resultIndex < 0
         ? "–"
-        : (results.resultIndex + 1).toLocaleString(),
+        : (results.resultIndex + 1).toLocaleString(formattingLocale()),
     total:
-      results.resultCount.toLocaleString() +
+      results.resultCount.toLocaleString(formattingLocale()) +
       (results.resultCount >= searchResultLimit ? "+" : ""),
   };
 

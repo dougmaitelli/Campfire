@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import i18n from "../../src/i18n";
+import { formatCPUUsage } from "../../src/utils/cpuUsage";
 import { formatCronSchedule } from "../../src/utils/formatCronSchedule";
 
 test.each([
@@ -18,6 +20,17 @@ test.each([
   ["0 5 * JAN,MAR *", "Backup at 5am, only in January and March"],
 ])("describes %s without changing its meaning", (expression, expected) => {
   expect(formatCronSchedule(expression, "Backup")).toBe(expected);
+});
+
+test("Portuguese schedule descriptions and CPU readings use the selected language", async () => {
+  await i18n.changeLanguage("pt");
+  expect(formatCronSchedule("30 17 * * *", "Backup")).toBe(
+    "Backup diariamente às 17:30",
+  );
+  expect(formatCronSchedule("*/15 * * * *", "Backup")).toBe(
+    "Backup a cada 15 minutos",
+  );
+  expect(formatCPUUsage(1.5, 0)).toBe("1,5 núcleos");
 });
 
 test.each(["", "0 5", "bad input", "0 0 5 * * *", "99 25 * * *"])(

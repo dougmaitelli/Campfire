@@ -1,11 +1,12 @@
 package api
 
 import (
-	"campfire/internal/campfire/service"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
+
+	"campfire/internal/campfire/service"
+	"campfire/internal/shared/validation"
 )
 
 func (a *API) previewEmberURL(w http.ResponseWriter, r *http.Request) {
@@ -22,7 +23,7 @@ func (a *API) previewEmberURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, ember)
+	writeJSON(w, http.StatusOK, ember.Localized(responseLanguage(w)))
 }
 
 func (a *API) importEmber(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +51,7 @@ func (a *API) previewEmber(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, service.PreviewEmber(data, options))
+	writeJSON(w, http.StatusOK, service.PreviewEmber(data, options).Localized(responseLanguage(w)))
 }
 
 func definitionRequest(w http.ResponseWriter, r *http.Request) ([]byte, service.ImportOptions, bool) {
@@ -61,7 +62,7 @@ func definitionRequest(w http.ResponseWriter, r *http.Request) ([]byte, service.
 
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
-		writeError(w, fmt.Errorf("%w: definition request must be an object", service.ErrInvalidEmber))
+		writeError(w, validation.Detail(service.ErrInvalidEmber, "definition request must be an object"))
 		return nil, service.ImportOptions{}, false
 	}
 
@@ -79,7 +80,7 @@ func definitionRequest(w http.ResponseWriter, r *http.Request) ([]byte, service.
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&input); err != nil {
-		writeError(w, fmt.Errorf("%w: invalid definition import request", service.ErrInvalidEmber))
+		writeError(w, validation.Detail(service.ErrInvalidEmber, "invalid definition import request"))
 		return nil, service.ImportOptions{}, false
 	}
 

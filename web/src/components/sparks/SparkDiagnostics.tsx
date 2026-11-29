@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { APIError, API_READ_TIMEOUT_MS } from "../../api/client";
@@ -83,7 +84,7 @@ export function SparkDiagnostics({
           {d.live && (
             <>
               <DetailItem label={t("fleet.observed")}>
-                {new Date(d.live.clock_ms).toLocaleString()}
+                {new Date(d.live.clock_ms).toLocaleString(formattingLocale())}
               </DetailItem>
               <DetailItem label={t("fleet.rtt")}>
                 {t("fleet.milliseconds", { value: d.round_trip_ms ?? 0 })}

@@ -1,4 +1,4 @@
-import i18n from "../i18n";
+import i18n, { formattingLocale } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { FormField } from "../components/forms/FormField";
 import { Button } from "../components/forms/Button";
@@ -346,7 +346,9 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
                     <time
                       dateTime={new Date(token.expires_at * 1000).toISOString()}
                     >
-                      {new Date(token.expires_at * 1000).toLocaleDateString()}
+                      {new Date(token.expires_at * 1000).toLocaleDateString(
+                        formattingLocale(),
+                      )}
                     </time>
                   </td>
                   <td className="table-date">
@@ -356,7 +358,9 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
                           token.last_used_at * 1000,
                         ).toISOString()}
                       >
-                        {new Date(token.last_used_at * 1000).toLocaleString()}
+                        {new Date(token.last_used_at * 1000).toLocaleString(
+                          formattingLocale(),
+                        )}
                       </time>
                     ) : (
                       t("apiTokensDrawer.never")

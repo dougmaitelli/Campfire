@@ -3,10 +3,10 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/netip"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // BeforeEdit allows saved configuration changes without disturbing the running
@@ -71,7 +71,7 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 
 		if input.CPULimit < server.CPULimit || input.MemoryMB < server.MemoryMB || input.DiskMB < server.DiskMB {
 			release()
-			return nil, fmt.Errorf("%w: stop the server before reducing resource reservations", ErrServerActive)
+			return nil, validation.Detail(ErrServerActive, "stop the server before reducing resource reservations")
 		}
 
 		for _, used := range server.Ports {
@@ -89,7 +89,7 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 
 			if !found {
 				release()
-				return nil, fmt.Errorf("%w: stop the server before removing or replacing reserved host ports", ErrServerActive)
+				return nil, validation.Detail(ErrServerActive, "stop the server before removing or replacing reserved host ports")
 			}
 		}
 	}
