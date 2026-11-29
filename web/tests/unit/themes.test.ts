@@ -47,6 +47,42 @@ test("unknown saved themes fall back; changes sync without writing back", () => 
     stop();
   }
 });
+test("catalog loading does not override a newer selection and removed files fall back", async () => {
+  localStorage.setItem(StorageKey.Theme, "aurora.json");
+  const manifest = {
+    file: "aurora.json" as const,
+    name: "Aurora",
+    base: "fjord" as const,
+    tokens: { accent: "#abcdef" },
+  };
+  let finish!: (items: (typeof manifest)[]) => void;
+  const load = new Promise<(typeof manifest)[]>((resolve) => {
+    finish = resolve;
+  });
+  let stop = initializeTheme(() => load);
+  try {
+    selectTheme("parchment");
+    finish([manifest]);
+    await load;
+    expect(activeTheme()).toBe("parchment");
+    selectTheme("aurora.json");
+    expect(activeTheme()).toBe("aurora.json");
+    expect(document.documentElement.dataset.theme).toBe("fjord");
+    expect(document.documentElement.style.getPropertyValue("--accent")).toBe(
+      "#abcdef",
+    );
+    stop();
+    stop = initializeTheme(async () => []);
+    await Promise.resolve();
+    expect(activeTheme()).toBe("campfire");
+    expect(document.documentElement.style.getPropertyValue("--accent")).toBe(
+      "",
+    );
+  } finally {
+    stop();
+  }
+});
+
 test("themes remain usable when browser storage is blocked", () => {
   vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
     throw new Error("blocked");

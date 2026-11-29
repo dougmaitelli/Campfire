@@ -316,7 +316,7 @@ activity is updated periodically, rather than on every request.
 
 ## Appearance
 
-In **My profile → Theme**, choose **Campfire** (the original dark theme), **Parchment** (light), or **Fjord** (cool dark). The change takes effect immediately, including in other open Campfire tabs. It is saved in this browser, not in your account or on the server. The sign-in screen and public status pages use the same browser preference.
+In **My profile → Theme**, choose **Campfire** (the original dark theme), **Parchment** (light), **Fjord** (cool dark), or a [theme installed by the operator](/Campfire/configuration/#installed-panel-themes). The change takes effect immediately, including in other open Campfire tabs. It is saved in this browser, not in your account or on the server. The sign-in screen and public status pages use the same browser preference.
 
 ## My profile and two-factor authentication
 

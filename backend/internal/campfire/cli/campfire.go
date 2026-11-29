@@ -26,6 +26,7 @@ import (
 	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
 	filesftp "campfire/internal/campfire/sftp"
+	"campfire/internal/campfire/themes"
 	"campfire/internal/campfire/webui"
 	"campfire/internal/shared/cliutil"
 	"campfire/internal/shared/limits"
@@ -388,7 +389,8 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	integration.Start(ctx)
 	defer integration.Close()
 
-	handler := api.New(sparks, embers, servers).WithStatusPages(pages).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithIntegrations(integration).WithBackupImports(imports).WithAgentHub(hub).WithDeployment(deployment).WithAuthentication(auth, origin).WithOIDC(provider).WithActivity(activity).WithNotifications(notifications).Handler()
+	themeCatalog := themes.LoadDirectory(filepath.Join(stateDir, "themes"))
+	handler := api.New(sparks, embers, servers).WithThemeCatalog(themeCatalog).WithStatusPages(pages).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithIntegrations(integration).WithBackupImports(imports).WithAgentHub(hub).WithDeployment(deployment).WithAuthentication(auth, origin).WithOIDC(provider).WithActivity(activity).WithNotifications(notifications).Handler()
 
 	handler = webui.Handler(handler)
 	if options.WrapHandler != nil {

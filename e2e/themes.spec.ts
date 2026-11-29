@@ -1,6 +1,57 @@
 import { test, expect } from "./fixtures";
 import { login, openServerTab } from "./screens";
 
+test("profile retries unavailable themes and distinguishes colliding names", async ({
+  page,
+}) => {
+  let attempts = 0;
+  let online = false;
+  await page.addInitScript(() =>
+    localStorage.setItem("campfire:theme", "first.json"),
+  );
+  await page.route("**/api/v1/public/themes", (route) => {
+    attempts++;
+    if (!online) return route.abort("timedout");
+    return route.fulfill({
+      json: ["first", "second"].map((file, i) => ({
+        file: `${file}.json`,
+        name: "Fjord",
+        version: 1,
+        base: "fjord",
+        tokens: { bg: i === 0 ? "#123456" : "#654321" },
+      })),
+    });
+  });
+  await login(page);
+  const startupAttempts = attempts;
+  await page
+    .getByRole("button", { name: "Account options for Developer", exact: true })
+    .click();
+  await page.getByRole("button", { name: "My profile", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Retry loading themes" });
+  await expect(retry).toBeVisible();
+  expect(attempts).toBeGreaterThan(startupAttempts);
+  online = true;
+  await retry.click();
+  const picker = page.getByRole("combobox", { name: "Theme", exact: true });
+  await expect(picker).toHaveText("Fjord (first.json)");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(18, 52, 86)",
+  );
+  await picker.click();
+  await expect(
+    page.getByRole("option", { name: "Fjord", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("option", { name: "Fjord (second.json)", exact: true })
+    .click();
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(101, 67, 33)",
+  );
+});
+
 test("profile themes recolor the panel and persist across reloads and tabs", async ({
   page,
   context,
@@ -116,6 +167,19 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
     );
     await openProfile();
     await expect(picker).toHaveText("Fjord");
+    await change("Northern Lights");
+    await expect(page.locator("body")).toHaveCSS(
+      "background-color",
+      "rgb(16, 38, 34)",
+    );
+    await expect(other.locator("body")).toHaveCSS(
+      "background-color",
+      "rgb(16, 38, 34)",
+    );
+    await expect(root).toHaveCSS("color-scheme", "dark");
+    await page.reload();
+    await openProfile();
+    await expect(picker).toHaveText("Northern Lights");
     await change("Campfire (default)");
     await expect(other.locator("html")).toHaveAttribute(
       "data-theme",

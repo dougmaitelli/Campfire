@@ -14,12 +14,14 @@ import (
 	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/campfire/statuspage"
+	"campfire/internal/campfire/themes"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
 
 // API translates HTTP requests into service calls.
 type API struct {
+	themeCatalog   themes.Catalog
 	sparks         *service.SparkService
 	embers         *service.EmberService
 	servers        *service.ServerService
@@ -37,6 +39,9 @@ type API struct {
 	statusPages    *service.StatusPageService
 	now            func() time.Time
 }
+
+// WithThemeCatalog publishes the startup theme catalog, including to signed-out browsers.
+func (a *API) WithThemeCatalog(c themes.Catalog) *API { a.themeCatalog = c; return a }
 
 // WithClock sets the time source for API timestamps and calendar previews.
 func (a *API) WithClock(now func() time.Time) *API {

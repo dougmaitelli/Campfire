@@ -321,6 +321,9 @@
     "role": "Platform role: {{grantRoleName}}"
   },
   "appearance": {
+    "catalogFailed": "Installed themes could not be loaded. Built-in themes are still available.",
+    "retryCatalog": "Retry loading themes",
+    "namedFile": "{{name}} ({{file}})",
     "theme": "Theme",
     "campfire": "Campfire (default)",
     "parchment": "Parchment",

@@ -187,6 +187,7 @@ func (a *API) Handler() http.Handler {
 	server("GET /api/v1/servers/{id}/backups/{name}", accessperm.ServerBackupsDownload, a.downloadBackup)
 
 	root := http.NewServeMux()
+	root.HandleFunc("GET /api/v1/public/themes", a.themeCatalogHandler())
 	root.HandleFunc("GET /api/v1/public/status-pages/{slug}", a.publicStatusHandler())
 	root.Handle("/", a.auditRequests(mux, a.authenticate(mux)))
 

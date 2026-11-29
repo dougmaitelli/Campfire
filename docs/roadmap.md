@@ -65,8 +65,3 @@ scope and order may change.
 
 - [ ] **Configurable restart policies** — Let administrators choose when servers
       restart automatically, including after crashes or unexpected exits.
-
-## Appearance
-
-- [ ] **Custom themes** — Allow users to create and apply their own themes on top
-      of the theme system.

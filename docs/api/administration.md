@@ -5,6 +5,14 @@ description: Provision servers, administer Sparks and Embers, grant access, and 
 
 Paths are relative to `/api/v1`. Platform scopes narrow the token owner's existing rights. A tool that creates servers can use provisioning options without needing access to global Spark or Ember administration.
 
+## Appearance
+
+| Method and path      | Access | Result                                                                                        |
+| -------------------- | ------ | --------------------------------------------------------------------------------------------- |
+| `GET /public/themes` | Public | Array of installed manifests (`file`, `name`, `version`, `base`, `tokens`) in filename order. |
+
+An empty installation returns `[]`; built-in themes ship with the panel and are not listed. See [installed panel themes](/Campfire/configuration/#installed-panel-themes) for the file format.
+
 ## Provisioning and access
 
 | Method and path                                | Access                          | Request and result                                                                                                                                                                      |
