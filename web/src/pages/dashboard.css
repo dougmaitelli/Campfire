@@ -32,7 +32,7 @@
       position: absolute;
       inset-block: 0;
       inset-inline-start: -24px;
-      border-inline-start: 1px solid var(--border);
+      border-inline-start: var(--border-width) solid var(--border);
     }
   }
 }

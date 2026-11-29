@@ -6,6 +6,7 @@ import { RoleScope } from "../contracts/domains";
 import { AccountLimits, BuiltinRole } from "../config/policies";
 import i18n from "../i18n";
 import { useTranslation, Trans } from "react-i18next";
+import { ThemeField } from "../components/forms/ThemeField";
 import { FormField } from "../components/forms/FormField";
 import { Button } from "../components/forms/Button";
 import { InlineMessage } from "../components/status/InlineMessage";
@@ -331,6 +332,7 @@ export function UserDrawer({
             onChange={(event) => setEmail(event.target.value)}
           />
         </FormField>
+        {profile && <ThemeField />}
         {showPassword && (
           <FormField
             label={

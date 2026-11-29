@@ -20,7 +20,7 @@
   margin-bottom: 16px;
 }
 .integration-test {
-  border-top: 1px solid var(--border);
+  border-top: var(--border-width) solid var(--border);
   padding-top: 16px;
   margin-top: 20px;
 }

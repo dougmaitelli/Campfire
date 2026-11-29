@@ -137,6 +137,12 @@ The simulated inbox and failure settings reset on backend rebuilds; saved panel
 integration settings survive. A new mock session resets both. Use `make dev`
 with a real bot in a private Discord server for a live integration check.
 
+## Panel themes
+
+`web/src/themes/campfire.css` defines the default palette and shared tokens for typography, borders, corners, shadows, and terminal colors. Built-in alternatives override those tokens in their own CSS files under `:root[data-theme="…"]`. UI components consume `var(--…)` rather than branching on theme names. Keep circles, the brand artwork, QR-code contrast, and forced-colors system colors independent of the palette.
+
+To add a built-in theme, import its CSS in `web/src/style.css`, register its ID in `web/src/themes/theme.ts`, and add its display name to the locale. Test normal, muted, status, and focus colors against both backgrounds and surfaces. Each theme supplies all 16 `--ansi-*` colors independently of the terminal’s default text and background. xterm resolves the requested color pairs and applies a 4.5 minimum contrast ratio for legibility. Changing themes must not reset the stream, history, or current search match.
+
 ## Tests and checks
 
 | Suite                     | Location                            | What to cover                                                                            |

@@ -58,7 +58,7 @@
       grid-template-columns: minmax(0, 1fr) max-content;
       gap: 6px 12px;
       padding: var(--table-row-padding-block, 16px) var(--table-row-edge-inset);
-      border-bottom: 1px solid var(--border);
+      border-bottom: var(--border-width) solid var(--border);
 
       &:has(.game-art-cell) {
         grid-template-columns: auto minmax(0, 1fr) max-content;

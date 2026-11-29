@@ -314,6 +314,10 @@ Browser and device labels come from the browser’s user agent. Sessions created
 before this feature may show unavailable device details or sign-in times. Last
 activity is updated periodically, rather than on every request.
 
+## Appearance
+
+In **My profile → Theme**, choose **Campfire** (the original dark theme), **Parchment** (light), or **Fjord** (cool dark). The change takes effect immediately, including in other open Campfire tabs. It is saved in this browser, not in your account or on the server. The sign-in screen and public status pages use the same browser preference.
+
 ## My profile and two-factor authentication
 
 Open **My profile** from the account menu at the bottom left. Edit your display

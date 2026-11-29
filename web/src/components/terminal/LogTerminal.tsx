@@ -1,4 +1,5 @@
-import i18n from "../../i18n";
+import { terminalAppearance } from "./terminalAppearance";
+import { subscribeTheme } from "../../themes/theme";
 import { useTranslation } from "react-i18next";
 import { ActionGroup } from "../layout/ActionGroup";
 import { Button } from "../forms/Button";
@@ -144,14 +145,8 @@ export function LogTerminal({
   }
   useEffect(() => {
     if (!container.current) return;
-    const colors = getComputedStyle(document.documentElement);
-    searchDecorations.current = {
-      matchBackground: colors.getPropertyValue("--accent-subtle").trim(),
-      matchOverviewRuler: colors.getPropertyValue("--accent").trim(),
-      activeMatchBackground: colors.getPropertyValue("--accent-border").trim(),
-      activeMatchBorder: colors.getPropertyValue("--accent").trim(),
-      activeMatchColorOverviewRuler: colors.getPropertyValue("--accent").trim(),
-    };
+    const appearance = terminalAppearance();
+    searchDecorations.current = appearance.decorations;
     const term = new Terminal({
       allowProposedApi: true,
       disableStdin: true,
@@ -160,34 +155,11 @@ export function LogTerminal({
       cursorInactiveStyle: "none",
       fontSize: 14,
       lineHeight: 1.5,
-      fontFamily: i18n.t(
-        "serverTerminal.uiMonospaceSFMonoRegularMenloConsolasMonospace",
-      ),
+      fontFamily: appearance.fontFamily,
       scrollback: 5000,
       screenReaderMode: true,
-      theme: {
-        background: colors.getPropertyValue("--console-bg").trim(),
-        foreground: colors.getPropertyValue("--text").trim(),
-        selectionBackground: colors
-          .getPropertyValue("--console-selection")
-          .trim(),
-        black: colors.getPropertyValue("--surface-hover").trim(),
-        red: colors.getPropertyValue("--danger").trim(),
-        green: colors.getPropertyValue("--success").trim(),
-        yellow: colors.getPropertyValue("--warning").trim(),
-        blue: "#7ab7ed",
-        magenta: "#c49be8",
-        cyan: "#80d4ce",
-        white: colors.getPropertyValue("--text").trim(),
-        brightBlack: colors.getPropertyValue("--muted").trim(),
-        brightRed: "#fca5a5",
-        brightGreen: "#a7dfab",
-        brightYellow: "#f4da92",
-        brightBlue: "#a4cff4",
-        brightMagenta: "#d9b9f1",
-        brightCyan: "#a4e5e0",
-        brightWhite: "#ffffff",
-      },
+      theme: appearance.theme,
+      minimumContrastRatio: 4.5,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -205,9 +177,26 @@ export function LogTerminal({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => fit.fit());
     });
+    const unsubscribe = subscribeTheme(() => {
+      const next = terminalAppearance();
+      term.options.theme = next.theme;
+      term.options.fontFamily = next.fontFamily;
+      searchDecorations.current = next.decorations;
+      const value = searchInput.current?.value;
+      fit.fit();
+      if (value) {
+        const viewport = term.buffer.active.viewportY;
+        // Clear the addon's cached term and colors, not xterm's selection.
+        // A fresh search starts at the selection's start rather than its end.
+        searchAddon.clearDecorations();
+        searchAddon.findNext(value, { decorations: next.decorations });
+        term.scrollToLine(viewport);
+      }
+    });
     observer.observe(container.current);
     fit.fit();
     return () => {
+      unsubscribe();
       observer.disconnect();
       cancelAnimationFrame(frame);
       resultListener.dispose();

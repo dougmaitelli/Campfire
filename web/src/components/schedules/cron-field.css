@@ -1,5 +1,5 @@
 .text-input.cron-expression {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-terminal);
   font-size: 17px;
   letter-spacing: 2px;
 }
@@ -18,7 +18,7 @@
   & dd {
     margin: 6px 0 0;
     overflow-wrap: anywhere;
-    font-family: monospace;
+    font-family: var(--font-code);
     font-size: 14px;
   }
 }
@@ -29,8 +29,8 @@
 }
 .cron-preview {
   padding: 12px 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-panel);
   background: var(--bg);
 
   & p {

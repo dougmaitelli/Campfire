@@ -17,7 +17,7 @@
   place-items: center;
   width: 56px;
   height: 56px;
-  border: 1px solid var(--border);
+  border: var(--border-width) solid var(--border);
   border-radius: 50%;
   background: var(--surface-hover);
   color: var(--muted);

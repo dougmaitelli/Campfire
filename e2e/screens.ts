@@ -184,7 +184,12 @@ export const serverTabs = [
   ["backups", "Backups"],
 ] as const;
 
-export async function openServerTab(page: Page, tab: string, label: string) {
+export async function openServerTab(
+  page: Page,
+  tab: string,
+  label: string,
+  waitForDefaultFixture = true,
+) {
   await openScreen(page, "servers", "Servers");
   await page.setViewportSize({ width: 1400, height: 1100 });
   await page
@@ -200,6 +205,7 @@ export async function openServerTab(page: Page, tab: string, label: string) {
     page.getByRole("heading", { level: 1, name: "Survival", exact: true }),
   ).toBeVisible();
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  if (!waitForDefaultFixture) return;
   if (tab === "console") {
     await expect(
       page.getByRole("region", { name: "Console output", exact: true }),

@@ -68,6 +68,5 @@ scope and order may change.
 
 ## Appearance
 
-- [ ] **Theme system** — Support switching between visual themes across the panel.
 - [ ] **Custom themes** — Allow users to create and apply their own themes on top
       of the theme system.

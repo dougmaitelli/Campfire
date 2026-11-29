@@ -5,10 +5,10 @@
   height: var(--progress-bar-height, 8px);
   border: 0;
   background: var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-track);
   appearance: none;
   box-shadow:
-    inset 0 1px 1px #00000014,
+    inset 0 1px 1px var(--inset-shadow),
     0 1px 0 var(--surface-highlight);
 }
 
@@ -22,8 +22,8 @@
   height: 100%;
   background: var(--border);
   border: 0;
-  border-radius: 5px;
-  box-shadow: inset 0 1px 1px #00000014;
+  border-radius: var(--radius-track);
+  box-shadow: inset 0 1px 1px var(--inset-shadow);
 }
 
 .progress-bar::-webkit-progress-value,
@@ -43,7 +43,7 @@
       var(--progress-bar-color)
     );
   box-shadow: inset 0 1px 0 var(--control-rim);
-  border-radius: 5px;
+  border-radius: var(--radius-track);
 }
 
 .progress-bar::-moz-progress-bar,
@@ -61,5 +61,5 @@
       var(--progress-bar-color)
     );
   box-shadow: inset 0 1px 0 var(--control-rim);
-  border-radius: 5px;
+  border-radius: var(--radius-track);
 }

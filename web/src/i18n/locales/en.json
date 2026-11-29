@@ -320,6 +320,13 @@
   "accessGrantLabel": {
     "role": "Platform role: {{grantRoleName}}"
   },
+  "appearance": {
+    "theme": "Theme",
+    "campfire": "Campfire (default)",
+    "parchment": "Parchment",
+    "fjord": "Fjord",
+    "localPreference": "Applies immediately in this browser."
+  },
   "accountMenu": {
     "account": "Account",
     "accountOptions": "Account options",
@@ -1590,7 +1597,6 @@
     "sending": "Sending…",
     "sendCommand": "Send command",
     "sendCommandPlaceholder": "Send a command…",
-    "uiMonospaceSFMonoRegularMenloConsolasMonospace": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
     "unableToSendCommand": "Unable to send command."
   },
   "serverCopy": {
