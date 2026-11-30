@@ -252,6 +252,10 @@ off, or without a matching assignment, a new identity gets an ordinary user
 account. Later sign-ins use issuer and subject, even if the provider changes
 the user's email. Each user can link one subject per provider.
 
+## Profile SSH keys
+
+For [SFTP key login](/Campfire/server-files/#sftp), open **My profile → Actions → SSH keys**. Add a named public key for each device (Ed25519, ECDSA, or RSA of at least 2048 bits; up to 32 per account). The list shows each key’s SHA-256 fingerprint. To rotate a key, add its replacement, test it, then revoke the old key. Revoking one does not affect the others. Campfire stores the fingerprint, not the key text or comment; the private key stays on your device. Key login uses the account’s server permissions, not a token’s scopes, expiry, or IP allowlist. It does not authenticate HTTP requests.
+
 ## Personal API tokens
 
 Open **My profile** from your account menu, then choose **API tokens** from the

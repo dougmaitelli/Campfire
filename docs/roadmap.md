@@ -37,9 +37,7 @@ scope and order may change.
 
 ## Security and access
 
-- [ ] **API rate limits** — Configure rate limits by endpoint group.
-- [ ] **SFTP improvements** — Expand SSH-key authentication and support safely
-      resuming interrupted transfers through the existing SFTP gateway.
+- [ ] **Resumable SFTP transfers** — Safely resume interrupted transfers through the existing SFTP gateway.
 - [ ] **Path-based permissions** — Restrict access to files and directories consistently
       across the file browser, SFTP, archive operations, search, copy, and history.
 

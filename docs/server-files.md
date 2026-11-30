@@ -254,7 +254,9 @@ publish that TCP port separately from HTTP. Connect to the panel's SFTP address,
 use the server ID shown in **Files** as the username, and use a personal API
 token as the password. Verify the panel's SSH host-key fingerprint in your client.
 
-The account and token need `server.files.read` and its prerequisites. Add
+Alternatively, add an OpenSSH **public** key under **My profile → Actions → SSH keys**. For key login the SFTP username is `USERNAME+SERVER_ID`, so the gateway knows which account and server to check. For example, `sftp -i ~/.ssh/id_ed25519 -P 2022 alice+game@panel.example.com` connects Alice to server `game` (replace the port and host). No API token is needed: the account’s current server permissions apply. Revoking a key blocks its next file operation, even on open sessions, without interrupting sessions using other keys.
+
+The account (and the token, when using password login) needs `server.files.read` and its prerequisites. Add
 `server.files.write` for uploads and file changes, and `server.files.delete` for
 deletion. SFTP exposes only that server's game files and checks current access on
 each operation. Shell access, forwarding, upload resume, and in-place editing are

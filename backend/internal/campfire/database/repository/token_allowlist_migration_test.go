@@ -28,7 +28,7 @@ func TestVersion15TokenRemainsUnrestricted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, sql := range []string{"ALTER TABLE api_tokens DROP COLUMN allowed_ips", "UPDATE schema_migrations SET version=15"} {
+	for _, sql := range []string{"DROP TABLE user_ssh_keys", "ALTER TABLE api_tokens DROP COLUMN allowed_ips", "UPDATE schema_migrations SET version=15"} {
 		if err := db.ORM().Exec(sql).Error; err != nil {
 			t.Fatal(err)
 		}

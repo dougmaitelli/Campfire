@@ -68,8 +68,8 @@ func testOIDCLinkUpgrade(t *testing.T, version int) {
 		}
 
 		var version int
-		if err := db.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 16 {
-			t.Fatal("expected schema 16", version, err)
+		if err := db.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 17 {
+			t.Fatal("expected schema 17", version, err)
 		}
 
 		if db.ORM().Migrator().HasTable("email_tokens") || db.ORM().Migrator().HasTable("verified_emails") {

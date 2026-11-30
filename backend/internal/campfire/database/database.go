@@ -27,7 +27,7 @@ type Database struct {
 // Marker 2 is reserved for an equivalent schema accepted by the adoption path.
 // Future schema changes must use a marker above 2 to avoid treating a different
 // schema as a metadata-only adoption.
-const schemaVersion = 16
+const schemaVersion = 17
 
 // Open accepts a SQLite file path or a postgres:// / postgresql:// URL.
 // It initializes the same transactional baseline schema on either backend.
@@ -133,7 +133,7 @@ func baselineModels() []any {
 		&Spark{}, &Ember{}, &Role{}, &RolePermission{}, &User{}, &UserSession{}, &UserMFA{},
 		&OIDCIdentity{}, &Server{}, &ServerAccessGrant{}, &SparkAccessGrant{},
 		&SparkIdentity{}, &Schedule{}, &ScheduleRun{}, &AuditEvent{}, &MonitoringAlert{},
-		&ServerJob{}, &BackupPolicy{}, &Backup{}, &APIToken{},
+		&ServerJob{}, &BackupPolicy{}, &Backup{}, &APIToken{}, &UserSSHKey{},
 		&Notification{}, &NotificationRecipient{}, &NotificationDelivery{}, &AlertState{},
 		&ServerResourceSample{}, &SparkResourceSample{}, &ServerResourceBucket{}, &SparkResourceBucket{},
 		&GameEvent{}, &GameEventFieldLabel{}, &GameIntegrationRegistration{}, &GameMedia{},
@@ -330,6 +330,12 @@ func migrate(db *gorm.DB) error {
 
 		if versions[0] < 16 && !tx.Migrator().HasColumn(&APIToken{}, "AllowedIPs") {
 			if err := tx.Migrator().AddColumn(&APIToken{}, "AllowedIPs"); err != nil {
+				return err
+			}
+		}
+
+		if versions[0] < 17 && !tx.Migrator().HasTable(&UserSSHKey{}) {
+			if err := tx.Migrator().CreateTable(&UserSSHKey{}); err != nil {
 				return err
 			}
 		}

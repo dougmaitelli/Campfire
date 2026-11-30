@@ -3,6 +3,10 @@ package locale
 // Portuguese templates for validation.Message. Only authored format strings, never
 // rendered messages or user arguments, are used as catalog keys.
 var portugueseValidation = map[string]string{
+	"Enter an SSH key name of at most 100 characters.":                                                                     "Informe um nome de até 100 caracteres para a chave SSH.",
+	"A profile can have at most 32 SSH keys.":                                                                              "Um perfil pode ter no máximo 32 chaves SSH.",
+	"This SSH key is already registered on your profile.":                                                                  "Esta chave SSH já está cadastrada no seu perfil.",
+	"Enter one OpenSSH public key: Ed25519, ECDSA, or RSA (at least 2048 bits), without options.":                          "Informe uma chave pública OpenSSH sem opções: Ed25519, ECDSA ou RSA (pelo menos 2048 bits).",
 	"Use at most 64 IP addresses or CIDR ranges.":                                                                          "Use no máximo 64 endereços IP ou intervals CIDR.",
 	"IP or range %d: enter a valid IPv4 or IPv6 address or CIDR range.":                                                    "IP ou intervalo %d: informe um endereço IPv4 ou IPv6 ou um intervalo CIDR válido.",
 	"IP or range %d: use an IPv4 CIDR for an IPv4-mapped address.":                                                         "IP ou intervalo %d: use um intervalo CIDR IPv4 para um endereço IPv4 mapeado.",

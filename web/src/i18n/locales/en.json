@@ -2091,7 +2091,22 @@
     "met": "Satisfied",
     "unmet": "Not satisfied"
   },
+  "sshKeys": {
+    "title": "SSH keys",
+    "description": "Manage the keys that can access SFTP with your server permissions. No API token is needed.",
+    "add": "Add SSH key",
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke key",
+    "confirm": "Revoke {{name}}? SFTP clients using this key will lose access. Other keys are not affected.",
+    "publicKey": "Public key",
+    "help": "Paste one OpenSSH public key from the .pub file on your device.",
+    "empty": "No SSH keys registered.",
+    "failed": "Unable to manage SSH keys.",
+    "privateKeyError": "Use the public .pub file. Do not submit a private key."
+  },
   "profile": {
+    "keyLogin": "SSH key login",
+    "keyUsername": "With a key saved in My profile, use USERNAME+{{server}} as the SFTP username.",
     "language": "Language",
     "browserLanguage": "Use browser language",
     "title": "My profile",

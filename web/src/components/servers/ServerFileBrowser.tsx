@@ -666,6 +666,9 @@ export function ServerFileBrowser({
                 <DetailItem label={t("serverFileBrowser.password")}>
                   {t("serverFileBrowser.yourPersonalAPIToken")}
                 </DetailItem>
+                <DetailItem label={t("profile.keyLogin")}>
+                  {t("profile.keyUsername", { server: server.id })}
+                </DetailItem>
               </DetailsList>
               <p>
                 <Trans

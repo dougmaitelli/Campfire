@@ -18,6 +18,9 @@ func (a *API) Handler() http.Handler {
 	}
 
 	mux.HandleFunc("GET /api/v1/auth/session", a.authSession)
+	mux.HandleFunc("GET /api/v1/auth/profile/ssh-keys", a.listSSHKeys)
+	mux.HandleFunc("POST /api/v1/auth/profile/ssh-keys", a.addSSHKey)
+	mux.HandleFunc("DELETE /api/v1/auth/profile/ssh-keys/{keyID}", a.revokeSSHKey)
 	mux.HandleFunc("GET /api/v1/auth/profile/history", a.activityEnabled(a.personalHistory))
 	mux.HandleFunc("GET /api/v1/auth/profile", a.readProfile)
 	mux.HandleFunc("PUT /api/v1/auth/profile", a.updateProfile)

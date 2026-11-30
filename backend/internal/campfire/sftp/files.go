@@ -19,9 +19,10 @@ import (
 )
 
 type fileHandler struct {
-	server          *Server
-	ctx             context.Context
-	token, id, peer string
+	server       *Server
+	ctx          context.Context
+	id           string
+	authenticate sessionAuth
 }
 
 func (h *fileHandler) call(q model.FileRequest) (model.FileResult, error) {
@@ -48,7 +49,7 @@ func (h *fileHandler) callAudited(q model.FileRequest, action model.AuditAction,
 		}
 	}()
 
-	principal, err := h.server.Auth.AuthenticateAPIToken(ctx, h.token, h.peer)
+	principal, err := h.authenticate(ctx)
 	if err != nil {
 		return model.FileResult{}, audit, os.ErrPermission
 	}

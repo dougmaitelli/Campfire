@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -197,6 +198,84 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	t.Run("profile key requires the matching account and remains revocable", func(t *testing.T) {
+		signer, err := HostKey(filepath.Join(t.TempDir(), "client"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		addKey := func(signer ssh.Signer, name string) int64 {
+			t.Helper()
+
+			item, err := auth.AddSSHKey(ctx, owner, name, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			return item.ID
+		}
+		first := addKey(signer, "laptop")
+
+		dialKey := func(username string, k ssh.Signer) (*ssh.Client, error) {
+			return ssh.Dial("tcp", listener.Addr().String(), &ssh.ClientConfig{User: username, Auth: []ssh.AuthMethod{ssh.PublicKeys(k)}, HostKeyCallback: ssh.FixedHostKey(key.PublicKey()), Timeout: 5 * time.Second})
+		}
+		rejected := func(username string, k ssh.Signer) {
+			t.Helper()
+
+			if c, err := dialKey(username, k); err == nil {
+				_ = c.Close()
+
+				t.Fatal("unexpected key login", username)
+			}
+		}
+		rejected("other+game", signer)
+		rejected("owner+game", key)
+		rejected("owner+missing", signer)
+
+		c, err := dialKey("owner+game", signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer func() { _ = c.Close() }()
+
+		files, err := pkg.NewClient(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer func() { _ = files.Close() }()
+
+		if _, err := files.Stat("/world"); err != nil {
+			t.Fatal(err)
+		}
+
+		second := addKey(key, "desktop")
+
+		if err := auth.RevokeSSHKey(ctx, owner, first); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := files.Stat("/world"); err == nil {
+			t.Fatal("revoked key still authorized open session")
+		}
+
+		rejected("owner+game", signer)
+
+		other, err := dialKey("owner+game", key)
+		if err != nil {
+			t.Fatal("remaining key refused", err)
+		}
+
+		_ = other.Close()
+
+		if err := auth.RevokeSSHKey(ctx, owner, second); err != nil {
+			t.Fatal(err)
+		}
+
+		rejected("owner+game", key)
+	})
 
 	readToken, readSecret, err := auth.CreateAPIToken(ctx, owner, "file reader", 1, []model.PermissionID{accessperm.ServerView, accessperm.ServerFilesRead})
 	if err != nil {

@@ -32,6 +32,11 @@ const APITokensDrawer = lazy(() =>
     default: module.APITokensDrawer,
   })),
 );
+const SSHKeysDrawer = lazy(() =>
+  import("./SSHKeysDrawer").then((module) => ({
+    default: module.SSHKeysDrawer,
+  })),
+);
 const PersonalHistoryDrawer = lazy(() =>
   import("./PersonalHistoryDrawer").then((module) => ({
     default: module.PersonalHistoryDrawer,
@@ -84,7 +89,7 @@ export function UserDrawer({
   const [saving, setBusy] = useState(false);
   const [securityBusy, setSecurityBusy] = useState(false);
   const [accountDrawer, setAccountDrawer] = useState<
-    "tokens" | "sessions" | "history" | null
+    "tokens" | "ssh" | "sessions" | "history" | null
   >(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [factorPromptOpen, setFactorPromptOpen] = useState(false);
@@ -203,6 +208,12 @@ export function UserDrawer({
                 icon: "key",
                 disabled: busy,
                 onSelect: () => setAccountDrawer("tokens"),
+              },
+              {
+                label: t("sshKeys.title"),
+                icon: "key",
+                disabled: busy,
+                onSelect: () => setAccountDrawer("ssh"),
               },
               {
                 label: t("sessions.title"),
@@ -452,7 +463,9 @@ export function UserDrawer({
           accountDrawer &&
           createPortal(
             <Suspense fallback={null}>
-              {accountDrawer === "history" ? (
+              {accountDrawer === "ssh" ? (
+                <SSHKeysDrawer onClose={() => setAccountDrawer(null)} />
+              ) : accountDrawer === "history" ? (
                 <PersonalHistoryDrawer onClose={() => setAccountDrawer(null)} />
               ) : accountDrawer === "tokens" ? (
                 <APITokensDrawer onClose={() => setAccountDrawer(null)} />

@@ -2091,7 +2091,22 @@
     "met": "Atendido",
     "unmet": "Não atendido"
   },
+  "sshKeys": {
+    "title": "Chaves SSH",
+    "description": "Gerencie as chaves que podem acessar o SFTP com suas permissões de servidor. Não é necessário um token de API.",
+    "add": "Adicionar chave SSH",
+    "revoke": "Revogar",
+    "revokeTitle": "Revogar chave",
+    "confirm": "Revogar {{name}}? Os clientes SFTP que usam esta chave perderão o acesso. As outras chaves não serão afetadas.",
+    "publicKey": "Chave pública",
+    "help": "Cole uma chave pública OpenSSH do arquivo .pub do seu dispositivo.",
+    "empty": "Nenhuma chave SSH cadastrada.",
+    "failed": "Não foi possível gerenciar as chaves SSH.",
+    "privateKeyError": "Use o arquivo público .pub. Não envie uma chave privada."
+  },
   "profile": {
+    "keyLogin": "Acesso com chave SSH",
+    "keyUsername": "Com uma chave salva em Meu perfil, use USUÁRIO+{{server}} como usuário SFTP.",
     "language": "Idioma",
     "browserLanguage": "Usar o idioma do navegador",
     "title": "Meu perfil",

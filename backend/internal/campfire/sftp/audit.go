@@ -139,7 +139,7 @@ func (c *readCoverage) complete(size int64) bool {
 }
 
 // Handshake failures are security diagnostics, not an unbounded audit row per
-// password attempt. No supplied username, token, or SSH payload is retained.
+// authentication attempt. No supplied username, token, or SSH payload is retained.
 func (s *Server) authenticationFailure() {
 	s.securityMu.Lock()
 	defer s.securityMu.Unlock()
