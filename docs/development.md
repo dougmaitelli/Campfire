@@ -139,7 +139,7 @@ with a real bot in a private Discord server for a live integration check.
 
 ## Panel translations
 
-Keep `web/src/i18n/locales/en.json` and `pt.json` in sync. Translate the surrounding sentence, not interpolation names, component tags, command examples, or API identifiers. The catalog test checks nested keys and placeholders; `e2e/language.spec.ts` exercises Portuguese sign-in and account preferences on an English browser.
+Keep `web/src/i18n/locales/en.json` and `pt.json` in sync. Translate the surrounding sentence, not interpolation names, component tags, command examples, or API identifiers. The catalog test checks nested keys and placeholders; `e2e/language.spec.ts` exercises language negotiation at sign-in and saved account preferences using labels from an installed catalog. Test the selection, formatting, and fallback behavior rather than hardcoding translated wording.
 
 For a backend validation message, use a literal template with `internal/shared/validation` and add its Portuguese counterpart to `internal/campfire/locale/validation_pt.go`. Pass names, paths, numbers and nested diagnostics as arguments rather than concatenating them into the template. Use `Detail` or `Failure` to retain a domain error for `errors.Is`. Format for the recipient only at the user-facing boundary; logs and stored definitions keep their original text. The Go catalog test catches missing translations and changed format arguments.
 

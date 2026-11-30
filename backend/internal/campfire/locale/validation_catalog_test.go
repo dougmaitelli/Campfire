@@ -15,7 +15,15 @@ import (
 
 // Check the authored templates, not rendered example messages. A filename or a
 // provider's text must only ever be passed as an argument, never as the template.
-func TestPortugueseValidationCatalog(t *testing.T) {
+func TestValidationCatalogs(t *testing.T) {
+	for lang, catalog := range map[string]map[string]string{"pt": portugueseValidation} {
+		t.Run(lang, func(t *testing.T) { checkValidationCatalog(t, catalog) })
+	}
+}
+
+func checkValidationCatalog(t *testing.T, catalog map[string]string) {
+	t.Helper()
+
 	seen := map[string]bool{}
 	files := token.NewFileSet()
 	verbs := regexp.MustCompile(`%[vdsq%]`)
@@ -95,8 +103,8 @@ func TestPortugueseValidationCatalog(t *testing.T) {
 			}
 
 			seen[key] = true
-			if pt := portugueseValidation[key]; pt == "" || !slices.Equal(verbs.FindAllString(key, -1), verbs.FindAllString(pt, -1)) {
-				t.Errorf("%s: missing Portuguese translation or changed format arguments for %q", files.Position(call.Pos()), key)
+			if translated := catalog[key]; translated == "" || !slices.Equal(verbs.FindAllString(key, -1), verbs.FindAllString(translated, -1)) {
+				t.Errorf("%s: missing translation or changed format arguments for %q", files.Position(call.Pos()), key)
 			}
 
 			return true
@@ -108,9 +116,9 @@ func TestPortugueseValidationCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for key := range portugueseValidation {
+	for key := range catalog {
 		if !seen[key] {
-			t.Errorf("unused Portuguese validation template: %s", key)
+			t.Errorf("unused validation template: %s", key)
 		}
 	}
 }

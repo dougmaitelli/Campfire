@@ -11,7 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 )
 
-func TestPortugueseValidationPreservesDefinitionData(t *testing.T) {
+func TestLocalizedValidationPreservesDefinitionData(t *testing.T) {
 	f := newAccessFixture(t)
 
 	const document = `{"unknown time zone":1,"unknown time zone":2}`
@@ -21,6 +21,8 @@ func TestPortugueseValidationPreservesDefinitionData(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var message string
+
 	for _, path := range []string{"/api/v1/embers/preview", "/api/v1/embers"} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(string(body)))
 		req.Header.Set("Accept-Language", "pt-BR")
@@ -29,13 +31,13 @@ func TestPortugueseValidationPreservesDefinitionData(t *testing.T) {
 		w := httptest.NewRecorder()
 		f.admin.ServeHTTP(w, req)
 
-		const message = `Chave de definição duplicada: "unknown time zone".`
-
 		if strings.HasSuffix(path, "/preview") {
 			var preview service.EmberPreview
-			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.Definition != document || len(preview.Errors) != 1 || preview.Errors[0].Message != message {
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.Definition != document || len(preview.Errors) != 1 || !strings.Contains(preview.Errors[0].Message, `"unknown time zone"`) {
 				t.Fatal(w.Code, w.Body)
 			}
+
+			message = preview.Errors[0].Message
 		} else {
 			var failure struct{ Code, Error string }
 			if w.Code != http.StatusBadRequest || json.Unmarshal(w.Body.Bytes(), &failure) != nil || failure.Code != "ember.invalid" || failure.Error != "definition: "+message || w.Header().Get("Content-Language") != "pt" {
@@ -69,6 +71,8 @@ func TestProfileLanguageNegotiation(t *testing.T) {
 		}
 	}
 
+	rendered := map[string]string{}
+
 	for _, tc := range []struct{ header, lang string }{{"", "pt"}, {"de", "pt"}, {"en-US", "en"}} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/sparks", nil)
 		req.Header.Set("Accept-Language", tc.header)
@@ -77,8 +81,18 @@ func TestProfileLanguageNegotiation(t *testing.T) {
 		browser.ServeHTTP(res, req)
 
 		var body struct{ Code, Error string }
-		if res.Code != 403 || json.Unmarshal(res.Body.Bytes(), &body) != nil || body.Code != "access.denied" || body.Error != map[string]string{"pt": "Você não tem permissão para esta ação.", "en": "you do not have permission for this action"}[tc.lang] || res.Header().Get("Content-Language") != tc.lang {
+		if res.Code != 403 || json.Unmarshal(res.Body.Bytes(), &body) != nil || body.Code != "access.denied" || body.Error == "" || res.Header().Get("Content-Language") != tc.lang {
 			t.Fatal(tc, res.Code, res.Body, res.Header())
 		}
+
+		if prior, ok := rendered[tc.lang]; ok && prior != body.Error {
+			t.Fatal("inconsistent rendering for the same language")
+		}
+
+		rendered[tc.lang] = body.Error
+	}
+
+	if rendered["pt"] == rendered["en"] {
+		t.Fatal("different negotiated languages returned the same access-denied message")
 	}
 }

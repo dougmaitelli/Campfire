@@ -21,7 +21,8 @@ func (s *AuthService) ProfileSSHPrincipal(ctx context.Context, username, fingerp
 		return Principal{}, err
 	}
 
-	return s.Access().EffectivePrincipal(ctx, PrincipalFromSession(database.UserSession{UserID: user.ID, User: user}))
+	// SFTP checks live server grants, not the account’s Spark provisioning rights.
+	return PrincipalFromSession(database.UserSession{UserID: user.ID, User: user}), nil
 }
 
 // SSHKeys lists the signed-in account’s SFTP credentials.

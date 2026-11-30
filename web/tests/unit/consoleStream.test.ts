@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import i18n, { supportedLanguages } from "../../src/i18n";
 import {
   connectConsole,
   type ConsoleStreamMode,
@@ -93,6 +94,36 @@ test("Spark stream preserves dates across midnight and equal times on different 
   stream.emit("output", { content });
   assert.equal(output.at(-1)?.content, content);
 });
+
+test.each(supportedLanguages)(
+  "stream states use the selected catalog (%s) without changing game output",
+  async (lang) => {
+    await i18n.changeLanguage(lang);
+    const live = subscribe("live");
+    live.stream.emit("output", { content: "Original game output" });
+    assert.equal(live.output.at(-1)?.content, "Original game output");
+    live.stream.dispatchEvent(
+      new MessageEvent("output", { data: "malformed" }),
+    );
+    assert.equal(
+      live.connections.at(-1)?.label,
+      i18n.t("consoleStream.invalidOutput"),
+    );
+    live.stream.emit("ended");
+    assert.equal(
+      live.connections.at(-1)?.label,
+      i18n.t("consoleStream.waitingForOutput"),
+    );
+    live.stream.emit("denied");
+    assert.equal(
+      live.connections.at(-1)?.label,
+      i18n.t("consoleStream.accessEnded"),
+    );
+    const snapshot = subscribe("snapshot");
+    snapshot.stream.emit("ended");
+    assert.equal(snapshot.connections.at(-1)?.label, i18n.t("common.stopped"));
+  },
+);
 
 test("waiting for runtime status does not open a stream", () => {
   const { opened, connections } = subscribe("waiting");

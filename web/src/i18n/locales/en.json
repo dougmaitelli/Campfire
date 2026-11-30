@@ -606,6 +606,9 @@
     "working": "Working…"
   },
   "consoleStream": {
+    "invalidOutput": "Invalid console output.",
+    "waitingForOutput": "Waiting for server output…",
+    "accessEnded": "Console access ended.",
     "live": "Live",
     "connecting": "Connecting…",
     "connectionLostReconnecting": "Connection lost; reconnecting…",

@@ -108,7 +108,7 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 	}
 
 	for i, n := range translated {
-		if n.ID != messages[i].ID || n.Title == messages[i].Title || !strings.HasPrefix(n.Body, "Uso de ") {
+		if n.ID != messages[i].ID || n.Title == messages[i].Title || n.Body == "" || n.Body == messages[i].Body {
 			t.Fatal("shared alert not localized for reader", n)
 		}
 	}
@@ -407,7 +407,12 @@ func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 		t.Fatal("delivery result missing", delivery.State)
 	}
 
-	if payload.Title != "Campfire — Notificação de teste" || payload.Type != "info" || len(payload.URLs) != 1 || len(payload.Tags) != 1 {
+	localized, err := service.List(ctx, Principal{UserID: 1, Admin: true, Language: "pt"}, 0, false)
+	if err != nil || len(localized) != 1 || localized[0].Title == messages[0].Title {
+		t.Fatal("expected localized inbox message", err)
+	}
+
+	if payload.Title != "Campfire — "+localized[0].Title || payload.Type != "info" || len(payload.URLs) != 1 || len(payload.Tags) != 1 {
 		t.Fatal("DockDash Apprise contract differs")
 	}
 

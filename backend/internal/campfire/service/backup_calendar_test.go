@@ -85,9 +85,53 @@ func TestRetentionClaimRejectsSelectionMadeBeforePolicySave(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, err := s.Store.ClaimRetentionDeletion(ctx, id, old.Name, restrictive, repository.BackupDeletion{ArchiveID: old.ID, Local: true})
-	if err != nil || ok {
-		t.Fatal("stale claim", ok, err)
+	claimed, err := s.claimNextRetentionDeletion(ctx, id, time.Now(), true)
+	if err != nil || claimed != nil {
+		t.Fatal("stale claim", claimed, err)
+	}
+
+	row, err := s.Store.Get(ctx, id, old.Name)
+	if err != nil || row.LocalDeleting || !row.Local {
+		t.Fatal(row, err)
+	}
+}
+
+func TestRetentionClaimRechecksPinOnDifferentArchive(t *testing.T) {
+	f, s, _, _ := backupFixture(t)
+	ctx := t.Context()
+	id := f.server.ID
+
+	now := time.Now().UTC()
+	for i := range 4 {
+		seedBackup(t, f, fmt.Sprintf("day-%d", i), now.AddDate(0, 0, -i))
+	}
+
+	if err := s.discover(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	p := model.BackupPolicy{Storage: model.BackupStorageLocal, LocalPreset: model.RetentionDaily3}
+	if err := s.SavePolicy(ctx, id, p); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := s.Store.List(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	old := nextRetentionDeletion(rows, p, now, true)
+	if old == nil || old.Name != "day-3.tar.gz" {
+		t.Fatal("expected oldest ordinary copy to expire", old)
+	}
+
+	if _, err := s.Update(ctx, id, "day-0.tar.gz", model.BackupChanges{Pinned: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+
+	claimed, err := s.claimNextRetentionDeletion(ctx, id, now, true)
+	if err != nil || claimed != nil {
+		t.Fatal("pin should free a slot for the oldest ordinary copy", claimed, err)
 	}
 
 	row, err := s.Store.Get(ctx, id, old.Name)
@@ -120,7 +164,7 @@ func TestDisablingS3PausesNewAndPendingRemoteExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, err := s.Store.ClaimRetentionDeletion(ctx, id, pending.Name, p, repository.BackupDeletion{ArchiveID: pending.ID, Remote: true})
+	ok, err := s.Store.BeginDeletion(ctx, id, pending.Name, repository.BackupDeletion{ArchiveID: pending.ID, Remote: true})
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}

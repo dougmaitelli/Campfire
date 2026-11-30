@@ -104,15 +104,11 @@ func TestAPITokenAllowlist(t *testing.T) {
 		expectAccess(t, f.admin, "POST", path, base+bad+"}", 400)
 	}
 
-	portuguese := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("Accept-Language", "pt-BR")
-		f.admin.ServeHTTP(w, r)
-	})
 	for _, bad := range []string{"not-an-ip", "::ffff:192.0.2.1/80"} {
-		res := request(portuguese, "POST", path, base+fmt.Sprintf(`["192.0.2.1","192.0.2.1",%q]}`, bad))
+		res := request(f.admin, "POST", path, base+fmt.Sprintf(`["192.0.2.1","192.0.2.1",%q]}`, bad))
 
 		var failure struct{ Error string }
-		if res.Code != http.StatusBadRequest || json.Unmarshal(res.Body.Bytes(), &failure) != nil || !strings.Contains(failure.Error, "IP ou intervalo 3:") || strings.Contains(failure.Error, bad) {
+		if res.Code != http.StatusBadRequest || json.Unmarshal(res.Body.Bytes(), &failure) != nil || !strings.Contains(failure.Error, "IP or range 3:") || strings.Contains(failure.Error, bad) {
 			t.Fatal(res.Code, res.Body)
 		}
 	}

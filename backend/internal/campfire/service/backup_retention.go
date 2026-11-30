@@ -77,17 +77,35 @@ func (s *BackupService) reconcile(ctx context.Context, id string) error {
 		}
 	}
 
-	rows, err = s.Store.List(ctx, id)
-	if err != nil {
-		return err
+	// Re-read the inventory between physical deletions so pinning a different
+	// recovery point cannot invalidate the next claim. Bound work per sweep.
+	const maxClaimsPerSweep = 32
+	for range maxClaimsPerSweep {
+		row, err := s.claimNextRetentionDeletion(ctx, id, now, discoverErr == nil)
+		if err != nil {
+			return err
+		}
+
+		if row == nil {
+			break
+		}
+
+		if err := s.deleteCopies(ctx, *row); err != nil {
+			_ = s.Store.Update(ctx, id, row.Name, map[string]any{"error": "Retention cleanup is pending; verify Spark and S3 availability."})
+		}
 	}
 
-	p, err = s.Store.Policy(ctx, id)
-	if err != nil {
-		return err
-	}
+	return discoverErr
+}
 
-	eligible = remoteCandidates(rows, p, now)
+func (s *BackupService) claimNextRetentionDeletion(ctx context.Context, id string, now time.Time, discovered bool) (*database.Backup, error) {
+	return s.Store.ClaimRetentionDeletion(ctx, id, func(rows []database.Backup, p model.BackupPolicy) *database.Backup {
+		return nextRetentionDeletion(rows, p, now, discovered)
+	})
+}
+
+func nextRetentionDeletion(rows []database.Backup, p model.BackupPolicy, now time.Time, discovered bool) *database.Backup {
+	eligible := remoteCandidates(rows, p, now)
 
 	ready := func(row database.Backup) bool { return !row.Deleting && !row.LocalDeleting && !row.RemoteDeleting }
 	localKeep := retainedCopies(rows, p, false, func(row database.Backup) bool { return ready(row) && row.Local }, now)
@@ -105,29 +123,18 @@ func (s *BackupService) reconcile(ctx context.Context, id string) error {
 		removeLocal := row.Local && !localKeep[row.Name] && (!eligible[row.Name] || row.Remote)
 
 		removeRemote := p.Storage == model.BackupStorageS3 && row.Remote && !remoteKeep[row.Name]
-		if discoverErr != nil && p.Retention(row.Mode).LocalPreset != model.RetentionCustom {
+		if !discovered && p.Retention(row.Mode).LocalPreset != model.RetentionCustom {
 			removeLocal = false
 		}
 
 		if removeLocal || removeRemote {
 			row.LocalDeleting, row.RemoteDeleting = removeLocal, removeRemote
 
-			claimed, err := s.Store.ClaimRetentionDeletion(ctx, id, row.Name, p, repository.BackupDeletion{ArchiveID: row.ID, Local: removeLocal, Remote: removeRemote})
-			if err != nil {
-				return err
-			}
-
-			if !claimed {
-				continue
-			}
-
-			if err := s.deleteCopies(ctx, row); err != nil {
-				_ = s.Store.Update(ctx, id, row.Name, map[string]any{"error": "Retention cleanup is pending; verify Spark and S3 availability."})
-			}
+			return &row
 		}
 	}
 
-	return discoverErr
+	return nil
 }
 
 // Delete persists intent before deleting either copy. Failed cleanup is retried

@@ -168,10 +168,10 @@ func (r *BackupRepository) BeginDeletion(ctx context.Context, id, name string, d
 	return result.RowsAffected == 1, result.Error
 }
 
-// ClaimRetentionDeletion serializes the policy check and the deletion claim with
-// SavePolicy. Do not hold a database lock during Spark or S3 requests.
-func (r *BackupRepository) ClaimRetentionDeletion(ctx context.Context, serverID, name string, expected model.BackupPolicy, deletion BackupDeletion) (bool, error) {
-	var claimed bool
+// ClaimRetentionDeletion selects and claims one copy or pair of copies under the same
+// write lock as policy and metadata updates. selectNext must perform no I/O.
+func (r *BackupRepository) ClaimRetentionDeletion(ctx context.Context, serverID string, selectNext func([]database.Backup, model.BackupPolicy) *database.Backup) (*database.Backup, error) {
+	var claimed *database.Backup
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		store := NewBackupRepository(tx)
@@ -181,11 +181,20 @@ func (r *BackupRepository) ClaimRetentionDeletion(ctx context.Context, serverID,
 			return err
 		}
 
-		if current != expected || (deletion.Remote && current.Storage != model.BackupStorageS3) {
+		rows, err := store.List(ctx, serverID)
+		if err != nil {
+			return err
+		}
+
+		row := selectNext(rows, current)
+		if row == nil {
 			return nil
 		}
 
-		claimed, err = store.BeginDeletion(ctx, serverID, name, deletion)
+		ok, err := store.BeginDeletion(ctx, serverID, row.Name, BackupDeletion{ArchiveID: row.ID, Local: row.LocalDeleting, Remote: row.RemoteDeleting})
+		if ok {
+			claimed = row
+		}
 
 		return err
 	})

@@ -64,7 +64,10 @@ export function connectConsole(
         );
       }
     } catch {
-      onConnection({ label: "Invalid console output.", tone: "negative" });
+      onConnection({
+        label: i18n.t("consoleStream.invalidOutput"),
+        tone: "negative",
+      });
     }
   });
   stream.addEventListener("ended", () => {
@@ -72,7 +75,7 @@ export function connectConsole(
     ended = true;
     if (!live) stream.close();
     onConnection({
-      label: live ? "Waiting for server output…" : "Stopped",
+      label: i18n.t(live ? "consoleStream.waitingForOutput" : "common.stopped"),
       tone: "neutral",
     });
   });
@@ -80,7 +83,10 @@ export function connectConsole(
     flush();
     ended = true;
     stream.close();
-    onConnection({ label: "Console access ended.", tone: "negative" });
+    onConnection({
+      label: i18n.t("consoleStream.accessEnded"),
+      tone: "negative",
+    });
   });
   stream.onerror = () => {
     flush();
