@@ -24,7 +24,7 @@ func TestUnsupportedCapabilitiesReturnActionableConflict(t *testing.T) {
 	response = httptest.NewRecorder()
 	writeFileError(response, &model.FileError{Code: "unsupported_capability", Message: "Spark needs backup deletion support"})
 
-	if response.Code != http.StatusConflict {
-		t.Fatal("file capability error status", response.Code)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"unsupported_capability"`) {
+		t.Fatal("file capability error", response.Code, response.Body)
 	}
 }

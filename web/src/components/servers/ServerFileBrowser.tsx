@@ -21,7 +21,7 @@ import {
 } from "../files/archiveFormats";
 import { IndeterminateProgress } from "../status/IndeterminateProgress";
 import { Textarea } from "../forms/Textarea";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Server } from "../../api/servers";
 import {
   decodeBytes,
@@ -56,6 +56,8 @@ import { FileUploadProgress } from "../files/FileUploadProgress";
 import type { UploadProgress } from "../files/uploadTypes";
 
 import { FilePermissionsDialog } from "../files/FilePermissionsDialog";
+import { sizedListing } from "../files/folderSizes";
+import { useFolderSizes } from "../files/useFolderSizes";
 import { FileBreadcrumbs } from "../files/FileBreadcrumbs";
 import { FileRowActions } from "../files/FileRowActions";
 import { FileChecksum } from "../files/FileChecksum";
@@ -130,9 +132,20 @@ export function ServerFileBrowser({
   const canWrite = runtimeCanWrite && hasWritePermission;
   const canDelete = canWrite && hasDeletePermission;
   const [directory, setDirectory] = useState("/");
-  const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [listed, setEntries] = useState<FileEntry[]>([]);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const [partialFolder, setPartialFolder] = useState(false);
   const [revealed, setRevealed] = useState<{ name: string } | null>(null);
+  const { sizes: activeSizes, stale: staleSizes } = useFolderSizes(
+    server.id,
+    directory,
+    listed,
+    editor === null,
+  );
+  const entries = useMemo(
+    () => sizedListing(listed, activeSizes?.folders),
+    [listed, activeSizes],
+  );
   const fileRows = useRef<HTMLTableSectionElement>(null);
   useEffect(() => {
     if (revealed) {
@@ -143,7 +156,6 @@ export function ServerFileBrowser({
       row?.scrollIntoView({ block: "nearest" });
     }
   }, [revealed]);
-  const [editor, setEditor] = useState<Editor | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [maxUploadBytes, setMaxUploadBytes] = useState<number | null>(null);
@@ -1111,6 +1123,14 @@ export function ServerFileBrowser({
                 })}
               </p>
             )}
+            {staleSizes && (
+              <InlineMessage tone="info">{t("fileUsage.stale")}</InlineMessage>
+            )}
+            {activeSizes?.partial && (
+              <InlineMessage tone="info">
+                {t("fileUsage.partial")}
+              </InlineMessage>
+            )}
             {partialFolder && (
               <InlineMessage tone="info">
                 {t("fileSearch.partialFolder")}
@@ -1236,7 +1256,9 @@ export function ServerFileBrowser({
                       <td className="table-fit file-entry-meta">
                         {entry.kind === FileKind.File
                           ? formatBytes(entry.size)
-                          : EMPTY_VALUE}
+                          : entry.folder_bytes !== undefined
+                            ? `${entry.size_partial ? "≥ " : ""}${formatBytes(entry.folder_bytes)}`
+                            : EMPTY_VALUE}
                       </td>
                       <td className="table-fit file-entry-meta table-date">
                         <time dateTime={entry.modified_at}>

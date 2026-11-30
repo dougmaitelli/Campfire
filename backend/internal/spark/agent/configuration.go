@@ -58,7 +58,9 @@ type ConfigurationStore struct {
 func (s *ConfigurationStore) capabilities() []string {
 	offered := protocol.SupportedCapabilities()
 	if rt, ok := s.Runtime.(interface{ SupportsRecursivePermissions() bool }); !ok || !rt.SupportsRecursivePermissions() {
-		offered = slices.DeleteFunc(offered, func(c string) bool { return c == protocol.CapabilityRecursivePermissions })
+		offered = slices.DeleteFunc(offered, func(c string) bool {
+			return c == protocol.CapabilityRecursivePermissions || c == protocol.CapabilityDiskUsage
+		})
 	}
 
 	if monitor, ok := s.Runtime.(crashMonitorRuntime); !ok || !monitor.SupportsCrashMonitoring() {

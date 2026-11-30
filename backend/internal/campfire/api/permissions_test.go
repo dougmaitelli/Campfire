@@ -62,6 +62,7 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 			expectAccess(t, handler, "POST", endpoint+"/console", `{"command":"status"}`, check.writeConsole)
 			expectAccess(t, handler, "GET", endpoint+"/files", "", check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"search","path":"/","query":"config"}`, check.readFiles)
+			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"disk.usage","path":"/"}`, check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"checksum","path":"/server.jar"}`, check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"archive.browse","path":"/world.zip"}`, check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"write","path":"config.txt","data":"dGVzdA==","revision":"absent"}`, check.writeFiles)

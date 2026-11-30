@@ -519,6 +519,9 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 	// Searches are read-only and may wait on directory I/O. Keep the socket reader
 	// available for status, console acknowledgements, and ordered lifecycle work.
 	scanSlots := make(chan struct{}, 4)
+	// Bound background request handlers (including cache waiters) independently.
+	// The runtime admits actual folder walks only after a cache miss.
+	measurementRequests := make(chan struct{}, 32)
 
 	var scans sync.WaitGroup
 
@@ -629,10 +632,15 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 			}
 
 			if cmd.Name == protocol.ServerFiles && cmd.Files != nil && cmd.Files.Operation.IsReadScan() {
+				slots := scanSlots
+				if cmd.Files.Operation == model.FileOperationDiskUsage {
+					slots = measurementRequests
+				}
+
 				select {
-				case scanSlots <- struct{}{}:
+				case slots <- struct{}{}:
 					scans.Go(func() {
-						defer func() { <-scanSlots }()
+						defer func() { <-slots }()
 
 						reply := configurations.executeNegotiated(ctx, id, *cmd, welcome.Capabilities)
 						if err := send(protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}); err != nil {

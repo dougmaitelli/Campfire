@@ -114,7 +114,7 @@ func Restrict(actions []ID) []ID {
 // File maps public HTTP and SFTP operations to the same grant.
 func File(operation model.FileOperation) ID {
 	switch operation {
-	case model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationStat, model.FileOperationRead, model.FileOperationReadChunk:
+	case model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationStat, model.FileOperationRead, model.FileOperationReadChunk:
 		return ServerFilesRead
 	case model.FileOperationCompressStart, model.FileOperationCompressStatus, model.FileOperationCompressCancel, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationChmod, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel:
 		return ServerFilesWrite

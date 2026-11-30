@@ -25,10 +25,6 @@ scope and order may change.
       Preserve existing local and S3 backup and restore workflows. Same-host snapshots
       are not a substitute for off-host backups.
 
-## File management
-
-- [ ] **Disk usage** — See which files consume disk space.
-
 ## Ember definitions
 
 - [ ] **Git-backed Ember repositories** — Browse available definitions, see which are

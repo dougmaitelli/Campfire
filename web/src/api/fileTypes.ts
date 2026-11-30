@@ -10,6 +10,8 @@ import {
 import type { WorkProgress } from "./workProgress";
 
 export interface FileEntry {
+  folder_bytes?: number;
+  size_partial?: boolean;
   match?: { line: number; excerpt: string };
   mode?: number;
   name: string;
@@ -77,6 +79,7 @@ export interface CompressionStatus {
 export interface FileResult {
   sha256?: string;
   incomplete?: boolean;
+  refresh_after_ms?: number;
   server_id: string;
   path: string;
   entries?: FileEntry[];

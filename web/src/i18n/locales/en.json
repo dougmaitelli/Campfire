@@ -1440,6 +1440,10 @@
     "failed": "Could not load archive contents.",
     "directory": "Archive directory"
   },
+  "fileUsage": {
+    "stale": "Folder sizes could not be refreshed. The totals shown are the last known sizes.",
+    "partial": "Partial scan: some entries could not be measured. ≥ marks a lower bound; a dash means the size is unknown."
+  },
   "fileSearch": {
     "contents": "Search file contents",
     "contentPlaceholder": "Find text in files",

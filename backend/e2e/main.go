@@ -29,6 +29,7 @@ import (
 	"campfire/internal/devfixture"
 	integrationfixture "campfire/internal/devfixture/integrations"
 	"campfire/internal/shared/model"
+	"campfire/internal/spark/runtime/fileops/diskusage"
 )
 
 var fixed = time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
@@ -43,6 +44,7 @@ func must(err error) {
 
 // No Docker, agent sockets, credentials, or external network clients are used.
 type runtime struct {
+	folderSizes     diskusage.Cache
 	mu              sync.Mutex
 	statuses        map[string]model.RuntimeStatus
 	deployments     map[string]model.Deployment

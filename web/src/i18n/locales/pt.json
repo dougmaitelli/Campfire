@@ -1440,6 +1440,10 @@
     "failed": "Não foi possível carregar o conteúdo do arquivo compactado.",
     "directory": "Diretório do arquivo compactado"
   },
+  "fileUsage": {
+    "stale": "Não foi possível atualizar os tamanhos das pastas. Os totais exibidos são os últimos tamanhos conhecidos.",
+    "partial": "Verificação parcial: alguns itens não puderam ser medidos. ≥ indica um limite inferior; um traço indica tamanho desconhecido."
+  },
   "fileSearch": {
     "contents": "Buscar no conteúdo dos arquivos",
     "contentPlaceholder": "Encontrar texto nos arquivos",

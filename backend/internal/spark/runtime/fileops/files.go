@@ -97,7 +97,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 		return model.FileResult{}, err
 	}
 
-	if !utils.IsValidResourceID(q.ServerID) || q.ServerID != d.ServerID || !ValidPath(q.Path, q.Operation == model.FileOperationList || q.Operation == model.FileOperationSearch || q.Operation == model.FileOperationStat || q.Operation == model.FileOperationCompress || q.Operation.IsCompression()) {
+	if !utils.IsValidResourceID(q.ServerID) || q.ServerID != d.ServerID || !ValidPath(q.Path, q.Operation == model.FileOperationDiskUsage || q.Operation == model.FileOperationList || q.Operation == model.FileOperationSearch || q.Operation == model.FileOperationStat || q.Operation == model.FileOperationCompress || q.Operation.IsCompression()) {
 		return model.FileResult{}, Failure(model.FileInvalid, "Invalid file request.")
 	}
 
@@ -122,7 +122,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 	}
 
 	switch q.Operation {
-	case model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
+	case model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
 	default:
 		return model.FileResult{}, Failure(model.FileInvalid, "Unsupported file operation.")
 	}
@@ -140,6 +140,10 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 
 	// Search opens each directory component without following links. It must not
 	// trigger upload cleanup (which enumerates the entire volume root).
+	if q.Operation == model.FileOperationDiskUsage {
+		return scanDiskUsage(ctx, root, q)
+	}
+
 	if q.Operation == model.FileOperationChecksum {
 		return checksumFile(ctx, root, q)
 	}

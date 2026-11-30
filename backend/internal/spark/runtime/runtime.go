@@ -17,12 +17,15 @@ import (
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 	"campfire/internal/spark/runtime/fileops"
+	"campfire/internal/spark/runtime/fileops/diskusage"
 )
 
 // Manager shares lifecycle behavior between the panel and remote Spark processes.
 type Manager struct {
-	Directory      string
-	fileOperations *fileops.Manager
+	folderSizes      diskusage.Cache
+	measurementSlots chan struct{}
+	Directory        string
+	fileOperations   *fileops.Manager
 	// GameIntegrationMount creates an isolated directory mounted into game containers.
 	GameIntegrationMount func(string) (string, error)
 	Docker               Executor
@@ -50,7 +53,8 @@ type Manager struct {
 }
 
 type entry struct {
-	searching     bool // protected by mu; the filesystem walk itself does not hold mu
+	measurement   *folderWalk // protected by mu
+	searching     bool        // protected by mu; the filesystem walk itself does not hold mu
 	hostConsole   *hostConsoleLog
 	mu            sync.Mutex
 	recovered     atomic.Bool
@@ -73,7 +77,7 @@ func New(ctx context.Context, directory string) *Manager {
 
 	quota, err := detectDiskQuota(ctx, directory)
 
-	m := &Manager{Directory: directory, Docker: Docker{}, ctx: ctx, cancel: cancel, entries: make(map[string]*entry)}
+	m := &Manager{measurementSlots: make(chan struct{}, 2), Directory: directory, Docker: Docker{}, ctx: ctx, cancel: cancel, entries: make(map[string]*entry)}
 	m.setInitialQuota(quota, err)
 	m.Ownership = m.ownership
 	m.FileOwner = m.assignFileOwner
@@ -397,6 +401,12 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		return model.RuntimeStatus{}, errors.New("another server operation is in progress")
 	}
 
+	if q.Action.LocksFileSystem() {
+		if err := e.drainFolderWalk(ctx); err != nil {
+			return model.RuntimeStatus{}, err
+		}
+	}
+
 	if q.Action.LocksFileSystem() && e.searching {
 		return model.RuntimeStatus{}, errors.New("wait for the filename search to finish")
 	}
@@ -703,6 +713,8 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 
 		return err
 	case model.ServerActionDelete:
+		defer m.folderSizes.Invalidate(d.ServerID, ".")
+
 		m.stopLogMonitor(d.ServerID)
 		m.progress(d.ServerID, e, "Removing containers")
 
@@ -783,6 +795,8 @@ func (m *Manager) volume(id string) (string, error) {
 }
 
 func (m *Manager) install(ctx context.Context, d model.Deployment, e *entry) error {
+	defer m.folderSizes.Invalidate(d.ServerID, ".")
+
 	volume, err := m.volume(d.ServerID)
 	if err != nil {
 		return err

@@ -322,6 +322,8 @@ func (m *Manager) makeExtractionRoot(root *os.Root, d model.Deployment, destinat
 		return err
 	}
 
+	m.ArchiveChanged(d.ServerID, destination)
+
 	return m.ownExtractionDirectory(root, d, destination)
 }
 
@@ -502,6 +504,7 @@ func (m *Manager) writeExtractionItem(root *os.Root, d model.Deployment, s *extr
 	if item.entry.Kind == model.FileKindDirectory {
 		err = root.Mkdir(item.target, 0700)
 		if err == nil {
+			m.ArchiveChanged(d.ServerID, item.target)
 			err = m.ownExtractionDirectory(root, d, item.target)
 		}
 	} else {
@@ -552,6 +555,7 @@ func (m *Manager) writeExtractionItem(root *os.Root, d model.Deployment, s *extr
 
 			file, err = root.OpenFile(item.target, flags, 0600)
 			if err == nil {
+				changed := revision == "absent" // O_CREATE|O_EXCL created a visible entry
 				info, statErr := file.Stat()
 
 				err = statErr
@@ -569,6 +573,7 @@ func (m *Manager) writeExtractionItem(root *os.Root, d model.Deployment, s *extr
 
 				if err == nil && revision != "absent" {
 					err = file.Truncate(0)
+					changed = err == nil
 				}
 
 				if err == nil {
@@ -584,6 +589,11 @@ func (m *Manager) writeExtractionItem(root *os.Root, d model.Deployment, s *extr
 				}
 
 				closeErr := file.Close()
+
+				if changed {
+					m.ArchiveChanged(d.ServerID, item.target)
+				} // a failed copy can leave partial bytes
+
 				if err == nil {
 					err = closeErr
 				}

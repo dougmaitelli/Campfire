@@ -147,6 +147,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "CompressStart": "compress.start",
     "CompressStatus": "compress.status",
     "Delete": "delete",
+    "DiskUsage": "disk.usage",
     "Extract": "extract",
     "ExtractCancel": "extract.cancel",
     "ExtractResolve": "extract.resolve",

@@ -12,6 +12,7 @@ export class APIError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly code?: string,
   ) {
     super(message);
     this.name = "APIError";
@@ -123,7 +124,16 @@ export async function readJSON(response: Response): Promise<unknown> {
       typeof body.error === "string"
         ? body.error
         : i18n.t("client.unableToCompleteTheRequest");
-    throw new APIError(formatErrorMessage(message), response.status);
+    throw new APIError(
+      formatErrorMessage(message),
+      response.status,
+      typeof body === "object" &&
+        body !== null &&
+        "code" in body &&
+        typeof body.code === "string"
+        ? body.code
+        : undefined,
+    );
   }
   return body;
 }

@@ -73,6 +73,8 @@ func (m *Manager) archiveFiles(ctx context.Context, d model.Deployment, root *os
 			return result, Failure(model.FileConflict, "Destination appeared before extraction started.")
 		}
 
+		defer m.ArchiveChanged(d.ServerID, q.Destination) // also invalidate on partial extraction
+
 		if err := m.ownExtractionDirectory(root, d, q.Destination); err != nil {
 			return result, err
 		}
@@ -108,6 +110,8 @@ func (m *Manager) archiveFiles(ctx context.Context, d model.Deployment, root *os
 
 		return result, Failure(model.FileIO, "Could not publish archive result.")
 	}
+
+	m.ArchiveChanged(d.ServerID, q.Destination)
 
 	return result, nil
 }

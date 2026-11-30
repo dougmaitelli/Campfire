@@ -13,6 +13,7 @@ type FileOperation string
 const (
 	FileOperationList               FileOperation = "list"
 	FileOperationSearch             FileOperation = "search"
+	FileOperationDiskUsage          FileOperation = "disk.usage"
 	FileOperationChecksum           FileOperation = "checksum"
 	FileOperationArchiveBrowse      FileOperation = "archive.browse"
 	FileOperationRead               FileOperation = "read"
@@ -44,7 +45,7 @@ const (
 
 // IsReadScan identifies bounded read-only walks dispatched outside the command reader.
 func (o FileOperation) IsReadScan() bool {
-	return o == FileOperationSearch || o == FileOperationArchiveBrowse || o == FileOperationChecksum
+	return o == FileOperationSearch || o == FileOperationArchiveBrowse || o == FileOperationChecksum || o == FileOperationDiskUsage
 }
 
 // IsBackupUpload identifies archive ingestion, isolated from game-file uploads.
@@ -103,29 +104,32 @@ type FileRequest struct {
 
 // FileEntry describes a directory child without following symbolic links.
 type FileEntry struct {
-	Match      *FileContentMatch `json:"match,omitempty"`
-	Portable   bool              `json:"portable,omitempty"`
-	BackupMode BackupMode        `json:"backup_mode,omitempty"`
-	Mode       uint32            `json:"mode"`
-	Name       string            `json:"name"`
-	Kind       FileKind          `json:"kind"`
-	Size       int64             `json:"size"`
-	ModifiedAt time.Time         `json:"modified_at"`
+	FolderBytes *int64            `json:"folder_bytes,omitempty"`
+	SizePartial bool              `json:"size_partial,omitempty"`
+	Match       *FileContentMatch `json:"match,omitempty"`
+	Portable    bool              `json:"portable,omitempty"`
+	BackupMode  BackupMode        `json:"backup_mode,omitempty"`
+	Mode        uint32            `json:"mode"`
+	Name        string            `json:"name"`
+	Kind        FileKind          `json:"kind"`
+	Size        int64             `json:"size"`
+	ModifiedAt  time.Time         `json:"modified_at"`
 }
 
 // FileResult contains a listing, bounded bytes, or a successful mutation acknowledgement.
 type FileResult struct {
-	SHA256      string             `json:"sha256,omitempty"`
-	Incomplete  bool               `json:"incomplete,omitempty"`
-	ServerID    string             `json:"server_id"`
-	Path        string             `json:"path"`
-	Entries     []FileEntry        `json:"entries,omitempty"`
-	Data        []byte             `json:"data,omitempty"`
-	Revision    string             `json:"revision,omitempty"`
-	Size        int64              `json:"size,omitempty"`
-	UploadID    string             `json:"upload_id,omitempty"`
-	Compression *CompressionStatus `json:"compression,omitempty"`
-	Extraction  *ExtractionStatus  `json:"extraction,omitempty"`
+	RefreshAfterMS int64              `json:"refresh_after_ms,omitempty"`
+	SHA256         string             `json:"sha256,omitempty"`
+	Incomplete     bool               `json:"incomplete,omitempty"`
+	ServerID       string             `json:"server_id"`
+	Path           string             `json:"path"`
+	Entries        []FileEntry        `json:"entries,omitempty"`
+	Data           []byte             `json:"data,omitempty"`
+	Revision       string             `json:"revision,omitempty"`
+	Size           int64              `json:"size,omitempty"`
+	UploadID       string             `json:"upload_id,omitempty"`
+	Compression    *CompressionStatus `json:"compression,omitempty"`
+	Extraction     *ExtractionStatus  `json:"extraction,omitempty"`
 }
 
 // FileError is a transport-independent, safe error exposed to operators.

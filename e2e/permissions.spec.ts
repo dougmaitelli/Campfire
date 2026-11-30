@@ -316,6 +316,11 @@ test("file access hides unauthorized writing and deletion while preserving readi
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(
       0,
     );
+  await expect(
+    page.getByRole("row").filter({
+      has: page.getByRole("button", { name: "config", exact: true }),
+    }),
+  ).toContainText(/\d+ B/);
   const menu = await openFileActions(page, "reader.zip");
   await expect(menu.getByRole("menuitem", { name: "Download" })).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: "Checksum" })).toBeEnabled();

@@ -122,6 +122,10 @@ func (m *Manager) Job(ctx context.Context, d model.Deployment, q model.JobReques
 		return m.transferProgress(t)
 	}
 
+	if err := e.drainFolderWalk(ctx); err != nil {
+		return model.JobResult{}, err
+	}
+
 	if e.searching {
 		return model.JobResult{}, errors.New("wait for the filename search to finish")
 	}
@@ -443,6 +447,7 @@ func (m *Manager) launchTransfer(d model.Deployment, e *entry, t *localTransfer,
 				err = m.publishJobBackup(ctx, d, &work)
 			} else {
 				err = m.importTransfer(ctx, d, &work)
+				m.folderSizes.Invalidate(d.ServerID, ".")
 			}
 		} else {
 			err = m.exportTransfer(ctx, d, &work)
@@ -478,6 +483,8 @@ func (m *Manager) launchTransfer(d model.Deployment, e *entry, t *localTransfer,
 }
 
 func (m *Manager) finishTransfer(ctx context.Context, d model.Deployment, e *entry, t *localTransfer, operation model.JobOperation) (model.JobResult, error) {
+	defer m.folderSizes.Invalidate(d.ServerID, ".")
+
 	if (operation == model.JobOperationRelease || operation == model.JobOperationCleanup) && t.Role != model.JobSource || operation == model.JobOperationDiscard && t.Role != model.JobTarget {
 		return model.JobResult{}, errors.New("transfer role mismatch")
 	}

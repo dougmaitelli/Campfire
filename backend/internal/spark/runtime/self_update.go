@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"errors"
 	"os"
 	"time"
@@ -24,10 +25,14 @@ func (m *Manager) CanUpdate() error {
 	}
 	m.mu.Unlock()
 
+	ctx, cancel := context.WithTimeout(m.ctx, 3*time.Second)
+	defer cancel()
+
 	for _, entry := range entries {
 		entry.mu.Lock()
 		entry.files.ExpireUploads(time.Now())
-		busy := entry.searching || entry.Status.Busy || entry.files.ActiveUploads() || m.fileOperations.Active(entry.Status.ServerID)
+		err := entry.drainFolderWalk(ctx)
+		busy := err != nil || entry.searching || entry.Status.Busy || entry.files.ActiveUploads() || m.fileOperations.Active(entry.Status.ServerID)
 		entry.mu.Unlock()
 
 		if busy {

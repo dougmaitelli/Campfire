@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"campfire/internal/devfixture"
 	"campfire/internal/shared/model"
 	"campfire/internal/spark/runtime/fileops/archivemanifest"
 )
@@ -47,6 +48,15 @@ func revision(contents string) string { return fmt.Sprintf("%x", sha256.Sum256([
 
 // Files keeps fixture edits in memory and enforces the same revision contract as Spark.
 func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) (model.FileResult, error) {
+	run := func() (model.FileResult, error) { return r.fixtureFiles(ctx, input) }
+	if input.Operation == model.FileOperationDiskUsage {
+		return r.folderSizes.Measure(ctx, input, run)
+	}
+	result, err := run()
+	r.folderSizes.After(input, &result, err)
+	return result, err
+}
+func (r *runtime) fixtureFiles(ctx context.Context, input model.FileRequest) (model.FileResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	result := model.FileResult{ServerID: input.ServerID, Path: input.Path}
@@ -134,6 +144,8 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 				break
 			}
 		}
+	case model.FileOperationDiskUsage:
+		return devfixture.DiskUsage(ctx, input, files, modes, fixed, func(s string) int64 { return int64(len(s)) })
 	case model.FileOperationChecksum, model.FileOperationArchiveBrowse:
 		contents, ok := files[name]
 		if !ok {

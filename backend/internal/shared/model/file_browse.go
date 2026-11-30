@@ -40,7 +40,7 @@ func (q FileRequest) ValidateBrowse() error {
 		}
 	}
 
-	if (q.Browse != nil || q.Operation == FileOperationSearch) && FolderDepth(q.Path) > MaxFolderDepth {
+	if (q.Browse != nil || q.Operation == FileOperationSearch || q.Operation == FileOperationDiskUsage) && FolderDepth(q.Path) > MaxFolderDepth {
 		return &FileError{Code: FileLimitExceeded, Message: "Folder is beyond the browser depth limit."}
 	}
 

@@ -605,6 +605,8 @@ func extractBackup(ctx context.Context, input io.Reader, directory string, limit
 }
 
 func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name string, e *entry) (result error) {
+	defer m.folderSizes.Invalidate(d.ServerID, ".")
+
 	m.progress(d.ServerID, e, "Validating and preparing backup")
 	ctx = runtimeProgress(ctx, e)
 	workprogress.New(ctx, workprogress.Preparing, 0)

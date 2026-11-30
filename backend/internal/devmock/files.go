@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"campfire/internal/devfixture"
 	"campfire/internal/shared/model"
 	"campfire/internal/spark/runtime/fileops/archivemanifest"
 )
@@ -63,6 +64,18 @@ func (r *Runtime) inspectFile(ctx context.Context, spark string, q model.FileReq
 		return result, err
 	}
 
+	if q.Operation == model.FileOperationDiskUsage {
+		q.Path = name
+
+		return devfixture.DiskUsage(ctx, q, record.Files, record.FileModes, time.Unix(1700000000, 0).UTC(), func(s string) int64 {
+			if enc, ok := strings.CutPrefix(s, "\x00archive:"); ok {
+				return int64(base64.StdEncoding.DecodedLen(len(enc)) - (len(enc) - len(strings.TrimRight(enc, "="))))
+			}
+
+			return int64(len(s))
+		})
+	}
+
 	data, ok := record.Files[name]
 	if !ok {
 		return result, fileError(model.FileNotFound, "File not found.")
@@ -93,6 +106,20 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 		}
 	}
 
+	if request.Operation == model.FileOperationDiskUsage {
+		return r.folderSizes.Measure(ctx, request, func() (model.FileResult, error) { return r.inspectFile(ctx, spark, request) })
+	}
+
+	result, err := r.files(ctx, spark, request)
+	if err == nil && request.Operation == model.FileOperationCompress {
+		r.folderSizes.Invalidate(request.ServerID, request.Destination)
+	}
+
+	r.folderSizes.After(request, &result, err)
+
+	return result, err
+}
+func (r *Runtime) files(ctx context.Context, spark string, request model.FileRequest) (model.FileResult, error) {
 	if request.Operation == model.FileOperationChecksum || request.Operation == model.FileOperationArchiveBrowse {
 		return r.inspectFile(ctx, spark, request)
 	}

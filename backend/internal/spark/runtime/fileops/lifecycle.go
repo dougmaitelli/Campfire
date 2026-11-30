@@ -14,6 +14,7 @@ import (
 
 // Host supplies game-file ownership and the disk allocation enforced in software.
 type Host struct {
+	ArchiveChanged     func(serverID, path string)
 	FileOwner          func(*os.File, string) error
 	LogicalDiskLimitMB func(int64) int64
 }
@@ -38,6 +39,10 @@ type State struct {
 
 // New starts file-operation lifecycle management.
 func New(host Host) *Manager {
+	if host.ArchiveChanged == nil {
+		host.ArchiveChanged = func(string, string) {}
+	}
+
 	if host.LogicalDiskLimitMB == nil {
 		host.LogicalDiskLimitMB = func(configured int64) int64 { return configured }
 	}

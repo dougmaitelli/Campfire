@@ -55,6 +55,7 @@ func (r *Runtime) compression(ctx context.Context, record *runtimeRecord, q mode
 			return result, err
 		}
 
+		r.folderSizes.Invalidate(q.ServerID, q.Destination)
 		request := model.FileRequest{ServerID: q.ServerID, Path: q.Path, Paths: slices.Clone(q.Paths), Destination: q.Destination, CompressionOwner: q.CompressionOwner}
 		r.compressions[q.Compression.ID] = mockCompression{request: request, expires: time.Now().Add(limits.ArchiveResultRetention)}
 	}

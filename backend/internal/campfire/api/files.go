@@ -90,7 +90,7 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute))
 		}
 
-		if !slices.Contains([]model.FileOperation{model.FileOperationList, model.FileOperationSearch, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract}, input.Operation) && !input.Operation.IsExtraction() && !input.Operation.IsCompression() {
+		if !slices.Contains([]model.FileOperation{model.FileOperationList, model.FileOperationSearch, model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract}, input.Operation) && !input.Operation.IsExtraction() && !input.Operation.IsCompression() {
 			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("Invalid game file operation.")))
 			return
 		}
@@ -108,7 +108,7 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 		result.Path = input.Path
 	}
 
-	result.Path = publicDataPath(result.Path, input.Operation == model.FileOperationList || input.Operation == model.FileOperationSearch || input.Operation == model.FileOperationMkdir || input.Operation == model.FileOperationExtract || input.Operation.IsExtraction())
+	result.Path = publicDataPath(result.Path, input.Operation == model.FileOperationDiskUsage || input.Operation == model.FileOperationList || input.Operation == model.FileOperationSearch || input.Operation == model.FileOperationMkdir || input.Operation == model.FileOperationExtract || input.Operation.IsExtraction())
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -205,5 +205,5 @@ func writeFileError(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeJSON(w, status, map[string]string{"error": failure.Message})
+	writeJSON(w, status, map[string]string{"error": failure.Message, "code": string(failure.Code)})
 }

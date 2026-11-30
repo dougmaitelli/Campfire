@@ -19,12 +19,14 @@ import (
 	"campfire/internal/devfixture"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
+	"campfire/internal/spark/runtime/fileops/diskusage"
 
 	"gorm.io/gorm"
 )
 
 // Runtime implements the panel's real dispatch interfaces without opening network connections.
 type Runtime struct {
+	folderSizes   diskusage.Cache
 	db            *gorm.DB
 	mu            sync.Mutex
 	games         *service.GameIntegrationService
@@ -103,7 +105,7 @@ func (r *Runtime) SparkFeatures(id string) (int, string, []string) {
 
 	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilitySelfReinstall, protocol.CapabilityPrune}
 
-	features = append(features, protocol.CapabilityDiagnostics, protocol.CapabilityTypedDelete, protocol.CapabilityFileChecksum, protocol.CapabilityArchiveBrowse, protocol.CapabilityFileSearch, protocol.CapabilityFileContentSearch, protocol.CapabilityFilePermissions, protocol.CapabilityRecursivePermissions, protocol.CapabilityJobs)
+	features = append(features, protocol.CapabilityDiagnostics, protocol.CapabilityDiskUsage, protocol.CapabilityTypedDelete, protocol.CapabilityFileChecksum, protocol.CapabilityArchiveBrowse, protocol.CapabilityFileSearch, protocol.CapabilityFileContentSearch, protocol.CapabilityFilePermissions, protocol.CapabilityRecursivePermissions, protocol.CapabilityJobs)
 	if r.games != nil {
 		features = append(features, protocol.CapabilityGameIntegration, protocol.CapabilityGameEvents, protocol.CapabilityGameRegistration)
 		if r.games.Media != nil {

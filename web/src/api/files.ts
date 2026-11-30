@@ -125,6 +125,11 @@ function isEntry(value: unknown): value is FileEntry {
         "excerpt" in value.match &&
         typeof value.match.excerpt === "string")) &&
     "size" in value &&
+    (!("folder_bytes" in value) ||
+      (typeof value.folder_bytes === "number" &&
+        Number.isSafeInteger(value.folder_bytes) &&
+        value.folder_bytes >= 0)) &&
+    (!("size_partial" in value) || typeof value.size_partial === "boolean") &&
     typeof value.size === "number" &&
     Number.isSafeInteger(value.size) &&
     "modified_at" in value &&
@@ -210,6 +215,10 @@ function isResult(value: unknown): value is FileResult {
     "path" in value &&
     typeof value.path === "string" &&
     value.path.startsWith("/") &&
+    (!("refresh_after_ms" in value) ||
+      (typeof value.refresh_after_ms === "number" &&
+        Number.isSafeInteger(value.refresh_after_ms) &&
+        value.refresh_after_ms > 0)) &&
     (!("incomplete" in value) || typeof value.incomplete === "boolean") &&
     (!("entries" in value) ||
       (Array.isArray(value.entries) && value.entries.every(isEntry))) &&
@@ -251,15 +260,17 @@ export async function manageFiles(
         typeof body.sha256 !== "string" ||
         body.sha256.length !== 64 ||
         !/^[0-9a-f]+$/.test(body.sha256))) ||
-    (input.operation === FileOperation.ArchiveBrowse &&
+    ((input.operation === FileOperation.ArchiveBrowse ||
+      input.operation === FileOperation.DiskUsage) &&
       (body.path !== input.path ||
-        (body.entries?.length ?? 0) > 1000 ||
+        (body.entries?.length ?? 0) >
+          (input.operation === FileOperation.DiskUsage ? 4096 : 1000) ||
         body.entries?.some(
           (entry) =>
             (entry.kind !== FileKind.Directory &&
               entry.kind !== FileKind.File) ||
             entry.size < 0 ||
-            entry.name.includes("\\\\") ||
+            entry.name.includes("\\") ||
             entry.name
               .split("/")
               .some((part) => !part || part === "." || part === ".."),

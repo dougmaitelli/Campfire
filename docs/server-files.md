@@ -132,6 +132,14 @@ Spark refuses to delete it. This protection requires a Spark with typed-delete
 support; the browser does not fall back to an unguarded delete. Use the selection
 toolbar to delete multiple items.
 
+## Folder sizes
+
+Folder totals appear automatically in the **Size** column without changing the listing order. Files opens immediately: Spark returns any cached totals, then refreshes missing or stale measurements while you browse. Regular file sizes always come from the directory listing. Only file-read permission is needed.
+
+Spark keeps up to 16 bounded folder scans in memory. Viewers of the same folder share a scan, and opening a measured subfolder can reuse it. Panel and SFTP file changes invalidate overlapping measurements. Changes made directly by the game are picked up when the one-minute cache expires and the folder is being browsed. There are no filesystem watchers or idle background scans. If a refresh fails, the previous totals remain visible with a last-known notice. Maintenance takes priority over these background measurements.
+
+Folder totals sum logical file lengths, not allocated blocks or space freed by deletion. Hard-linked filenames count separately. Spark reads metadata only and skips links, special files, nested mounts, and private staging paths. Each scan is limited to 4,096 entries, 128 KiB of relative names, 64 folder levels and a three-second time budget. A partial scan shows known lower bounds (`≥`) or a dash for unknown sizes, not zero.
+
 ## File checksums
 
 Open the file row’s **⋯** actions menu and choose **Checksum** to calculate its SHA-256 on Spark. Copy the

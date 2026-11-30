@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,8 +19,16 @@ type waitingSearchRuntime struct{ started, release chan struct{} }
 
 func (*waitingSearchRuntime) SupportsRecursivePermissions() bool { return true }
 
-func (r *waitingSearchRuntime) Files(ctx context.Context, _ model.Deployment, _ model.FileRequest) (model.FileResult, error) {
-	close(r.started)
+func (r *waitingSearchRuntime) Files(ctx context.Context, _ model.Deployment, q model.FileRequest) (model.FileResult, error) {
+	if q.Operation == model.FileOperationChecksum {
+		return model.FileResult{}, nil
+	}
+
+	select {
+	case r.started <- struct{}{}:
+	case <-ctx.Done():
+		return model.FileResult{}, ctx.Err()
+	}
 
 	select {
 	case <-ctx.Done():
@@ -32,7 +41,7 @@ func (*waitingSearchRuntime) Execute(_ context.Context, d model.Deployment, _ mo
 	return model.RuntimeStatus{ServerID: d.ServerID}, nil
 }
 func TestSessionReadsStatusWhileFileWorkAndHostProbeArePaused(t *testing.T) {
-	for _, op := range []model.FileOperation{model.FileOperationSearch, model.FileOperationChmod} {
+	for _, op := range []model.FileOperation{model.FileOperationSearch, model.FileOperationChmod, model.FileOperationDiskUsage} {
 		t.Run(string(op), func(t *testing.T) { checkPausedFileDispatch(t, op) })
 	}
 }
@@ -118,6 +127,24 @@ func checkPausedFileDispatch(t *testing.T, op model.FileOperation) {
 		t.Fatal("search did not start")
 	}
 
+	if op == model.FileOperationDiskUsage {
+		for i := range 3 {
+			send(protocol.Command{ID: fmt.Sprintf("viewer%d", i), Name: protocol.ServerFiles, Files: &model.FileRequest{ServerID: "one", Operation: op, Path: "folder"}})
+
+			select {
+			case <-rt.started:
+			case <-ctx.Done():
+				t.Fatal("viewer did not start")
+			}
+		}
+
+		send(protocol.Command{ID: "foreground", Name: protocol.ServerFiles, Files: &model.FileRequest{ServerID: "one", Operation: model.FileOperationChecksum, Path: "file"}})
+
+		if r := read().Response; r == nil || r.ID != "foreground" || r.Error != nil {
+			t.Fatal("folder viewers starved checksum", r)
+		}
+	}
+
 	if op == model.FileOperationChmod {
 		send(protocol.Command{ID: "conflict", Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{ServerID: "one", Action: model.ServerActionStatus}})
 
@@ -152,5 +179,15 @@ func checkPausedFileDispatch(t *testing.T, op model.FileOperation) {
 	}
 	check("status")
 	close(rt.release)
-	check("scan")
+
+	if op != model.FileOperationDiskUsage {
+		check("scan")
+		return
+	}
+
+	for range 4 {
+		if r := read().Response; r == nil || r.Error != nil {
+			t.Fatal(r)
+		}
+	}
 }
