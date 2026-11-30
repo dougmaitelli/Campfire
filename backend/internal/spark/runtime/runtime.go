@@ -78,6 +78,7 @@ func New(ctx context.Context, directory string) *Manager {
 	m.Ownership = m.ownership
 	m.FileOwner = m.assignFileOwner
 	m.fileOperations = m.newFileOperations()
+	m.wg.Go(m.watchIdleUploads)
 
 	return m
 }

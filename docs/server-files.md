@@ -259,5 +259,20 @@ Alternatively, add an OpenSSH **public** key under **My profile → Actions → 
 The account (and the token, when using password login) needs `server.files.read` and its prerequisites. Add
 `server.files.write` for uploads and file changes, and `server.files.delete` for
 deletion. SFTP exposes only that server's game files and checks current access on
-each operation. Shell access, forwarding, upload resume, and in-place editing are
-unsupported.
+each operation. Shell access, forwarding, and in-place editing are unsupported.
+
+**Interrupted uploads:** Reconnect with the same key or token and use your client's
+resume command with the **checkpoint path**: prefix the original server-relative
+destination with `/.campfire-upload-resume/`. For example, if `put world.zip saves/world.zip`
+was interrupted, run `reput world.zip /.campfire-upload-resume/saves/world.zip` in OpenSSH.
+Use the same local file, unchanged. For up to one hour after the last write, this
+write-only alias reports the staged byte count to that credential. The original
+path, including its reported size, still refers only to the published file. It
+remains absent if this was a new upload. The destination is replaced
+only on a successful close, and only if it has not changed since the upload began.
+A normal overwrite (`put`, rather than `reput`) discards the checkpoint and starts over.
+
+Resume requires a contiguous staged prefix. After a write error, an expired
+checkpoint, or a panel or Spark restart, start a fresh upload. For an interrupted
+download, use `reget` only if the remote file has not changed since the first
+attempt: SFTP does not compare the local partial file with the remote contents.

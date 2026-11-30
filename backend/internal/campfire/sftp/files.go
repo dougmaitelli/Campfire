@@ -14,6 +14,7 @@ import (
 
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/upload"
 
 	"github.com/pkg/sftp"
 )
@@ -22,6 +23,7 @@ type fileHandler struct {
 	server       *Server
 	ctx          context.Context
 	id           string
+	owner        resumeOwner
 	authenticate sessionAuth
 }
 
@@ -111,23 +113,82 @@ func (h *fileHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 
 func (h *fileHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	flags := r.Pflags()
-	if flags.Append || !flags.Write {
+	if !flags.Write {
 		return nil, sftp.ErrSSHFxOpUnsupported
 	}
 
+	name, resuming := strings.CutPrefix(r.Filepath, resumePrefix)
+	if resuming && (flags.Trunc || flags.Excl || name == "") {
+		return nil, sftp.ErrSSHFxOpUnsupported
+	}
+
+	key := h.resumeKey(name)
+	table := &h.server.resumes
+
+	saved, err := table.reserve(key)
+	if err != nil {
+		return nil, err
+	}
+
+	opened := false
+	defer func() {
+		if !opened {
+			table.set(key, saved, false)
+		}
+	}()
+
 	revision := "absent"
 
-	info, err := h.call(model.FileRequest{Operation: model.FileOperationStat, Path: r.Filepath})
+	info, err := h.call(model.FileRequest{Operation: model.FileOperationStat, Path: name})
 	if err == nil {
-		if flags.Excl || !flags.Trunc {
+		if flags.Excl {
 			return nil, sftp.ErrSSHFxOpUnsupported
 		}
 
 		revision = info.Revision
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
-	} else if !flags.Creat {
+	}
+
+	if resuming {
+		if saved.upload == "" {
+			return nil, os.ErrNotExist
+		}
+
+		if saved.revision != revision {
+			return nil, sftp.ErrSSHFxFailure
+		}
+		// Validate the staging handle, current write permission and current size limit.
+		if _, err := h.call(model.FileRequest{Operation: model.FileOperationUploadChunk, Path: name, UploadID: saved.upload, Offset: saved.size}); err != nil {
+			return nil, err
+		}
+
+		f := &remoteFile{handler: h, path: name, upload: saved.upload, revision: revision, size: saved.size, floor: saved.size}
+		if err := f.written.Add(0, saved.size); err != nil {
+			return nil, err
+		}
+
+		opened = true
+
+		return f, nil
+	}
+
+	if flags.Append || (revision != "absent" || saved.upload != "") && !flags.Trunc {
+		return nil, sftp.ErrSSHFxOpUnsupported
+	}
+
+	if revision == "absent" && !flags.Creat {
 		return nil, os.ErrNotExist
+	}
+
+	if saved.upload != "" {
+		_, err := h.call(model.FileRequest{Operation: model.FileOperationUploadCancel, Path: r.Filepath, UploadID: saved.upload})
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+
+		saved = checkpoint{}
+		table.set(key, saved, true)
 	}
 
 	result, err := h.call(model.FileRequest{Operation: model.FileOperationUploadBegin, Path: r.Filepath, Revision: revision, Size: -1})
@@ -135,7 +196,9 @@ func (h *fileHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		return nil, err
 	}
 
-	return &remoteFile{handler: h, path: r.Filepath, upload: result.UploadID}, nil
+	opened = true
+
+	return &remoteFile{handler: h, path: r.Filepath, upload: result.UploadID, revision: revision}, nil
 }
 
 func (h *fileHandler) Filecmd(r *sftp.Request) error {
@@ -165,7 +228,21 @@ func (h *fileHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 		return nil, sftp.ErrSSHFxOpUnsupported
 	}
 
-	result, err := h.call(model.FileRequest{Operation: operation, Path: r.Filepath})
+	name, alias := strings.CutPrefix(r.Filepath, resumePrefix)
+	if alias && operation != model.FileOperationStat {
+		return nil, sftp.ErrSSHFxOpUnsupported
+	}
+
+	result, err := h.call(model.FileRequest{Operation: operation, Path: name})
+	if alias && (err == nil || errors.Is(err, os.ErrNotExist)) {
+		c, ok := h.server.resumes.peek(h.resumeKey(name))
+		if ok && ((err == nil && result.Revision == c.revision) || (errors.Is(err, os.ErrNotExist) && c.revision == "absent")) {
+			return fileListing{fileInfo{model.FileEntry{Name: path.Base(name), Kind: model.FileKindFile, Size: c.size}}}, nil
+		}
+
+		return nil, os.ErrNotExist
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -220,9 +297,12 @@ type remoteFile struct {
 	mu                     sync.Mutex
 	handler                *fileHandler
 	path, revision, upload string
-	size                   int64
+	size, floor            int64
+	interrupted            bool
+	lastWrite              time.Time
 	audit                  *fileAudit
 	coverage               readCoverage
+	written                upload.Coverage
 	failed, closed         bool
 }
 
@@ -268,7 +348,8 @@ func (f *remoteFile) WriteAt(data []byte, offset int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if f.closed || f.failed || offset < 0 {
+	if f.closed || f.failed || offset < f.floor {
+		f.failed = true
 		return 0, os.ErrInvalid
 	}
 
@@ -283,6 +364,13 @@ func (f *remoteFile) WriteAt(data []byte, offset int64) (int, error) {
 			return written, err
 		}
 
+		if err := f.written.Add(offset, offset+int64(count)); err != nil {
+			f.failed = true
+			return written, err
+		}
+
+		f.size = max(f.size, offset+int64(count))
+		f.lastWrite = time.Now()
 		written += count
 		offset += int64(count)
 		data = data[count:]
@@ -291,7 +379,7 @@ func (f *remoteFile) WriteAt(data []byte, offset int64) (int, error) {
 	return written, nil
 }
 
-func (f *remoteFile) TransferError(_ error) { f.mu.Lock(); f.failed = true; f.mu.Unlock() }
+func (f *remoteFile) TransferError(_ error) { f.mu.Lock(); f.interrupted = true; f.mu.Unlock() }
 
 func (f *remoteFile) Close() error {
 	f.mu.Lock()
@@ -303,17 +391,41 @@ func (f *remoteFile) Close() error {
 
 	f.closed = true
 	if f.upload == "" {
-		return f.audit.finish(nil, !f.failed && f.coverage.complete(f.size))
+		return f.audit.finish(nil, !f.failed && !f.interrupted && f.coverage.complete(f.size))
+	}
+
+	table := &f.handler.server.resumes
+	key := f.handler.resumeKey(f.path)
+
+	saved := checkpoint{}
+	defer func() { table.set(key, saved, false) }()
+	// Some clients open a resume handle, discover a local size mismatch and
+	// immediately close it. That must not publish the old partial file.
+	if f.floor > 0 && f.lastWrite.IsZero() && !f.failed {
+		saved, _ = table.peek(key)
+		return sftp.ErrSSHFxFailure
+	}
+
+	complete := f.written.Complete(f.size)
+	if f.interrupted && !f.failed && complete && f.size > 0 {
+		saved = checkpoint{upload: f.upload, revision: f.revision, size: f.size, expires: f.lastWrite.Add(time.Hour)}
+		if time.Now().Before(saved.expires) {
+			return nil
+		}
 	}
 
 	operation := model.FileOperationUploadCommit
-	if f.failed {
+	if f.failed || f.interrupted || !complete {
 		operation = model.FileOperationUploadCancel
 	}
 
 	_, err := f.handler.call(model.FileRequest{Operation: operation, Path: f.path, UploadID: f.upload})
 	if err != nil {
 		_, _ = f.handler.call(model.FileRequest{Operation: model.FileOperationUploadCancel, Path: f.path, UploadID: f.upload})
+	}
+
+	if err == nil && operation == model.FileOperationUploadCancel {
+		return sftp.ErrSSHFxFailure
 	}
 
 	return err

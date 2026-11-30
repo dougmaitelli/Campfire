@@ -35,12 +35,6 @@ scope and order may change.
 - [ ] **Archive browsing** — Inspect the contents of ordinary archives in the file
       browser without extracting them. This does not include backup-library archives.
 
-## Security and access
-
-- [ ] **Resumable SFTP transfers** — Safely resume interrupted transfers through the existing SFTP gateway.
-- [ ] **Path-based permissions** — Restrict access to files and directories consistently
-      across the file browser, SFTP, archive operations, search, copy, and history.
-
 ## Ember definitions
 
 - [ ] **Git-backed Ember repositories** — Browse available definitions, see which are

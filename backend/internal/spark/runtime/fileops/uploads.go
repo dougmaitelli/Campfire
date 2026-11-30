@@ -92,20 +92,23 @@ func chunkFile(root *os.Root, q model.FileRequest) (model.FileResult, error) {
 	return result, nil
 }
 
-func (m *Manager) pruneUploads(root *os.Root, e *State) {
-	now := time.Now()
+// ExpireUploads closes idle buffers using their pinned roots. Caller holds the entry lock.
+func (e *State) ExpireUploads(now time.Time) {
+	if e == nil {
+		return
+	}
 
 	for id, item := range e.uploads {
-		if now.Sub(item.touched) > time.Hour {
-			if item.buffer != nil {
-				item.buffer.Close()
-			} else {
-				_ = root.Remove(item.temporary)
-			}
-
+		if now.Sub(item.touched) >= time.Hour {
+			item.buffer.Close()
 			delete(e.uploads, id)
 		}
 	}
+}
+
+func (m *Manager) pruneUploads(root *os.Root, e *State) {
+	now := time.Now()
+	e.ExpireUploads(now)
 
 	if !e.lastUploadScan.IsZero() && now.Sub(e.lastUploadScan) < uploadScanInterval {
 		return

@@ -24,6 +24,7 @@ import (
 
 // Server accepts only the SFTP subsystem, with one game root per connection.
 type Server struct {
+	resumes          resumeTable
 	Auth             *service.AuthService
 	Deployment       *service.DeploymentService
 	Audit            *repository.ActivityRepository

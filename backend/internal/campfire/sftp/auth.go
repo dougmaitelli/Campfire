@@ -17,7 +17,7 @@ import (
 type sessionAuth func(context.Context) (service.Principal, error)
 
 func (s *Server) authConfig(ctx context.Context, peer string, session *fileHandler) *ssh.ServerConfig {
-	check := func(serverID string, auth sessionAuth, verified bool) (*ssh.Permissions, error) {
+	check := func(serverID string, auth sessionAuth, fingerprint string, verified bool) (*ssh.Permissions, error) {
 		if utils.IsValidResourceID(serverID) {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
@@ -28,6 +28,7 @@ func (s *Server) authConfig(ctx context.Context, peer string, session *fileHandl
 				if err == nil && slices.Contains(permissions, accessperm.ServerView) && slices.Contains(permissions, accessperm.ServerFilesRead) {
 					if verified {
 						session.id = serverID
+						session.owner = resumeOwner{p.UserID, p.CredentialVersion, p.APITokenID, fingerprint}
 						session.authenticate = func(ctx context.Context) (service.Principal, error) {
 							current, err := auth(ctx)
 							if err != nil || current.UserID != p.UserID || current.CredentialVersion != p.CredentialVersion {
@@ -58,7 +59,7 @@ func (s *Server) authConfig(ctx context.Context, peer string, session *fileHandl
 
 		return check(server, func(c context.Context) (service.Principal, error) {
 			return s.Auth.ProfileSSHPrincipal(c, username, fingerprint)
-		}, verified)
+		}, fingerprint, verified)
 	}
 	config := &ssh.ServerConfig{MaxAuthTries: 3, ServerVersion: "SSH-2.0-Campfire", PublicKeyAuthAlgorithms: ssh.SupportedAlgorithms().PublicKeyAuths,
 		PasswordCallback: func(m ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
@@ -66,7 +67,7 @@ func (s *Server) authConfig(ctx context.Context, peer string, session *fileHandl
 
 			return check(m.User(), func(c context.Context) (service.Principal, error) {
 				return s.Auth.AuthenticateAPIToken(c, secret, peer)
-			}, true)
+			}, "", true)
 		},
 		// An unsigned offer may be one of several keys; only the verified callback binds the session.
 		PublicKeyCallback: func(m ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
