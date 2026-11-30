@@ -17,7 +17,9 @@ Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!
 Mock mode runs the real panel against simulated Sparks, with sample servers,
 users, files, backups, and notifications. No Docker or production credentials
 are needed. Each new session resets its isolated data; backend rebuilds within
-a session preserve panel changes.
+a session preserve panel changes. Starter files are not migrated on rebuild.
+After changing their layout or the mock fixture schema, stop and rerun `make dev-mock`
+to test with freshly seeded data.
 
 Use `make dev` instead to work with real Spark connections.
 

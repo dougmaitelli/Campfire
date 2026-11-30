@@ -37,26 +37,25 @@ type Runtime struct {
 }
 
 type runtimeRecord struct {
-	ServerID           string `gorm:"primaryKey"`
-	SparkID            string
-	Deployment         model.Deployment `gorm:"serializer:json"`
-	ActiveRevision     string           `gorm:"not null;default:''"`
-	State              model.RuntimeState
-	StartedAt          int64 `gorm:"not null;default:0"`
-	StoppedAt          int64 `gorm:"not null;default:0"`
-	OperationID        string
-	Operation          model.ServerAction
-	TransitionAt       int64 `gorm:"not null;default:0"`
-	Logs               string
-	LogCursor          int
-	LogObservation     *model.LogObservation `gorm:"serializer:json"`
-	Files              map[string]string     `gorm:"serializer:json"`
-	FileModes          map[string]uint32     `gorm:"serializer:json"`
-	FileFixtureVersion int                   `gorm:"not null;default:0"`
+	ServerID       string `gorm:"primaryKey"`
+	SparkID        string
+	Deployment     model.Deployment `gorm:"serializer:json"`
+	ActiveRevision string           `gorm:"not null;default:''"`
+	State          model.RuntimeState
+	StartedAt      int64 `gorm:"not null;default:0"`
+	StoppedAt      int64 `gorm:"not null;default:0"`
+	OperationID    string
+	Operation      model.ServerAction
+	TransitionAt   int64 `gorm:"not null;default:0"`
+	Logs           string
+	LogCursor      int
+	LogObservation *model.LogObservation `gorm:"serializer:json"`
+	Files          map[string]string     `gorm:"serializer:json"`
+	FileModes      map[string]uint32     `gorm:"serializer:json"`
 }
 
 func newRecord(spark string, deployment model.Deployment) runtimeRecord {
-	return runtimeRecord{ServerID: deployment.ServerID, SparkID: spark, Deployment: deployment, State: model.RuntimeStateNotInstalled, Logs: timestampLog("[Mock Spark] Configuration received. No Docker containers are used.\n"), FileFixtureVersion: fileFixtureVersion, Files: mockFiles()}
+	return runtimeRecord{ServerID: deployment.ServerID, SparkID: spark, Deployment: deployment, State: model.RuntimeStateNotInstalled, Logs: timestampLog("[Mock Spark] Configuration received. No Docker containers are used.\n"), Files: mockFiles()}
 }
 
 func timestampLog(content string) string {
@@ -64,10 +63,7 @@ func timestampLog(content string) string {
 	return prefix + strings.ReplaceAll(strings.TrimSuffix(content, "\n"), "\n", "\n"+prefix) + "\n"
 }
 
-const (
-	fileFixtureVersion = 3
-	sampleArchiveName  = "sample-server-pack.zip"
-)
+const sampleArchiveName = "sample-server-pack.zip"
 
 // Build the sample once from starter data, never from a user's edited files.
 var sampleArchive = sync.OnceValue(func() string {
