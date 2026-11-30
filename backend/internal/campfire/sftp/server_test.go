@@ -192,9 +192,16 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	beforeCreate := time.Now().Truncate(time.Second)
+
 	partialUpload, err := uploader.Create("/world")
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	created, err := partialUpload.Stat()
+	if err != nil || created.ModTime().Before(beforeCreate) || created.ModTime().After(time.Now()) {
+		t.Fatal("invalid creation time on the write handle", created, err)
 	}
 
 	data := bytes.Repeat([]byte{42}, 2*model.FileLimit-3)
@@ -204,22 +211,54 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	written, err := partialUpload.Stat()
+	if err != nil || written.ModTime().Before(created.ModTime()) || written.ModTime().After(time.Now()) {
+		t.Fatal("invalid write handle mtime after write", written, err)
+	}
+
 	_ = broken.Close()
 	_ = uploader.Close()
-	deadline := time.Now().Add(5 * time.Second)
+	awaitCheckpoint := func(t *testing.T, c *pkg.Client) *pkg.File {
+		t.Helper()
 
-	for {
-		info, err := client.Stat(resumePrefix + "world")
-		if err == nil && info.Size() == prefix {
-			break
+		deadline := time.Now().Add(5 * time.Second)
+
+		for {
+			f, err := c.OpenFile("/world", os.O_WRONLY)
+			if err == nil {
+				info, err := f.Stat()
+				if err != nil || info.Size() != prefix {
+					t.Fatal("wrong write handle size", info, err)
+				}
+
+				return f
+			}
+
+			if time.Now().After(deadline) {
+				t.Fatal("checkpoint not available", err)
+			}
+
+			time.Sleep(10 * time.Millisecond)
 		}
-
-		if time.Now().After(deadline) {
-			t.Fatal("checkpoint not available", err)
-		}
-
-		time.Sleep(10 * time.Millisecond)
 	}
+
+	rejected := awaitCheckpoint(t, client)
+	if _, err := rejected.WriteAt([]byte("bad"), 0); err == nil {
+		t.Fatal("accepted offset below checkpoint")
+	}
+
+	if err := rejected.Close(); err == nil {
+		t.Fatal("closed rejected resume successfully")
+	}
+
+	retry := awaitCheckpoint(t, client)
+
+	restored, err := retry.Stat()
+	if err != nil || !restored.ModTime().Equal(written.ModTime()) {
+		t.Fatal("rejected resume changed checkpoint mtime", restored, err)
+	}
+
+	_ = retry.Close()
 	// Even a second token for the same account cannot discover the staged size.
 	_, otherSecret, err := auth.CreateAPIToken(ctx, owner, "another credential", 1, []model.PermissionID{"server.view", "server.files.read"})
 	if err != nil {
@@ -236,8 +275,14 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := other.Stat(resumePrefix + "world"); !os.IsNotExist(err) {
+	if _, err := other.Stat("/world"); !os.IsNotExist(err) {
 		t.Fatal("checkpoint leaked to another credential", err)
+	}
+
+	if f, err := other.OpenFile("/world", os.O_WRONLY); err == nil {
+		_ = f.Close()
+
+		t.Fatal("another credential claimed checkpoint")
 	}
 
 	_ = other.Close()
@@ -247,7 +292,7 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 	remote.data = []byte("replacement")
 	remote.mu.Unlock()
 
-	if f, err := client.OpenFile(resumePrefix+"world", os.O_WRONLY); err == nil {
+	if f, err := client.OpenFile("/world", os.O_WRONLY); err == nil {
 		_ = f.Close()
 
 		t.Fatal("accepted changed destination")
@@ -263,12 +308,12 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 		t.Fatal("partial file was published")
 	}
 
-	file, err := client.OpenFile(resumePrefix+"world", os.O_WRONLY|os.O_CREATE|os.O_APPEND)
-	if err != nil {
-		t.Fatal(err)
+	file := awaitCheckpoint(t, client)
+	if _, err := client.Stat("/world"); !os.IsNotExist(err) {
+		t.Fatal("open writer leaked checkpoint through path stat", err)
 	}
 
-	if _, err := client.OpenFile(resumePrefix+"world", os.O_WRONLY); err == nil {
+	if _, err := client.OpenFile("/world", os.O_WRONLY); err == nil {
 		t.Fatal("checkpoint claimed twice")
 	}
 
@@ -353,46 +398,39 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 				t.Skip("OpenSSH sftp not installed")
 			}
 
-			interrupted, err := dialKey("owner+game", signer)
-			if err != nil {
-				t.Fatal(err)
-			}
+			interruptUpload := func(published []byte) {
+				t.Helper()
 
-			up, err := pkg.NewClient(interrupted)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// The eventual download must come from the resumed staging file, not
-			// from the original published copy if the client skipped the upload.
-			remote.mu.Lock()
-			remote.data = []byte("old published copy")
-			remote.mu.Unlock()
-
-			w, err := up.Create("/world")
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if _, err = w.Write(data[:prefix]); err != nil {
-				t.Fatal(err)
-			}
-
-			_ = interrupted.Close()
-			_ = up.Close()
-			deadline := time.Now().Add(5 * time.Second)
-
-			for {
-				info, err := files.Stat(resumePrefix + "world")
-				if err == nil && info.Size() == prefix {
-					break
+				interrupted, err := dialKey("owner+game", signer)
+				if err != nil {
+					t.Fatal(err)
 				}
 
-				if time.Now().After(deadline) {
-					t.Fatal("no key checkpoint", err)
+				up, err := pkg.NewClient(interrupted)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The eventual download must come from the resumed staging file, not
+				// from the original published copy if the client skipped the upload.
+				remote.mu.Lock()
+				remote.data = published
+				remote.mu.Unlock()
+
+				w, err := up.Create("/world")
+				if err != nil {
+					t.Fatal(err)
 				}
 
-				time.Sleep(10 * time.Millisecond)
+				if _, err = w.Write(data[:prefix]); err != nil {
+					t.Fatal(err)
+				}
+
+				_ = interrupted.Close()
+				_ = up.Close()
 			}
+			interruptUpload([]byte("old published copy"))
+
+			paused := awaitCheckpoint(t, files)
 
 			published, err := files.Open("/world")
 			if err != nil {
@@ -423,11 +461,26 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 			commandCtx, stop := context.WithTimeout(ctx, 15*time.Second)
 			defer stop()
 
-			cmd := exec.CommandContext(commandCtx, tool, "-F", "/dev/null", "-b", "-", "-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile="+filepath.Join(dir, "known_hosts"), "-i", identity, "-P", port, "owner+game@127.0.0.1")
-			cmd.Dir = dir
+			runBatch := func(commands string) ([]byte, error) {
+				cmd := exec.CommandContext(commandCtx, tool, "-F", "/dev/null", "-b", "-", "-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile="+filepath.Join(dir, "known_hosts"), "-i", identity, "-P", port, "owner+game@127.0.0.1")
+				cmd.Dir = dir
 
-			cmd.Stdin = strings.NewReader("get /world before-resume\nreput original " + resumePrefix + "world\nreget /world download\n")
-			if output, err := cmd.CombinedOutput(); err != nil {
+				cmd.Stdin = strings.NewReader(commands)
+
+				return cmd.CombinedOutput()
+			}
+			if out, err := runBatch("get /world before-resume\n"); err != nil {
+				t.Fatalf("download during open resume: %v: %s", err, out)
+			}
+
+			_ = paused.Close()
+
+			if out, err := runBatch("reput original /world\n"); err == nil {
+				t.Fatal("OpenSSH path-size mismatch silently accepted", string(out))
+			}
+
+			_ = awaitCheckpoint(t, files).Close()
+			if output, err := runBatch("put original /world\nreget /world download\n"); err != nil {
 				t.Fatalf("%v: %s", err, output)
 			}
 
@@ -439,6 +492,18 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 			got, err := os.ReadFile(filepath.Join(dir, "download"))
 			if err != nil || !bytes.Equal(got, data) {
 				t.Fatal("resumed download differs", err)
+			}
+			// A path-first client can safely resume when its offset is correct.
+			interruptUpload(bytes.Repeat([]byte{'x'}, prefix))
+
+			_ = awaitCheckpoint(t, files).Close()
+			if out, err := runBatch("reput original /world\nget /world resumed\n"); err != nil {
+				t.Fatalf("same-path reput: %v: %s", err, out)
+			}
+
+			got, err = os.ReadFile(filepath.Join(dir, "resumed"))
+			if err != nil || !bytes.Equal(got, data) {
+				t.Fatal("same-path reput did not publish staged bytes", err)
 			}
 		})
 

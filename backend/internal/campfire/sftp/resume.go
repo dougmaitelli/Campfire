@@ -8,10 +8,6 @@ import (
 	"github.com/pkg/sftp"
 )
 
-// This virtual subtree is inside Spark's already-reserved upload namespace.
-// Only STAT and non-truncating write opens are supported on its aliases.
-const resumePrefix = "/.campfire-upload-resume/"
-
 // Keep only opaque Spark staging handles, never credentials or file contents.
 type resumeOwner struct {
 	user, version, token int64
@@ -24,8 +20,13 @@ type resumeKey struct {
 type checkpoint struct {
 	upload, revision string
 	size             int64
-	expires          time.Time
+	modified         time.Time
 }
+
+func (c checkpoint) valid(now time.Time) bool {
+	return c.size > 0 && now.Before(c.modified.Add(time.Hour))
+}
+
 type resumeSlot struct {
 	checkpoint
 	active bool
@@ -47,7 +48,7 @@ func (t *resumeTable) reserve(k resumeKey) (checkpoint, error) {
 
 	now := time.Now()
 	for key, s := range t.slots {
-		if !s.active && !now.Before(s.expires) {
+		if !s.active && !s.valid(now) {
 			delete(t.slots, key)
 		}
 	}
@@ -70,18 +71,10 @@ func (t *resumeTable) set(k resumeKey, c checkpoint, active bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if !active && (c.size == 0 || !time.Now().Before(c.expires)) {
+	if !active && !c.valid(time.Now()) {
 		delete(t.slots, k)
 		return
 	}
 
 	t.slots[k] = resumeSlot{c, active}
-}
-func (t *resumeTable) peek(k resumeKey) (checkpoint, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	s := t.slots[k]
-
-	return s.checkpoint, s.size > 0 && time.Now().Before(s.expires)
 }

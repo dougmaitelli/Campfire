@@ -262,15 +262,17 @@ deletion. SFTP exposes only that server's game files and checks current access o
 each operation. Shell access, forwarding, and in-place editing are unsupported.
 
 **Interrupted uploads:** Reconnect with the same key or token and use your client's
-resume command with the **checkpoint path**: prefix the original server-relative
-destination with `/.campfire-upload-resume/`. For example, if `put world.zip saves/world.zip`
-was interrupted, run `reput world.zip /.campfire-upload-resume/saves/world.zip` in OpenSSH.
-Use the same local file, unchanged. For up to one hour after the last write, this
-write-only alias reports the staged byte count to that credential. The original
-path, including its reported size, still refers only to the published file. It
-remains absent if this was a new upload. The destination is replaced
-only on a successful close, and only if it has not changed since the upload began.
-A normal overwrite (`put`, rather than `reput`) discards the checkpoint and starts over.
+resume command on the **original destination**, with the same unchanged local file.
+For up to one hour after the last write, clients that open the file for resume
+and query the write handle's size can continue from the staged byte count.
+Listings, ordinary size checks, and downloads still see the last published file,
+or no file if the upload was new. A successful close replaces the destination only
+if it has not changed since the upload began.
+
+Some clients, including OpenSSH `reput`, choose the offset from a path lookup
+before opening the file. This works only if the published size matches the
+checkpoint. If the client cannot resume, choose **Overwrite** (`put` in OpenSSH)
+to explicitly discard the checkpoint and start from zero.
 
 Resume requires a contiguous staged prefix. After a write error, an expired
 checkpoint, or a panel or Spark restart, start a fresh upload. For an interrupted

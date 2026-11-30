@@ -202,8 +202,6 @@ func (m *Manager) uploadFile(ctx context.Context, d model.Deployment, root *os.R
 		return result, Failure(model.FileNotFound, "Upload expired or is unavailable.")
 	}
 
-	upload.touched = time.Now()
-
 	limit := upload.buffer.Limit
 	if q.UploadLimit > 0 {
 		limit = min(limit, q.UploadLimit)
@@ -241,6 +239,13 @@ func (m *Manager) uploadFile(ctx context.Context, d model.Deployment, root *os.R
 			return result, Failure(model.FileLimitExceeded, "Upload exceeds the server disk allocation.")
 		}
 
+		// SFTP uses an empty chunk to validate a staged handle and its current
+		// limits. Inspecting it must neither write to disk nor extend its lease.
+		if len(q.Data) == 0 {
+			result.Size = info.Size()
+			return result, nil
+		}
+
 		if err := upload.buffer.Write(q.Offset, q.Data); err != nil {
 			if errors.Is(err, syscall.EDQUOT) {
 				return result, Failure(model.FileLimitExceeded, "Upload exceeds the server disk allocation.")
@@ -253,6 +258,7 @@ func (m *Manager) uploadFile(ctx context.Context, d model.Deployment, root *os.R
 			return result, Failure(model.FileIO, "Could not write upload chunk.")
 		}
 
+		upload.touched = time.Now()
 		result.Size = newSize
 
 		return result, nil

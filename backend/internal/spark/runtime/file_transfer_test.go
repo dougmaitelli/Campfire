@@ -98,7 +98,7 @@ func TestChunkedFilesAtomicPublicationAndConflict(t *testing.T) {
 func TestIdleUploadExpiryReleasesStagingAndUpdateFence(t *testing.T) {
 	m, d := fileTestManager(t)
 
-	_, err := m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationUploadBegin, Path: "partial", Revision: "absent", Size: -1})
+	started, err := m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationUploadBegin, Path: "partial", Revision: "absent", Size: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,23 @@ func TestIdleUploadExpiryReleasesStagingAndUpdateFence(t *testing.T) {
 		t.Fatal(staged, err)
 	}
 
-	m.expireIdleUploads(time.Now().Add(time.Hour))
+	chunk := model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationUploadChunk, Path: "partial", UploadID: started.UploadID, Data: []byte("x")}
+	if _, err := m.Files(t.Context(), d, chunk); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(time.Hour)
+	chunk.Data = nil
+
+	chunk.Offset = 1
+	for range 3 {
+		info, err := m.Files(t.Context(), d, chunk)
+		if err != nil || info.Size != 1 {
+			t.Fatal("size probe failed", info, err)
+		}
+	}
+
+	m.expireIdleUploads(deadline)
 
 	if _, err := os.Stat(staged[0]); !os.IsNotExist(err) {
 		t.Fatal("expired staging still exists", err)

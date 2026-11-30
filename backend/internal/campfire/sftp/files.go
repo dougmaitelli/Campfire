@@ -25,6 +25,7 @@ type fileHandler struct {
 	id           string
 	owner        resumeOwner
 	authenticate sessionAuth
+	writeHandles sync.Map // private per-connection FSTAT routing; see bindWriter
 }
 
 func (h *fileHandler) call(q model.FileRequest) (model.FileResult, error) {
@@ -117,10 +118,7 @@ func (h *fileHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		return nil, sftp.ErrSSHFxOpUnsupported
 	}
 
-	name, resuming := strings.CutPrefix(r.Filepath, resumePrefix)
-	if resuming && (flags.Trunc || flags.Excl || name == "") {
-		return nil, sftp.ErrSSHFxOpUnsupported
-	}
+	name := r.Filepath
 
 	key := h.resumeKey(name)
 	table := &h.server.resumes
@@ -150,12 +148,8 @@ func (h *fileHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		return nil, err
 	}
 
-	if resuming {
-		if saved.upload == "" {
-			return nil, os.ErrNotExist
-		}
-
-		if saved.revision != revision {
+	if saved.upload != "" && !flags.Trunc {
+		if flags.Excl || saved.revision != revision {
 			return nil, sftp.ErrSSHFxFailure
 		}
 		// Validate the staging handle, current write permission and current size limit.
@@ -163,14 +157,14 @@ func (h *fileHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 			return nil, err
 		}
 
-		f := &remoteFile{handler: h, path: name, upload: saved.upload, revision: revision, size: saved.size, floor: saved.size}
+		f := &remoteFile{handler: h, path: name, upload: saved.upload, revision: revision, size: saved.size, floor: saved.size, modified: saved.modified, needHandleSize: revision == "absent" || info.Size != saved.size}
 		if err := f.written.Add(0, saved.size); err != nil {
 			return nil, err
 		}
 
 		opened = true
 
-		return f, nil
+		return h.bindWriter(r, f), nil
 	}
 
 	if flags.Append || (revision != "absent" || saved.upload != "") && !flags.Trunc {
@@ -198,7 +192,7 @@ func (h *fileHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 
 	opened = true
 
-	return &remoteFile{handler: h, path: r.Filepath, upload: result.UploadID, revision: revision}, nil
+	return h.bindWriter(r, &remoteFile{handler: h, path: name, upload: result.UploadID, revision: revision, modified: time.Now()}), nil
 }
 
 func (h *fileHandler) Filecmd(r *sftp.Request) error {
@@ -228,21 +222,11 @@ func (h *fileHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 		return nil, sftp.ErrSSHFxOpUnsupported
 	}
 
-	name, alias := strings.CutPrefix(r.Filepath, resumePrefix)
-	if alias && operation != model.FileOperationStat {
-		return nil, sftp.ErrSSHFxOpUnsupported
+	if strings.ContainsRune(r.Filepath, 0) {
+		return h.writerStat(r)
 	}
 
-	result, err := h.call(model.FileRequest{Operation: operation, Path: name})
-	if alias && (err == nil || errors.Is(err, os.ErrNotExist)) {
-		c, ok := h.server.resumes.peek(h.resumeKey(name))
-		if ok && ((err == nil && result.Revision == c.revision) || (errors.Is(err, os.ErrNotExist) && c.revision == "absent")) {
-			return fileListing{fileInfo{model.FileEntry{Name: path.Base(name), Kind: model.FileKindFile, Size: c.size}}}, nil
-		}
-
-		return nil, os.ErrNotExist
-	}
-
+	result, err := h.call(model.FileRequest{Operation: operation, Path: r.Filepath})
 	if err != nil {
 		return nil, err
 	}
@@ -298,8 +282,11 @@ type remoteFile struct {
 	handler                *fileHandler
 	path, revision, upload string
 	size, floor            int64
+	handleTag              string
+	needHandleSize         bool
 	interrupted            bool
-	lastWrite              time.Time
+	modified               time.Time
+	writeAttempted         bool // a data write may have reached Spark, even on an RPC error
 	audit                  *fileAudit
 	coverage               readCoverage
 	written                upload.Coverage
@@ -348,6 +335,10 @@ func (f *remoteFile) WriteAt(data []byte, offset int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if f.needHandleSize {
+		return 0, sftp.ErrSSHFxFailure
+	}
+
 	if f.closed || f.failed || offset < f.floor {
 		f.failed = true
 		return 0, os.ErrInvalid
@@ -357,6 +348,8 @@ func (f *remoteFile) WriteAt(data []byte, offset int64) (int, error) {
 
 	for len(data) > 0 {
 		count := min(len(data), model.FileLimit)
+
+		f.writeAttempted = true
 
 		_, err := f.handler.call(model.FileRequest{Operation: model.FileOperationUploadChunk, Path: f.path, UploadID: f.upload, Offset: offset, Data: data[:count]})
 		if err != nil {
@@ -370,7 +363,7 @@ func (f *remoteFile) WriteAt(data []byte, offset int64) (int, error) {
 		}
 
 		f.size = max(f.size, offset+int64(count))
-		f.lastWrite = time.Now()
+		f.modified = time.Now()
 		written += count
 		offset += int64(count)
 		data = data[count:]
@@ -394,22 +387,23 @@ func (f *remoteFile) Close() error {
 		return f.audit.finish(nil, !f.failed && !f.interrupted && f.coverage.complete(f.size))
 	}
 
+	f.handler.writeHandles.Delete(f.handleTag)
 	table := &f.handler.server.resumes
 	key := f.handler.resumeKey(f.path)
 
 	saved := checkpoint{}
 	defer func() { table.set(key, saved, false) }()
-	// Some clients open a resume handle, discover a local size mismatch and
-	// immediately close it. That must not publish the old partial file.
-	if f.floor > 0 && f.lastWrite.IsZero() && !f.failed {
-		saved, _ = table.peek(key)
+	// No data was sent on this resume handle. A locally rejected offset or
+	// an immediate close must not cancel, renew or publish the checkpoint.
+	if f.floor > 0 && !f.writeAttempted {
+		saved = checkpoint{upload: f.upload, revision: f.revision, size: f.floor, modified: f.modified}
 		return sftp.ErrSSHFxFailure
 	}
 
 	complete := f.written.Complete(f.size)
 	if f.interrupted && !f.failed && complete && f.size > 0 {
-		saved = checkpoint{upload: f.upload, revision: f.revision, size: f.size, expires: f.lastWrite.Add(time.Hour)}
-		if time.Now().Before(saved.expires) {
+		saved = checkpoint{upload: f.upload, revision: f.revision, size: f.size, modified: f.modified}
+		if saved.valid(time.Now()) {
 			return nil
 		}
 	}
