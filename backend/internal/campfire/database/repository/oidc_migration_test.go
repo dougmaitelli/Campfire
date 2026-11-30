@@ -68,8 +68,8 @@ func testOIDCLinkUpgrade(t *testing.T, version int) {
 		}
 
 		var version int
-		if err := db.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 15 {
-			t.Fatal("expected schema 15", version, err)
+		if err := db.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 16 {
+			t.Fatal("expected schema 16", version, err)
 		}
 
 		if db.ORM().Migrator().HasTable("email_tokens") || db.ORM().Migrator().HasTable("verified_emails") {
@@ -158,7 +158,7 @@ func TestDuplicateLegacyOIDCSubjectsRequireExplicitSelection(t *testing.T) {
 		t.Fatal("session survived duplicate identity repair", err)
 	}
 
-	if _, err := store.APIToken(t.Context(), token.Hash, now); !errors.Is(err, repository.ErrAuthentication) {
+	if _, err := store.APIToken(t.Context(), token.Hash, now, "127.0.0.1:1234"); !errors.Is(err, repository.ErrAuthentication) {
 		t.Fatal("API token survived duplicate identity repair", err)
 	}
 

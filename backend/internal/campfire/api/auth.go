@@ -66,7 +66,7 @@ func (a *API) requestPrincipal(r *http.Request) (service.Principal, error) {
 			return service.Principal{}, service.ErrAuthentication
 		}
 
-		return a.auth.AuthenticateAPIToken(r.Context(), parts[1])
+		return a.auth.AuthenticateAPIToken(r.Context(), parts[1], r.RemoteAddr)
 	}
 
 	session, _, err := a.auth.Session(r.Context(), browserToken(r))

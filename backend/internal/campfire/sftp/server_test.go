@@ -100,7 +100,7 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
 	owner := service.Principal{UserID: 2, CredentialVersion: 1}
 
-	token, raw, err := auth.CreateAPIToken(ctx, owner, "SFTP", 1, []model.PermissionID{"server.view", "server.files.delete"})
+	token, raw, err := auth.CreateAPIToken(ctx, owner, "SFTP", 1, []model.PermissionID{"server.view", "server.files.delete"}, "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,6 +152,17 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 		_ = conn.Close()
 
 		t.Fatal("token without file access authenticated")
+	}
+
+	_, blocked, err := auth.CreateAPIToken(ctx, owner, "other network", 1, []model.PermissionID{"server.view", "server.files.read"}, "192.0.2.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c, err := dial(blocked); err == nil {
+		_ = c.Close()
+
+		t.Fatal("SFTP accepted a disallowed peer")
 	}
 
 	connection, err := dial(raw)

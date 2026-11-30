@@ -1,7 +1,9 @@
 package service
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -19,7 +21,7 @@ var APITokenScopes = append([]model.PermissionID{accessperm.AllAccess, accessper
 
 // CreateAPIToken returns a secret exactly once. Scopes restrict live user access
 // and cannot independently grant any platform permission or server membership.
-func (s *AuthService) CreateAPIToken(ctx context.Context, principal Principal, name string, days int, scopes []model.PermissionID) (database.APIToken, string, error) {
+func (s *AuthService) CreateAPIToken(ctx context.Context, principal Principal, name string, days int, scopes []model.PermissionID, allowedIPs ...string) (database.APIToken, string, error) {
 	name = strings.TrimSpace(name)
 
 	if principal.APITokenID != 0 {
@@ -50,16 +52,58 @@ func (s *AuthService) CreateAPIToken(ctx context.Context, principal Principal, n
 		}
 	}
 
+	prefixes, err := tokenPrefixes(allowedIPs)
+	if err != nil {
+		return database.APIToken{}, "", err
+	}
+
 	scopes = accessperm.Expand(scopes)
 	raw := "cf_" + authToken()
 	now := s.now()
 
-	token := database.APIToken{UserID: principal.UserID, CredentialVersion: principal.CredentialVersion, Name: name, Hash: tokenHash(raw), Prefix: raw[:11], Scopes: scopes, CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour).Unix()}
+	token := database.APIToken{UserID: principal.UserID, CredentialVersion: principal.CredentialVersion, Name: name, Hash: tokenHash(raw), Prefix: raw[:11], Scopes: scopes, AllowedIPs: prefixes, CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour).Unix()}
 	if err := s.store.CreateAPIToken(ctx, &token, now); err != nil {
 		return database.APIToken{}, "", err
 	}
 
 	return token, raw, nil
+}
+
+// tokenPrefixes accepts individual IPs or network CIDRs, never hostnames or zones.
+func tokenPrefixes(values []string) ([]netip.Prefix, error) {
+	if len(values) > 64 {
+		return nil, validation.Detail(repository.ErrAccessInput, "Use at most 64 IP addresses or CIDR ranges.")
+	}
+
+	var result []netip.Prefix
+
+	for index, value := range values {
+		value = strings.TrimSpace(value)
+
+		p, err := netip.ParsePrefix(value)
+		if err != nil {
+			ip, e := netip.ParseAddr(value)
+			if e != nil || ip.Zone() != "" {
+				return nil, validation.Detail(repository.ErrAccessInput, "IP or range %d: enter a valid IPv4 or IPv6 address or CIDR range.", index+1)
+			}
+
+			ip = ip.Unmap()
+			p = netip.PrefixFrom(ip, ip.BitLen())
+		} else if p.Addr().Is4In6() {
+			if p.Bits() < 96 {
+				return nil, validation.Detail(repository.ErrAccessInput, "IP or range %d: use an IPv4 CIDR for an IPv4-mapped address.", index+1)
+			}
+
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
+
+		p = p.Masked()
+		if !slices.Contains(result, p) {
+			result = append(result, p)
+		}
+	}
+
+	return result, nil
 }
 
 // APITokens lists only the caller's unexpired token metadata.
@@ -81,12 +125,12 @@ func (s *AuthService) RevokeAPIToken(ctx context.Context, principal Principal, i
 }
 
 // AuthenticateAPIToken derives a principal from the token and freshly loaded user.
-func (s *AuthService) AuthenticateAPIToken(ctx context.Context, raw string) (Principal, error) {
+func (s *AuthService) AuthenticateAPIToken(ctx context.Context, raw, peer string) (Principal, error) {
 	if !strings.HasPrefix(raw, "cf_") || !validAuthToken(strings.TrimPrefix(raw, "cf_")) {
 		return Principal{}, ErrAuthentication
 	}
 
-	token, err := s.store.APIToken(ctx, tokenHash(raw), s.now())
+	token, err := s.store.APIToken(ctx, tokenHash(raw), s.now(), peer)
 	if err != nil {
 		return Principal{}, err
 	}

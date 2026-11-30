@@ -37,8 +37,7 @@ scope and order may change.
 
 ## Security and access
 
-- [ ] **API access controls** — Restrict tokens to allowed IP ranges (CIDRs) and
-      configure rate limits by endpoint group.
+- [ ] **API rate limits** — Configure rate limits by endpoint group.
 - [ ] **SFTP improvements** — Expand SSH-key authentication and support safely
       resuming interrupted transfers through the existing SFTP gateway.
 - [ ] **Path-based permissions** — Restrict access to files and directories consistently

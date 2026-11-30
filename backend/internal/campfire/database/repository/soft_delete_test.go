@@ -65,7 +65,7 @@ func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
 		t.Fatal("session survived deletion", err)
 	}
 
-	if _, err := auth.APIToken(t.Context(), "token", now); !errors.Is(err, repository.ErrAuthentication) {
+	if _, err := auth.APIToken(t.Context(), "token", now, "127.0.0.1:1234"); !errors.Is(err, repository.ErrAuthentication) {
 		t.Fatal("API token survived deletion", err)
 	}
 

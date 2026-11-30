@@ -3,6 +3,9 @@ package locale
 // Portuguese templates for validation.Message. Only authored format strings, never
 // rendered messages or user arguments, are used as catalog keys.
 var portugueseValidation = map[string]string{
+	"Use at most 64 IP addresses or CIDR ranges.":                                                                          "Use no máximo 64 endereços IP ou intervals CIDR.",
+	"IP or range %d: enter a valid IPv4 or IPv6 address or CIDR range.":                                                    "IP ou intervalo %d: informe um endereço IPv4 ou IPv6 ou um intervalo CIDR válido.",
+	"IP or range %d: use an IPv4 CIDR for an IPv4-mapped address.":                                                         "IP ou intervalo %d: use um intervalo CIDR IPv4 para um endereço IPv4 mapeado.",
 	"The update URL did not return a compatible definition.":                                                               "A URL de atualização não retornou uma definição compatível.",
 	"Search the Backups page for spark:%s to find accessible archives; contact a backup administrator if none are visible": "Este Spark ainda armazena backups independentes. Exporte ou copie os arquivos necessários e depois exclua-os antes de remover o Spark. Na página Backups, busque por spark:%s para encontrar os arquivos acessíveis. Se nenhum estiver visível, fale com um administrador de backups.",
 	"%s: %v": "%s: %v",

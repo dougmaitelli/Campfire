@@ -265,6 +265,10 @@ For request examples, response formats, and the endpoint reference, see the
 A token can only use its account's current permissions. Scopes narrow that
 access; they do not grant additional rights. Revoke tokens from the same dialog
 when they are no longer needed. Both local and OIDC users can create tokens.
+
+Leave **Allowed IPs** blank to use the token from any address (the default for existing tokens). To restrict it, choose **Add IP or range** for each IPv4 or IPv6 address or CIDR range, for example `192.0.2.10` or `2001:db8:1234::/48`. You can add up to 64 entries. This applies to both the API and SFTP. To change the list, create a replacement token and revoke the old one.
+
+Campfire checks the direct connection, not forwarded headers. Behind a reverse proxy or NAT, allowing its address allows every client connecting through it to use the token if they have the secret. Enforce end-client IP restrictions at the proxy in that deployment.
 Server scopes use the same prerequisites as roles. Effective access is the
 intersection of the account's current grants and the token's scopes; missing
 prerequisites remove dependent grants from that intersection. SFTP checks file

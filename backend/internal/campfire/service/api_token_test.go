@@ -68,7 +68,7 @@ func TestAPITokenLifecycleAndAccountRevocation(t *testing.T) {
 		t.Fatal("credential material exposed")
 	}
 
-	bearer, err := auth.AuthenticateAPIToken(ctx, raw)
+	bearer, err := auth.AuthenticateAPIToken(ctx, raw, "127.0.0.1:1234")
 	if err != nil || bearer.UserID != user.ID || bearer.APITokenID != token.ID || bearer.Allows("sparks.manage") {
 		t.Fatal("token granted excess permissions", err)
 	}
@@ -86,13 +86,13 @@ func TestAPITokenLifecycleAndAccountRevocation(t *testing.T) {
 	}
 
 	auth.disableLocal = true
-	if _, err := auth.AuthenticateAPIToken(ctx, raw); err != nil {
+	if _, err := auth.AuthenticateAPIToken(ctx, raw, "127.0.0.1:1234"); err != nil {
 		t.Fatal("local login flag disabled API access", err)
 	}
 
 	now = now.Add(24 * time.Hour)
 
-	if _, err := auth.AuthenticateAPIToken(ctx, raw); !errors.Is(err, ErrAuthentication) {
+	if _, err := auth.AuthenticateAPIToken(ctx, raw, "127.0.0.1:1234"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("expired token accepted", err)
 	}
 
@@ -110,7 +110,7 @@ func TestAPITokenLifecycleAndAccountRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := auth.AuthenticateAPIToken(ctx, raw); !errors.Is(err, ErrAuthentication) {
+	if _, err := auth.AuthenticateAPIToken(ctx, raw, "127.0.0.1:1234"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("changed credentials did not revoke token", err)
 	}
 
@@ -185,7 +185,7 @@ func TestAPITokenScopeValidationAndLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := auth.AuthenticateAPIToken(ctx, secret); !errors.Is(err, ErrAuthentication) {
+	if _, err := auth.AuthenticateAPIToken(ctx, secret, "127.0.0.1:1234"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("revoked token accepted", err)
 	}
 

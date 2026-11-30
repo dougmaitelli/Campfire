@@ -348,6 +348,13 @@
     "unexpectedScheduleResponse": "Resposta de agendamento inesperada."
   },
   "apiTokensDrawer": {
+    "allowedIPs": "IPs permitidos (opcional)",
+    "allowedIPsHelp": "Uma lista vazia permite qualquer IP. Adicione até 64 endereços IPv4 ou IPv6 ou intervalos CIDR. Se houver um proxy, o Campfire verá o IP do proxy.",
+    "addIP": "Adicionar IP ou intervalo",
+    "ipEntry": "IP ou intervalo {{number}}",
+    "removeIP": "Remover IP ou intervalo {{number}}",
+    "anyIP": "Qualquer endereço IP",
+    "allowedIPsSummary": "IPs permitidos: {{ips}}",
     "activeTokens": "Tokens ativos",
     "allMyCurrentPermissions": "Todas as minhas permissões atuais",
     "platformPermissions": "Permissões da plataforma",

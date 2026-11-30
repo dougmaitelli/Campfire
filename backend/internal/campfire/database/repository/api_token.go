@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"time"
 
 	"campfire/internal/campfire/database"
@@ -48,7 +49,7 @@ func (r *AuthRepository) APITokens(ctx context.Context, userID, version int64, n
 }
 
 // APIToken validates revocation, expiry and live account/role state on each use.
-func (r *AuthRepository) APIToken(ctx context.Context, hash string, now time.Time) (database.APIToken, error) {
+func (r *AuthRepository) APIToken(ctx context.Context, hash string, now time.Time, peer string) (database.APIToken, error) {
 	var token database.APIToken
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
@@ -58,6 +59,10 @@ func (r *AuthRepository) APIToken(ctx context.Context, hash string, now time.Tim
 			}
 
 			return err
+		}
+
+		if !tokenPeerAllowed(token.AllowedIPs, peer) {
+			return ErrAuthentication
 		}
 
 		if err := tx.Preload("Role.Permissions").Take(&token.User, token.UserID).Error; err != nil {
@@ -76,6 +81,26 @@ func (r *AuthRepository) APIToken(ctx context.Context, hash string, now time.Tim
 	})
 
 	return token, err
+}
+
+func tokenPeerAllowed(prefixes []netip.Prefix, peer string) bool {
+	if len(prefixes) == 0 {
+		return true
+	}
+
+	ap, err := netip.ParseAddrPort(peer)
+	if err != nil {
+		return false
+	}
+
+	ip := ap.Addr().WithZone("").Unmap()
+	for _, prefix := range prefixes {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // RevokeAPIToken only removes a token belonging to its authenticated owner.

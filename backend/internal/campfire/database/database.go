@@ -27,7 +27,7 @@ type Database struct {
 // Marker 2 is reserved for an equivalent schema accepted by the adoption path.
 // Future schema changes must use a marker above 2 to avoid treating a different
 // schema as a metadata-only adoption.
-const schemaVersion = 15
+const schemaVersion = 16
 
 // Open accepts a SQLite file path or a postgres:// / postgresql:// URL.
 // It initializes the same transactional baseline schema on either backend.
@@ -325,6 +325,12 @@ func migrate(db *gorm.DB) error {
 						return err
 					}
 				}
+			}
+		}
+
+		if versions[0] < 16 && !tx.Migrator().HasColumn(&APIToken{}, "AllowedIPs") {
+			if err := tx.Migrator().AddColumn(&APIToken{}, "AllowedIPs"); err != nil {
+				return err
 			}
 		}
 

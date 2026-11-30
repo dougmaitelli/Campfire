@@ -143,6 +143,8 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 func (s *Server) connection(ctx context.Context, conn net.Conn) {
 	var token, serverID string
 
+	peerAddress := conn.RemoteAddr().String()
+
 	config := &ssh.ServerConfig{MaxAuthTries: 3, ServerVersion: "SSH-2.0-Campfire", PasswordCallback: func(metadata ssh.ConnMetadata, password []byte) (_ *ssh.Permissions, authErr error) {
 		defer func() {
 			if authErr != nil {
@@ -158,7 +160,7 @@ func (s *Server) connection(ctx context.Context, conn net.Conn) {
 			return nil, os.ErrPermission
 		}
 
-		principal, err := s.Auth.AuthenticateAPIToken(authCtx, string(password))
+		principal, err := s.Auth.AuthenticateAPIToken(authCtx, string(password), peerAddress)
 		if err != nil {
 			return nil, os.ErrPermission
 		}
@@ -224,7 +226,7 @@ func (s *Server) connection(ctx context.Context, conn net.Conn) {
 
 		go ssh.DiscardRequests(incoming)
 
-		handler := &fileHandler{server: s, ctx: sessionCtx, token: token, id: serverID}
+		handler := &fileHandler{server: s, ctx: sessionCtx, token: token, id: serverID, peer: peerAddress}
 
 		files := sftp.NewRequestServer(stream, sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler})
 		defer func() { _ = files.Close() }()

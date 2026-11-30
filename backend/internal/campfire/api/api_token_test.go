@@ -93,6 +93,58 @@ func TestAPITokensInheritPermissionsAndRestrictAdmin(t *testing.T) {
 	expectAccess(t, bearer, "GET", "/api/v1/servers", "", http.StatusUnauthorized)
 }
 
+func TestAPITokenAllowlist(t *testing.T) {
+	f := newAccessFixture(t)
+
+	const (
+		path = "/api/v1/tokens"
+		base = `{"name":"limited","expires_in_days":1,"scopes":["*"],"allowed_ips":`
+	)
+	for _, bad := range []string{`["not-an-ip"]`, `["192.0.2.0/33"]`, `[""]`} {
+		expectAccess(t, f.admin, "POST", path, base+bad+"}", 400)
+	}
+
+	portuguese := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Accept-Language", "pt-BR")
+		f.admin.ServeHTTP(w, r)
+	})
+	for _, bad := range []string{"not-an-ip", "::ffff:192.0.2.1/80"} {
+		res := request(portuguese, "POST", path, base+fmt.Sprintf(`["192.0.2.1","192.0.2.1",%q]}`, bad))
+
+		var failure struct{ Error string }
+		if res.Code != http.StatusBadRequest || json.Unmarshal(res.Body.Bytes(), &failure) != nil || !strings.Contains(failure.Error, "IP ou intervalo 3:") || strings.Contains(failure.Error, bad) {
+			t.Fatal(res.Code, res.Body)
+		}
+	}
+
+	res := request(f.admin, "POST", path, base+`["192.0.2.77/24","2001:db8::1"]}`)
+
+	var token struct{ Secret string }
+	if res.Code != 201 || json.Unmarshal(res.Body.Bytes(), &token) != nil || token.Secret == "" {
+		t.Fatal(res.Code, res.Body)
+	}
+
+	for _, tc := range []struct {
+		peer   string
+		status int
+	}{{"198.51.100.1:1", 401}, {"", 401}, {"[2001:db8::2]:443", 401}, {"192.0.2.255:80", 200}, {"[::ffff:192.0.2.9]:9", 200}, {"[2001:db8::1]:1", 200}} {
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.RemoteAddr = tc.peer
+			r.Header.Set("X-Forwarded-For", "192.0.2.1")
+			r.Header.Set("Forwarded", "for=192.0.2.1")
+			bearerAPI(f.panel, token.Secret).ServeHTTP(w, r)
+		})
+		expectAccess(t, handler, "GET", "/api/v1/servers", "", tc.status)
+
+		if tc.status == 401 {
+			listing := request(f.admin, "GET", path, "")
+			if !strings.Contains(listing.Body.String(), `"last_used_at":0`) {
+				t.Fatal("rejected request recorded as use", listing.Body)
+			}
+		}
+	}
+}
+
 func TestAPITokenInvalidHeadersNeverFallBackToSession(t *testing.T) {
 	f := newAccessFixture(t)
 

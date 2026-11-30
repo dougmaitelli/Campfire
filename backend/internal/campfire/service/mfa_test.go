@@ -245,7 +245,7 @@ func TestMFAHostResetRemovesFactorAndPreservesAPITokens(t *testing.T) {
 	}
 
 	_, _ = enrollMFA(t, auth, token)
-	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken); err != nil {
+	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken, "127.0.0.1:1234"); err != nil {
 		t.Fatal("enrollment revoked API token", err)
 	}
 
@@ -272,7 +272,7 @@ func TestMFAHostResetRemovesFactorAndPreservesAPITokens(t *testing.T) {
 		t.Fatal(status, err)
 	}
 
-	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken); err != nil {
+	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken, "127.0.0.1:1234"); err != nil {
 		t.Fatal("reset revoked API token", err)
 	}
 
