@@ -27,8 +27,8 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, q model.FileReq
 		return model.FileResult{}, fileFailure(model.FileIO, "Runtime unavailable.")
 	}
 
-	if q.Operation == model.FileOperationSearch {
-		return m.searchFiles(ctx, d, e, q)
+	if q.Operation.IsReadScan() {
+		return m.scanFiles(ctx, d, e, q)
 	}
 
 	e.mu.Lock()
@@ -79,7 +79,7 @@ func (*Manager) SupportsRecursivePermissions() bool { return fileops.SupportsRec
 // Register the scan under the same lock used for lifecycle and transfer admission,
 // then release it before touching directories. Ordinary file changes may race
 // the scan; matches are revalidated by the normal listing when revealed.
-func (m *Manager) searchFiles(ctx context.Context, d model.Deployment, e *entry, q model.FileRequest) (model.FileResult, error) {
+func (m *Manager) scanFiles(ctx context.Context, d model.Deployment, e *entry, q model.FileRequest) (model.FileResult, error) {
 	e.mu.Lock()
 	if e.searching || e.Status.FileSystemBusy {
 		e.mu.Unlock()

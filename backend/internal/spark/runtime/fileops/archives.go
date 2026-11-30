@@ -15,6 +15,7 @@ import (
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/workprogress"
 	"campfire/internal/spark/runtime/fileops/archive"
+	"campfire/internal/spark/runtime/fileops/archivemanifest"
 )
 
 func (m *Manager) archiveFiles(ctx context.Context, d model.Deployment, root *os.Root, volume string, q model.FileRequest) (model.FileResult, error) {
@@ -264,7 +265,7 @@ func (m *Manager) extractFiles(ctx context.Context, d model.Deployment, root *os
 
 	defer func() { _ = target.Close() }()
 
-	members := newArchiveMembers(archiveEntryLimit, model.FileTransferLimit)
+	members := archivemanifest.NewMembers(archiveEntryLimit, model.FileTransferLimit)
 	mkdir := func(name string) error {
 		if err := target.MkdirAll(name, 0700); err != nil {
 			return err
@@ -285,7 +286,7 @@ func (m *Manager) extractFiles(ctx context.Context, d model.Deployment, root *os
 			return err
 		}
 
-		name, err := members.accept(name, size, mode)
+		name, err := members.Accept(name, size, mode)
 		if err != nil || name == "" {
 			return err
 		}

@@ -1,0 +1,29 @@
+.archive-browser {
+  width: min(38rem, 94vw);
+  overflow-wrap: anywhere;
+}
+.archive-browser li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+.archive-browser ul {
+  padding: 0;
+  margin-bottom: 0;
+  max-height: 52vh;
+  overflow: auto;
+  list-style: none;
+}
+.archive-browser li {
+  padding-block: 0.35rem;
+  border-bottom: 1px solid var(--border);
+}
+.archive-browser li svg {
+  width: 1rem;
+  flex-shrink: 0;
+}
+.archive-browser li span:last-child:not(:first-of-type) {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  color: var(--muted);
+}

@@ -327,12 +327,55 @@ func TestBinaryFileFixtureUpgradePreservesEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if record.FileFixtureVersion != 2 || record.Files["world/level.dat"] == "" || record.Files["server.jar"] != "custom JAR" {
+	if record.FileFixtureVersion != fileFixtureVersion || record.Files["world/level.dat"] == "" || record.Files["server.jar"] != "custom JAR" {
 		t.Fatal("binary fixture upgrade lost edits or failed to add world data")
 	}
 
 	if _, exists := record.Files["mods/README.txt"]; exists {
 		t.Fatal("binary fixture upgrade restored an unrelated deleted file")
+	}
+}
+
+func TestSampleArchiveAddedToExistingMockFiles(t *testing.T) {
+	runtime, db, auth, servers := fixture(t)
+	server := onlineServer(t, runtime, servers)
+
+	var record runtimeRecord
+	if err := db.ORM().Where("server_id = ?", server.ID).Take(&record).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	record.FileFixtureVersion = 2
+	delete(record.Files, sampleArchiveName)
+	delete(record.Files, "server.jar")
+
+	if err := db.ORM().Save(&record).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	reloaded, err := New(t.Context(), db.ORM(), auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listing, err := reloaded.Files(t.Context(), server.SparkID, model.FileRequest{ServerID: server.ID, Operation: model.FileOperationArchiveBrowse, Path: sampleArchiveName})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := map[string]model.FileKind{}
+	for _, entry := range listing.Entries {
+		found[entry.Name] = entry.Kind
+	}
+
+	for name, kind := range map[string]model.FileKind{"world": model.FileKindDirectory, "world/datapacks": model.FileKindDirectory, "world/datapacks/README.txt": model.FileKindFile, "config/fabric/settings.json": model.FileKindFile} {
+		if found[name] != kind {
+			t.Errorf("missing archive member %s (%s)", name, kind)
+		}
+	}
+
+	if _, err := reloaded.Files(t.Context(), server.SparkID, model.FileRequest{ServerID: server.ID, Operation: model.FileOperationStat, Path: "server.jar"}); err == nil {
+		t.Fatal("archive upgrade restored deleted server.jar")
 	}
 }
 

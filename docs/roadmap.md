@@ -28,8 +28,6 @@ scope and order may change.
 ## File management
 
 - [ ] **File inspection** — Verify checksums and see which files consume disk space.
-- [ ] **Archive browsing** — Inspect the contents of ordinary archives in the file
-      browser without extracting them. This does not include backup-library archives.
 
 ## Ember definitions
 

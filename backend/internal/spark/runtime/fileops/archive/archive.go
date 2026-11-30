@@ -18,6 +18,8 @@ type Visit func(Entry, io.Reader) error
 type ReadLimits struct {
 	MaxEntries int
 	MaxBytes   int64
+	// Optional scan budget on the entire decoded tar stream, including headers and padding.
+	MaxDecodedTarBytes int64
 }
 
 type reader func(context.Context, io.ReaderAt, int64, ReadLimits, Visit) error

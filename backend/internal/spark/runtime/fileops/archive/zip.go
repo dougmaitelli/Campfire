@@ -10,7 +10,7 @@ import (
 )
 
 func readZIP(ctx context.Context, input io.ReaderAt, size int64, limits ReadLimits, visit Visit) error {
-	if err := checkZIPDirectory(input, size, limits.MaxEntries); err != nil {
+	if err := checkZIPDirectory(input, size, limits.MaxEntries, 128<<20); err != nil {
 		return err
 	}
 	// ZIP seeks and may reread bytes, so there is no meaningful input total.

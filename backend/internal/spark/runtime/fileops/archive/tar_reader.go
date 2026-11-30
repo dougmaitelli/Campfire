@@ -21,10 +21,10 @@ type TarReader struct {
 // NewTarGzipReader preserves the fixed portable-backup codec and header API.
 // Zero inputSize denotes an unknown total.
 func NewTarGzipReader(ctx context.Context, input io.Reader, inputSize int64) (*TarReader, error) {
-	return newTarReader(ctx, input, inputSize, model.ArchiveTarGzip)
+	return newTarReader(ctx, input, inputSize, model.ArchiveTarGzip, 0)
 }
 
-func newTarReader(ctx context.Context, input io.Reader, inputSize int64, format model.ArchiveFormat) (*TarReader, error) {
+func newTarReader(ctx context.Context, input io.Reader, inputSize int64, format model.ArchiveFormat, maxDecoded int64) (*TarReader, error) {
 	meter := workprogress.New(ctx, workprogress.Extracting, inputSize)
 
 	decoded, err := tarDecoder(meter.Reader(input), format)
@@ -34,9 +34,47 @@ func newTarReader(ctx context.Context, input io.Reader, inputSize int64, format 
 	}
 
 	decoded = decoderReader{decoded}
+	if maxDecoded > 0 {
+		decoded = &boundedTarStream{ReadCloser: decoded, ctx: ctx, left: maxDecoded}
+	}
+
 	archive := tar.NewReader(decoded)
 
 	return &TarReader{archive: archive, decoded: decoded, payload: meter.OutputReader(archive), progress: meter}, nil
+}
+
+// A hard cap rather than io.LimitReader: crossing the boundary must be an
+// error, not an artificial EOF that tar could mistake for a complete archive.
+type boundedTarStream struct {
+	io.ReadCloser
+	ctx  context.Context
+	left int64
+}
+
+func (r *boundedTarStream) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	if len(p) == 0 {
+		return 0, nil
+	}
+
+	if r.left == 0 {
+		var extra [1]byte
+
+		n, err := r.ReadCloser.Read(extra[:])
+		if n > 0 {
+			return 0, archiveLimit("Archive exceeds the decoded tar browsing limit.")
+		}
+
+		return 0, err
+	}
+
+	n, err := r.ReadCloser.Read(p[:min(int64(len(p)), r.left)])
+	r.left -= int64(n)
+
+	return n, err
 }
 
 // Next counts a header without validating its path or entry type.

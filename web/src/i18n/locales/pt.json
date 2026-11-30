@@ -1420,6 +1420,12 @@
       "unavailable": "Sondagem de diagnóstico ao vivo indisponível"
     }
   },
+  "archiveBrowser": {
+    "title": "Conteúdo do arquivo compactado: {{name}}",
+    "empty": "Esta pasta está vazia.",
+    "failed": "Não foi possível carregar o conteúdo do arquivo compactado.",
+    "directory": "Diretório do arquivo compactado"
+  },
   "fileSearch": {
     "contents": "Buscar no conteúdo dos arquivos",
     "contentPlaceholder": "Encontrar texto nos arquivos",

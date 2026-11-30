@@ -1420,6 +1420,12 @@
       "unavailable": "Live diagnostic probe unavailable"
     }
   },
+  "archiveBrowser": {
+    "title": "Archive contents: {{name}}",
+    "empty": "This folder is empty.",
+    "failed": "Could not load archive contents.",
+    "directory": "Archive directory"
+  },
   "fileSearch": {
     "contents": "Search file contents",
     "contentPlaceholder": "Find text in files",

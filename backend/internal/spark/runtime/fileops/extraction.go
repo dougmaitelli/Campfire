@@ -16,6 +16,7 @@ import (
 	"campfire/internal/shared/utils"
 	"campfire/internal/shared/workprogress"
 	"campfire/internal/spark/runtime/fileops/archive"
+	"campfire/internal/spark/runtime/fileops/archivemanifest"
 )
 
 const extractionLimit = 1000
@@ -244,7 +245,7 @@ func (m *Manager) scanExtraction(d model.Deployment, s *extractionSession) {
 					bytes = min(bytes, logicalMB<<20)
 				}
 
-				members := newArchiveMembers(archiveEntryLimit, bytes)
+				members := archivemanifest.NewMembers(archiveEntryLimit, bytes)
 				ctx := workprogress.WithReporter(s.ctx, func(progress workprogress.Snapshot) {
 					s.mu.Lock()
 					defer s.mu.Unlock()
@@ -261,7 +262,7 @@ func (m *Manager) scanExtraction(d model.Deployment, s *extractionSession) {
 						return err
 					}
 
-					name, err := members.accept(name, size, mode)
+					name, err := members.Accept(name, size, mode)
 					if err != nil || name == "" {
 						return err
 					}

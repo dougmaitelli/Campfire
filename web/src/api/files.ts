@@ -244,6 +244,19 @@ export async function manageFiles(
     !isResult(body) ||
     body.server_id !== id ||
     (input.operation === FileOperation.List && !body.path.endsWith("/")) ||
+    (input.operation === FileOperation.ArchiveBrowse &&
+      (body.path !== input.path ||
+        (body.entries?.length ?? 0) > 1000 ||
+        body.entries?.some(
+          (entry) =>
+            (entry.kind !== FileKind.Directory &&
+              entry.kind !== FileKind.File) ||
+            entry.size < 0 ||
+            entry.name.includes("\\\\") ||
+            entry.name
+              .split("/")
+              .some((part) => !part || part === "." || part === ".."),
+        ))) ||
     (input.operation === FileOperation.Search &&
       (body.path !== input.path ||
         body.entries?.some(

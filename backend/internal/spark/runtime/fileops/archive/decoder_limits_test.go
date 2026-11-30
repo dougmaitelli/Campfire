@@ -47,7 +47,7 @@ func TestDecodersRejectOversizedDictionariesBeforeAllocation(t *testing.T) {
 		{model.ArchiveTarZstd, []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x98, 0x01, 0x00, 0x00}},
 	} {
 		t.Run(string(item.format), func(t *testing.T) {
-			reader, err := newTarReader(t.Context(), bytes.NewReader(item.data), int64(len(item.data)), item.format)
+			reader, err := newTarReader(t.Context(), bytes.NewReader(item.data), int64(len(item.data)), item.format, 0)
 			if err == nil {
 				_, err = reader.Next()
 				_ = reader.Close()

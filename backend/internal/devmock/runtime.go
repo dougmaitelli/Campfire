@@ -56,7 +56,7 @@ type runtimeRecord struct {
 }
 
 func newRecord(spark string, deployment model.Deployment) runtimeRecord {
-	return runtimeRecord{ServerID: deployment.ServerID, SparkID: spark, Deployment: deployment, State: model.RuntimeStateNotInstalled, Logs: timestampLog("[Mock Spark] Configuration received. No Docker containers are used.\n"), FileFixtureVersion: 2, Files: mockFiles()}
+	return runtimeRecord{ServerID: deployment.ServerID, SparkID: spark, Deployment: deployment, State: model.RuntimeStateNotInstalled, Logs: timestampLog("[Mock Spark] Configuration received. No Docker containers are used.\n"), FileFixtureVersion: fileFixtureVersion, Files: mockFiles()}
 }
 
 func timestampLog(content string) string {
@@ -64,7 +64,27 @@ func timestampLog(content string) string {
 	return prefix + strings.ReplaceAll(strings.TrimSuffix(content, "\n"), "\n", "\n"+prefix) + "\n"
 }
 
-func mockFiles() map[string]string { return devfixture.Files() }
+const (
+	fileFixtureVersion = 3
+	sampleArchiveName  = "sample-server-pack.zip"
+)
+
+// Build the sample once from starter data, never from a user's edited files.
+var sampleArchive = sync.OnceValue(func() string {
+	record := runtimeRecord{Files: devfixture.Files()}
+	if err := mockCompress(context.Background(), &record, model.FileRequest{Path: ".", Paths: []string{"config", "world"}, Destination: sampleArchiveName}); err != nil {
+		panic(fmt.Sprintf("build mock archive fixture: %v", err))
+	}
+
+	return record.Files[sampleArchiveName]
+})
+
+func mockFiles() map[string]string {
+	files := devfixture.Files()
+	files[sampleArchiveName] = sampleArchive()
+
+	return files
+}
 
 // Connected makes the dedicated offline fixture unavailable; newly created Sparks are simulated online.
 func (r *Runtime) Connected(id string) bool { return id != "mock-offline" }
@@ -87,7 +107,7 @@ func (r *Runtime) SparkFeatures(id string) (int, string, []string) {
 
 	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilitySelfReinstall, protocol.CapabilityPrune}
 
-	features = append(features, protocol.CapabilityDiagnostics, protocol.CapabilityFileSearch, protocol.CapabilityFileContentSearch, protocol.CapabilityFilePermissions, protocol.CapabilityRecursivePermissions, protocol.CapabilityJobs)
+	features = append(features, protocol.CapabilityDiagnostics, protocol.CapabilityArchiveBrowse, protocol.CapabilityFileSearch, protocol.CapabilityFileContentSearch, protocol.CapabilityFilePermissions, protocol.CapabilityRecursivePermissions, protocol.CapabilityJobs)
 	if r.games != nil {
 		features = append(features, protocol.CapabilityGameIntegration, protocol.CapabilityGameEvents, protocol.CapabilityGameRegistration)
 		if r.games.Media != nil {

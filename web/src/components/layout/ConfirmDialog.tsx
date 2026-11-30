@@ -4,7 +4,6 @@ import { Button } from "../forms/Button";
 import { NavigationIcon } from "../navigation/NavigationIcon";
 import { useId, type ReactNode } from "react";
 import { BaseDialog, type BaseDialogProps } from "./BaseDialog";
-import "./confirm-dialog.css";
 
 interface ConfirmDialogProps extends Pick<BaseDialogProps, "busy" | "onClose"> {
   title: string;
@@ -39,22 +38,9 @@ export function ConfirmDialog({
       onClose={onClose}
       initialFocus="[data-dialog-initial-focus]"
       className="confirm-dialog"
-      aria-labelledby={`${id}-title`}
+      heading={title}
       aria-describedby={`${id}-description`}
     >
-      <div className="confirm-dialog-header">
-        <h2 id={`${id}-title`}>{title}</h2>
-        <Button
-          type="button"
-          iconOnly
-          className="confirm-dialog-close"
-          aria-label={t("common.close")}
-          disabled={busy}
-          onClick={onClose}
-        >
-          <NavigationIcon name="close" />
-        </Button>
-      </div>
       <div className="confirm-dialog-description">
         {(danger || warning) && (
           <span

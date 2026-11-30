@@ -92,7 +92,7 @@ func New(ctx context.Context, db *gorm.DB, auth *service.AuthService) (*Runtime,
 
 	if err := database.Transaction(db.WithContext(ctx), func(tx *gorm.DB) error {
 		var records []runtimeRecord
-		if err := tx.Where("file_fixture_version < ?", 2).Find(&records).Error; err != nil {
+		if err := tx.Where("file_fixture_version < ?", fileFixtureVersion).Find(&records).Error; err != nil {
 			return err
 		}
 
@@ -102,16 +102,26 @@ func New(ctx context.Context, db *gorm.DB, auth *service.AuthService) (*Runtime,
 			}
 
 			for name, contents := range mockFiles() {
-				if record.FileFixtureVersion > 0 && name != "server.jar" && name != "world/level.dat" {
+				introduced := 1
+
+				switch name {
+				case "server.jar", "world/level.dat":
+					introduced = 2
+				case sampleArchiveName:
+					introduced = 3
+				}
+
+				if record.FileFixtureVersion >= introduced {
 					continue
 				}
 
-				if _, exists := record.Files[name]; !exists {
+				_, folderExists := record.Files[name+"/"]
+				if _, exists := record.Files[name]; !exists && !folderExists {
 					record.Files[name] = contents
 				}
 			}
 
-			record.FileFixtureVersion = 2
+			record.FileFixtureVersion = fileFixtureVersion
 			if err := tx.Save(&record).Error; err != nil {
 				return err
 			}

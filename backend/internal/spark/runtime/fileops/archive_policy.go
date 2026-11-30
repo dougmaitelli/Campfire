@@ -1,56 +1,10 @@
 package fileops
 
 import (
-	"context"
-	"fmt"
-	"io/fs"
-	"strings"
-	"time"
-
 	"campfire/internal/shared/model"
+	"context"
+	"time"
 )
-
-// archiveMembers shares member safety and expansion checks, not orchestration.
-// Interactive extraction separately counts implicit parents in its result limit.
-type archiveMembers struct {
-	seen         map[string]bool
-	count, limit int
-	total, bytes int64
-}
-
-func newArchiveMembers(limit int, bytes int64) *archiveMembers {
-	return &archiveMembers{seen: make(map[string]bool), limit: limit, bytes: bytes}
-}
-
-// accept returns an empty name for a harmless archive-root directory header.
-func (a *archiveMembers) accept(name string, size int64, mode fs.FileMode) (string, error) {
-	a.count++
-	if a.count > a.limit || size > a.bytes-a.total {
-		return "", Failure(model.FileLimitExceeded, "Archive exceeds its expansion size or entry limit. Completed entries were kept.")
-	}
-
-	name = strings.TrimSuffix(name, "/")
-	for strings.HasPrefix(name, "./") {
-		name = strings.TrimPrefix(name, "./")
-	}
-
-	if (name == "" || name == ".") && mode.IsDir() && size == 0 {
-		return "", nil
-	}
-
-	if !ValidPath(name, false) || (!mode.IsDir() && !mode.IsRegular()) || size < 0 || (mode.IsDir() && size != 0) {
-		return "", Failure(model.FileInvalid, "Archive contains unsafe or unsupported entries.")
-	}
-
-	if a.seen[name] {
-		return "", Failure(model.FileInvalid, fmt.Sprintf("Archive contains duplicate path %q. Completed entries were kept; rename or remove duplicate entries and try again.", name))
-	}
-
-	a.seen[name] = true
-	a.total += size
-
-	return name, nil
-}
 
 // archiveAllocation accounts for this operation's writes without walking game
 // data for every member. Periodic reconciliation includes concurrent edits;

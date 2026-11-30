@@ -153,6 +153,7 @@ func TestRequiredCapabilitiesKeepOperationSpecificRules(t *testing.T) {
 		{Command{Name: ServerFiles}, []string{CapabilityFiles}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "unknown"}}, []string{CapabilityFiles}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationSearch, SearchContents: true}}, []string{CapabilityFiles, CapabilityFileContentSearch, CapabilityFileSearch}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationArchiveBrowse}}, []string{CapabilityFiles, CapabilityArchiveBrowse}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod"}}, []string{CapabilityFiles, CapabilityFilePermissions}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod", Recursive: true}}, []string{CapabilityFiles, CapabilityRecursivePermissions, CapabilityFilePermissions}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "upload.chunk"}}, []string{CapabilityFiles, CapabilityFileTransfer}},

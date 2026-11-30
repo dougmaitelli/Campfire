@@ -56,6 +56,8 @@ import { FileUploadProgress } from "../files/FileUploadProgress";
 import type { UploadProgress } from "../files/uploadTypes";
 
 import { FilePermissionsDialog } from "../files/FilePermissionsDialog";
+import { FileBreadcrumbs } from "../files/FileBreadcrumbs";
+import { ArchiveBrowser } from "../files/ArchiveBrowser";
 import { FileSearch } from "../files/FileSearch";
 import { FileResults } from "../files/FileResults";
 import { WorkProgress } from "../status/WorkProgress";
@@ -71,6 +73,13 @@ interface Editor {
   text: string;
   initial: string;
   revision: string;
+}
+
+function canActivateEntry(entry: FileEntry) {
+  return (
+    (entry.kind === FileKind.File && isExtractableArchive(entry.name)) ||
+    canOpenFile(entry)
+  );
 }
 
 function join(directory: string, name: string) {
@@ -149,6 +158,7 @@ export function ServerFileBrowser({
     entry: FileEntry;
   } | null>(null);
   const [deleting, setDeleting] = useState<FileEntry[] | null>(null);
+  const [archivePath, setArchivePath] = useState<string | null>(null);
   const [permissionsEntries, setPermissionsEntries] = useState<
     FileEntry[] | null
   >(null);
@@ -187,6 +197,7 @@ export function ServerFileBrowser({
     !creating &&
     !fileAction &&
     !deleting &&
+    !archivePath &&
     !permissionsEntries &&
     !bulkAction;
   const selection = useTableSelection({
@@ -202,11 +213,12 @@ export function ServerFileBrowser({
       creating !== null ||
       fileAction !== null ||
       deleting !== null ||
+      archivePath !== null ||
       permissionsEntries !== null ||
       bulkAction !== null,
     onActivate: (name) => {
       const entry = entries.find((item) => item.name === name);
-      if (entry && canOpenFile(entry)) void perform(() => open(entry));
+      if (entry && canActivateEntry(entry)) void perform(() => open(entry));
     },
   });
   const drag = useTableDragDrop({
@@ -384,6 +396,10 @@ export function ServerFileBrowser({
   async function open(entry: FileEntry) {
     if (entry.kind === FileKind.Directory) {
       await load(join(directory, entry.name));
+      return;
+    }
+    if (entry.kind === FileKind.File && isExtractableArchive(entry.name)) {
+      setArchivePath(join(directory, entry.name));
       return;
     }
     if (entry.size > fileLimit)
@@ -887,6 +903,14 @@ export function ServerFileBrowser({
             }
           />
         )}
+        {archivePath && (
+          <ArchiveBrowser
+            key={`${server.id}:${archivePath}`}
+            serverID={server.id}
+            path={archivePath}
+            onClose={() => setArchivePath(null)}
+          />
+        )}
         {permissionsEntries && (
           <FilePermissionsDialog
             entries={permissionsEntries}
@@ -1023,54 +1047,14 @@ export function ServerFileBrowser({
         ) : (
           <>
             <div className="file-navigation-bar">
-              <nav
-                className="file-breadcrumbs"
-                aria-label={t("serverFileBrowser.fileDirectory")}
-              >
-                <button
-                  {...drag.targetProps("/")}
-                  className="file-breadcrumb"
-                  aria-label={t("serverFileBrowser.root")}
-                  title={t("serverFileBrowser.root")}
-                  disabled={busy}
-                  aria-current={directory === "/" ? "location" : undefined}
-                  onClick={() => {
-                    void perform(() => load("/"));
-                  }}
-                >
-                  <NavigationIcon name="folder" />
-                  {t("serverFileBrowser.root")}
-                </button>
-                {directory !== "/" &&
-                  directory
-                    .split("/")
-                    .filter(Boolean)
-                    .map((part, index, parts) => (
-                      <span
-                        className="file-breadcrumb-segment"
-                        key={parts.slice(0, index + 1).join("/")}
-                      >
-                        <span aria-hidden="true">/</span>
-                        <button
-                          {...drag.targetProps(
-                            `/${parts.slice(0, index + 1).join("/")}/`,
-                          )}
-                          className="file-breadcrumb"
-                          disabled={busy}
-                          aria-current={
-                            index === parts.length - 1 ? "location" : undefined
-                          }
-                          onClick={() => {
-                            void perform(() =>
-                              load(`/${parts.slice(0, index + 1).join("/")}/`),
-                            );
-                          }}
-                        >
-                          {part}
-                        </button>
-                      </span>
-                    ))}
-              </nav>
+              <FileBreadcrumbs
+                directory={directory}
+                rootLabel={t("serverFileBrowser.root")}
+                label={t("serverFileBrowser.fileDirectory")}
+                disabled={busy}
+                targetProps={drag.targetProps}
+                onNavigate={(path) => void perform(() => load(path))}
+              />
               <FileSearch
                 key={`${server.id}:${directory}`}
                 serverID={server.id}
@@ -1156,7 +1140,7 @@ export function ServerFileBrowser({
                         ? drag.targetProps(`${directory}${entry.name}/`)
                         : {})}
                       onOpen={
-                        busy || !canOpenFile(entry)
+                        busy || !canActivateEntry(entry)
                           ? undefined
                           : () => {
                               void perform(() => open(entry));
@@ -1193,7 +1177,7 @@ export function ServerFileBrowser({
                             entry.kind !== FileKind.Unsupported,
                           )}
                           className="file-name"
-                          disabled={busy || !canOpenFile(entry)}
+                          disabled={busy || !canActivateEntry(entry)}
                           {...(hasWritePermission
                             ? selection.activationProps(entry.name)
                             : {

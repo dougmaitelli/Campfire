@@ -4,11 +4,9 @@ import { FormField } from "../forms/FormField";
 import { TextInput } from "../forms/TextInput";
 import { InlineMessage } from "../status/InlineMessage";
 import { Button } from "../forms/Button";
-import { NavigationIcon } from "../navigation/NavigationIcon";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { formatErrorMessage } from "../../utils/errors";
 import { BaseDialog, type BaseDialogProps } from "./BaseDialog";
-import "./confirm-dialog.css";
 import "./input-dialog.css";
 
 interface InputDialogProps extends Pick<BaseDialogProps, "onClose"> {
@@ -71,7 +69,7 @@ export function InputDialog({
       busy={busy}
       onClose={onClose}
       className="confirm-dialog input-dialog"
-      aria-labelledby={`${id}-title`}
+      heading={title}
       aria-describedby={`${id}-description`}
     >
       <form
@@ -80,19 +78,6 @@ export function InputDialog({
           void submit();
         }}
       >
-        <div className="confirm-dialog-header">
-          <h2 id={`${id}-title`}>{title}</h2>
-          <Button
-            type="button"
-            iconOnly
-            className="confirm-dialog-close"
-            aria-label={t("common.close")}
-            disabled={busy}
-            onClick={onClose}
-          >
-            <NavigationIcon name="close" />
-          </Button>
-        </div>
         <p id={`${id}-description`}>{description}</p>
         <FormField label={<>{label}</>}>
           <TextInput

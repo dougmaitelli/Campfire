@@ -139,6 +139,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "Unsupported": "unsupported",
   },
   "FileOperation": {
+    "ArchiveBrowse": "archive.browse",
     "Chmod": "chmod",
     "Compress": "compress",
     "CompressCancel": "compress.cancel",

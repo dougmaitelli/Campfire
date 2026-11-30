@@ -11,25 +11,26 @@ import (
 	"time"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/spark/runtime/fileops/archivemanifest"
 )
 
 func TestArchiveMembersShareSafetyAndExpansionChecks(t *testing.T) {
 	for _, limit := range []int{extractionLimit, archiveEntryLimit} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
-			members := newArchiveMembers(limit, 10)
-			if name, err := members.accept("./", 0, fs.ModeDir); err != nil || name != "" {
+			members := archivemanifest.NewMembers(limit, 10)
+			if name, err := members.Accept("./", 0, fs.ModeDir); err != nil || name != "" {
 				t.Fatal(name, err)
 			}
 
-			if name, err := members.accept("./nested/a", 4, 0600); err != nil || name != "nested/a" {
+			if name, err := members.Accept("./nested/a", 4, 0600); err != nil || name != "nested/a" {
 				t.Fatal(name, err)
 			}
 
-			if _, err := members.accept("nested/a", 4, 0600); err == nil {
+			if _, err := members.Accept("nested/a", 4, 0600); err == nil {
 				t.Fatal("normalized duplicate accepted")
 			}
 
-			if _, err := members.accept("b", 7, 0600); err == nil {
+			if _, err := members.Accept("b", 7, 0600); err == nil {
 				t.Fatal("aggregate expansion limit ignored")
 			}
 		})
@@ -42,17 +43,17 @@ func TestArchiveMembersShareSafetyAndExpansionChecks(t *testing.T) {
 	}{
 		{"../outside", 0, 0600}, {"link", 0, fs.ModeSymlink}, {"directory/", 1, fs.ModeDir}, {"negative", -1, 0600},
 	} {
-		if _, err := newArchiveMembers(10, 10).accept(member.name, member.size, member.mode); err == nil {
+		if _, err := archivemanifest.NewMembers(10, 10).Accept(member.name, member.size, member.mode); err == nil {
 			t.Fatal("unsafe member accepted", member)
 		}
 	}
 
-	members := newArchiveMembers(1, 10)
-	if _, err := members.accept("a", 0, 0600); err != nil {
+	members := archivemanifest.NewMembers(1, 10)
+	if _, err := members.Accept("a", 0, 0600); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := members.accept("b", 0, 0600); err == nil {
+	if _, err := members.Accept("b", 0, 0600); err == nil {
 		t.Fatal("entry limit ignored")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/workprogress"
 )
 
 func TestMockSelectedArchiveProducesDownloadableTarGzip(t *testing.T) {
@@ -79,6 +80,34 @@ func TestMockSelectedZIPProducesDownloadableArchive(t *testing.T) {
 		if err != nil || string(body) != record.Files["config/"+file.Name] {
 			t.Fatal("invalid ZIP contents", string(body), err)
 		}
+	}
+}
+
+func TestArchiveBrowseDecodesOutsideRuntimeLock(t *testing.T) {
+	r, _, _, servers := fixture(t)
+	server := onlineServer(t, r, servers)
+
+	const name = "test-lock.tar.gz"
+
+	_, err := r.Files(t.Context(), server.SparkID, model.FileRequest{ServerID: server.ID, Operation: model.FileOperationCompress, Path: "config", Destination: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	observed := false
+	ctx := workprogress.WithReporter(t.Context(), func(workprogress.Snapshot) {
+		observed = true
+
+		if !r.mu.TryLock() {
+			t.Error("mock runtime locked during archive decode")
+			return
+		}
+		r.mu.Unlock()
+	})
+
+	_, err = r.Files(ctx, server.SparkID, model.FileRequest{ServerID: server.ID, Operation: model.FileOperationArchiveBrowse, Path: name})
+	if !observed || err != nil {
+		t.Fatalf("did not browse tar: %v", err)
 	}
 }
 

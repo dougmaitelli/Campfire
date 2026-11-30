@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/spark/runtime/fileops/archivemanifest"
 )
 
 func fileError(code model.FileErrorCode, message string) error {
@@ -44,6 +45,35 @@ func cleanPath(value string) (string, error) {
 	return value, nil
 }
 
+// load returns a private DB snapshot. Release the shared runtime lock before
+// base64 decoding or scanning any bytes from that snapshot.
+func (r *Runtime) browseArchive(ctx context.Context, spark string, q model.FileRequest) (model.FileResult, error) {
+	name, err := cleanPath(q.Path)
+	if err != nil {
+		return model.FileResult{}, err
+	}
+
+	result := model.FileResult{ServerID: q.ServerID, Path: name}
+
+	r.mu.Lock()
+	record, err := r.load(ctx, spark, q.ServerID)
+	r.mu.Unlock()
+
+	if err != nil {
+		return result, err
+	}
+
+	data, ok := record.Files[name]
+	if !ok {
+		return result, fileError(model.FileNotFound, "File not found.")
+	}
+
+	contents := mockFileContent(data)
+	result.Entries, err = archivemanifest.List(ctx, strings.NewReader(contents), int64(len(contents)), name)
+
+	return result, err
+}
+
 // Files keeps small editable game files in SQLite, never on the host filesystem.
 // Directory keys end in a slash; game-file keys do not.
 func (r *Runtime) Files(ctx context.Context, spark string, request model.FileRequest) (model.FileResult, error) {
@@ -56,6 +86,10 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 			return model.FileResult{}, ctx.Err()
 		case <-timer.C:
 		}
+	}
+
+	if request.Operation == model.FileOperationArchiveBrowse {
+		return r.browseArchive(ctx, spark, request)
 	}
 
 	r.mu.Lock()

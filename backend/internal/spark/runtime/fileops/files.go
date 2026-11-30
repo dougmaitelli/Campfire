@@ -1,6 +1,7 @@
 package fileops
 
 import (
+	"campfire/internal/spark/runtime/fileops/gamepath"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -14,7 +15,6 @@ import (
 	"sort"
 	"strings"
 	"syscall"
-	"unicode"
 
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
@@ -27,15 +27,7 @@ func Failure(code model.FileErrorCode, message string) error {
 
 // ValidPath validates a relative game-data path.
 func ValidPath(value string, rootAllowed bool) bool {
-	if ReservedPath(value) {
-		return false
-	}
-
-	if value == "." {
-		return rootAllowed
-	}
-
-	return len(value) > 0 && len(value) <= 1024 && fs.ValidPath(value) && !strings.ContainsAny(value, "\\\x00") && !strings.ContainsFunc(value, unicode.IsControl)
+	return gamepath.Valid(value, rootAllowed)
 }
 
 // ContainedPath rejects links and unsafe intermediate path components.
@@ -130,7 +122,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 	}
 
 	switch q.Operation {
-	case model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
+	case model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
 	default:
 		return model.FileResult{}, Failure(model.FileInvalid, "Unsupported file operation.")
 	}
@@ -148,6 +140,10 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 
 	// Search opens each directory component without following links. It must not
 	// trigger upload cleanup (which enumerates the entire volume root).
+	if q.Operation == model.FileOperationArchiveBrowse {
+		return browseArchive(ctx, root, q)
+	}
+
 	if q.Operation == model.FileOperationSearch {
 		return searchFiles(ctx, root, q, model.FileResult{ServerID: q.ServerID, Path: q.Path})
 	}

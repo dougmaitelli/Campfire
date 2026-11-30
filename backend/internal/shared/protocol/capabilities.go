@@ -45,6 +45,7 @@ const (
 	CapabilityRecursivePermissions = "server.files.recursive-permissions.v1"
 	CapabilityFilePermissions      = "server.files.permissions.v1"
 	CapabilityFileTransfer         = "server.files.transfer.v1"
+	CapabilityArchiveBrowse        = "server.files.archive-browse.v1"
 	CapabilityFileArchive          = "server.files.archive.v1"
 	CapabilityArchiveProgress      = "server.files.archive-progress.v1"
 	CapabilityArchiveFormats       = "server.files.archive-formats.v1"
@@ -71,7 +72,7 @@ const (
 
 // SupportedCapabilities returns a fresh catalog of features implemented here.
 func SupportedCapabilities() []string {
-	return []string{CapabilityConfigure, CapabilityLifecycle, CapabilityFiles, CapabilityFileTransfer, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFileContentSearch, CapabilityFilePermissions, CapabilityRecursivePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
+	return []string{CapabilityConfigure, CapabilityLifecycle, CapabilityFiles, CapabilityFileTransfer, CapabilityArchiveBrowse, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFileContentSearch, CapabilityFilePermissions, CapabilityRecursivePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
 }
 
 // ValidCapabilities bounds handshake input while allowing unknown future names.
@@ -158,6 +159,7 @@ var fileOperationCapabilities = map[model.FileOperation]string{
 	model.FileOperationCompressStart:  CapabilityArchiveProgress,
 	model.FileOperationCompressStatus: CapabilityArchiveProgress,
 	model.FileOperationCompressCancel: CapabilityArchiveProgress,
+	model.FileOperationArchiveBrowse:  CapabilityArchiveBrowse,
 	model.FileOperationSearch:         CapabilityFileSearch,
 	model.FileOperationChmod:          CapabilityFilePermissions,
 	model.FileOperationStat:           CapabilityFileTransfer,

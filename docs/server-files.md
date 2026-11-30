@@ -126,6 +126,18 @@ overwrite.
 
 ## Archives
 
+Click a supported archive’s **filename** to browse its folders and file sizes in a
+read-only dialog. No member is extracted, downloaded, or opened. Download and
+**Extract** remain separate actions. Browsing requires `server.files.read` and a
+Spark with archive browsing support; it does not access the backup library.
+
+ZIP browsing reads the central directory, not file payloads (so it does **not**
+verify file checksums). Tar and RAR are sequential: Spark scans them without
+writing files, with a 64 MiB limit on both input and expanded data. Listings are
+limited to 1,000 items including implied folders, 128 KiB of path names, and a
+four-second scan target. ZIP directories are limited to 2 MiB of metadata. Unsafe,
+ambiguous, unsupported, or oversized archives fail without returning a partial listing.
+
 Use **Archive** to create one archive from the selected items. Choose the format
 with the archive name: `.tar.gz` (or `.tgz`) for gzip-compressed tar, or `.zip` for
 ZIP. The default remains `archive.tar.gz`.

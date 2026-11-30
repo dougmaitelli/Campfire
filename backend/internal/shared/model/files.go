@@ -13,6 +13,7 @@ type FileOperation string
 const (
 	FileOperationList               FileOperation = "list"
 	FileOperationSearch             FileOperation = "search"
+	FileOperationArchiveBrowse      FileOperation = "archive.browse"
 	FileOperationRead               FileOperation = "read"
 	FileOperationWrite              FileOperation = "write"
 	FileOperationMkdir              FileOperation = "mkdir"
@@ -39,6 +40,11 @@ const (
 	FileOperationBackupUploadCommit FileOperation = "backup.upload.commit"
 	FileOperationBackupUploadCancel FileOperation = "backup.upload.cancel"
 )
+
+// IsReadScan identifies bounded read-only walks dispatched outside the command reader.
+func (o FileOperation) IsReadScan() bool {
+	return o == FileOperationSearch || o == FileOperationArchiveBrowse
+}
 
 // IsBackupUpload identifies archive ingestion, isolated from game-file uploads.
 func (o FileOperation) IsBackupUpload() bool { return strings.HasPrefix(string(o), "backup.upload.") }

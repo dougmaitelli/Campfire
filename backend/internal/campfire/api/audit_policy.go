@@ -135,7 +135,7 @@ func routineFileOperation(operation model.FileOperation) bool {
 	switch operation {
 	// A standalone public read.chunk is still a data read: unlike internal
 	// download chunks, it has no enclosing audited transfer.
-	case model.FileOperationSearch, model.FileOperationList, model.FileOperationStat, model.FileOperationUploadChunk, model.FileOperationCompressStatus, model.FileOperationExtractStatus:
+	case model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationStat, model.FileOperationUploadChunk, model.FileOperationCompressStatus, model.FileOperationExtractStatus:
 		return true
 	}
 

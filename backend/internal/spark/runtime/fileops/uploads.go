@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"strings"
 	"syscall"
 	"time"
@@ -302,15 +301,4 @@ func (m *Manager) uploadFile(ctx context.Context, d model.Deployment, root *os.R
 	result.Size = info.Size()
 
 	return result, nil
-}
-
-// ReservedPath recognizes existing private upload/archive staging paths.
-func ReservedPath(value string) bool {
-	for _, part := range strings.Split(path.Clean(value), "/") {
-		if IsStagingName(part) {
-			return true
-		}
-	}
-
-	return false
 }

@@ -628,7 +628,7 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 				continue
 			}
 
-			if cmd.Name == protocol.ServerFiles && cmd.Files != nil && cmd.Files.Operation == model.FileOperationSearch {
+			if cmd.Name == protocol.ServerFiles && cmd.Files != nil && cmd.Files.Operation.IsReadScan() {
 				select {
 				case scanSlots <- struct{}{}:
 					scans.Go(func() {
@@ -642,7 +642,7 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 
 					continue
 				default:
-					reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.CommandErrorCode(model.FileBusy), Message: "Filename search capacity reached. Try again shortly."}}
+					reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.CommandErrorCode(model.FileBusy), Message: "File scan capacity reached. Try again shortly."}}
 					outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
 				}
 

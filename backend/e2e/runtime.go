@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/spark/runtime/fileops/archivemanifest"
 )
 
 // Console uses the real SSE endpoint and delivers new output after commands.
@@ -133,6 +134,14 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 				break
 			}
 		}
+	case model.FileOperationArchiveBrowse:
+		contents, ok := files[name]
+		if !ok {
+			return result, &model.FileError{Code: model.FileNotFound, Message: "File not found."}
+		}
+		entries, err := archivemanifest.List(ctx, strings.NewReader(contents), int64(len(contents)), name)
+		result.Entries = entries
+		return result, err
 	case "list", "search":
 		prefix := ""
 		if name != "." {

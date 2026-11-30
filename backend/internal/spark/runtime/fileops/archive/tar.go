@@ -14,10 +14,10 @@ const maxTarPadding = 1 << 20
 
 type tarCodec struct{ format model.ArchiveFormat }
 
-func (c tarCodec) read(ctx context.Context, input io.ReaderAt, size int64, _ ReadLimits, visit Visit) (err error) {
+func (c tarCodec) read(ctx context.Context, input io.ReaderAt, size int64, limits ReadLimits, visit Visit) (err error) {
 	defer func() { err = tarFailure(err) }()
 
-	archive, err := newTarReader(ctx, io.NewSectionReader(input, 0, size), size, c.format)
+	archive, err := newTarReader(ctx, io.NewSectionReader(input, 0, size), size, c.format, limits.MaxDecodedTarBytes)
 	if err != nil {
 		return err
 	}

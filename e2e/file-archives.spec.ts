@@ -1,6 +1,54 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "./fixtures";
 import type { FileRequest } from "../web/src/api/files";
 import { login, openServerTab } from "./screens";
+
+test("browse archive folders and return to Files without extracting", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "browse-me.tar",
+    mimeType: "application/x-tar",
+    buffer: readFileSync(
+      new URL(
+        "../backend/internal/spark/runtime/fileops/archive/testdata/valid.tar",
+        import.meta.url,
+      ),
+    ),
+  });
+  await expect(
+    page.getByRole("button", { name: "browse-me.tar", exact: true }),
+  ).toBeEnabled();
+  const requests: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/files"))
+      requests.push((r.postDataJSON() as FileRequest).operation);
+  });
+  await page
+    .getByRole("button", { name: "browse-me.tar", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Archive contents: browse-me.tar",
+  });
+  await dialog.getByRole("button", { name: "world", exact: true }).click();
+  await expect(dialog.getByText("save.txt", { exact: true })).toBeVisible();
+  const crumbs = dialog.getByRole("navigation", { name: "Archive directory" });
+  await expect(
+    crumbs.getByRole("button", { name: "world", exact: true }),
+  ).toHaveAttribute("aria-current", "location");
+  await crumbs
+    .getByRole("button", { name: "browse-me.tar", exact: true })
+    .click();
+  await expect(
+    crumbs.getByRole("button", { name: "world", exact: true }),
+  ).toHaveCount(0);
+  await expect(dialog.getByText("save.txt", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(requests).toEqual(["archive.browse"]);
+});
 
 test("cancelling a dispatched fresh-folder extraction reports completion as unconfirmed", async ({
   page,
