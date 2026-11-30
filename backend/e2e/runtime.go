@@ -238,6 +238,16 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 			return result, &model.FileError{Code: model.FileInvalid, Message: "Invalid permissions or file."}
 		}
 
+		if input.Recursive {
+			if !strings.HasSuffix(name, "/") || name == "/" {
+				return result, &model.FileError{Code: model.FileInvalid, Message: "Select a directory for recursive permissions."}
+			}
+			for key := range files {
+				if strings.HasPrefix(key, name) {
+					modes[key] = input.Mode
+				}
+			}
+		}
 		modes[name] = input.Mode
 	case "stat":
 		contents, exists := files[name]

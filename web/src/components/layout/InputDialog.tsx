@@ -17,6 +17,7 @@ interface InputDialogProps extends Pick<BaseDialogProps, "onClose"> {
   description: string;
   submitLabel: string;
   initialValue?: string;
+  options?: (busy: boolean) => ReactNode;
   busyContent?: ReactNode;
   onCancelBusy?: (() => void) | undefined;
   onSubmit: (value: string) => Promise<void>;
@@ -28,6 +29,7 @@ export function InputDialog({
   description,
   submitLabel,
   initialValue = "",
+  options,
   busyContent,
   onCancelBusy,
   onClose,
@@ -101,6 +103,7 @@ export function InputDialog({
             onChange={(event) => setValue(event.target.value)}
           />
         </FormField>
+        {options?.(busy)}
         {busy && busyContent}
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
         <div className="confirm-dialog-actions">

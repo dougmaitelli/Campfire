@@ -36,8 +36,24 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 		input.Path = "."
 	}
 
-	if r.Method == http.MethodPost && !decodeRequest(w, r, &input, 2<<20) {
-		return
+	if r.Method == http.MethodPost {
+		// Recursive 000 must be intentional, not the zero value of a missing field.
+		body := struct {
+			*model.FileRequest
+			Mode *uint32 `json:"mode"`
+		}{FileRequest: &input}
+		if !decodeRequest(w, r, &body, 2<<20) {
+			return
+		}
+
+		if body.Mode != nil {
+			input.Mode = *body.Mode
+		}
+
+		if input.Recursive && (input.Operation != model.FileOperationChmod || body.Mode == nil || input.Mode > 0777) {
+			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("Recursive permissions require chmod and an explicit mode between 000 and 777 (octal).")))
+			return
+		}
 	}
 
 	if r.Method == http.MethodPost && !auditFileRequest(w, r, input.Operation) {

@@ -242,6 +242,7 @@ var portugueseValidation = map[string]string{
 	"An administrator must import this backup’s Ember before you can create a server from it.":                 "Um administrador precisa importar o Ember deste backup antes que você possa criar um servidor a partir dele.",
 	"An administrator must recreate this backup’s hidden variable overrides.":                                  "Um administrador precisa recriar as substituições de variáveis ocultas deste backup.",
 	"Use a path within the server data directory.":                                                             "Use um caminho dentro do diretório de dados do servidor.",
+	"Recursive permissions require chmod and an explicit mode between 000 and 777 (octal).":                    "As permissões recursivas exigem chmod e um modo explícito entre 000 e 777 (octal).",
 	"Enter a single line of search text (up to 255 bytes).":                                                    "Insira uma linha de texto para buscar (até 255 bytes).",
 	"Enter a filename or part of one (up to 255 bytes), not a path.":                                           "Insira um nome de arquivo ou parte dele (até 255 bytes), não um caminho.",
 	"Invalid game file operation.":                                                                             "Operação de arquivo do jogo inválida.",

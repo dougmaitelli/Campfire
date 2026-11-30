@@ -9,6 +9,78 @@ const names = [
   "b-selection.txt",
   "c-selection.txt",
 ] as const;
+test("folder permissions only change descendants when requested", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  const perms = async (name: string) => {
+    await page
+      .getByRole("checkbox", { name: `Select ${name}`, exact: true })
+      .check();
+    await page
+      .getByRole("button", { name: "Permissions", exact: true })
+      .click();
+    return page.getByRole("dialog");
+  };
+  const d = await perms("config");
+  await expect(
+    d.getByRole("checkbox", { name: "Include folder contents" }),
+  ).not.toBeChecked();
+  await d.getByRole("checkbox").check();
+  await d.getByRole("textbox").fill("751");
+  await d.getByRole("button", { name: "Save permissions" }).click();
+  await expect(d).toHaveCount(0);
+  for (const name of ["config", "fabric"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+  }
+  const child = await perms("settings.json");
+  await expect(child.getByRole("textbox")).toHaveValue("751");
+  await expect(child.getByRole("checkbox")).toHaveCount(0);
+});
+test("retrying partial permission changes skips confirmed folders", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  const paths: string[] = [];
+  await page.route("**/api/v1/servers/survival/files", async (route) => {
+    if (route.request().method() === "POST") {
+      const req = route.request().postDataJSON() as FileRequest;
+      if (req.operation === FileOperation.Chmod) {
+        paths.push(req.path);
+        if (paths.length === 2) {
+          await route.fulfill({
+            status: 409,
+            json: { error: "Test interruption" },
+          });
+          return;
+        }
+      }
+    }
+    await route.continue();
+  });
+  for (const name of ["config", "logs", "mods"]) {
+    await page
+      .getByRole("checkbox", { name: `Select ${name}`, exact: true })
+      .check();
+  }
+  await page.getByRole("button", { name: "Permissions", exact: true }).click();
+  const d = page.getByRole("dialog");
+  await d.getByRole("checkbox").check();
+  await d.getByRole("textbox").fill("751");
+  const save = d.getByRole("button", { name: "Save permissions" });
+  await save.click();
+  await expect(d.getByRole("alert")).toContainText(
+    "1 of 3 items confirmed. Stopped at logs",
+  );
+  await expect(d.getByRole("alert")).toContainText("Items not started: 1");
+  expect(paths).toEqual(["/config", "/logs"]);
+  await save.click();
+  await expect(d).toHaveCount(0);
+  expect(paths).toEqual(["/config", "/logs", "/logs", "/mods"]);
+});
+
 async function prepare(page: Page) {
   await login(page);
   await openServerTab(page, "files", "Files");

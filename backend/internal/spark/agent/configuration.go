@@ -40,6 +40,7 @@ func (s *ConfigurationStore) watchRuntime(deployment model.Deployment) error {
 
 // ConfigurationStore stores desired state on standalone Spark agents.
 type ConfigurationStore struct {
+	permissionWalks    permissionWalks
 	Update             func(context.Context, string, bool) (string, error)
 	RestartExecutable  string
 	diagnosticSlot     sync.Mutex // One host probe across sessions, even if statfs stalls.
@@ -56,6 +57,10 @@ type ConfigurationStore struct {
 
 func (s *ConfigurationStore) capabilities() []string {
 	offered := protocol.SupportedCapabilities()
+	if rt, ok := s.Runtime.(interface{ SupportsRecursivePermissions() bool }); !ok || !rt.SupportsRecursivePermissions() {
+		offered = slices.DeleteFunc(offered, func(c string) bool { return c == protocol.CapabilityRecursivePermissions })
+	}
+
 	if monitor, ok := s.Runtime.(crashMonitorRuntime); !ok || !monitor.SupportsCrashMonitoring() {
 		offered = slices.DeleteFunc(offered, func(capability string) bool { return capability == protocol.CapabilityCrashRecords })
 	}

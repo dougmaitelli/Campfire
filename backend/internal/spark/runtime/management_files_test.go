@@ -131,6 +131,11 @@ func TestManagedFilePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	child := filepath.Join(root, "mods", "example")
+	if err := os.WriteFile(child, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, name := range []string{"start.sh", "mods"} {
 		if _, err := m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: "chmod", Path: name, Mode: 0755}); err != nil {
 			t.Fatal(err)
@@ -142,7 +147,20 @@ func TestManagedFilePermissions(t *testing.T) {
 		}
 	}
 
+	if info, err := os.Stat(child); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("shallow chmod changed child", info, err)
+	}
+
+	if _, err := m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationChmod, Path: "mods", Mode: 0750, Recursive: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	if info, err := os.Stat(child); err != nil || info.Mode().Perm() != 0750 {
+		t.Fatal("recursive chmod missed child", info, err)
+	}
+
 	for _, q := range []model.FileRequest{
+		{Operation: model.FileOperationChmod, Path: ".", Mode: 0755, Recursive: true},
 		{Operation: "chmod", Path: "start.sh", Mode: 04755},
 		{Operation: "chmod", Path: ".", Mode: 0755},
 		{Operation: "chmod", Path: "../outside", Mode: 0755},

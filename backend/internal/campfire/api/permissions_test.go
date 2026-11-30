@@ -64,6 +64,7 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"search","path":"/","query":"config"}`, check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"write","path":"config.txt","data":"dGVzdA==","revision":"absent"}`, check.writeFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"chmod","path":"config.txt","mode":384}`, check.writeFiles)
+			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"chmod","path":"config","mode":0,"recursive":true}`, check.writeFiles)
 
 			for _, operation := range []string{"extract.start", "extract.status", "extract.resolve", "extract.cancel"} {
 				expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"`+operation+`","path":"input.zip","destination":"existing","extraction":{"id":"12345678901234567890123456789012"}}`, check.writeFiles)
@@ -81,6 +82,8 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 			}
 		})
 	}
+
+	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"chmod","path":"config","recursive":true}`, http.StatusBadRequest)
 
 	for _, invalid := range []model.PermissionID{"server.share", "server.files.permissions", "server.backups.configure"} {
 		body, err := json.Marshal(map[string]any{"name": "Invalid", "scope": "server", "permissions": []model.PermissionID{accessperm.ServerView, invalid}})

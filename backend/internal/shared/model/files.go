@@ -71,6 +71,7 @@ func (q FileRequest) ValidSearchQuery() bool {
 // Spark protocol paths are relative; HTTP translates server-data-rooted paths.
 type FileRequest struct {
 	Browse         *FileBrowseOptions  `json:"browse,omitempty"`
+	Recursive      bool                `json:"recursive,omitempty"`
 	SearchContents bool                `json:"search_contents,omitempty"`
 	Query          string              `json:"query,omitempty"`
 	Mode           uint32              `json:"mode,omitempty"`

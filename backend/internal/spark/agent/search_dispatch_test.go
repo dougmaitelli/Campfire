@@ -16,6 +16,8 @@ import (
 
 type waitingSearchRuntime struct{ started, release chan struct{} }
 
+func (*waitingSearchRuntime) SupportsRecursivePermissions() bool { return true }
+
 func (r *waitingSearchRuntime) Files(ctx context.Context, _ model.Deployment, _ model.FileRequest) (model.FileResult, error) {
 	close(r.started)
 
@@ -29,7 +31,12 @@ func (r *waitingSearchRuntime) Files(ctx context.Context, _ model.Deployment, _ 
 func (*waitingSearchRuntime) Execute(_ context.Context, d model.Deployment, _ model.RuntimeRequest) (model.RuntimeStatus, error) {
 	return model.RuntimeStatus{ServerID: d.ServerID}, nil
 }
-func TestSessionReadsStatusWhileSearchAndHostProbeArePaused(t *testing.T) {
+func TestSessionReadsStatusWhileFileWorkAndHostProbeArePaused(t *testing.T) {
+	for _, op := range []model.FileOperation{model.FileOperationSearch, model.FileOperationChmod} {
+		t.Run(string(op), func(t *testing.T) { checkPausedFileDispatch(t, op) })
+	}
+}
+func checkPausedFileDispatch(t *testing.T, op model.FileOperation) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
@@ -103,12 +110,20 @@ func TestSessionReadsStatusWhileSearchAndHostProbeArePaused(t *testing.T) {
 		cmd.Deadline = time.Now().Add(3 * time.Second)
 		write(protocol.Message{Type: protocol.MessageTypeCommand, Command: &cmd})
 	}
-	send(protocol.Command{ID: "scan", Name: protocol.ServerFiles, Files: &model.FileRequest{ServerID: "one", Operation: model.FileOperationSearch, Path: ".", Query: "foo"}})
+	send(protocol.Command{ID: "scan", Name: protocol.ServerFiles, Files: &model.FileRequest{ServerID: "one", Operation: op, Recursive: op == model.FileOperationChmod, Path: "folder", Query: "foo", Mode: 0755}})
 
 	select {
 	case <-rt.started:
 	case <-ctx.Done():
 		t.Fatal("search did not start")
+	}
+
+	if op == model.FileOperationChmod {
+		send(protocol.Command{ID: "conflict", Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{ServerID: "one", Action: model.ServerActionStatus}})
+
+		if r := read().Response; r == nil || r.ID != "conflict" || r.Error == nil || r.Error.Code != protocol.CommandErrorCode(model.FileBusy) {
+			t.Fatal("same-server operation wasn't fenced", r)
+		}
 	}
 
 	send(protocol.Command{ID: "probe", Name: protocol.DiagnoseSpark})

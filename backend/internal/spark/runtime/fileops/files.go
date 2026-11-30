@@ -349,10 +349,15 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 			return result, Failure(model.FileInvalid, "Permissions must be between 000 and 777 (octal).")
 		}
 
+		if q.Recursive {
+			return result, chmodTree(ctx, root, q)
+		}
+
 		file, err := root.OpenFile(q.Path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 		if err != nil {
 			return result, Failure(model.FileIO, "Could not open entry to change permissions.")
 		}
+
 		defer func() { _ = file.Close() }()
 
 		info, err := file.Stat()

@@ -251,9 +251,19 @@ executable permissions.
 Select files or folders and choose **Permissions** to apply an octal mode to all
 selected items.
 For example, use `755` for an executable startup script such as
-`start_game_bepinex.sh`, or `644` for a regular configuration file. Changes affect
-only the selected items. Folder contents are not changed. Spark must support the
-file permissions capability.
+`start_game_bepinex.sh`, or `644` for a regular configuration file. By default only the selected items change. Select **Include folder contents**
+when you want the same mode applied to the files and directories beneath selected
+folders. Directories need execute permission for traversal: applying `644` to a
+tree can make its directories inaccessible. Spark changes directories after their
+contents and skips symbolic links, multiply-linked files, nested mounts, special
+files and private staging paths. The server data root cannot be selected.
+
+Recursion requires an updated Spark and Linux `openat2` support. Each selected folder has a limit of 10,000
+descendant entries, a maximum directory depth of 64 from the data root, and a
+two-second processing budget. An error or limit can leave some items changed;
+changes are not rolled back. If a multi-item change stops, the dialog identifies
+the item that failed and how many were not started. Retrying skips confirmed
+items. Choose smaller subfolders for large trees.
 
 ## SFTP
 

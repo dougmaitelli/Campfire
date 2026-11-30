@@ -55,6 +55,7 @@ import { FileDropZone } from "../files/FileDropZone";
 import { FileUploadProgress } from "../files/FileUploadProgress";
 import type { UploadProgress } from "../files/uploadTypes";
 
+import { FilePermissionsDialog } from "../files/FilePermissionsDialog";
 import { FileSearch } from "../files/FileSearch";
 import { FileResults } from "../files/FileResults";
 import { WorkProgress } from "../status/WorkProgress";
@@ -887,31 +888,40 @@ export function ServerFileBrowser({
           />
         )}
         {permissionsEntries && (
-          <InputDialog
-            title={t("serverFileBrowser.permissions")}
-            label={t("serverFileBrowser.octalPermissions")}
-            description={t("serverFileBrowser.permissionsHelp", {
-              count: permissionsEntries.length,
-            })}
-            initialValue={
-              permissionsEntries[0]?.mode !== undefined &&
-              permissionsEntries.every(
-                (entry) => entry.mode === permissionsEntries[0]?.mode,
-              )
-                ? permissionsEntries[0].mode.toString(8).padStart(3, "0")
-                : ""
-            }
-            submitLabel={t("serverFileBrowser.savePermissions")}
+          <FilePermissionsDialog
+            entries={permissionsEntries}
             onClose={() => setPermissionsEntries(null)}
-            onSubmit={async (value) => {
-              if (!/^[0-7]{3}$/.test(value))
-                throw new Error(t("serverFileBrowser.invalidPermissions"));
-              for (const entry of permissionsEntries)
-                await manageFiles(server.id, {
-                  operation: FileOperation.Chmod,
-                  path: join(directory, entry.name),
-                  mode: Number.parseInt(value, 8),
-                });
+            onApply={async (mode, recursive) => {
+              for (const [index, entry] of permissionsEntries.entries()) {
+                try {
+                  await manageFiles(server.id, {
+                    operation: FileOperation.Chmod,
+                    path: join(directory, entry.name),
+                    mode,
+                    ...(recursive && entry.kind === FileKind.Directory
+                      ? { recursive: true }
+                      : {}),
+                  });
+                } catch (cause) {
+                  const remaining = permissionsEntries.slice(index);
+                  setPermissionsEntries(remaining);
+                  setSelected(remaining.map((item) => item.name));
+                  await load(directory, undefined, true);
+                  throw new Error(
+                    t("serverFileBrowser.permissionsStopped", {
+                      confirmed: index,
+                      total: permissionsEntries.length,
+                      name: entry.name,
+                      notStarted: remaining.length - 1,
+                      message:
+                        cause instanceof Error
+                          ? cause.message
+                          : t("inputDialog.unableToCompleteTheRequest"),
+                    }),
+                    { cause },
+                  );
+                }
+              }
               await load(directory);
             }}
           />

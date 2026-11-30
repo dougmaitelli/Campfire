@@ -53,6 +53,30 @@ func TestBtrfsUsageInStandardMetricsResponse(t *testing.T) {
 	}
 }
 
+type permissionProbeRuntime struct {
+	waitingSearchRuntime
+	supported bool
+}
+
+func (r *permissionProbeRuntime) SupportsRecursivePermissions() bool { return r.supported }
+func TestPermissionCapabilityReflectsRuntimeSupport(t *testing.T) {
+	rt := &permissionProbeRuntime{}
+	store := &ConfigurationStore{Runtime: rt}
+	cmd := protocol.Command{Name: protocol.ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationChmod, Recursive: true}}
+	offered := store.capabilities()
+
+	res := store.executeNegotiated(t.Context(), "node", cmd, offered)
+	if res.Error == nil || res.Error.Code != protocol.ErrorUnsupportedCapability || !slices.Contains(offered, protocol.CapabilityFilePermissions) {
+		t.Fatal("unsupported traversal must not disable ordinary chmod", res)
+	}
+
+	rt.supported = true
+
+	if !slices.Contains(store.capabilities(), protocol.CapabilityRecursivePermissions) {
+		t.Fatal("missing recursive chmod capability")
+	}
+}
+
 func TestQuotaCapabilityReflectsRuntimeSupport(t *testing.T) {
 	manager := &runtime.Manager{}
 	store := &ConfigurationStore{Runtime: manager}

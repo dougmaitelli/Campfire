@@ -89,6 +89,7 @@ export interface FileRequest {
   browse?: { reveal?: string };
   query?: string;
   search_contents?: boolean;
+  recursive?: boolean;
   operation: FileOperation;
   path: string;
   mode?: number;

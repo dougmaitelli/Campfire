@@ -602,7 +602,33 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 				return errors.New("missing command")
 			}
 
-			if cmd := message.Command; cmd.Name == protocol.ServerFiles && cmd.Files != nil && cmd.Files.Operation == model.FileOperationSearch {
+			cmd := message.Command
+
+			release, admitted := configurations.permissionWalks.admit(*cmd)
+			if !admitted {
+				reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.CommandErrorCode(model.FileBusy), Message: "Wait for the current recursive permission changes to finish."}}
+				outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
+
+				break
+			}
+
+			if release != nil {
+				go func() {
+					reply := configurations.executeNegotiated(ctx, id, *cmd, welcome.Capabilities)
+
+					release()
+
+					if ctx.Err() == nil {
+						if err := send(protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}); err != nil {
+							cancel()
+						}
+					}
+				}()
+
+				continue
+			}
+
+			if cmd.Name == protocol.ServerFiles && cmd.Files != nil && cmd.Files.Operation == model.FileOperationSearch {
 				select {
 				case scanSlots <- struct{}{}:
 					scans.Go(func() {

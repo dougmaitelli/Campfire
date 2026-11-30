@@ -250,6 +250,18 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 			return result, fileError(model.FileInvalid, "Select a file or folder and permissions between 000 and 777 (octal).")
 		}
 
+		if request.Recursive {
+			if !directory {
+				return result, fileError(model.FileInvalid, "Select a directory for recursive permissions.")
+			}
+
+			for key := range record.Files {
+				if strings.HasPrefix(key, name+"/") {
+					record.FileModes[strings.TrimSuffix(key, "/")] = request.Mode
+				}
+			}
+		}
+
 		record.FileModes[name] = request.Mode
 	case model.FileOperationDelete:
 		if name == "." {
