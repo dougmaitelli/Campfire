@@ -124,11 +124,29 @@ the result is **unconfirmed**, not assumed to have failed or completed; check th
 destination before retrying. A failed conflict check never falls back to a blind
 overwrite.
 
+Use **⋯ → Rename** on a file or folder to change its name. No selection is required.
+The **⋯ → Delete** action applies only to that row, even when other rows are
+selected. Confirm the named file or folder before deleting it. Deleting a folder
+also deletes its contents. If a file is replaced by a folder before confirmation,
+Spark refuses to delete it. This protection requires a Spark with typed-delete
+support; the browser does not fall back to an unguarded delete. Use the selection
+toolbar to delete multiple items.
+
+## File checksums
+
+Open the file row’s **⋯** actions menu and choose **Checksum** to calculate its SHA-256 on Spark. Copy the
+hexadecimal digest or paste an expected SHA-256 to compare it in your browser.
+A match verifies the bytes against that reference, not whether the file is safe.
+This requires only `server.files.read`; no file contents are downloaded, no
+hashes are stored, and folders are not scanned. Each calculation is limited to
+100 GiB and a 25-second processing budget. If the file changes or is replaced
+during the read, retry after writes have finished.
+
 ## Archives
 
 Click a supported archive’s **filename** to browse its folders and file sizes in a
 read-only dialog. No member is extracted, downloaded, or opened. Download and
-**Extract** remain separate actions. Browsing requires `server.files.read` and a
+**Extract** remain separate actions in the file’s **⋯** menu. Browsing requires `server.files.read` and a
 Spark with archive browsing support; it does not access the backup library.
 
 ZIP browsing reads the central directory, not file payloads (so it does **not**

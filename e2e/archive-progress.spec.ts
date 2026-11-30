@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures";
 import type { FileRequest } from "../web/src/api/files";
-import { login, openServerTab } from "./screens";
+import { login, selectFileAction, openServerTab } from "./screens";
 
 for (const { kind, failure } of [
   { kind: "compress", failure: false },
@@ -92,9 +92,7 @@ for (const { kind, failure } of [
           .getByRole("button", { name: "Archive", exact: true })
           .click();
       } else {
-        await page
-          .getByRole("button", { name: `Extract ${source}`, exact: true })
-          .click();
+        await selectFileAction(page, source, "Extract");
       }
       const dialog = page.getByRole("dialog", {
         name: kind === "compress" ? "Archive" : "Extract archive",

@@ -182,6 +182,7 @@ export enum FileOperation {
   Rename = "rename",
   Delete = "delete",
   ArchiveBrowse = "archive.browse",
+  Checksum = "checksum",
   Chmod = "chmod",
   Stat = "stat",
   UploadBegin = "upload.begin",

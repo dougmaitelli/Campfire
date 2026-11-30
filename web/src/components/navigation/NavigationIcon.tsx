@@ -32,6 +32,7 @@ import {
   Menu,
   MonitorSmartphone,
   MoreHorizontal,
+  Hash,
   Play,
   Plus,
   Pin,
@@ -75,6 +76,7 @@ type NavigationIconName =
   | "loading"
   | "download"
   | "compress"
+  | "checksum"
   | "extract"
   | "restore"
   | "rename"
@@ -135,6 +137,7 @@ const icons: Record<NavigationIconName, LucideIcon> = {
   backups: Archive,
   download: Download,
   compress: Archive,
+  checksum: Hash,
   extract: ArchiveRestore,
   restore: ArchiveRestore,
   rename: SquarePen,

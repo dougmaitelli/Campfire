@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "./fixtures";
 import type { FileRequest } from "../web/src/api/files";
-import { login, openServerTab } from "./screens";
+import { login, selectFileAction, openServerTab } from "./screens";
 
 test("browse archive folders and return to Files without extracting", async ({
   page,
@@ -60,9 +60,7 @@ test("cancelling a dispatched fresh-folder extraction reports completion as unco
     mimeType: "application/zip",
     buffer: Buffer.from("archive contents"),
   });
-  await page
-    .getByRole("button", { name: "Extract fresh.zip", exact: true })
-    .click();
+  await selectFileAction(page, "fresh.zip", "Extract");
   const dialog = page.getByRole("dialog", {
     name: "Extract archive",
     exact: true,
@@ -126,9 +124,7 @@ test("RAR extraction shows progress and allows retry after a failure", async ({
     mimeType: "application/vnd.rar",
     buffer: Buffer.from("archive contents"),
   });
-  await page
-    .getByRole("button", { name: "Extract test-archive.RAR", exact: true })
-    .click();
+  await selectFileAction(page, "test-archive.RAR", "Extract");
   const dialog = page.getByRole("dialog", {
     name: "Extract archive",
     exact: true,

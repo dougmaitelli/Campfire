@@ -140,6 +140,7 @@ exports[`domain members preserve serialized contract values 1`] = `
   },
   "FileOperation": {
     "ArchiveBrowse": "archive.browse",
+    "Checksum": "checksum",
     "Chmod": "chmod",
     "Compress": "compress",
     "CompressCancel": "compress.cancel",

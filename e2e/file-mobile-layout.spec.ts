@@ -70,7 +70,7 @@ for (const width of [360, 390, 412]) {
     ).toBeVisible();
     await expect(
       browser.getByRole("button", {
-        name: "Download server.properties",
+        name: "Actions for server.properties",
         exact: true,
       }),
     ).toBeVisible();

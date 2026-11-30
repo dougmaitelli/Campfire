@@ -7,7 +7,7 @@ import {
 } from "../web/src/contracts/domains";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { login, openServerTab } from "./screens";
+import { login, selectFileAction, openServerTab } from "./screens";
 import type {
   ExtractionConflict,
   ExtractionStatus,
@@ -250,9 +250,7 @@ async function begin(
       },
     });
   });
-  await page
-    .getByRole("button", { name: "Extract world.zip", exact: true })
-    .click();
+  await selectFileAction(page, "world.zip", "Extract");
   const input = page.getByRole("dialog", {
     name: "Extract archive",
     exact: true,

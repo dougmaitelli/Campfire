@@ -1420,6 +1420,20 @@
       "unavailable": "Sondagem de diagnóstico ao vivo indisponível"
     }
   },
+  "fileChecksum": {
+    "algorithm": "SHA-256",
+    "action": "Soma de verificação",
+    "title": "Soma de verificação de {{name}}",
+    "calculating": "Calculando SHA-256…",
+    "failed": "Não foi possível calcular a soma de verificação.",
+    "copy": "Copiar SHA-256",
+    "copied": "Soma de verificação copiada",
+    "copyFailed": "Falha ao copiar. Selecione o valor e copie manualmente.",
+    "expected": "SHA-256 esperado (opcional)",
+    "invalid": "Informe um SHA-256 de 64 caracteres hexadecimais.",
+    "match": "Corresponde",
+    "mismatch": "Não corresponde"
+  },
   "archiveBrowser": {
     "title": "Conteúdo do arquivo compactado: {{name}}",
     "empty": "Esta pasta está vazia.",
@@ -1459,11 +1473,10 @@
     "createIn": "Criar em {{directoryTheRoot}}.",
     "discardUnsavedFileChanges": "Descartar as alterações não salvas do arquivo?",
     "download": "Baixar",
-    "download2": "Baixar {{entryName}}",
+    "fileActions": "Ações para {{name}}",
     "downloadsAreLimitedTo100GiB": "Os downloads são limitados a 100 GiB.",
     "enterAFileOrFolderNameWithoutSlashesOrControl": "Insira um nome de arquivo ou pasta sem barras nem caracteres de controle.",
     "extract": "Extrair",
-    "extract2": "Extrair {{entryName}}",
     "extractArchive": "Extrair arquivo compactado",
     "extracting": "Extraindo {{name}}…",
     "fileDirectory": "Diretório do arquivo",
@@ -1494,6 +1507,9 @@
     "draggingItems_other": "Movendo {{count}} itens. Solte sobre uma pasta ou um segmento do caminho para revisar o destino.",
     "moveStopped": "{{confirmed}} de {{total}} movimentações confirmadas. Interrompido em {{name}}: {{message}} Os itens já movidos não voltaram à origem.",
     "moveUnconfirmed": "{{confirmed}} de {{total}} movimentações confirmadas. Não foi possível confirmar a movimentação de {{name}}: {{message}} Nenhum outro item foi movido. Verifique as duas pastas antes de tentar novamente; os itens já movidos não voltaram à origem.",
+    "deleteOne": "Excluir {{name}}?",
+    "deleteFileDescription": "Este arquivo será excluído permanentemente. Esta ação não pode ser desfeita.",
+    "deleteFolderDescription": "Esta pasta e todo o seu conteúdo serão excluídos permanentemente. Esta ação não pode ser desfeita.",
     "deleteSelected": "Excluir itens selecionados",
     "permissions": "Permissões",
     "octalPermissions": "Permissões (octal)",

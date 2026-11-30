@@ -29,6 +29,10 @@ func FolderDepth(folder string) int {
 
 // ValidateBrowse applies the same absolute depth policy to search and navigation.
 func (q FileRequest) ValidateBrowse() error {
+	if q.ExpectedKind != "" && (q.Operation != FileOperationDelete || q.ExpectedKind != FileKindFile && q.ExpectedKind != FileKindDirectory) {
+		return &FileError{Code: FileInvalid, Message: "Expected kind requires a file or directory delete request."}
+	}
+
 	if q.Browse != nil {
 		n := q.Browse.Reveal
 		if q.Operation != FileOperationList || n != "" && (n == "." || len(n) > 255 || !fs.ValidPath(n) || strings.ContainsAny(n, `/\`) || strings.ContainsFunc(n, unicode.IsControl)) {

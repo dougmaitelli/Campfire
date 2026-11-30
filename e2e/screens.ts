@@ -2,6 +2,20 @@ import type { Page } from "@playwright/test";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import { expect } from "./fixtures";
 
+export async function openFileActions(page: Page, name: string) {
+  const label = `Actions for ${name}`;
+  await page.getByRole("button", { name: label, exact: true }).click();
+  return page.getByRole("menu", { name: label, exact: true });
+}
+export async function selectFileAction(
+  page: Page,
+  name: string,
+  action: string,
+) {
+  const menu = await openFileActions(page, name);
+  await menu.getByRole("menuitem", { name: action, exact: true }).click();
+}
+
 export async function openProfileAction(
   page: Page,
   name: "API tokens" | "SSH keys" | "Active sessions" | "My action history",

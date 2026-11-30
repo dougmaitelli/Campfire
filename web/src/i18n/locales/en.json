@@ -1420,6 +1420,20 @@
       "unavailable": "Live diagnostic probe unavailable"
     }
   },
+  "fileChecksum": {
+    "algorithm": "SHA-256",
+    "action": "Checksum",
+    "title": "Checksum for {{name}}",
+    "calculating": "Calculating SHA-256…",
+    "failed": "Could not calculate the checksum.",
+    "copy": "Copy SHA-256",
+    "copied": "Checksum copied",
+    "copyFailed": "Copy failed. Select the checksum and copy it manually.",
+    "expected": "Expected SHA-256 (optional)",
+    "invalid": "Enter a SHA-256 with 64 hexadecimal characters.",
+    "match": "Match",
+    "mismatch": "Mismatch"
+  },
   "archiveBrowser": {
     "title": "Archive contents: {{name}}",
     "empty": "This folder is empty.",
@@ -1459,11 +1473,10 @@
     "createIn": "Create in {{directoryTheRoot}}.",
     "discardUnsavedFileChanges": "Discard unsaved file changes?",
     "download": "Download",
-    "download2": "Download {{entryName}}",
+    "fileActions": "Actions for {{name}}",
     "downloadsAreLimitedTo100GiB": "Downloads are limited to 100 GiB.",
     "enterAFileOrFolderNameWithoutSlashesOrControl": "Enter a file or folder name without slashes or control characters.",
     "extract": "Extract",
-    "extract2": "Extract {{entryName}}",
     "extractArchive": "Extract archive",
     "extracting": "Extracting {{name}}…",
     "fileDirectory": "File directory",
@@ -1494,6 +1507,9 @@
     "draggingItems_other": "Moving {{count}} items. Drop on a folder or breadcrumb to review the destination.",
     "moveStopped": "{{confirmed}} of {{total}} moves confirmed. Stopped at {{name}}: {{message}} Items already moved have not been rolled back.",
     "moveUnconfirmed": "{{confirmed}} of {{total}} moves confirmed. The move of {{name}} could not be confirmed: {{message}} No further moves were attempted. Check both folders before retrying; items already moved have not been rolled back.",
+    "deleteOne": "Delete {{name}}?",
+    "deleteFileDescription": "This file will be permanently deleted. This cannot be undone.",
+    "deleteFolderDescription": "This folder and all its contents will be permanently deleted. This cannot be undone.",
     "deleteSelected": "Delete selected items",
     "permissions": "Permissions",
     "octalPermissions": "Permissions (octal)",

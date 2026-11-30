@@ -595,8 +595,16 @@ async function startExtraction(destination?: string) {
   existing("bundle.zip");
   existing("bundle", FileKind.Directory);
   const view = await start([]);
+  const trigger = screen.getByRole("button", {
+    name: "Actions for bundle.zip",
+  });
+  await view.user.click(trigger);
+  // jsdom has no native popover API; browser tests exercise the real trigger.
+  const menu = document.getElementById(trigger.getAttribute("popovertarget")!)!;
+  menu.removeAttribute("popover");
+  Object.assign(menu, { hidePopover: vi.fn() });
   await view.user.click(
-    screen.getByRole("button", { name: "Extract bundle.zip" }),
+    within(menu).getByRole("menuitem", { name: "Extract" }),
   );
   const dialog = screen.getByRole("dialog", { name: "Extract archive" });
   if (destination) {

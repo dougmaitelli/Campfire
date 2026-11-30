@@ -47,7 +47,7 @@ func cleanPath(value string) (string, error) {
 
 // load returns a private DB snapshot. Release the shared runtime lock before
 // base64 decoding or scanning any bytes from that snapshot.
-func (r *Runtime) browseArchive(ctx context.Context, spark string, q model.FileRequest) (model.FileResult, error) {
+func (r *Runtime) inspectFile(ctx context.Context, spark string, q model.FileRequest) (model.FileResult, error) {
 	name, err := cleanPath(q.Path)
 	if err != nil {
 		return model.FileResult{}, err
@@ -69,6 +69,11 @@ func (r *Runtime) browseArchive(ctx context.Context, spark string, q model.FileR
 	}
 
 	contents := mockFileContent(data)
+	if q.Operation == model.FileOperationChecksum {
+		result.SHA256 = revision(contents)
+		return result, nil
+	}
+
 	result.Entries, err = archivemanifest.List(ctx, strings.NewReader(contents), int64(len(contents)), name)
 
 	return result, err
@@ -88,8 +93,8 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 		}
 	}
 
-	if request.Operation == model.FileOperationArchiveBrowse {
-		return r.browseArchive(ctx, spark, request)
+	if request.Operation == model.FileOperationChecksum || request.Operation == model.FileOperationArchiveBrowse {
+		return r.inspectFile(ctx, spark, request)
 	}
 
 	r.mu.Lock()
@@ -298,6 +303,10 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 
 		record.FileModes[name] = request.Mode
 	case model.FileOperationDelete:
+		if request.ExpectedKind != "" && ((directory && request.ExpectedKind != model.FileKindDirectory) || (exists && request.ExpectedKind != model.FileKindFile)) {
+			return result, fileError(model.FileConflict, "Entry type changed. Refresh and try again.")
+		}
+
 		if name == "." {
 			return result, fileError(model.FileInvalid, "The server root cannot be deleted.")
 		}

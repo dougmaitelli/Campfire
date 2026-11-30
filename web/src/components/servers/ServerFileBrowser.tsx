@@ -57,6 +57,8 @@ import type { UploadProgress } from "../files/uploadTypes";
 
 import { FilePermissionsDialog } from "../files/FilePermissionsDialog";
 import { FileBreadcrumbs } from "../files/FileBreadcrumbs";
+import { FileRowActions } from "../files/FileRowActions";
+import { FileChecksum } from "../files/FileChecksum";
 import { ArchiveBrowser } from "../files/ArchiveBrowser";
 import { FileSearch } from "../files/FileSearch";
 import { FileResults } from "../files/FileResults";
@@ -118,7 +120,6 @@ export function ServerFileBrowser({
     [confirm, t],
   );
   const fileActionLabels = {
-    rename: t("serverFileBrowser.rename2"),
     permissions: t("serverFileBrowser.permissions"),
     move: t("serverFileBrowser.move"),
     archive: t("serverFileBrowser.archiveSelected"),
@@ -158,6 +159,7 @@ export function ServerFileBrowser({
     entry: FileEntry;
   } | null>(null);
   const [deleting, setDeleting] = useState<FileEntry[] | null>(null);
+  const [checksumPath, setChecksumPath] = useState<string | null>(null);
   const [archivePath, setArchivePath] = useState<string | null>(null);
   const [permissionsEntries, setPermissionsEntries] = useState<
     FileEntry[] | null
@@ -197,6 +199,7 @@ export function ServerFileBrowser({
     !creating &&
     !fileAction &&
     !deleting &&
+    !checksumPath &&
     !archivePath &&
     !permissionsEntries &&
     !bulkAction;
@@ -213,6 +216,7 @@ export function ServerFileBrowser({
       creating !== null ||
       fileAction !== null ||
       deleting !== null ||
+      checksumPath !== null ||
       archivePath !== null ||
       permissionsEntries !== null ||
       bulkAction !== null,
@@ -469,7 +473,11 @@ export function ServerFileBrowser({
       path: join(directory, entry.name),
       destination: join(directory, name),
     });
-    await load(directory);
+    await load(directory, undefined, true);
+  }
+  function confirmDelete(items: FileEntry[]) {
+    setDeleteError(null);
+    setDeleting(items);
   }
   async function remove(items: FileEntry[]) {
     if (pending.current || !canDelete) return;
@@ -479,8 +487,11 @@ export function ServerFileBrowser({
     let remaining = items;
     try {
       for (const entry of items) {
+        if (entry.kind === FileKind.Unsupported)
+          throw new Error(t("serverFileBrowser.unableToDeleteThisEntry"));
         await manageFiles(server.id, {
           operation: FileOperation.Delete,
+          expected_kind: entry.kind,
           path: join(directory, entry.name),
         });
         remaining = remaining.slice(1);
@@ -903,6 +914,14 @@ export function ServerFileBrowser({
             }
           />
         )}
+        {checksumPath && (
+          <FileChecksum
+            key={`${server.id}:${checksumPath}`}
+            serverID={server.id}
+            path={checksumPath}
+            onClose={() => setChecksumPath(null)}
+          />
+        )}
         {archivePath && (
           <ArchiveBrowser
             key={`${server.id}:${archivePath}`}
@@ -952,10 +971,22 @@ export function ServerFileBrowser({
         )}
         {deleting && (
           <ConfirmDialog
-            title={t("serverFileBrowser.deleteSelected")}
-            description={t("serverFileBrowser.deleteSelectedDescription", {
-              count: deleting.length,
-            })}
+            title={
+              deleting.length === 1
+                ? t("serverFileBrowser.deleteOne", { name: deleting[0]!.name })
+                : t("serverFileBrowser.deleteSelected")
+            }
+            description={
+              deleting.length === 1
+                ? t(
+                    deleting[0]!.kind === FileKind.Directory
+                      ? "serverFileBrowser.deleteFolderDescription"
+                      : "serverFileBrowser.deleteFileDescription",
+                  )
+                : t("serverFileBrowser.deleteSelectedDescription", {
+                    count: deleting.length,
+                  })
+            }
             confirmLabel={t("common.delete")}
             danger
             busy={busy}
@@ -1215,48 +1246,30 @@ export function ServerFileBrowser({
                         </time>
                       </td>
                       <td className="table-actions">
-                        <ActionGroup>
-                          {hasWritePermission &&
-                            entry.kind === FileKind.File &&
-                            isExtractableArchive(entry.name) && (
-                              <Button
-                                iconOnly
-                                size="small"
-                                title={i18n.t("serverFileBrowser.extract")}
-                                aria-label={i18n.t(
-                                  "serverFileBrowser.extract2",
-                                  {
-                                    entryName: entry.name,
-                                  },
-                                )}
-                                disabled={busy || !canWrite}
-                                onClick={() => {
-                                  setFileAction({ kind: "extract", entry });
-                                }}
-                              >
-                                <NavigationIcon name="extract" />
-                              </Button>
-                            )}
-                          {entry.kind === FileKind.File && (
-                            <Button
-                              iconOnly
-                              size="small"
-                              title={i18n.t("serverFileBrowser.download")}
-                              disabled={busy || entry.size > fileTransferLimit}
-                              onClick={() => {
-                                void perform(() => download(entry));
-                              }}
-                              aria-label={i18n.t(
-                                "serverFileBrowser.download2",
-                                {
-                                  entryName: entry.name,
-                                },
-                              )}
-                            >
-                              <NavigationIcon name="download" />
-                            </Button>
-                          )}
-                        </ActionGroup>
+                        <FileRowActions
+                          entry={entry}
+                          busy={busy}
+                          writable={canWrite}
+                          onDownload={() => void perform(() => download(entry))}
+                          onChecksum={() =>
+                            setChecksumPath(join(directory, entry.name))
+                          }
+                          onExtract={
+                            hasWritePermission
+                              ? () => setFileAction({ kind: "extract", entry })
+                              : undefined
+                          }
+                          onRename={
+                            hasWritePermission
+                              ? () => setFileAction({ kind: "rename", entry })
+                              : undefined
+                          }
+                          onDelete={
+                            hasWritePermission && hasDeletePermission
+                              ? () => confirmDelete([entry])
+                              : undefined
+                          }
+                        />
                       </td>
                     </TableRow>
                   ))}
@@ -1294,20 +1307,6 @@ export function ServerFileBrowser({
                     <NavigationIcon name="close" />
                     <span className="file-action-label">
                       {t("table.clearSelection")}
-                    </span>
-                  </Button>
-                  <Button
-                    aria-label={fileActionLabels.rename}
-                    title={fileActionLabels.rename}
-                    disabled={busy || !canWrite || selectedEntries.length !== 1}
-                    onClick={() => {
-                      const entry = selectedEntries[0];
-                      if (entry) setFileAction({ kind: "rename", entry });
-                    }}
-                  >
-                    <NavigationIcon name="rename" />
-                    <span className="file-action-label">
-                      {fileActionLabels.rename}
                     </span>
                   </Button>
                   <Button
@@ -1352,10 +1351,7 @@ export function ServerFileBrowser({
                       aria-label={fileActionLabels.delete}
                       title={fileActionLabels.delete}
                       disabled={busy || !canDelete || !selectedEntries.length}
-                      onClick={() => {
-                        setDeleteError(null);
-                        setDeleting(selectedEntries);
-                      }}
+                      onClick={() => confirmDelete(selectedEntries)}
                     >
                       <NavigationIcon name="delete" />
                       <span className="file-action-label">

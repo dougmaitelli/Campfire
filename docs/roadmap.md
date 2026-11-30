@@ -27,7 +27,7 @@ scope and order may change.
 
 ## File management
 
-- [ ] **File inspection** — Verify checksums and see which files consume disk space.
+- [ ] **Disk usage** — See which files consume disk space.
 
 ## Ember definitions
 

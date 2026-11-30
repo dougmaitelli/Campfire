@@ -134,10 +134,14 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 				break
 			}
 		}
-	case model.FileOperationArchiveBrowse:
+	case model.FileOperationChecksum, model.FileOperationArchiveBrowse:
 		contents, ok := files[name]
 		if !ok {
 			return result, &model.FileError{Code: model.FileNotFound, Message: "File not found."}
+		}
+		if input.Operation == model.FileOperationChecksum {
+			result.SHA256 = revision(contents)
+			return result, nil
 		}
 		entries, err := archivemanifest.List(ctx, strings.NewReader(contents), int64(len(contents)), name)
 		result.Entries = entries
@@ -198,6 +202,21 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 		if input.Operation == model.FileOperationSearch && len(result.Entries) > model.FileSearchResultLimit {
 			result.Incomplete = true
 			result.Entries = result.Entries[:model.FileSearchResultLimit]
+		}
+	case model.FileOperationDelete:
+		_, dir := files[name+"/"]
+		_, file := files[name]
+		if name == "." || (!file && !dir) {
+			return result, &model.FileError{Code: model.FileNotFound, Message: "File not found."}
+		}
+		if input.ExpectedKind != "" && (dir && input.ExpectedKind != model.FileKindDirectory || file && input.ExpectedKind != model.FileKindFile) {
+			return result, &model.FileError{Code: model.FileConflict, Message: "Entry type changed."}
+		}
+		for key := range files {
+			if key == name || dir && strings.HasPrefix(key, name+"/") {
+				delete(files, key)
+				delete(modes, strings.TrimSuffix(key, "/"))
+			}
 		}
 	case "rename":
 		destination := path.Clean(input.Destination)

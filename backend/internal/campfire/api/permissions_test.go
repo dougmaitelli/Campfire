@@ -62,6 +62,7 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 			expectAccess(t, handler, "POST", endpoint+"/console", `{"command":"status"}`, check.writeConsole)
 			expectAccess(t, handler, "GET", endpoint+"/files", "", check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"search","path":"/","query":"config"}`, check.readFiles)
+			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"checksum","path":"/server.jar"}`, check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"archive.browse","path":"/world.zip"}`, check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"write","path":"config.txt","data":"dGVzdA==","revision":"absent"}`, check.writeFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"chmod","path":"config.txt","mode":384}`, check.writeFiles)
@@ -72,6 +73,7 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 			}
 
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"delete","path":"config.txt"}`, check.deleteFiles)
+			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"delete","path":"config.txt","expected_kind":"file"}`, check.deleteFiles)
 			expectAccess(t, handler, "GET", endpoint+"/backups", "", check.backups)
 			expectAccess(t, handler, "POST", endpoint+"/actions", `{"action":"start"}`, check.power)
 			expectAccess(t, handler, "GET", endpoint+"/access", "", http.StatusForbidden)
@@ -84,6 +86,7 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 		})
 	}
 
+	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"delete","path":"config.txt","expected_kind":"unsupported"}`, http.StatusBadRequest)
 	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"chmod","path":"config","recursive":true}`, http.StatusBadRequest)
 
 	for _, invalid := range []model.PermissionID{"server.share", "server.files.permissions", "server.backups.configure"} {

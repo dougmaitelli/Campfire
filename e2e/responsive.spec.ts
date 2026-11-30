@@ -1,7 +1,7 @@
 import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Execution } from "../web/src/api/activity";
-import { login, openScreen, openServerTab } from "./screens";
+import { login, openScreen, selectFileAction, openServerTab } from "./screens";
 import { ExecutionState } from "../web/src/contracts/domains";
 
 test("Overview and Servers collapse into rows while simple lists stay tables", async ({
@@ -185,9 +185,7 @@ test("mobile file rows keep selection, downloads and file details available", as
     .getByRole("checkbox", { name: "Select all items", exact: true })
     .uncheck();
   const download = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "Download server.properties", exact: true })
-    .click();
+  await selectFileAction(page, "server.properties", "Download");
   expect((await download).suggestedFilename()).toBe("server.properties");
   await page
     .getByRole("button", { name: "server.properties", exact: true })

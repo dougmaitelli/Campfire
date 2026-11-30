@@ -5,7 +5,6 @@ import (
 	"campfire/internal/spark/runtime/fileops/archivemanifest"
 	"context"
 	"os"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -13,28 +12,9 @@ import (
 func browseArchive(ctx context.Context, root *os.Root, q model.FileRequest) (model.FileResult, error) {
 	result := model.FileResult{ServerID: q.ServerID, Path: q.Path}
 
-	dir, err := root.Open(".")
+	f, before, err := openDataRegular(root, q.Path)
 	if err != nil {
-		return result, Failure(model.FileIO, "Could not open the game directory.")
-	}
-
-	parts := strings.Split(q.Path, "/")
-	for _, part := range parts[:len(parts)-1] {
-		child, err := openSearchDir(dir, part)
-		_ = dir.Close()
-
-		if err != nil {
-			return result, Failure(model.FileNotFound, "Directory not found.")
-		}
-
-		dir = child
-	}
-
-	defer func() { _ = dir.Close() }()
-
-	f, before, err := openPinnedRegular(dir, parts[len(parts)-1])
-	if err != nil {
-		return result, Failure(model.FileInvalid, "Select a regular archive file.")
+		return result, scanOpenFailure(err, "Select a regular archive file.")
 	}
 
 	defer func() { _ = f.Close() }()

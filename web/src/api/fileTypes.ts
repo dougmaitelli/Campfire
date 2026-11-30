@@ -75,6 +75,7 @@ export interface CompressionStatus {
   work_progress?: WorkProgress;
 }
 export interface FileResult {
+  sha256?: string;
   incomplete?: boolean;
   server_id: string;
   path: string;
@@ -86,6 +87,7 @@ export interface FileResult {
   extraction?: ExtractionStatus;
 }
 export interface FileRequest {
+  expected_kind?: FileKind.File | FileKind.Directory;
   browse?: { reveal?: string };
   query?: string;
   search_contents?: boolean;

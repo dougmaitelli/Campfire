@@ -6,6 +6,7 @@ import (
 	"campfire/internal/shared/model"
 	"campfire/internal/spark/runtime/fileops/archivemanifest"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -62,10 +63,24 @@ func TestArchiveBrowseRejectsLinkedFileAndDirectory(t *testing.T) {
 
 	defer func() { _ = root.Close() }()
 
-	for _, name := range []string{"linked.tar", "linked-dir/valid.tar"} {
-		if _, err := browseArchive(t.Context(), root, model.FileRequest{Path: name}); err == nil {
-			t.Fatalf("accepted %s", name)
+	for name, code := range map[string]model.FileErrorCode{"linked.tar": model.FileInvalid, "linked-dir/valid.tar": model.FileInvalid, "missing/archive.zip": model.FileNotFound, "missing.zip": model.FileNotFound} {
+		_, err := browseArchive(t.Context(), root, model.FileRequest{Path: name})
+
+		var problem *model.FileError
+		if !errors.As(err, &problem) || problem.Code != code {
+			t.Fatalf("%s: expected %s, got %v", name, code, err)
 		}
+	}
+
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = browseArchive(t.Context(), root, model.FileRequest{Path: "valid.tar"})
+
+	var problem *model.FileError
+	if !errors.As(err, &problem) || problem.Code != model.FileIO {
+		t.Fatal("unexpected open failure", err)
 	}
 }
 

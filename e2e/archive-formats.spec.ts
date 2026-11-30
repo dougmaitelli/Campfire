@@ -1,5 +1,10 @@
 import { test, expect } from "./fixtures";
-import { login, openServerTab } from "./screens";
+import {
+  login,
+  openFileActions,
+  selectFileAction,
+  openServerTab,
+} from "./screens";
 
 test("additional tar formats expose extraction with the complete suffix removed", async ({
   page,
@@ -32,9 +37,7 @@ test("additional tar formats expose extraction with the complete suffix removed"
     },
   ]);
   for (const extension of extensions) {
-    await page
-      .getByRole("button", { name: `Extract world.${extension}`, exact: true })
-      .click();
+    await selectFileAction(page, `world.${extension}`, "Extract");
     const dialog = page.getByRole("dialog", {
       name: "Extract archive",
       exact: true,
@@ -45,7 +48,10 @@ test("additional tar formats expose extraction with the complete suffix removed"
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   }
   await expect(
-    page.getByRole("button", { name: "Extract unsupported.7z", exact: true }),
+    (await openFileActions(page, "unsupported.7z")).getByRole("menuitem", {
+      name: "Extract",
+      exact: true,
+    }),
   ).toHaveCount(0);
 });
 

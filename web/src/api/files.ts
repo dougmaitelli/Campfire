@@ -231,7 +231,9 @@ export async function manageFiles(
     input.operation === FileOperation.Extract ||
     input.operation === FileOperation.ExtractStart
       ? RequestTimeout.Archive
-      : RequestTimeout.Read;
+      : input.operation === FileOperation.Checksum
+        ? RequestTimeout.Default
+        : RequestTimeout.Read;
   const body = await readJSON(
     await apiJSON(`/api/v1/servers/${encodeURIComponent(id)}/files`, input, {
       method: "POST",
@@ -244,6 +246,11 @@ export async function manageFiles(
     !isResult(body) ||
     body.server_id !== id ||
     (input.operation === FileOperation.List && !body.path.endsWith("/")) ||
+    (input.operation === FileOperation.Checksum &&
+      (body.path !== input.path ||
+        typeof body.sha256 !== "string" ||
+        body.sha256.length !== 64 ||
+        !/^[0-9a-f]+$/.test(body.sha256))) ||
     (input.operation === FileOperation.ArchiveBrowse &&
       (body.path !== input.path ||
         (body.entries?.length ?? 0) > 1000 ||

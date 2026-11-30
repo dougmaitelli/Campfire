@@ -1,8 +1,9 @@
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { Role } from "../web/src/api/access";
 import type { PermissionDefinition } from "../web/src/api/permissions";
-import { login, openScreen } from "./screens";
+import { login, openFileActions, openScreen } from "./screens";
 
 test("server permission presets replace the selection with their complete grants", async ({
   page,
@@ -221,11 +222,11 @@ test("permission tree adds prerequisites and clears dependent grants without con
   ).toBeDisabled();
 });
 
-test("file access hides unauthorized writing and deletion while preserving reading and operation", async ({
-  page,
-  request,
-  baseURL,
-}) => {
+async function setupFileReader(
+  page: Page,
+  request: APIRequestContext,
+  baseURL: string | undefined,
+) {
   await login(page, "viewer");
   const auth = await request.post("/api/v1/auth/login", {
     data: { username: "admin", password: "Campfire-E2E-Password1!" },
@@ -248,6 +249,43 @@ test("file access hides unauthorized writing and deletion while preserving readi
       await request.post("/api/v1/servers/survival/members", {
         headers,
         data: { username: "viewer", role_id: role.id },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  return { role, headers };
+}
+
+test("file reader layout on desktop and mobile", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await setupFileReader(page, request, baseURL);
+  await page.goto("/#servers/survival/files");
+  await expect(
+    page.getByRole("button", { name: "eula.txt", exact: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1400, height: 1200 });
+  await screenshot(page, "file-reader.png");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "file-reader-mobile.png");
+});
+
+test("file access hides unauthorized writing and deletion while preserving reading and operation", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { role, headers } = await setupFileReader(page, request, baseURL);
+  expect(
+    (
+      await request.post("/api/v1/servers/survival/files", {
+        headers,
+        data: {
+          operation: "rename",
+          path: "/ops.json",
+          destination: "/reader.zip",
+        },
       })
     ).ok(),
   ).toBeTruthy();
@@ -278,7 +316,13 @@ test("file access hides unauthorized writing and deletion while preserving readi
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(
       0,
     );
-  await expect(page.getByRole("button", { name: /^Extract / })).toHaveCount(0);
+  const menu = await openFileActions(page, "reader.zip");
+  await expect(menu.getByRole("menuitem", { name: "Download" })).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: "Checksum" })).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: "Rename" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Delete" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Extract" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
   const files = await page.evaluateHandle(() => {
@@ -299,10 +343,6 @@ test("file access hides unauthorized writing and deletion while preserving readi
   await expect(
     page.getByRole("button", { name: "forbidden.txt", exact: true }),
   ).toHaveCount(0);
-  await page.setViewportSize({ width: 1400, height: 1200 });
-  await screenshot(page, "file-reader.png");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await screenshot(page, "file-reader-mobile.png");
   await page.getByRole("button", { name: "eula.txt", exact: true }).click();
   await expect(page.getByRole("textbox")).toHaveAttribute("readonly", "");
   await expect(
@@ -336,12 +376,13 @@ test("file access hides unauthorized writing and deletion while preserving readi
   await expect(
     page.getByRole("button", { name: "Create file", exact: true }),
   ).toBeEnabled();
-  const rename = page.getByRole("button", { name: "Rename", exact: true });
-  await expect(rename).toBeDisabled();
-  await page
-    .getByRole("checkbox", { name: "Select eula.txt", exact: true })
-    .check();
-  await expect(rename).toBeEnabled();
+  const writeMenu = await openFileActions(page, "eula.txt");
+  await expect(
+    writeMenu.getByRole("menuitem", { name: "Rename" }),
+  ).toBeEnabled();
+  await expect(writeMenu.getByRole("menuitem", { name: "Delete" })).toHaveCount(
+    0,
+  );
   await expect(
     page.getByRole("button", { name: "Delete", exact: true }),
   ).toHaveCount(0);

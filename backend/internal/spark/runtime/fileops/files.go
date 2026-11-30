@@ -122,7 +122,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 	}
 
 	switch q.Operation {
-	case model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
+	case model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
 	default:
 		return model.FileResult{}, Failure(model.FileInvalid, "Unsupported file operation.")
 	}
@@ -140,6 +140,10 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 
 	// Search opens each directory component without following links. It must not
 	// trigger upload cleanup (which enumerates the entire volume root).
+	if q.Operation == model.FileOperationChecksum {
+		return checksumFile(ctx, root, q)
+	}
+
 	if q.Operation == model.FileOperationArchiveBrowse {
 		return browseArchive(ctx, root, q)
 	}
@@ -337,6 +341,10 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 
 		result.Path = q.Destination
 	case model.FileOperationDelete:
+		if q.ExpectedKind != "" {
+			return result, deleteConfirmed(ctx, root, q)
+		}
+
 		if err := root.RemoveAll(q.Path); err != nil {
 			return result, Failure(model.FileConflict, "Could not delete entry or all of its contents. Refresh and try again.")
 		}

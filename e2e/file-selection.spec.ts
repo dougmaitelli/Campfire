@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { login, openServerTab } from "./screens";
+import { login, openServerTab, selectFileAction } from "./screens";
 import { FileKind, FileOperation } from "../web/src/contracts/domains";
 import type { FileRequest } from "../web/src/api/fileTypes";
 
@@ -9,6 +9,95 @@ const names = [
   "b-selection.txt",
   "c-selection.txt",
 ] as const;
+test("the actions trigger toggles its open menu closed", async ({ page }) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  const label = "Actions for server.properties";
+  const trigger = page.getByRole("button", { name: label, exact: true });
+  const menu = page.getByRole("menu", { name: label, exact: true });
+  await trigger.click();
+  await expect(menu.getByRole("menuitem", { name: "Download" })).toBeFocused();
+  await trigger.click();
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+});
+
+test("rename acts on the file or folder row, not the selection", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  await page
+    .getByRole("checkbox", { name: "Select server.properties", exact: true })
+    .check();
+  await expect(
+    page
+      .locator(".file-selection-bar")
+      .getByRole("button", { name: "Rename", exact: true }),
+  ).toHaveCount(0);
+  for (const [from, to] of [
+    ["eula.txt", "renamed.txt"],
+    ["world", "renamed-world"],
+  ] as const) {
+    await selectFileAction(page, from, "Rename");
+    const dialog = page.getByRole("dialog", { name: "Rename", exact: true });
+    const input = dialog.getByRole("textbox");
+    await expect(input).toHaveValue(from);
+    await input.fill(to);
+    await dialog.getByRole("button", { name: "Rename", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: to, exact: true }),
+    ).toBeVisible();
+  }
+  await expect(
+    page.getByRole("checkbox", {
+      name: "Select server.properties",
+      exact: true,
+    }),
+  ).toBeChecked();
+});
+
+test("row delete confirms only the named item regardless of selection", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  await page
+    .getByRole("checkbox", { name: "Select server.properties", exact: true })
+    .check();
+  const deleted: unknown[] = [];
+  page.on("request", (req) => {
+    if (req.method() !== "POST" || !req.url().endsWith("/files")) return;
+    const q = req.postDataJSON() as FileRequest;
+    if (q.operation === FileOperation.Delete)
+      deleted.push([q.path, q.expected_kind]);
+  });
+  await selectFileAction(page, "world", "Delete");
+  const folder = page.getByRole("dialog", {
+    name: "Delete world?",
+    exact: true,
+  });
+  await expect(folder.getByText(/all its contents/)).toBeVisible();
+  await folder.getByRole("button", { name: "Cancel" }).click();
+  await selectFileAction(page, "eula.txt", "Delete");
+  expect(deleted).toEqual([]);
+  const dialog = page.getByRole("dialog", {
+    name: "Delete eula.txt?",
+    exact: true,
+  });
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(deleted).toEqual([["/eula.txt", FileKind.File]]);
+  await expect(
+    page.getByRole("button", { name: "eula.txt", exact: true }),
+  ).toHaveCount(0);
+});
+
 test("folder permissions only change descendants when requested", async ({
   page,
 }) => {
@@ -323,7 +412,10 @@ test("checkboxes and action buttons inside selected rows do not initiate native 
   const browser = await prepare(page);
   for (const control of [
     browser.getByRole("checkbox", { name: `Select ${names[0]}`, exact: true }),
-    browser.getByRole("button", { name: `Download ${names[0]}`, exact: true }),
+    browser.getByRole("button", {
+      name: `Actions for ${names[0]}`,
+      exact: true,
+    }),
   ]) {
     const clear = browser.getByRole("button", {
       name: "Clear selection",

@@ -13,6 +13,7 @@ type FileOperation string
 const (
 	FileOperationList               FileOperation = "list"
 	FileOperationSearch             FileOperation = "search"
+	FileOperationChecksum           FileOperation = "checksum"
 	FileOperationArchiveBrowse      FileOperation = "archive.browse"
 	FileOperationRead               FileOperation = "read"
 	FileOperationWrite              FileOperation = "write"
@@ -43,7 +44,7 @@ const (
 
 // IsReadScan identifies bounded read-only walks dispatched outside the command reader.
 func (o FileOperation) IsReadScan() bool {
-	return o == FileOperationSearch || o == FileOperationArchiveBrowse
+	return o == FileOperationSearch || o == FileOperationArchiveBrowse || o == FileOperationChecksum
 }
 
 // IsBackupUpload identifies archive ingestion, isolated from game-file uploads.
@@ -76,6 +77,7 @@ func (q FileRequest) ValidSearchQuery() bool {
 // FileRequest describes contained game file access or immutable backup list/read access.
 // Spark protocol paths are relative; HTTP translates server-data-rooted paths.
 type FileRequest struct {
+	ExpectedKind   FileKind            `json:"expected_kind,omitempty"`
 	Browse         *FileBrowseOptions  `json:"browse,omitempty"`
 	Recursive      bool                `json:"recursive,omitempty"`
 	SearchContents bool                `json:"search_contents,omitempty"`
@@ -113,6 +115,7 @@ type FileEntry struct {
 
 // FileResult contains a listing, bounded bytes, or a successful mutation acknowledgement.
 type FileResult struct {
+	SHA256      string             `json:"sha256,omitempty"`
 	Incomplete  bool               `json:"incomplete,omitempty"`
 	ServerID    string             `json:"server_id"`
 	Path        string             `json:"path"`

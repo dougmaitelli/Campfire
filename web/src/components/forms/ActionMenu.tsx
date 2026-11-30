@@ -19,11 +19,13 @@ export function ActionMenu({
   items,
   iconOnly = true,
   variant = "default",
+  size = "default",
   disabled = false,
 }: {
   label: string;
   items: ActionMenuItem[];
   iconOnly?: boolean;
+  size?: ComponentProps<typeof Button>["size"];
   variant?: ComponentProps<typeof Button>["variant"];
   disabled?: boolean;
 }) {
@@ -35,12 +37,22 @@ export function ActionMenu({
         type="button"
         iconOnly={iconOnly}
         variant={variant}
+        size={size}
         disabled={disabled}
         className={iconOnly ? undefined : "action-menu-trigger"}
         title={label}
         aria-label={label}
         aria-haspopup="menu"
         popoverTarget={id}
+        onPointerDown={(event) => {
+          // Keep focus in the open menu until the native click toggles it closed.
+          // Otherwise blur dismisses it first and the click opens it again.
+          if (
+            event.button === 0 &&
+            menu.current?.contains(document.activeElement)
+          )
+            event.preventDefault();
+        }}
       >
         {iconOnly ? (
           <NavigationIcon name="more" />

@@ -10,6 +10,7 @@ import {
   inspectServer,
   serverTabs,
   openServerTab,
+  selectFileAction,
 } from "./screens";
 
 test("login validation, persistent session, and logout", async ({ page }) => {
@@ -361,9 +362,7 @@ test("binary file rows remain selectable and downloadable without opening the ed
   await expect(page.getByRole("alert")).toHaveCount(0);
   await row.getByRole("checkbox").check();
   const download = page.waitForEvent("download");
-  await row
-    .getByRole("button", { name: "Download server.jar", exact: true })
-    .click();
+  await selectFileAction(page, "server.jar", "Download");
   expect((await download).suggestedFilename()).toBe("server.jar");
   await page.setViewportSize({ width: 1000, height: 1000 });
   await prepareScreenshot(page);
