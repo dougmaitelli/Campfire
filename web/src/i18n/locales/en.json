@@ -1845,7 +1845,7 @@
   "useAuthentication": {
     "authenticationProviderIsMissing": "Authentication provider is missing.",
     "theConnectionTimedOutRetryToConnectToCampfire": "The connection timed out. Retry to connect to Campfire.",
-    "unableToConnectToCampfire": "Unable to connect to Campfire."
+    "signInOptionsUnavailable": "Campfire couldn’t load your sign-in options. Check your connection and try again."
   },
   "useCollection": {
     "unableToLoadData": "Unable to load data."

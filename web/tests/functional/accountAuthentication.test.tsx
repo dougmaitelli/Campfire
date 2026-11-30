@@ -7,6 +7,8 @@ import {
   AuthenticationProvider,
   useAuthentication,
 } from "../../src/hooks/useAuthentication";
+import { AuthenticationPage } from "../../src/pages/AuthenticationPage";
+import i18n from "../../src/i18n";
 import type { AuthState } from "../../src/api/auth";
 
 const session: AuthState = {
@@ -31,6 +33,36 @@ function Account() {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("login explains a connection failure and Retry loads the sign-in options", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockRejectedValueOnce(
+        new TypeError("NetworkError when attempting to fetch resource."),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          authenticated: false,
+          setup_required: false,
+          local_login: true,
+          oidc_enabled: false,
+        }),
+      ),
+  );
+  render(
+    <AuthenticationProvider>
+      <AuthenticationPage />
+    </AuthenticationProvider>,
+  );
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    i18n.t("useAuthentication.signInOptionsUnavailable"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
 
 test.each([true, false])(
   "only unlinked accounts see Link OIDC (linked: %s)",

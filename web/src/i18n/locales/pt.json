@@ -1845,7 +1845,7 @@
   "useAuthentication": {
     "authenticationProviderIsMissing": "Provedor de autenticação ausente.",
     "theConnectionTimedOutRetryToConnectToCampfire": "A conexão expirou. Tente se conectar ao Campfire novamente.",
-    "unableToConnectToCampfire": "Não foi possível conectar ao Campfire."
+    "signInOptionsUnavailable": "Não foi possível carregar as opções de login do Campfire. Verifique sua conexão e tente novamente."
   },
   "useCollection": {
     "unableToLoadData": "Não foi possível carregar os dados."

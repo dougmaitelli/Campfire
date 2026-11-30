@@ -64,9 +64,9 @@ export function AuthenticationProvider({ children }: { children: ReactNode }) {
                 ? i18n.t(
                     "useAuthentication.theConnectionTimedOutRetryToConnectToCampfire",
                   )
-                : cause instanceof Error
+                : cause instanceof Error && !(cause instanceof TypeError)
                   ? cause.message
-                  : i18n.t("useAuthentication.unableToConnectToCampfire"),
+                  : i18n.t("useAuthentication.signInOptionsUnavailable"),
             );
         });
     },
