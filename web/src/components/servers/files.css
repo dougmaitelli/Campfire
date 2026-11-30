@@ -125,10 +125,17 @@
     align-items: center;
     gap: 8px;
   }
-  & input {
+  & input[type="search"] {
     min-width: 0;
     width: 100%;
     height: var(--control-height);
+  }
+  & .checkbox-field {
+    margin-top: 8px;
+  }
+  & .file-match-excerpt {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   & [role="status"]:not(:empty),
   & ul {

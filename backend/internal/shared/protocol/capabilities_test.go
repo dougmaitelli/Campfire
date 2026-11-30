@@ -152,6 +152,7 @@ func TestRequiredCapabilitiesKeepOperationSpecificRules(t *testing.T) {
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Configuration: model.RuntimeConfiguration{GameIntegration: true}}}, []string{CapabilityConfigure, CapabilityGameIntegration}},
 		{Command{Name: ServerFiles}, []string{CapabilityFiles}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "unknown"}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationSearch, SearchContents: true}}, []string{CapabilityFiles, CapabilityFileContentSearch, CapabilityFileSearch}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod"}}, []string{CapabilityFiles, CapabilityFilePermissions}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "upload.chunk"}}, []string{CapabilityFiles, CapabilityFileTransfer}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract"}}, []string{CapabilityFiles, CapabilityFileArchive}},

@@ -1421,6 +1421,12 @@
     }
   },
   "fileSearch": {
+    "contents": "Buscar no conteúdo dos arquivos",
+    "contentPlaceholder": "Encontrar texto nos arquivos",
+    "contentLabel": "Texto em {{directory}} e suas subpastas",
+    "searchingContents": "Buscando no conteúdo dos arquivos…",
+    "partialContents": "Os resultados estão incompletos. Alguns arquivos excederam os limites da busca ou não puderam ser lidos. Tente uma pasta menor.",
+    "line": "Linha {{line}}:",
     "title": "Localizar arquivo",
     "reveal": "Mostrar na pasta",
     "partialFolder": "Exibindo uma lista parcial da pasta. Foi atingido o limite de tamanho da pasta ou de profundidade de navegação. As ações se aplicam apenas aos itens selecionados.",

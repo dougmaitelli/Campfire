@@ -57,6 +57,50 @@ test("filename search reveals a nested match without opening or selecting it", a
   ).toBeVisible();
 });
 
+test("content search previews a matching line and reveals its file", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  await page.keyboard.press("Control+f");
+  await page.getByRole("checkbox", { name: "Search file contents" }).check();
+  await page.getByRole("searchbox").fill("MAXVIEWDISTANCE");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.locator(".file-match-excerpt")).toContainText(
+    'Line 3:   "maxViewDistance": 12',
+  );
+  await page
+    .getByRole("button", { name: "config/fabric/settings.json", exact: true })
+    .click();
+  const row = page.locator("tr[data-search-match]");
+  await expect(row).toBeFocused();
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+});
+
+test("content search marks an oversized file as unsearched", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({
+      name: "oversize-search.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.alloc(1024 * 1024 + 1, 120),
+    });
+  await expect(
+    page.getByRole("button", { name: "oversize-search.txt", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Find a file" }).click();
+  await page.getByRole("checkbox", { name: "Search file contents" }).check();
+  await page.getByRole("searchbox").fill("unmatched-fixture-text");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "0 matching files." }),
+  ).toContainText("Results are incomplete.");
+});
+
 test("arrow keys can navigate back to the revealed row", async ({ page }) => {
   await login(page);
   await openServerTab(page, "files", "Files");

@@ -10,6 +10,7 @@ import {
 import type { WorkProgress } from "./workProgress";
 
 export interface FileEntry {
+  match?: { line: number; excerpt: string };
   mode?: number;
   name: string;
   kind: FileKind;
@@ -87,6 +88,7 @@ export interface FileResult {
 export interface FileRequest {
   browse?: { reveal?: string };
   query?: string;
+  search_contents?: boolean;
   operation: FileOperation;
   path: string;
   mode?: number;

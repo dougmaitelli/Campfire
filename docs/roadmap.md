@@ -17,8 +17,6 @@ scope and order may change.
       from secondary details and allow optional fields to be shown or hidden.
 - [ ] **Command snippets and history** — Save named commands and review an auditable
       history filtered by permission. Redact sensitive values and confirm before resending.
-- [ ] **Pop-out console** — Explore opening the console in a separate window without
-      bypassing permissions or connection limits.
 
 ## Backups
 
@@ -29,9 +27,8 @@ scope and order may change.
 
 ## File management
 
-- [ ] **File content search and inspection** — Search file contents within scan limits,
-      preview files, verify checksums, and see which files consume disk space.
-- [ ] **Bulk file changes** — Preview bulk renames and apply permission changes recursively.
+- [ ] **File inspection** — Verify checksums and see which files consume disk space.
+- [ ] **Recursive permission changes** — Apply file permissions recursively to a directory and its contents.
 - [ ] **Archive browsing** — Inspect the contents of ordinary archives in the file
       browser without extracting them. This does not include backup-library archives.
 

@@ -55,7 +55,7 @@ import { FileDropZone } from "../files/FileDropZone";
 import { FileUploadProgress } from "../files/FileUploadProgress";
 import type { UploadProgress } from "../files/uploadTypes";
 
-import { FileNameSearch } from "../files/FileNameSearch";
+import { FileSearch } from "../files/FileSearch";
 import { FileResults } from "../files/FileResults";
 import { WorkProgress } from "../status/WorkProgress";
 import type { WorkProgress as Measurement } from "../../api/workProgress";
@@ -1061,7 +1061,7 @@ export function ServerFileBrowser({
                       </span>
                     ))}
               </nav>
-              <FileNameSearch
+              <FileSearch
                 key={`${server.id}:${directory}`}
                 serverID={server.id}
                 directory={directory}

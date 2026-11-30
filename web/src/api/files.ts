@@ -115,6 +115,15 @@ function isEntry(value: unknown): value is FileEntry {
     typeof value.name === "string" &&
     "kind" in value &&
     isEnumValue(FileKind, value.kind) &&
+    (!("match" in value) ||
+      (typeof value.match === "object" &&
+        value.match !== null &&
+        "line" in value.match &&
+        typeof value.match.line === "number" &&
+        Number.isSafeInteger(value.match.line) &&
+        value.match.line > 0 &&
+        "excerpt" in value.match &&
+        typeof value.match.excerpt === "string")) &&
     "size" in value &&
     typeof value.size === "number" &&
     Number.isSafeInteger(value.size) &&

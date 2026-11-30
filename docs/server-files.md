@@ -35,7 +35,14 @@ meaning regardless of which folder you are viewing.
 Press **Ctrl+F** (**Cmd+F** on macOS) in the file browser, or choose the search
 icon at the right of the folder breadcrumbs. The search overlay finds filenames
 in the current folder and its subfolders. Press **Escape** to close it.
-Enter part of a name; matching ignores case and never reads file contents.
+By default, enter part of a filename; this never reads file contents. To find text instead,
+select **Search file contents** and enter a literal phrase. Both modes ignore case.
+Content results show the first matching line number and a short excerpt per file.
+Content search considers UTF-8 text files up to **1 MiB** each and reads at most
+**8 MiB** per search. As in the text editor, files with invalid UTF-8 or NUL bytes are
+skipped. Control characters in a log don't hide matches; previews replace non-tab
+control characters with a replacement character. If a file is too large, unreadable,
+or a scan limit is reached, the results are marked incomplete.
 Choose a match to go to its folder and highlight the file. This does not open,
 download, or check the file for bulk actions. Use the normal row actions to
 choose what to do next. Result paths are relative to the folder you searched. Search uses the same read access
@@ -48,7 +55,8 @@ in the last allowed folder are still visible; deeper folders are not shown.
 A browser listing shows at most **1,000 entries**. In a wider folder it shows a
 partial listing that includes the file you chose from search, even if it falls
 outside the first 1,000 entries. Search itself returns at most 100 matches and
-scans up to 10,000 entries for up to two seconds. Notices distinguish partial
+scans up to 10,000 entries with a two-second target. Content reads check the
+deadline between chunks; a filesystem call already in progress can take longer. Notices distinguish partial
 listings and incomplete search results from complete ones.
 
 ## Selecting and moving items

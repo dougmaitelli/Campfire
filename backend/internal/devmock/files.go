@@ -103,7 +103,13 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 
 		result.Entries = []model.FileEntry{}
 
+		var budget model.ContentSearchBudget
+
+		query := strings.ToLower(request.Query)
+
 		for key, value := range record.Files {
+			var match *model.FileContentMatch
+
 			entryName := path.Base(key)
 			if request.Operation == model.FileOperationSearch {
 				prefix := ""
@@ -111,7 +117,7 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 					prefix = name + "/"
 				}
 
-				if !strings.HasPrefix(key, prefix) || strings.HasSuffix(key, "/") || !strings.Contains(strings.ToLower(entryName), strings.ToLower(request.Query)) {
+				if !strings.HasPrefix(key, prefix) || strings.HasSuffix(key, "/") {
 					continue
 				}
 
@@ -120,12 +126,25 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 					continue
 				}
 
+				if request.SearchContents {
+					var partial bool
+
+					match, partial = budget.Match(mockFileContent(value), query)
+					result.Incomplete = result.Incomplete || partial
+
+					if match == nil {
+						continue
+					}
+				} else if !strings.Contains(strings.ToLower(entryName), query) {
+					continue
+				}
+
 				entryName = strings.TrimPrefix(key, prefix)
 			} else if path.Dir(strings.TrimSuffix(key, "/")) != name {
 				continue
 			}
 
-			entry := model.FileEntry{Name: entryName, Kind: model.FileKindFile, Size: int64(len(mockFileContent(value))), ModifiedAt: time.Unix(1700000000, 0).UTC()}
+			entry := model.FileEntry{Match: match, Name: entryName, Kind: model.FileKindFile, Size: int64(len(mockFileContent(value))), ModifiedAt: time.Unix(1700000000, 0).UTC()}
 
 			entry.Mode = 0600
 			if strings.HasSuffix(key, "/") {

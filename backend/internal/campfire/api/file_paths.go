@@ -29,7 +29,11 @@ func relativeDataPath(value string) (string, error) {
 }
 
 func normalizeFileRequest(input *model.FileRequest) error {
-	if input.Operation == model.FileOperationSearch && !model.ValidFileSearchQuery(input.Query) {
+	if input.Operation == model.FileOperationSearch && !input.ValidSearchQuery() {
+		if input.SearchContents {
+			return model.FileProblem(model.FileInvalid, validation.New("Enter a single line of search text (up to 255 bytes)."))
+		}
+
 		return model.FileProblem(model.FileInvalid, validation.New("Enter a filename or part of one (up to 255 bytes), not a path."))
 	}
 

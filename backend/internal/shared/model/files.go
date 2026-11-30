@@ -61,30 +61,32 @@ const DefaultUploadLimit int64 = 1 << 30
 // FileSearchResultLimit bounds a single filename-search response.
 const FileSearchResultLimit = 100
 
-// ValidFileSearchQuery accepts literal filename fragments, not paths or patterns.
-func ValidFileSearchQuery(query string) bool {
-	return strings.TrimSpace(query) != "" && len(query) <= 255 && !strings.ContainsAny(query, `/\`) && !strings.ContainsFunc(query, unicode.IsControl)
+// ValidSearchQuery accepts single-line literal queries. Slashes are only meaningful in content mode.
+func (q FileRequest) ValidSearchQuery() bool {
+	query := q.Query
+	return strings.TrimSpace(query) != "" && len(query) <= 255 && (q.SearchContents || !strings.ContainsAny(query, `/\`)) && !strings.ContainsFunc(query, unicode.IsControl)
 }
 
 // FileRequest describes contained game file access or immutable backup list/read access.
 // Spark protocol paths are relative; HTTP translates server-data-rooted paths.
 type FileRequest struct {
-	Browse      *FileBrowseOptions  `json:"browse,omitempty"`
-	Query       string              `json:"query,omitempty"`
-	Mode        uint32              `json:"mode,omitempty"`
-	ServerID    string              `json:"server_id"`
-	Operation   FileOperation       `json:"operation"`
-	Path        string              `json:"path"`
-	Paths       []string            `json:"paths,omitempty"`
-	Destination string              `json:"destination,omitempty"`
-	Data        []byte              `json:"data,omitempty"`
-	Revision    string              `json:"revision,omitempty"`
-	Offset      int64               `json:"offset,omitempty"`
-	Size        int64               `json:"size,omitempty"`
-	UploadID    string              `json:"upload_id,omitempty"`
-	UploadLimit int64               `json:"upload_limit,omitempty"`
-	Compression *CompressionRequest `json:"compression,omitempty"`
-	Extraction  *ExtractionRequest  `json:"extraction,omitempty"`
+	Browse         *FileBrowseOptions  `json:"browse,omitempty"`
+	SearchContents bool                `json:"search_contents,omitempty"`
+	Query          string              `json:"query,omitempty"`
+	Mode           uint32              `json:"mode,omitempty"`
+	ServerID       string              `json:"server_id"`
+	Operation      FileOperation       `json:"operation"`
+	Path           string              `json:"path"`
+	Paths          []string            `json:"paths,omitempty"`
+	Destination    string              `json:"destination,omitempty"`
+	Data           []byte              `json:"data,omitempty"`
+	Revision       string              `json:"revision,omitempty"`
+	Offset         int64               `json:"offset,omitempty"`
+	Size           int64               `json:"size,omitempty"`
+	UploadID       string              `json:"upload_id,omitempty"`
+	UploadLimit    int64               `json:"upload_limit,omitempty"`
+	Compression    *CompressionRequest `json:"compression,omitempty"`
+	Extraction     *ExtractionRequest  `json:"extraction,omitempty"`
 	// Set by the authenticated panel, never trusted from browser input.
 	CompressionOwner string `json:"compression_owner,omitempty"`
 	ExtractionOwner  string `json:"extraction_owner,omitempty"`
@@ -92,13 +94,14 @@ type FileRequest struct {
 
 // FileEntry describes a directory child without following symbolic links.
 type FileEntry struct {
-	Portable   bool       `json:"portable,omitempty"`
-	BackupMode BackupMode `json:"backup_mode,omitempty"`
-	Mode       uint32     `json:"mode"`
-	Name       string     `json:"name"`
-	Kind       FileKind   `json:"kind"`
-	Size       int64      `json:"size"`
-	ModifiedAt time.Time  `json:"modified_at"`
+	Match      *FileContentMatch `json:"match,omitempty"`
+	Portable   bool              `json:"portable,omitempty"`
+	BackupMode BackupMode        `json:"backup_mode,omitempty"`
+	Mode       uint32            `json:"mode"`
+	Name       string            `json:"name"`
+	Kind       FileKind          `json:"kind"`
+	Size       int64             `json:"size"`
+	ModifiedAt time.Time         `json:"modified_at"`
 }
 
 // FileResult contains a listing, bounded bytes, or a successful mutation acknowledgement.

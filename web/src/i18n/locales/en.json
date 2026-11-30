@@ -1421,6 +1421,12 @@
     }
   },
   "fileSearch": {
+    "contents": "Search file contents",
+    "contentPlaceholder": "Find text in files",
+    "contentLabel": "Text in {{directory}} and its subfolders",
+    "searchingContents": "Searching file contents…",
+    "partialContents": "Results are incomplete. Some files exceeded the scan limits or could not be read. Try a smaller folder.",
+    "line": "Line {{line}}:",
     "title": "Find a file",
     "reveal": "Show in folder",
     "partialFolder": "Showing a partial folder listing. The folder size or browsing depth limit was reached. Actions apply only to the items you select.",

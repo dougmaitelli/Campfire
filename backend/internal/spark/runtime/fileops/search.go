@@ -29,7 +29,11 @@ func openSearchDir(parent *os.File, name string) (*os.File, error) {
 }
 
 func searchFiles(ctx context.Context, root *os.Root, q model.FileRequest, result model.FileResult) (model.FileResult, error) {
-	if !model.ValidFileSearchQuery(q.Query) {
+	if !q.ValidSearchQuery() {
+		if q.SearchContents {
+			return result, Failure(model.FileInvalid, "Enter a single line of search text (up to 255 bytes).")
+		}
+
 		return result, Failure(model.FileInvalid, "Enter a filename or part of one, not a path.")
 	}
 
@@ -53,20 +57,30 @@ func searchFiles(ctx context.Context, root *os.Root, q model.FileRequest, result
 
 	defer func() { _ = dir.Close() }()
 
-	return scanFilenameTree(ctx, dir, q, result, searchEntryLimit, model.MaxFolderDepth-model.FolderDepth(q.Path), time.Now().Add(2*time.Second))
+	return scanFileTree(ctx, dir, q, result, searchEntryLimit, model.MaxFolderDepth-model.FolderDepth(q.Path), time.Now().Add(2*time.Second))
 }
 
-func scanFilenameTree(ctx context.Context, dir *os.File, q model.FileRequest, result model.FileResult, entryLimit, depthLimit int, deadline time.Time) (model.FileResult, error) {
+func scanFileTree(ctx context.Context, dir *os.File, q model.FileRequest, result model.FileResult, entryLimit, depthLimit int, deadline time.Time) (model.FileResult, error) {
 	query := strings.ToLower(q.Query)
 	visited := 0
+
+	var budget model.ContentSearchBudget
+
+	scanCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 
 	var walk func(*os.File, string, int) bool
 
 	walk = func(folder *os.File, prefix string, depth int) bool {
 		for {
+			if scanCtx.Err() != nil {
+				result.Incomplete = true
+				return false
+			}
+
 			names, readErr := folder.Readdirnames(64)
 			for _, name := range names {
-				if visited >= entryLimit || ctx.Err() != nil || time.Now().After(deadline) {
+				if visited >= entryLimit || scanCtx.Err() != nil {
 					result.Incomplete = true
 					return false
 				}
@@ -104,7 +118,23 @@ func scanFilenameTree(ctx context.Context, dir *os.File, q model.FileRequest, re
 						return false
 					}
 				case unix.S_IFREG:
-					if !strings.Contains(strings.ToLower(name), query) {
+					var match *model.FileContentMatch
+
+					if q.SearchContents {
+						if !budget.Admit(stat.Size) {
+							result.Incomplete = true
+							continue
+						}
+
+						var partial bool
+
+						match, partial = searchFileContent(scanCtx, folder, name, stat, query)
+						result.Incomplete = result.Incomplete || partial
+
+						if match == nil {
+							continue
+						}
+					} else if !strings.Contains(strings.ToLower(name), query) {
 						continue
 					}
 
@@ -113,7 +143,7 @@ func scanFilenameTree(ctx context.Context, dir *os.File, q model.FileRequest, re
 						return false
 					}
 
-					result.Entries = append(result.Entries, model.FileEntry{Name: rel, Kind: model.FileKindFile, Mode: stat.Mode & 0777, Size: stat.Size, ModifiedAt: time.Unix(0, stat.Mtim.Nano()).UTC()})
+					result.Entries = append(result.Entries, model.FileEntry{Match: match, Name: rel, Kind: model.FileKindFile, Mode: stat.Mode & 0777, Size: stat.Size, ModifiedAt: time.Unix(0, stat.Mtim.Nano()).UTC()})
 				}
 			}
 
@@ -127,6 +157,11 @@ func scanFilenameTree(ctx context.Context, dir *os.File, q model.FileRequest, re
 		}
 	}
 	walk(dir, "", 0)
+
+	if scanCtx.Err() != nil {
+		result.Incomplete = true
+	}
+
 	sort.Slice(result.Entries, func(i, j int) bool { return result.Entries[i].Name < result.Entries[j].Name })
 
 	return result, ctx.Err()

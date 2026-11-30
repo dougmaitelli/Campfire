@@ -28,7 +28,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, q model.FileReq
 	}
 
 	if q.Operation == model.FileOperationSearch {
-		return m.searchFilenames(ctx, d, e, q)
+		return m.searchFiles(ctx, d, e, q)
 	}
 
 	e.mu.Lock()
@@ -76,7 +76,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, q model.FileReq
 // Register the scan under the same lock used for lifecycle and transfer admission,
 // then release it before touching directories. Ordinary file changes may race
 // the scan; matches are revalidated by the normal listing when revealed.
-func (m *Manager) searchFilenames(ctx context.Context, d model.Deployment, e *entry, q model.FileRequest) (model.FileResult, error) {
+func (m *Manager) searchFiles(ctx context.Context, d model.Deployment, e *entry, q model.FileRequest) (model.FileResult, error) {
 	e.mu.Lock()
 	if e.searching || e.Status.FileSystemBusy {
 		e.mu.Unlock()

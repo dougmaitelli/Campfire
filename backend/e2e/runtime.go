@@ -139,10 +139,13 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 			prefix = name + "/"
 		}
 		result.Entries = []model.FileEntry{}
+		var budget model.ContentSearchBudget
+		query := strings.ToLower(input.Query)
 		for filename, contents := range files {
 			if !strings.HasPrefix(filename, prefix) {
 				continue
 			}
+			var match *model.FileContentMatch
 			child := strings.TrimPrefix(filename, prefix)
 			directory := strings.HasSuffix(child, "/")
 			child = strings.TrimSuffix(child, "/")
@@ -151,7 +154,17 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 					result.Incomplete = true
 					continue
 				}
-				if directory || !strings.Contains(strings.ToLower(path.Base(child)), strings.ToLower(input.Query)) {
+				if directory {
+					continue
+				}
+				if input.SearchContents {
+					var partial bool
+					match, partial = budget.Match(contents, query)
+					result.Incomplete = result.Incomplete || partial
+					if match == nil {
+						continue
+					}
+				} else if !strings.Contains(strings.ToLower(path.Base(child)), query) {
 					continue
 				}
 			} else if child == "" || strings.Contains(child, "/") {
@@ -169,7 +182,7 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 				}
 			}
 
-			result.Entries = append(result.Entries, model.FileEntry{Name: child, Kind: kind, Mode: mode, Size: int64(len(contents)), ModifiedAt: fixed})
+			result.Entries = append(result.Entries, model.FileEntry{Match: match, Name: child, Kind: kind, Mode: mode, Size: int64(len(contents)), ModifiedAt: fixed})
 		}
 		sort.Slice(result.Entries, func(i, j int) bool { return result.Entries[i].Name < result.Entries[j].Name })
 		result.BoundBrowserListing(input)

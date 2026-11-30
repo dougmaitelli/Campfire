@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { FileOperation } from "../../contracts/domains";
 import { manageFiles, type FileResult } from "../../api/files";
 import { Button } from "../forms/Button";
+import { CheckboxField } from "../forms/CheckboxField";
 import { TextInput } from "../forms/TextInput";
 import { NavigationIcon } from "../navigation/NavigationIcon";
 import { InlineMessage } from "../status/InlineMessage";
@@ -14,7 +15,7 @@ interface SearchProps {
   onReveal: (path: string) => void;
 }
 
-export function FileNameSearch(props: SearchProps) {
+export function FileSearch(props: SearchProps) {
   const { t } = useTranslation();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -118,6 +119,7 @@ function SearchOverlay({
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
+  const [contents, setContents] = useState(false);
   const [result, setResult] = useState<FileResult>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -141,6 +143,7 @@ function SearchOverlay({
           operation: FileOperation.Search,
           path: directory,
           query: query.trim(),
+          ...(contents ? { search_contents: true } : {}),
         },
         controller.signal,
       );
@@ -169,8 +172,13 @@ function SearchOverlay({
           type="search"
           autoComplete="off"
           spellCheck={false}
-          placeholder={t("fileSearch.title")}
-          aria-label={t("fileSearch.label", { directory })}
+          placeholder={t(
+            contents ? "fileSearch.contentPlaceholder" : "fileSearch.title",
+          )}
+          aria-label={t(
+            contents ? "fileSearch.contentLabel" : "fileSearch.label",
+            { directory },
+          )}
           value={query}
           maxLength={255}
           onChange={(e) => {
@@ -195,16 +203,39 @@ function SearchOverlay({
           <NavigationIcon name="close" />
         </Button>
       </form>
+      <CheckboxField
+        checked={contents}
+        onChange={(e) => {
+          reset();
+          setContents(e.target.checked);
+          input.current?.focus();
+        }}
+      >
+        {t("fileSearch.contents")}
+      </CheckboxField>
       {error && <InlineMessage tone="warning">{error}</InlineMessage>}
       <div role="status">
         {loading
-          ? t("fileSearch.searching")
+          ? t(
+              contents
+                ? "fileSearch.searchingContents"
+                : "fileSearch.searching",
+            )
           : result && (
               <>
                 {t("fileSearch.matches", {
                   count: result.entries?.length ?? 0,
                 })}
-                {result.incomplete && <> {t("fileSearch.partial")}</>}
+                {result.incomplete && (
+                  <>
+                    {" "}
+                    {t(
+                      contents
+                        ? "fileSearch.partialContents"
+                        : "fileSearch.partial",
+                    )}
+                  </>
+                )}
               </>
             )}
       </div>
@@ -226,6 +257,12 @@ function SearchOverlay({
                 >
                   {entry.name}
                 </button>
+                {entry.match && (
+                  <div className="file-match-excerpt">
+                    {t("fileSearch.line", { line: entry.match.line })}{" "}
+                    <code>{entry.match.excerpt}</code>
+                  </div>
+                )}
               </li>
             );
           })}
