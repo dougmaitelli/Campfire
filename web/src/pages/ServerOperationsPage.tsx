@@ -333,6 +333,21 @@ export function ServerOperationsPage({
           )
         }
       />
+      {server && !showInstallEmpty && (
+        <GameStateReadings
+          key={`${serverID}:${activeTab}`}
+          allowDetails={activeTab === "console"}
+          game={
+            monitoring.snapshot?.servers.find((item) => item.id === serverID)
+              ?.game
+          }
+          now={(monitoring.snapshot?.collected_at ?? 0) + monitoring.elapsed}
+          usage={usage}
+          elapsed={monitoring.elapsed}
+          runtimeState={status?.state}
+          busy={status?.busy}
+        />
+      )}
       {server &&
         !showInstallEmpty &&
         monitoring.snapshot?.sparks?.some(
@@ -429,20 +444,6 @@ export function ServerOperationsPage({
         ) : (
           <>
             <div className="operations-resources">
-              <GameStateReadings
-                game={
-                  monitoring.snapshot?.servers.find(
-                    (item) => item.id === serverID,
-                  )?.game
-                }
-                now={
-                  (monitoring.snapshot?.collected_at ?? 0) + monitoring.elapsed
-                }
-                usage={usage}
-                elapsed={monitoring.elapsed}
-                runtimeState={status?.state}
-                busy={status?.busy}
-              />
               <ResourceTiles
                 usage={usage}
                 cpuLimit={server.cpu_limit}

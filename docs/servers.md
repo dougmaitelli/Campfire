@@ -34,6 +34,11 @@ not ready, and yellow is unknown (for example, a disconnected Spark). The
 percentages include unknown time. The end time can lag live status by up to
 five minutes; this is not an external connectivity test.
 
+The dashboard and server list show primary game readings only. If the game integration
+publishes [secondary readings](/Campfire/game-integrations/#secondary-state-fields), select
+**Show details** on the console to see them together. Details stays open during live
+updates and starts collapsed the next time you open the console.
+
 ### Send a command
 
 Enter a game command and choose **Send command**. Commands go to the game's

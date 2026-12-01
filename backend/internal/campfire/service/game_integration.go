@@ -41,8 +41,11 @@ type gameStateRecord struct {
 	state    *model.GameState
 }
 
-// GameStateView is shared by authenticated monitoring and public status pages.
-type GameStateView = gamestate.View
+// GameStateView adds authenticated panel presentation hints to the public value snapshot.
+type GameStateView struct {
+	gamestate.View
+	SecondaryFields []string `json:"secondary_fields,omitempty"`
+}
 
 func (s *GameIntegrationService) clock() time.Time {
 	if s.now != nil {
@@ -209,7 +212,7 @@ func (s *GameIntegrationService) Snapshot(id, sparkID string, runtimeFresh bool,
 		return nil
 	}
 
-	view := &GameStateView{UpdatedAt: record.received.Unix()}
+	view := &GameStateView{View: gamestate.View{UpdatedAt: record.received.Unix()}}
 
 	_, blocked := s.blocked[id]
 	if record.state == nil || blocked || !runtimeFresh || view.UpdatedAt > now {
@@ -217,6 +220,9 @@ func (s *GameIntegrationService) Snapshot(id, sparkID string, runtimeFresh bool,
 	}
 
 	view.State = cloneGameState(record.state)
+	if registration := s.registrations[id]; registration != nil {
+		view.SecondaryFields = slices.Clone(registration.SecondaryFields)
+	}
 
 	return view
 }

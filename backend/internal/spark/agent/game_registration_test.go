@@ -70,6 +70,14 @@ func TestGameRegistrationEndpointNegotiationAndAcknowledgement(t *testing.T) {
 		t.Fatal("registration identity or metadata lost", frame)
 	}
 
+	secondary := `{"version":1,"registration":{"revision":2,"secondary_fields":["field.map"]}}`
+
+	request("PUT", "/v1/registration", secondary, http.StatusNoContent)
+
+	if fields := (<-received).Publication.Registration.SecondaryFields; len(fields) != 1 || fields[0] != "field.map" {
+		t.Fatal(fields)
+	}
+
 	request("POST", "/v1/publish", body, http.StatusBadRequest)
 	request("PUT", "/v1/registration", `{"version":1,"state":{}}`, http.StatusBadRequest)
 	g.attach(t.Context(), func(message protocol.Message) error {

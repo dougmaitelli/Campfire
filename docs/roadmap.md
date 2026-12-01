@@ -13,8 +13,6 @@ scope and order may change.
 
 ## Game console
 
-- [ ] **Secondary and optional game-state fields** — Distinguish primary readings
-      from secondary details and allow optional fields to be shown or hidden.
 - [ ] **Command snippets and history** — Save named commands and review an auditable
       history filtered by permission. Redact sensitive values and confirm before resending.
 
@@ -30,6 +28,11 @@ scope and order may change.
 - [ ] **Git-backed Ember repositories** — Browse available definitions, see which are
       installed or have updates, and review changes before importing them. Syncing a
       repository should not install definitions or restart games.
+
+## Extensibility
+
+- [ ] **Plugin support** — Define how operators can install, enable, disable, and
+      remove Campfire extensions, including what each plugin is allowed to access.
 
 ## Automation
 

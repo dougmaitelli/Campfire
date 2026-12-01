@@ -6,6 +6,14 @@
   margin-block-start: var(--console-panel-gap);
 }
 
+.server-operations > .page-header:has(+ .game-state-readings) {
+  margin-bottom: 4px;
+}
+
+.server-operations > .page-header + .game-state-readings {
+  margin-block-start: 0;
+}
+
 .server-operations .page-header-title {
   gap: 4px 24px;
 }

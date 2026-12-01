@@ -44,8 +44,12 @@ func TestGameSimulationIngestionLifecycleAndReplay(t *testing.T) {
 		t.Helper()
 
 		view := games.Snapshot(server.ID, server.SparkID, true, time.Now().Unix())
-		if view == nil || view.State == nil || *view.State.Players != players || len(view.State.Fields) != fields {
+		if view == nil || view.State == nil || *view.State.Players != players || len(view.State.Fields) != fields+2 {
 			t.Fatalf("unexpected snapshot: %+v", view)
+		}
+
+		if !slices.Equal(view.SecondaryFields, []string{"field.tick_rate", "field.world"}) || view.State.Fields["world"] != "Overworld" || view.State.Fields["tick_rate"] != 20.0 {
+			t.Fatal("missing secondary mock readings", view.SecondaryFields, view.State.Fields)
 		}
 
 		if fields > 0 && view.State.FieldLabels["game_mode"] != "Game mode" {

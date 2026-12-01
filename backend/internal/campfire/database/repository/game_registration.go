@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/model"
@@ -36,6 +37,9 @@ func (r *GameEventRepository) RegisterGame(ctx context.Context, sparkID, serverI
 	if err := (model.GamePublication{Version: 1, Registration: &definition}).Validate(); err != nil {
 		return err
 	}
+
+	definition.SecondaryFields = slices.Clone(definition.SecondaryFields)
+	slices.Sort(definition.SecondaryFields)
 
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		var server database.Server

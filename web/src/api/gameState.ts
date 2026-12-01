@@ -12,6 +12,7 @@ export interface GameState {
 }
 
 export interface GameStateView {
+  secondary_fields?: string[];
   state?: GameState;
   updated_at: number;
 }
@@ -47,7 +48,19 @@ export function isGameStateView(value: unknown): value is GameStateView {
     (value.updated_at as number) < 0
   )
     return false;
-  return value.state === undefined || isGameState(value.state);
+  const secondary = value.secondary_fields;
+  return (
+    (secondary === undefined ||
+      (Array.isArray(secondary) &&
+        secondary.length <= GameLimits.Fields + 2 &&
+        secondary.every(
+          (id) =>
+            typeof id === "string" &&
+            /^(players|capacity|field\.[a-z][a-z0-9_.-]{0,63})$/.test(id),
+        ) &&
+        new Set(secondary).size === secondary.length)) &&
+    (value.state === undefined || isGameState(value.state))
+  );
 }
 
 export function isGameState(state: unknown): state is GameState {

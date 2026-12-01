@@ -4,12 +4,13 @@ import (
 	"context"
 	"time"
 
+	"campfire/internal/campfire/gamestate"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
 type gameStateObservation struct {
-	View *GameStateView
+	View *gamestate.View
 	// UsageValidUntil is the underlying runtime sample's validity boundary,
 	// independent of any consumer's game-state display/publication policy.
 	UsageValidUntil int64
@@ -52,7 +53,7 @@ func (s *DeploymentService) cachedGameStates(ctx context.Context, targets []mode
 		}
 
 		result[index] = gameStateObservation{
-			View:            view,
+			View:            &view.View,
 			UsageValidUntil: now + limits.SampleFreshSeconds(interval) - usage.SampleAgeSeconds,
 		}
 	}

@@ -66,6 +66,29 @@ func TestMonitoringGameStateAuthorizationAndInvalidation(t *testing.T) {
 		t.Fatal("monitoring did not preserve list values", got)
 	}
 
+	// Updating just the registration must reclassify an existing live snapshot.
+	register := func(revision int64, ids ...string) {
+		t.Helper()
+
+		r := model.GameRegistration{Revision: revision, SecondaryFields: ids}
+		if err := f.games.Receive(t.Context(), server.SparkID, protocol.GameFrame{ServerID: server.ID, Publication: model.GamePublication{Version: 1, Registration: &r}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	register(1, "field.player_names", "field.map")
+	register(1, "field.map", "field.player_names")
+
+	game := read(f.admin).Servers[0].Game
+	if !reflect.DeepEqual(game.SecondaryFields, []string{"field.map", "field.player_names"}) || !reflect.DeepEqual(game.State, snapshot.Servers[0].Game.State) {
+		t.Fatal("secondary hints changed values or were not delivered", game)
+	}
+
+	register(2)
+
+	if read(f.admin).Servers[0].Game.SecondaryFields != nil {
+		t.Fatal("replacement did not clear hints")
+	}
+
 	endpoint := "/api/v1/servers/" + server.ID
 	expectAccess(t, f.admin, "POST", endpoint+"/members", `{"username":"game-observer","role_id":5}`, http.StatusOK)
 

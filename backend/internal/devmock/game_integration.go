@@ -94,8 +94,9 @@ func (r *Runtime) publishGame(ctx context.Context, record runtimeRecord, now tim
 
 	if !session.registered {
 		registration := &model.GameRegistration{
-			Revision:    1,
-			StateFields: model.GameFieldLabels{"game_mode": "Game mode"},
+			Revision:        3,
+			SecondaryFields: []string{"field.world", "field.tick_rate"},
+			StateFields:     model.GameFieldLabels{"game_mode": "Game mode", "world": "World", "tick_rate": "Tick rate (TPS)"},
 			EventFields: map[string]model.GameFieldLabels{
 				"game.announcement": {"game": "Game"},
 				"player.joined":     {"player": "Player name", "state": "Connection state"},
@@ -162,9 +163,9 @@ func (r *Runtime) publishGame(ctx context.Context, record runtimeRecord, now tim
 		session.next = now.Add(15 * time.Second)
 	}
 
-	state := &model.GameState{Players: new(session.players), Capacity: new(20)}
+	state := &model.GameState{Players: new(session.players), Capacity: new(20), Fields: map[string]any{"world": "Overworld", "tick_rate": 20.0}}
 	if session.players == 0 {
-		state.Fields = map[string]any{"game_mode": "Survival"}
+		state.Fields["game_mode"] = "Survival"
 	}
 
 	return r.receiveGame(ctx, record, model.GamePublication{Version: 1, State: state})

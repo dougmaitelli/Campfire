@@ -22,6 +22,9 @@ func TestRegistrationRequiresNegotiationAndCommit(t *testing.T) {
 	}
 
 	current.info.Capabilities = append(current.info.Capabilities, protocol.CapabilityGameRegistration)
+
+	frame.Publication.Registration.SecondaryFields = []string{"field.mods"}
+
 	entered, commit := make(chan struct{}), make(chan struct{})
 
 	hub.WithGameIntegrations(func(context.Context, string, protocol.GameFrame) error { close(entered); <-commit; return nil })

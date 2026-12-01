@@ -1979,6 +1979,8 @@
     "occurred": "Ocorrido em"
   },
   "gameState": {
+    "showDetails": "Mostrar detalhes",
+    "hideDetails": "Ocultar detalhes",
     "gameData": "Dados do jogo",
     "players": "Jogadores",
     "capacity": "Capacidade",

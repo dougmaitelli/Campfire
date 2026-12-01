@@ -8,7 +8,7 @@ import (
 
 func TestGameRegistrationValidation(t *testing.T) {
 	valid := func() GameRegistration {
-		return GameRegistration{Revision: 1, StateFields: GameFieldLabels{"map": "World"}, EventFields: map[string]GameFieldLabels{"player.joined": {"player": "Player name"}}}
+		return GameRegistration{Revision: 1, SecondaryFields: []string{"field.map", "players", "capacity", "field.players"}, StateFields: GameFieldLabels{"map": "World"}, EventFields: map[string]GameFieldLabels{"player.joined": {"player": "Player name"}}}
 	}
 
 	for _, test := range []struct {
@@ -17,6 +17,10 @@ func TestGameRegistrationValidation(t *testing.T) {
 	}{
 		{"zero revision", func(r *GameRegistration) { r.Revision = 0 }},
 		{"unsafe revision", func(r *GameRegistration) { r.Revision = 9007199254740992 }},
+		{"unknown builtin", func(r *GameRegistration) { r.SecondaryFields = []string{"map"} }},
+		{"invalid custom ID", func(r *GameRegistration) { r.SecondaryFields = []string{"field.Bad key"} }},
+		{"duplicate", func(r *GameRegistration) { r.SecondaryFields = []string{"field.mods", "field.mods"} }},
+		{"excessive IDs", func(r *GameRegistration) { r.SecondaryFields = make([]string, 35) }},
 		{"invalid event type", func(r *GameRegistration) { r.EventFields["Invalid Type"] = GameFieldLabels{} }},
 		{"invalid field", func(r *GameRegistration) { r.StateFields["Bad field"] = "Bad" }},
 		{"padded label", func(r *GameRegistration) { r.StateFields["map"] = " World" }},

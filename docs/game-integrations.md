@@ -87,12 +87,13 @@ curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
   http://spark/v1/registration
 ```
 
-| Property                    | Rules                                                                                          |
-| --------------------------- | ---------------------------------------------------------------------------------------------- |
-| `version`                   | Integer `1`                                                                                    |
-| `registration.revision`     | Positive, monotonically increasing integer, at most `9007199254740991`                         |
-| `registration.state_fields` | Optional map of state field keys to labels; at most 32 entries                                 |
-| `registration.event_fields` | Optional map of event types to field-label maps; at most 32 event types and 32 fields per type |
+| Property                        | Rules                                                                                          |
+| ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `version`                       | Integer `1`                                                                                    |
+| `registration.revision`         | Positive, monotonically increasing integer, at most `9007199254740991`                         |
+| `registration.state_fields`     | Optional map of state field keys to labels; at most 32 entries                                 |
+| `registration.secondary_fields` | Optional set of state field IDs to show only under console details (see below)                 |
+| `registration.event_fields`     | Optional map of event types to field-label maps; at most 32 event types and 32 fields per type |
 
 Field keys and event types follow the [field-name rules](#field-types-and-limits).
 Labels are nonempty UTF-8 strings of at most 128 bytes, without control characters
@@ -114,6 +115,21 @@ Unregistered keys display exactly as supplied. Labels do not change filter or
 card-selection identities. Updated registrations can rename fields in retained
 history, but do not rewrite messages already sent to Discord. Campfire supplies
 its own labels for built-in `players` and `capacity`.
+
+#### Secondary state fields
+
+By default all published state readings are primary. To mark readings as secondary,
+include e.g. `"secondary_fields": ["field.mods", "field.game_mode"]` in the registration.
+Use `field.<key>` for custom fields and `players` or `capacity` for built-ins. IDs must
+be unique; registration may precede the readings themselves. Omit the list in a
+newer revision to make all fields primary again. Existing label definitions are unchanged.
+
+The server list and dashboard show only primary readings. On the server console,
+**Show details** reveals all currently published secondary readings together. Details
+starts collapsed on each visit; live updates do not reset the choice. Players and
+capacity are combined when both are present in the same group. This is presentation,
+not access control: the monitoring API still returns the values, and public status
+pages and Discord cards keep their existing behavior.
 
 #### Inline-label compatibility
 
@@ -154,7 +170,7 @@ Campfire. A socket connection alone does not guarantee every operation is suppor
 | Capability                    | Required for                                              |
 | ----------------------------- | --------------------------------------------------------- |
 | `server.game-integration.v1`  | Base state and event transport                            |
-| `server.game-registration.v1` | Revision-checked label registration                       |
+| `server.game-registration.v1` | Revision-checked labels and optional secondary field IDs  |
 | `server.game-state-lists.v1`  | Flat-list state fields                                    |
 | `server.game-events.v1`       | Durable event queues and committed panel acknowledgements |
 | `server.game-media.v1`        | Media uploads                                             |

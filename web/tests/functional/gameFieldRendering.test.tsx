@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import i18n from "../../src/i18n";
 import { GameStateReadings } from "../../src/components/servers/GameStateReadings";
@@ -53,6 +53,43 @@ test("server readings render list fields as text and clear stale player names", 
   expect(screen.getByText("None")).toBeTruthy();
   rerender(<GameStateReadings {...props} now={160} />);
   expect(screen.queryByText("Alex, <script>Sam</script>")).toBeNull();
+});
+
+test("secondary readings expand as one group across live updates, but not across console visits", () => {
+  const props = { now: 100, elapsed: 0, usage };
+  const game = {
+    updated_at: 100,
+    secondary_fields: ["capacity", "field.mods"],
+    state: { players: 3, capacity: 20, fields: { mods: ["Core", "Extra"] } },
+  };
+  const { rerender } = render(<GameStateReadings {...props} game={game} />);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByText("3")).toBeTruthy();
+  expect(screen.queryByText("20")).toBeNull();
+  rerender(<GameStateReadings {...props} game={game} allowDetails />);
+  expect(screen.queryByText("Core, Extra")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+  expect(screen.getByText("Core, Extra")).toBeTruthy();
+  expect(screen.getByText("20")).toBeTruthy();
+  rerender(
+    <GameStateReadings
+      {...props}
+      game={{ ...game, state: { players: 1 } }}
+      allowDetails
+    />,
+  );
+  expect(screen.queryByRole("button")).toBeNull();
+  rerender(<GameStateReadings {...props} game={game} allowDetails />);
+  expect(
+    screen
+      .getByRole("button", { name: "Hide details" })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(screen.getByText("Core, Extra")).toBeTruthy();
+  rerender(
+    <GameStateReadings key="new-visit" {...props} game={game} allowDetails />,
+  );
+  expect(screen.queryByText("Core, Extra")).toBeNull();
 });
 
 test("server readings preserve translated labels, display labels, and raw-key fallbacks", async () => {
