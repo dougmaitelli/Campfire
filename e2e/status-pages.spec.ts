@@ -572,12 +572,12 @@ test("admins publish selected servers on a standalone anonymous status page", as
       await publicPage.evaluate(() => navigator.clipboard.readText()),
     ).toBe("play.example.test");
     expect(errors).toEqual([]);
-    expect(apiRequests.length).toBeGreaterThan(0);
-    expect(
-      apiRequests.every(
-        (path) => path === "/api/v1/public/status-pages/community-status",
-      ),
-    ).toBe(true);
+    expect(new Set(apiRequests)).toEqual(
+      new Set([
+        "/api/v1/public/themes",
+        "/api/v1/public/status-pages/community-status",
+      ]),
+    );
     const feed = await publicPage.request.get(
       "/api/v1/public/status-pages/community-status",
     );
@@ -661,8 +661,9 @@ test("admins publish selected servers on a standalone anonymous status page", as
         "Community Minecraft",
       ]);
       await expect(signedIn.getByRole("navigation")).toHaveCount(0);
-      expect(signedInRequests).toEqual([
+      expect(signedInRequests.sort()).toEqual([
         "/api/v1/public/status-pages/renamed-status",
+        "/api/v1/public/themes",
       ]);
     } finally {
       await signedIn.close();
@@ -763,7 +764,10 @@ test("public artwork cannot normalize into a private API request for a signed-in
     await expect(
       visitor.locator(".public-status-server-icon svg"),
     ).toBeVisible();
-    expect(requests).toEqual(["/api/v1/public/status-pages/artwork-safety"]);
+    expect(requests.sort()).toEqual([
+      "/api/v1/public/status-pages/artwork-safety",
+      "/api/v1/public/themes",
+    ]);
   } finally {
     await visitor.close();
   }
