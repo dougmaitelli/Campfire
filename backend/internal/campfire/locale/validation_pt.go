@@ -38,10 +38,13 @@ var portugueseValidation = map[string]string{
 	"INI and file replacements must be single lines":                                                                                                "As substituições em INI e file devem ocupar uma única linha.",
 	"Install scripts must use shell environment variables, not panel placeholders.":                                                                 "Os scripts de instalação devem usar variáveis de ambiente do shell, não marcadores do painel.",
 	"Invalid configuration file definitions.":                                                                                                       "Definições de arquivos de configuração inválidas.",
+
 	"Invalid format marker.": "Marcador de formato inválido.",
 	"Legacy image/icon metadata is not used; docker_images supplies the runtime images.": "Os metadados antigos de imagem/ícone não são usados; docker_images fornece as imagens de execução.",
 	"Malformed placeholder syntax.": "Sintaxe de marcador de substituição inválida.",
+
 	"Missing configuration files are created. JSON/YAML rewrites normalize formatting; YAML anchors, aliases, merges and custom tags are rejected. Parser paths and wildcard replacements can differ from Wings.": "Arquivos de configuração ausentes são criados. A regravação de JSON/YAML normaliza a formatação; âncoras, aliases, mesclagens e tags personalizadas do YAML são rejeitados. Caminhos do analisador e substituições por curingas podem diferir do Wings.",
+
 	"Named startup commands require PLCN_v3.":                                                                           "Commandos de inicialização nomeados exigem PLCN_v3.",
 	"Non-editable variables are pinned to their defaults for everyone, including administrators.":                       "Variáveis não editáveis ficam fixadas nos valores padrão para todos, inclusive administradores.",
 	"OIDC account %q already lists this email. Confirm the account with your provider before assigning access in Users": "A conta OIDC %q já usa este e-mail. Confirme a conta com o provedor antes de atribuir acesso em Usuários.",
