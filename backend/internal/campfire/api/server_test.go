@@ -61,13 +61,16 @@ func TestCreateServerWithPartiallyPublishedPorts(t *testing.T) {
 	handler, _ := openAPI(t, filepath.Join(t.TempDir(), "panel.db"))
 	_, ember, input := serverFixture(t, handler)
 	ember.RequiredPorts = append(ember.RequiredPorts, model.RequiredPort{Container: 25575, Protocol: model.NetworkUDP})
+
 	body, err := json.Marshal(ember)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if r := request(handler, "PUT", "/api/v1/embers/"+ember.ID, string(body)); r.Code != http.StatusCreated {
 		t.Fatal(r.Code, r.Body)
 	}
+
 	if r := request(handler, "POST", "/api/v1/servers", configJSON(t, input)); r.Code != http.StatusCreated {
 		t.Fatal(r.Code, r.Body)
 	}
