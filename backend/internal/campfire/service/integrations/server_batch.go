@@ -2,6 +2,7 @@ package integrations
 
 import (
 	"bytes"
+	"campfire/internal/shared/validation"
 	"context"
 	"errors"
 	"reflect"
@@ -159,7 +160,7 @@ func (s *DiscordIntegrationService) SaveServerIntegrationChanges(ctx context.Con
 			}
 
 			if !slices.ContainsFunc(channels, func(channel discord.Channel) bool { return channel.ID == item.next.DestinationID && channel.Available }) {
-				return nil, &discord.Error{Message: "Choose a channel in the configured Discord server with all required bot permissions."}
+				return nil, discord.Problem(validation.New("Choose a channel in the configured Discord server with all required bot permissions."))
 			}
 		}
 

@@ -18,6 +18,10 @@ func (a *API) Handler() http.Handler {
 	}
 
 	mux.HandleFunc("GET /api/v1/auth/session", a.authSession)
+	mux.HandleFunc("GET /api/v1/auth/profile/ssh-keys", a.listSSHKeys)
+	mux.HandleFunc("POST /api/v1/auth/profile/ssh-keys", a.addSSHKey)
+	mux.HandleFunc("DELETE /api/v1/auth/profile/ssh-keys/{keyID}", a.revokeSSHKey)
+	mux.HandleFunc("GET /api/v1/auth/profile/history", a.activityEnabled(a.personalHistory))
 	mux.HandleFunc("GET /api/v1/auth/profile", a.readProfile)
 	mux.HandleFunc("PUT /api/v1/auth/profile", a.updateProfile)
 	mux.HandleFunc("GET /api/v1/auth/mfa", a.mfaStatus)
@@ -89,6 +93,8 @@ func (a *API) Handler() http.Handler {
 	platform("POST /api/v1/sparks/{id}/update", accessperm.SparksManage, a.updateSparkClient)
 	platform("POST /api/v1/sparks/{id}/prune", accessperm.SparksManage, a.pruneSpark)
 	platform("GET /api/v1/sparks/{id}", accessperm.SparksManage, a.getSpark)
+	platform("GET /api/v1/sparks/{id}/logs/stream", accessperm.SparksManage, a.streamSparkLogs)
+	platform("GET /api/v1/sparks/{id}/diagnostics", accessperm.SparksManage, a.sparkDiagnostics)
 	platform("GET /api/v1/sparks/{id}/metrics/history", accessperm.SparksManage, a.sparkResourceHistory)
 	platform("PATCH /api/v1/sparks/{id}", accessperm.SparksManage, a.updateSpark)
 	platform("DELETE /api/v1/sparks/{id}", accessperm.SparksManage, a.deleteSpark)
@@ -133,6 +139,7 @@ func (a *API) Handler() http.Handler {
 	server("POST /api/v1/servers/{id}/activity/{entryKey}/retry", accessperm.ServerView, a.retryActivityNotification)
 	server("POST /api/v1/servers/{id}/log-alerts/{alert}/dismiss", accessperm.ServerOperate, a.dismissLogAlert)
 	server("GET /api/v1/servers/{id}/events/{event}/media/{attachment}", accessperm.ServerView, a.gameMedia)
+	server("GET /api/v1/servers/{id}/availability/history", accessperm.ServerView, a.serverAvailabilityHistory)
 	server("GET /api/v1/servers/{id}/metrics/history", accessperm.ServerView, a.serverResourceHistory)
 	platform("POST /api/v1/servers", accessperm.ServersCreate, a.createServer)
 	server("GET /api/v1/servers/{id}/copy", accessperm.ServerConfigure, a.platformPermission(accessperm.ServersCreate, a.copyTemplate))
@@ -183,8 +190,9 @@ func (a *API) Handler() http.Handler {
 	server("GET /api/v1/servers/{id}/backups/{name}", accessperm.ServerBackupsDownload, a.downloadBackup)
 
 	root := http.NewServeMux()
+	root.HandleFunc("GET /api/v1/public/themes", a.themeCatalogHandler())
 	root.HandleFunc("GET /api/v1/public/status-pages/{slug}", a.publicStatusHandler())
 	root.Handle("/", a.auditRequests(mux, a.authenticate(mux)))
 
-	return root
+	return negotiateLanguage(root)
 }

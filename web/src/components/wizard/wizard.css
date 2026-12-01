@@ -12,7 +12,7 @@
   padding: var(--wizard-top-padding) var(--wizard-side-padding);
   margin: 0;
   list-style: none;
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--border-width) solid var(--border);
 
   &:not(.wizard-progress-single)::before {
     content: "";
@@ -44,7 +44,7 @@
   text-align: center;
   overflow-wrap: anywhere;
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
 }
 .wizard-progress > li {
   position: relative;
@@ -81,7 +81,7 @@
   flex-shrink: 0;
   width: 27px;
   height: 27px;
-  border: 1px solid var(--border);
+  border: var(--border-width) solid var(--border);
   border-radius: 50%;
 }
 .wizard-step-link[data-changed] .wizard-step-number::after {
@@ -101,7 +101,7 @@
   & .wizard-step-number {
     border-color: var(--accent);
     background: var(--accent);
-    color: var(--bg);
+    color: var(--on-fill);
   }
 }
 .wizard-progress

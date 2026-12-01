@@ -1,6 +1,7 @@
 package service
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"strings"
 	"unicode"
@@ -24,7 +25,7 @@ func (s *BackupService) Update(ctx context.Context, id, name string, input model
 // UpdateArchive edits metadata without changing archive identity or association.
 func (s *BackupService) UpdateArchive(ctx context.Context, expected database.Backup, input model.BackupChanges) (model.Backup, error) {
 	if input.DisplayName == nil && input.Pinned == nil {
-		return model.Backup{}, &model.FileError{Code: model.FileInvalid, Message: "Select a name or pin change."}
+		return model.Backup{}, model.FileProblem(model.FileInvalid, validation.New("Select a name or pin change."))
 	}
 
 	changes := make(map[string]any)
@@ -32,7 +33,7 @@ func (s *BackupService) UpdateArchive(ctx context.Context, expected database.Bac
 	if input.DisplayName != nil {
 		label := strings.TrimSpace(*input.DisplayName)
 		if label == "" || !utf8.ValidString(label) || utf8.RuneCountInString(label) > limits.ResourceNameLength || strings.ContainsFunc(label, unicode.IsControl) {
-			return model.Backup{}, &model.FileError{Code: model.FileInvalid, Message: "Backup names must contain 1–100 characters without control characters."}
+			return model.Backup{}, model.FileProblem(model.FileInvalid, validation.New("Backup names must contain 1–100 characters without control characters."))
 		}
 
 		changes["display_name"] = label
@@ -48,11 +49,11 @@ func (s *BackupService) UpdateArchive(ctx context.Context, expected database.Bac
 	}
 
 	if row.Deleting || row.LocalDeleting || row.RemoteDeleting {
-		return model.Backup{}, &model.FileError{Code: model.FileBusy, Message: "Backup deletion is already pending."}
+		return model.Backup{}, model.FileProblem(model.FileBusy, validation.New("Backup deletion is already pending."))
 	}
 
 	if !row.Local && !row.Remote {
-		return model.Backup{}, &model.FileError{Code: model.FileNotFound, Message: "Backup has no available copies."}
+		return model.Backup{}, model.FileProblem(model.FileNotFound, validation.New("Backup has no available copies."))
 	}
 
 	if err := s.Store.UpdateArchiveMetadata(ctx, expected, changes); err != nil {

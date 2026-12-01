@@ -22,6 +22,7 @@ func (a *API) listAPITokens(w http.ResponseWriter, r *http.Request) {
 func (a *API) createAPIToken(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Name          string               `json:"name"`
+		AllowedIPs    []string             `json:"allowed_ips"`
 		ExpiresInDays int                  `json:"expires_in_days"`
 		Scopes        []model.PermissionID `json:"scopes"`
 	}
@@ -29,7 +30,7 @@ func (a *API) createAPIToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, secret, err := a.auth.CreateAPIToken(r.Context(), currentUser(r), input.Name, input.ExpiresInDays, input.Scopes)
+	item, secret, err := a.auth.CreateAPIToken(r.Context(), currentUser(r), input.Name, input.ExpiresInDays, input.Scopes, input.AllowedIPs...)
 	if err != nil {
 		writeAuthError(w, err)
 		return

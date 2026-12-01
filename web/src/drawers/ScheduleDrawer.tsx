@@ -6,15 +6,14 @@ import { Button } from "../components/forms/Button";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { TextInput } from "../components/forms/TextInput";
 import { ToggleSwitch } from "../components/forms/ToggleSwitch";
-import { Checkbox } from "../components/forms/Checkbox";
-import { DateTimeInput } from "../components/forms/DateTimeInput";
 import { Select } from "../components/forms/Select";
 import { useRef, useState } from "react";
 import type { Server } from "../api/servers";
 import { deleteSchedule, saveSchedule, type Schedule } from "../api/activity";
 import { Drawer } from "../components/layout/Drawer";
 import { DrawerDeleteButton } from "../components/layout/DrawerDeleteButton";
-import { CronField } from "../components/schedules/CronField";
+import { ScheduleTimingFields } from "../components/schedules/ScheduleTimingFields";
+import { oneOffHasPassed, useScheduleTiming } from "../hooks/useScheduleTiming";
 import { CheckboxField } from "../components/forms/CheckboxField";
 import { canManageSchedule } from "../permissions";
 import { BackupMode } from "../api/backups";
@@ -75,23 +74,8 @@ export function ScheduleDrawer({
     action === ScheduleAction.Backup &&
     backupMode === BackupMode.Savedata &&
     !savedataAvailable;
-  const [expression, setExpression] = useState(
-    schedule?.cron_expression ?? "0 3 * * *",
-  );
-  const [timeZone, setTimeZone] = useState(
-    schedule?.cron_expression
-      ? schedule.time_zone
-      : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-  );
-  const [once, setOnce] = useState(schedule?.cron_expression === "");
-  const [runAt, setRunAt] = useState(() => {
-    const date = new Date(
-      (schedule?.next_run_at ?? Math.floor(Date.now() / 1000) + 3600) * 1000,
-    );
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 16);
-  });
+  const timing = useScheduleTiming(schedule);
+  const { once, runAt, expression, timeZone } = timing;
   const name =
     customName ??
     formatScheduleName({
@@ -99,8 +83,6 @@ export function ScheduleDrawer({
       action,
       timing: once ? { once, runAt } : { once, expression, timeZone },
     });
-  const [validated, setValidated] = useState("");
-  const cronKey = `${expression.trim().replace(/\s+/g, " ")}\n${timeZone}`;
   const [enabled, setEnabled] = useState(schedule?.enabled ?? true);
   const [onlyWhenRunning, setOnlyWhenRunning] = useState(
     schedule?.only_when_running ?? false,
@@ -147,8 +129,9 @@ export function ScheduleDrawer({
     }
   }
   async function submit() {
-    if (pending.current || invalidBackupMode || action === "") return;
-    if (once && enabled && new Date(runAt).getTime() <= Date.now()) {
+    if (pending.current || invalidBackupMode || !timing.valid || action === "")
+      return;
+    if (enabled && oneOffHasPassed(timing)) {
       setError(i18n.t("scheduleDrawer.chooseAFutureDateAndTimeForThisOneOff"));
       return;
     }
@@ -165,9 +148,7 @@ export function ScheduleDrawer({
             ? { backup_mode: backupMode, backup_stop_server: backupStopServer }
             : {}),
           command,
-          cron_expression: once ? "" : expression,
-          next_run_at: once ? Math.floor(new Date(runAt).getTime() / 1000) : 0,
-          time_zone: timeZone,
+          ...timing.input,
           enabled,
           only_when_running: onlyWhenRunning,
         },
@@ -223,9 +204,7 @@ export function ScheduleDrawer({
               invalidBackupMode ||
               !name.trim() ||
               !serverID ||
-              (once
-                ? !runAt || !Number.isFinite(new Date(runAt).getTime())
-                : validated !== cronKey) ||
+              !timing.valid ||
               (action === ScheduleAction.Command &&
                 !command.trim() &&
                 schedule?.action !== ScheduleAction.Command)
@@ -329,37 +308,7 @@ export function ScheduleDrawer({
             </FormField>
           </>
         )}
-        <FormField label={t("scheduleDrawer.recurring")}>
-          <Checkbox
-            aria-label={t("scheduleDrawer.recurring")}
-            checked={!once}
-            disabled={busy}
-            onChange={(event) => setOnce(!event.target.checked)}
-          />
-        </FormField>
-        {once ? (
-          <FormField
-            label={t("scheduleDrawer.runAt")}
-            description={t(
-              "scheduleDrawer.dateAndTimeInYourBrowserSLocalTimeZone",
-            )}
-          >
-            <DateTimeInput
-              value={runAt}
-              required
-              onChange={(event) => setRunAt(event.target.value)}
-            />
-          </FormField>
-        ) : (
-          <CronField
-            expression={expression}
-            timeZone={timeZone}
-            onChange={setExpression}
-            onTimeZoneChange={setTimeZone}
-            onValidated={setValidated}
-            disabled={busy}
-          />
-        )}
+        <ScheduleTimingFields timing={timing} disabled={busy} />
         <CheckboxField
           checked={onlyWhenRunning}
           disabled={busy}

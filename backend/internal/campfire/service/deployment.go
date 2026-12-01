@@ -3,12 +3,12 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // ErrDeploymentUnavailable means configuration could not reach the assigned node.
@@ -139,7 +139,7 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	}
 
 	if ember.ServerNeedsEmberReview(server) {
-		return model.ConfigurationReceipt{}, fmt.Errorf("%w: review server values before synchronizing configuration", ErrInvalidServer)
+		return model.ConfigurationReceipt{}, validation.Detail(ErrInvalidServer, "review server values before synchronizing configuration")
 	}
 
 	dispatch := s.Remote
@@ -175,7 +175,7 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	}
 
 	if receipt.ServerID != id || receipt.Revision != revision {
-		return model.ConfigurationReceipt{}, fmt.Errorf("%w: Spark returned an invalid configuration receipt", ErrDeploymentUnavailable)
+		return model.ConfigurationReceipt{}, validation.Detail(ErrDeploymentUnavailable, "Spark returned an invalid configuration receipt")
 	}
 
 	s.mu.Lock()

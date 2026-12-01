@@ -24,6 +24,7 @@ import (
 	"campfire/internal/campfire/service"
 	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
+	"campfire/internal/campfire/themes"
 	"campfire/internal/campfire/webui"
 	"campfire/internal/devfixture"
 	integrationfixture "campfire/internal/devfixture/integrations"
@@ -256,7 +257,7 @@ func main() {
 		integration.WithStatusPageCards(pages.StatusPageCard)
 		integration.Start(ctx)
 		deliveryFixture = integrationfixture.DeliveryHandler(db.ORM(), fixed)
-		handler = api.New(sparks, embers, servers).WithStatusPages(pages).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithIntegrations(integration).WithDeployment(deployment).WithAuthentication(auth, origin).WithActivity(activity).WithNotifications(notifications).WithClock(func() time.Time { return fixed }).Handler()
+		handler = api.New(sparks, embers, servers).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithStatusPages(pages).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithIntegrations(integration).WithDeployment(deployment).WithAuthentication(auth, origin).WithActivity(activity).WithNotifications(notifications).WithClock(func() time.Time { return fixed }).Handler()
 	}
 	reset()
 	defer func() { integration.Close(); copies.Close(); statuses.Close(); must(db.Close()) }()

@@ -672,7 +672,7 @@ func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name st
 	if !installed && manifest.Format == backuparchive.Format && manifest.Mode == model.BackupModeFull {
 		m.progress(d.ServerID, e, "Preparing runtime image")
 
-		if _, err := m.Docker.Run(ctx, nil, "pull", d.Configuration.Image); err != nil {
+		if err := m.pullImage(ctx, e, d.Configuration.Image); err != nil {
 			return err
 		}
 	}

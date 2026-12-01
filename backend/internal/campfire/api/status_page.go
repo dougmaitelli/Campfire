@@ -180,7 +180,7 @@ func (a *API) publicStatusHandler() http.HandlerFunc {
 
 		if !allowed {
 			w.Header().Set("Retry-After", "1")
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Too many status requests. Try again shortly."})
+			writeMessage(w, http.StatusTooManyRequests, statusRate, nil)
 
 			return
 		}

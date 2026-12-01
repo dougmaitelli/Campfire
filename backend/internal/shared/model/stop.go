@@ -1,9 +1,10 @@
 package model
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
+
+	"campfire/internal/shared/validation"
 )
 
 // StopSignal resolves Egg signal notation to a Docker Linux signal name.
@@ -39,5 +40,5 @@ func StopSignal(stop string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("unsupported stop signal %q", stop)
+	return "", validation.New("unsupported stop signal %q", stop)
 }

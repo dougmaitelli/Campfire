@@ -1,6 +1,6 @@
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, type ComponentProps, type ReactNode } from "react";
 import { expect, test, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ServerDrawer } from "../../src/drawers/ServerDrawer";
 import {
@@ -10,12 +10,28 @@ import {
 } from "../../src/api/backupImports";
 import { BackupMode, getBackupPolicy } from "../../src/api/backups";
 import { saveServer, type Server } from "../../src/api/servers";
+import { previewSchedule, saveSchedule } from "../../src/api/activity";
 import { serverAction } from "../../src/api/runtime";
 import { BackupStorage, RuntimeState } from "../../src/contracts/domains";
+
+vi.mock("../../src/components/forms/Select", () => ({
+  Select: ({
+    onValueChange,
+    ...props
+  }: ComponentProps<"select"> & { onValueChange: (value: string) => void }) => (
+    <select {...props} onChange={(e) => onValueChange(e.target.value)} />
+  ),
+}));
 
 vi.mock("../../src/api/backups", async () => ({
   ...(await vi.importActual("../../src/api/backups")),
   getBackupPolicy: vi.fn(),
+}));
+
+vi.mock("../../src/api/activity", async () => ({
+  ...(await vi.importActual("../../src/api/activity")),
+  saveSchedule: vi.fn(async () => ({ id: "wizard-schedule" })),
+  previewSchedule: vi.fn(async () => [Math.floor(Date.now() / 1000) + 3600]),
 }));
 
 vi.mock("../../src/api/servers", async () => ({
@@ -110,13 +126,19 @@ test("metadata refreshes preserve an open editor's backup policy draft", async (
     created_at: "2026-11-01T00:00:00Z",
   };
   vi.mocked(getBackupPolicy).mockResolvedValue({
-    s3_available: false,
+    s3_available: true,
     policy: {
       storage: BackupStorage.Local,
       local_keep_last: 0,
       local_max_age_days: 0,
       remote_keep_last: 0,
       remote_max_age_days: 0,
+      savedata: {
+        local_keep_last: 12,
+        local_max_age_days: 0,
+        remote_keep_last: 0,
+        remote_max_age_days: 0,
+      },
     },
   });
   const props = {
@@ -147,7 +169,35 @@ test("metadata refreshes preserve an open editor's backup policy draft", async (
   const copies = (await screen.findAllByLabelText("Local copies to keep"))[0]!;
   await user.clear(copies);
   await user.type(copies, "37");
-  view.rerender(<ServerDrawer {...props} server={{ ...original }} />);
+  expect(screen.queryByRole("group", { name: "Save data only" })).toBeNull();
+  view.rerender(
+    <ServerDrawer
+      {...props}
+      server={{ ...original, savedata_available: true }}
+    />,
+  );
+  const savedata = screen.getByRole("group", { name: "Save data only" });
+  expect(
+    (
+      within(savedata).getByRole("spinbutton", {
+        name: "Local copies to keep",
+      }) as HTMLInputElement
+    ).valueAsNumber,
+  ).toBe(12);
+  const toggle = screen.getByRole("switch", { name: "Background S3 sync" });
+  expect(screen.queryByLabelText("S3 retention")).toBeNull();
+  await user.click(toggle);
+  const preset = within(savedata).getByLabelText(
+    "S3 retention",
+  ) as HTMLSelectElement;
+  await user.selectOptions(preset, "daily_3");
+  await user.click(toggle);
+  expect(screen.queryByLabelText("S3 retention")).toBeNull();
+  await user.click(toggle);
+  expect(
+    (within(savedata).getByLabelText("S3 retention") as HTMLSelectElement)
+      .value,
+  ).toBe("daily_3");
   expect(getBackupPolicy).toHaveBeenCalledOnce();
   expect((copies as HTMLInputElement).valueAsNumber).toBe(37);
 });
@@ -237,6 +287,67 @@ test("retrying backup recovery saves edited settings on the already-created serv
     "Next: Review",
   ]) {
     await user.click(screen.getByRole("button", { name }));
+    if (name === "Next: Backups") {
+      expect(
+        screen.queryByRole("group", { name: "Save data only" }),
+      ).toBeNull();
+      expect(screen.queryByLabelText("Cron schedule")).toBeNull();
+      await user.click(
+        screen.getByRole("checkbox", { name: "Create a backup schedule" }),
+      );
+      expect(screen.getByText("Checking schedule…")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "Next: Access",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(screen.queryByRole("checkbox", { name: "Recurring" })).toBeNull();
+      expect(screen.queryByLabelText("Run at")).toBeNull();
+      await user.click(
+        screen.getByRole("button", { name: "Every 15 minutes" }),
+      );
+      const cron = screen.getByLabelText("Cron schedule") as HTMLInputElement;
+      expect(cron.value).toBe("*/15 * * * *");
+      await user.clear(cron);
+      await user.type(cron, "20 5 * * 2,4");
+      await user.selectOptions(
+        screen.getByLabelText("Time zone"),
+        "Asia/Tokyo",
+      );
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "Next: Access",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      await screen.findByText("Next runs");
+      const checkbox = screen.getByRole("checkbox", {
+        name: "Create a backup schedule",
+      });
+      await user.click(checkbox);
+      vi.mocked(previewSchedule).mockRejectedValueOnce(
+        new Error("Preview unavailable"),
+      );
+      await user.click(checkbox);
+      const next = screen.getByRole("button", {
+        name: "Next: Access",
+      }) as HTMLButtonElement;
+      expect(next.disabled).toBe(true);
+      await screen.findByText("Preview unavailable");
+      expect(next.disabled).toBe(true);
+      await user.click(checkbox);
+      await user.click(checkbox);
+      await screen.findByText("Next runs");
+      expect(next.disabled).toBe(false);
+      expect(
+        screen.queryByRole("combobox", { name: "Schedule retention" }),
+      ).toBeNull();
+      expect(saveSchedule).not.toHaveBeenCalled();
+    }
   }
   await user.click(screen.getByRole("button", { name: "Create server" }));
   const progress = screen.getByRole("progressbar", {
@@ -262,6 +373,22 @@ test("retrying backup recovery saves edited settings on the already-created serv
   }
   await user.click(screen.getByRole("button", { name: "Create server" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(saveSchedule).toHaveBeenCalledTimes(2);
+  expect(saveSchedule).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      enabled: false,
+      server_id: created.id,
+      initial_backup: true,
+      cron_expression: "20 5 * * 2,4",
+      time_zone: "Asia/Tokyo",
+    }),
+  );
+  expect(saveSchedule).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ enabled: true, cron_expression: "20 5 * * 2,4" }),
+    "wizard-schedule",
+  );
   expect(saveServer).toHaveBeenLastCalledWith(
     expect.objectContaining({
       name: "Updated recovery",

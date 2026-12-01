@@ -59,7 +59,7 @@ func TestSelfEditedEmailCannotAuthorizeOIDCLink(t *testing.T) {
 	auth, _, raw := mfaFixture(t)
 	address := "self-edited@example.test"
 
-	local, err := auth.UpdateProfile(t.Context(), raw, nil, &address, "", "", "")
+	local, err := auth.UpdateProfile(t.Context(), raw, nil, &address, nil, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

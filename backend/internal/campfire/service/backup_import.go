@@ -2,6 +2,7 @@ package service
 
 import (
 	uploadstore "campfire/internal/shared/upload"
+	"campfire/internal/shared/validation"
 	"context"
 	"crypto/rand"
 	"io"
@@ -65,10 +66,6 @@ func NewBackupImports(directory string, limit int64) *BackupImports {
 	return &BackupImports{uploads: make(map[string]*BackupUpload), directory: directory, limit: limit}
 }
 
-func importError(message string) error {
-	return &model.FileError{Code: model.FileInvalid, Message: message}
-}
-
 // Begin reserves one bounded upload, optionally bound to an existing server.
 func (s *BackupImports) Begin(owner int64, target string, size, limit int64) (string, error) {
 	s.mu.Lock()
@@ -91,15 +88,15 @@ func (s *BackupImports) Begin(owner int64, target string, size, limit int64) (st
 	uploadstore.Prune(filepath.Join(s.directory, "uploads"), "upload-", time.Now().Add(-backupUploadLifetime), active)
 
 	if size < 1 || size > limit {
-		return "", importError("Backup exceeds the configured upload limit.")
+		return "", model.FileProblem(model.FileInvalid, validation.New("Backup exceeds the configured upload limit."))
 	}
 
 	if len(s.uploads) >= backupUploadSessions || count >= backupUploadsPerAccount {
-		return "", importError("Too many backup uploads are active; cancel an upload or wait for it to expire.")
+		return "", model.FileProblem(model.FileInvalid, validation.New("Too many backup uploads are active; cancel an upload or wait for it to expire."))
 	}
 
 	if size > s.limit-s.reserved {
-		return "", importError("Backup upload staging is full; cancel an upload or wait for it to expire.")
+		return "", model.FileProblem(model.FileInvalid, validation.New("Backup upload staging is full; cancel an upload or wait for it to expire."))
 	}
 
 	buffer, err := uploadstore.Create(filepath.Join(s.directory, "uploads"), "upload-", size, limit)
@@ -124,14 +121,14 @@ func (s *BackupImports) With(owner int64, token string, use func(*BackupUpload) 
 	s.mu.Unlock()
 
 	if upload == nil || upload.owner != owner {
-		return &model.FileError{Code: model.FileNotFound, Message: "Backup upload expired or is unavailable."}
+		return model.FileProblem(model.FileNotFound, validation.New("Backup upload expired or is unavailable."))
 	}
 
 	upload.mu.Lock()
 	defer upload.mu.Unlock()
 
 	if upload.closed {
-		return importError("Backup upload is unavailable.")
+		return model.FileProblem(model.FileInvalid, validation.New("Backup upload is unavailable."))
 	}
 
 	return use(upload)
@@ -170,11 +167,11 @@ func (u *BackupUpload) releaseFile() {
 // Chunk appends the next bounded range without allowing gaps or overwrites.
 func (u *BackupUpload) Chunk(offset int64, data []byte) error {
 	if u.file == nil || u.Manifest.Format != 0 || offset != u.buffer.Offset || len(data) > model.FileLimit || int64(len(data)) > u.size-u.buffer.Offset {
-		return importError("Invalid backup upload offset or size.")
+		return model.FileProblem(model.FileInvalid, validation.New("Invalid backup upload offset or size."))
 	}
 
 	if err := u.buffer.Write(offset, data); err != nil {
-		return importError("Could not store backup upload.")
+		return model.FileProblem(model.FileInvalid, validation.New("Could not store backup upload."))
 	}
 
 	return nil
@@ -187,7 +184,7 @@ func (u *BackupUpload) Inspect(ctx context.Context) error {
 	}
 
 	if err := u.buffer.Complete(); err != nil {
-		return importError("Backup upload is incomplete.")
+		return model.FileProblem(model.FileInvalid, validation.New("Backup upload is incomplete."))
 	}
 
 	if _, err := u.file.Seek(0, io.SeekStart); err != nil {
@@ -196,7 +193,7 @@ func (u *BackupUpload) Inspect(ctx context.Context) error {
 
 	manifest, err := backuparchive.Inspect(ctx, u.file)
 	if err != nil {
-		return importError(err.Error())
+		return model.FileProblem(model.FileInvalid, err)
 	}
 
 	u.Manifest = manifest
@@ -209,7 +206,7 @@ func (u *BackupUpload) Inspect(ctx context.Context) error {
 // Holding the delivery lock also prevents placement or configuration changes.
 func (u *BackupUpload) Publish(ctx context.Context, deployment *DeploymentService, id string, authorize func() error) error {
 	if u.Target != id || u.Manifest.Format == 0 {
-		return importError("Backup upload does not belong to this server.")
+		return model.FileProblem(model.FileInvalid, validation.New("Backup upload does not belong to this server."))
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, BackupImportTimeout)
@@ -292,7 +289,7 @@ func (u *BackupUpload) publishBytes(ctx context.Context, deployment *DeploymentS
 			}
 
 			if chunk.Size != u.size || len(chunk.Data) == 0 || int64(len(chunk.Data)) > u.size-request.Offset {
-				return importError("Backup changed during publication.")
+				return model.FileProblem(model.FileInvalid, validation.New("Backup changed during publication."))
 			}
 
 			request.Data = chunk.Data

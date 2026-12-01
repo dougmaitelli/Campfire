@@ -15,7 +15,7 @@
   color: var(--text);
 
   &::backdrop {
-    background: rgb(0 0 0 / 55%);
+    background: var(--backdrop);
     backdrop-filter: blur(3px);
   }
 

@@ -1,3 +1,11 @@
+.server-operations {
+  --console-panel-gap: 24px;
+}
+
+.console-panel ~ .console-panel {
+  margin-block-start: var(--console-panel-gap);
+}
+
 .server-operations .page-header-title {
   gap: 4px 24px;
 }

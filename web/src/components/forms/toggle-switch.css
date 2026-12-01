@@ -4,10 +4,10 @@
   width: 36px;
   height: 22px;
   margin: 0;
-  border: 1px solid var(--border);
+  border: var(--border-width) solid var(--border);
   border-radius: 999px;
   background: var(--surface-hover);
-  box-shadow: inset 0 1px 3px #00000030;
+  box-shadow: inset 0 1px 3px var(--panel-shadow);
   vertical-align: middle;
   cursor: pointer;
 
@@ -19,7 +19,7 @@
     margin: 3px;
     border-radius: 50%;
     background: var(--muted);
-    box-shadow: 0 1px 3px #00000040;
+    box-shadow: 0 1px 3px var(--switch-shadow);
   }
 
   &:checked {

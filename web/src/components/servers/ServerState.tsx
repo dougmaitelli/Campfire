@@ -1,4 +1,4 @@
-import i18n from "../../i18n";
+import i18n, { formattingLocale } from "../../i18n";
 import { useTranslation } from "react-i18next";
 import { StatusPill, type StatusTone } from "../status/StatusPill";
 import "./server-state.css";
@@ -144,7 +144,7 @@ export function ServerState({
       {detail && (
         <span
           className="server-state-timing"
-          title={new Date(since! * 1000).toLocaleString()}
+          title={new Date(since! * 1000).toLocaleString(formattingLocale())}
         >
           {detail}
         </span>

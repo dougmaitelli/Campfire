@@ -12,7 +12,7 @@
 .permission-tree .permission-tree {
   margin-inline-start: 8px;
   padding-inline-start: var(--permission-indent);
-  border-inline-start: 1px solid var(--border);
+  border-inline-start: var(--border-width) solid var(--border);
 }
 
 .permission-tree li {
@@ -47,7 +47,7 @@
   inset-inline-start: calc(-1 * var(--permission-indent));
   top: 25px;
   width: var(--permission-indent);
-  border-block-start: 1px solid var(--border);
+  border-block-start: var(--border-width) solid var(--border);
 }
 
 .permission-tree .checkbox-field {

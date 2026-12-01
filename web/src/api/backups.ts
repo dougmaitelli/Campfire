@@ -23,7 +23,10 @@ export interface Backup {
   error?: string;
 }
 
+export type RetentionPreset = "" | "daily_3" | "daily_7" | "weekly" | "monthly";
 export interface BackupRetention {
+  local_preset?: RetentionPreset;
+  remote_preset?: RetentionPreset;
   local_keep_last: number;
   local_max_age_days: number;
   remote_keep_last: number;
@@ -111,8 +114,17 @@ export interface BackupListing {
 }
 
 function isRetention(value: unknown): value is BackupRetention {
+  const validPreset = (preset: unknown) =>
+    preset === undefined ||
+    preset === "" ||
+    preset === "weekly" ||
+    preset === "daily_3" ||
+    preset === "daily_7" ||
+    preset === "monthly";
   return (
     object(value) &&
+    validPreset(value.local_preset) &&
+    validPreset(value.remote_preset) &&
     [
       "local_keep_last",
       "local_max_age_days",

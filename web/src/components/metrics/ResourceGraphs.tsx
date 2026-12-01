@@ -42,7 +42,7 @@ export function ResourceGraphs({
           {result.error}
         </InlineMessage>
       )}
-      <div className="resource-graphs">
+      <div className="resource-graphs console-panel">
         <ResourceGraph
           label={t("common.cpu")}
           history={series("cpu_percent")}

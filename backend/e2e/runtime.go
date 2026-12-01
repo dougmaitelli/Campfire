@@ -133,7 +133,7 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 				break
 			}
 		}
-	case "list":
+	case "list", "search":
 		prefix := ""
 		if name != "." {
 			prefix = name + "/"
@@ -146,7 +146,15 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 			child := strings.TrimPrefix(filename, prefix)
 			directory := strings.HasSuffix(child, "/")
 			child = strings.TrimSuffix(child, "/")
-			if child == "" || strings.Contains(child, "/") {
+			if input.Operation == model.FileOperationSearch {
+				if model.FolderDepth(path.Dir(filename)) > model.MaxFolderDepth {
+					result.Incomplete = true
+					continue
+				}
+				if directory || !strings.Contains(strings.ToLower(path.Base(child)), strings.ToLower(input.Query)) {
+					continue
+				}
+			} else if child == "" || strings.Contains(child, "/") {
 				continue
 			}
 			kind := model.FileKindFile
@@ -164,6 +172,11 @@ func (r *runtime) Files(ctx context.Context, _ string, input model.FileRequest) 
 			result.Entries = append(result.Entries, model.FileEntry{Name: child, Kind: kind, Mode: mode, Size: int64(len(contents)), ModifiedAt: fixed})
 		}
 		sort.Slice(result.Entries, func(i, j int) bool { return result.Entries[i].Name < result.Entries[j].Name })
+		result.BoundBrowserListing(input)
+		if input.Operation == model.FileOperationSearch && len(result.Entries) > model.FileSearchResultLimit {
+			result.Incomplete = true
+			result.Entries = result.Entries[:model.FileSearchResultLimit]
+		}
 	case "rename":
 		destination := path.Clean(input.Destination)
 		if name == "." || destination == "." || destination == name || strings.HasPrefix(destination, name+"/") {

@@ -6,7 +6,7 @@
     grid-template-columns: 130px minmax(0, 1fr);
     gap: 16px;
     padding: 12px 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: var(--border-width) solid var(--border);
     font-size: 14px;
   }
 

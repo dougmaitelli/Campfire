@@ -1,6 +1,7 @@
 package api
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"errors"
 	"maps"
@@ -263,11 +264,11 @@ func (a *API) writeBackupPreview(w http.ResponseWriter, r *http.Request, token s
 		}
 
 		if upload.Target == "" && !upload.LibraryOnly && missing && !currentUser(r).Allows(accessperm.EmbersManage) {
-			return &model.FileError{Code: model.FileInvalid, Message: "An administrator must import this backup’s Ember before you can create a server from it."}
+			return model.FileProblem(model.FileInvalid, validation.New("An administrator must import this backup’s Ember before you can create a server from it."))
 		}
 
 		if upload.Target == "" && !upload.LibraryOnly && !currentUser(r).Allows(accessperm.EmbersManage) && backupHasHiddenOverrides(ember, definition.Configuration) {
-			return &model.FileError{Code: model.FileInvalid, Message: "An administrator must recreate this backup’s hidden variable overrides."}
+			return model.FileProblem(model.FileInvalid, validation.New("An administrator must recreate this backup’s hidden variable overrides."))
 		}
 
 		configuration := definition.Configuration

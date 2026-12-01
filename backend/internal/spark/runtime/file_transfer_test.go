@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"campfire/internal/shared/model"
 )
@@ -91,6 +92,52 @@ func TestChunkedFilesAtomicPublicationAndConflict(t *testing.T) {
 
 	if _, err := call(model.FileRequest{Operation: "read.chunk", Path: "world.bin", Revision: info.Revision}); err == nil {
 		t.Fatal("stale download accepted")
+	}
+}
+
+func TestIdleUploadExpiryReleasesStagingAndUpdateFence(t *testing.T) {
+	m, d := fileTestManager(t)
+
+	started, err := m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationUploadBegin, Path: "partial", Revision: "absent", Size: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.CanUpdate(); err == nil {
+		t.Fatal("active upload did not block update")
+	}
+
+	pattern := filepath.Join(m.root(d.ServerID), "data", ".campfire-upload-*")
+
+	staged, err := filepath.Glob(pattern)
+	if err != nil || len(staged) != 1 {
+		t.Fatal(staged, err)
+	}
+
+	chunk := model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationUploadChunk, Path: "partial", UploadID: started.UploadID, Data: []byte("x")}
+	if _, err := m.Files(t.Context(), d, chunk); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(time.Hour)
+	chunk.Data = nil
+
+	chunk.Offset = 1
+	for range 3 {
+		info, err := m.Files(t.Context(), d, chunk)
+		if err != nil || info.Size != 1 {
+			t.Fatal("size probe failed", info, err)
+		}
+	}
+
+	m.expireIdleUploads(deadline)
+
+	if _, err := os.Stat(staged[0]); !os.IsNotExist(err) {
+		t.Fatal("expired staging still exists", err)
+	}
+
+	if err := m.CanUpdate(); err != nil {
+		t.Fatal("expired upload blocked update", err)
 	}
 }
 

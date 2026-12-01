@@ -3,6 +3,7 @@ package model
 import (
 	"strings"
 	"time"
+	"unicode"
 )
 
 // FileOperation identifies a file-management or backup-file operation.
@@ -11,6 +12,7 @@ type FileOperation string
 // File operations keep their JSON values across panel and Spark transports.
 const (
 	FileOperationList               FileOperation = "list"
+	FileOperationSearch             FileOperation = "search"
 	FileOperationRead               FileOperation = "read"
 	FileOperationWrite              FileOperation = "write"
 	FileOperationMkdir              FileOperation = "mkdir"
@@ -56,9 +58,19 @@ const FileTransferLimit int64 = 100 << 30
 // DefaultUploadLimit is the default per-file upload ceiling, independently of downloads.
 const DefaultUploadLimit int64 = 1 << 30
 
+// FileSearchResultLimit bounds a single filename-search response.
+const FileSearchResultLimit = 100
+
+// ValidFileSearchQuery accepts literal filename fragments, not paths or patterns.
+func ValidFileSearchQuery(query string) bool {
+	return strings.TrimSpace(query) != "" && len(query) <= 255 && !strings.ContainsAny(query, `/\`) && !strings.ContainsFunc(query, unicode.IsControl)
+}
+
 // FileRequest describes contained game file access or immutable backup list/read access.
 // Spark protocol paths are relative; HTTP translates server-data-rooted paths.
 type FileRequest struct {
+	Browse      *FileBrowseOptions  `json:"browse,omitempty"`
+	Query       string              `json:"query,omitempty"`
 	Mode        uint32              `json:"mode,omitempty"`
 	ServerID    string              `json:"server_id"`
 	Operation   FileOperation       `json:"operation"`
@@ -91,6 +103,7 @@ type FileEntry struct {
 
 // FileResult contains a listing, bounded bytes, or a successful mutation acknowledgement.
 type FileResult struct {
+	Incomplete  bool               `json:"incomplete,omitempty"`
 	ServerID    string             `json:"server_id"`
 	Path        string             `json:"path"`
 	Entries     []FileEntry        `json:"entries,omitempty"`
@@ -104,8 +117,15 @@ type FileResult struct {
 
 // FileError is a transport-independent, safe error exposed to operators.
 type FileError struct {
+	reason  error
 	Code    FileErrorCode
 	Message string
 }
 
+// FileProblem preserves an authored diagnostic under its protocol category. Errors
+// received from a Spark carry only its original message, not a local template.
+func FileProblem(code FileErrorCode, reason error) *FileError {
+	return &FileError{Code: code, Message: reason.Error(), reason: reason}
+}
+func (e *FileError) Unwrap() error { return e.reason }
 func (e *FileError) Error() string { return e.Message }

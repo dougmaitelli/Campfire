@@ -1,10 +1,18 @@
+import { formattingLocale } from "../../i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AvailabilityHistory as History } from "../../api/statusPages";
+import type { AvailabilityHistory as History } from "../../api/availabilityHistory";
+import "./availability-history.css";
 
 // Historical coverage remains historical when polling fails; it must never be
 // stretched to "now" or recolored to match the latest lifecycle status.
-export function AvailabilityHistory({ history }: { history: History }) {
+export function AvailabilityHistory({
+  history,
+  showSummary = false,
+}: {
+  history: History;
+  showSummary?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const clipID = useId();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -37,7 +45,7 @@ export function AvailabilityHistory({ history }: { history: History }) {
     online: percent.format(online / duration),
     offline: percent.format(offline / duration),
     unknown: percent.format((duration - online - offline) / duration),
-    time: new Date(history.to * 1000).toLocaleString(),
+    time: new Date(history.to * 1000).toLocaleString(formattingLocale()),
   });
   // Combine three retained samples into wider, fifteen-minute display bars.
   const samplesPerBar = 3;
@@ -74,10 +82,12 @@ export function AvailabilityHistory({ history }: { history: History }) {
     paths.offline += bar(unknown, point.offline_seconds);
     paths.online += bar(unknown + point.offline_seconds, point.online_seconds);
   }
-  return (
+  const graph = (
     <svg
       ref={svgRef}
-      className="public-status-history"
+      className={
+        showSummary ? "console-availability-graph" : "public-status-history"
+      }
       viewBox={`0 0 ${plotWidth} ${interval}`}
       preserveAspectRatio="none"
       role="img"
@@ -96,5 +106,34 @@ export function AvailabilityHistory({ history }: { history: History }) {
         <path className="history-online" d={paths.online} />
       </g>
     </svg>
+  );
+  if (!showSummary) return graph;
+  return (
+    <figure className="console-availability">
+      {graph}
+      <figcaption>
+        <div className="availability-legend">
+          {(
+            [
+              ["online", online],
+              ["offline", offline],
+              ["unknown", duration - online - offline],
+            ] as const
+          ).map(([state, seconds]) => (
+            <span key={state} className={`history-${state}`}>
+              {t(`statusPages.states.${state}`)}:{" "}
+              {percent.format(seconds / duration)}
+            </span>
+          ))}
+        </div>
+        <small>
+          {t("uptimeHistory.period", {
+            time: new Date(history.to * 1000).toLocaleString(
+              formattingLocale(),
+            ),
+          })}
+        </small>
+      </figcaption>
+    </figure>
   );
 }

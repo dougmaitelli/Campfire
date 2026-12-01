@@ -40,6 +40,7 @@ const (
 	CapabilityConfigure        = "server.configure.v2"
 	CapabilityLifecycle        = "server.lifecycle.v1"
 	CapabilityFiles            = "server.files.v1"
+	CapabilityFileSearch       = "server.files.search.v1"
 	CapabilityFilePermissions  = "server.files.permissions.v1"
 	CapabilityFileTransfer     = "server.files.transfer.v1"
 	CapabilityFileArchive      = "server.files.archive.v1"
@@ -57,6 +58,7 @@ const (
 	CapabilityReinstall        = "server.reinstall.v1"
 	CapabilitySelfUpdate       = "spark.self-update.v1"
 	CapabilitySelfReinstall    = "spark.self-reinstall.v1"
+	CapabilityDiagnostics      = "spark.diagnostics.v1"
 	CapabilityPrune            = "spark.prune.v1"
 	CapabilityGameIntegration  = "server.game-integration.v1"
 	CapabilityGameEvents       = "server.game-events.v1"
@@ -67,7 +69,7 @@ const (
 
 // SupportedCapabilities returns a fresh catalog of features implemented here.
 func SupportedCapabilities() []string {
-	return []string{CapabilityConfigure, CapabilityLifecycle, CapabilityFiles, CapabilityFileTransfer, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFilePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
+	return []string{CapabilityConfigure, CapabilityLifecycle, CapabilityFiles, CapabilityFileTransfer, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFilePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
 }
 
 // ValidCapabilities bounds handshake input while allowing unknown future names.
@@ -140,6 +142,7 @@ func Require(negotiated []string, required ...string) error {
 }
 
 var commandCapabilities = map[CommandName][]string{
+	DiagnoseSpark:   {CapabilityDiagnostics},
 	PruneSpark:      {CapabilityPrune},
 	UpdateSpark:     {CapabilitySelfUpdate},
 	ReinstallSpark:  {CapabilitySelfReinstall},
@@ -153,6 +156,7 @@ var fileOperationCapabilities = map[model.FileOperation]string{
 	model.FileOperationCompressStart:  CapabilityArchiveProgress,
 	model.FileOperationCompressStatus: CapabilityArchiveProgress,
 	model.FileOperationCompressCancel: CapabilityArchiveProgress,
+	model.FileOperationSearch:         CapabilityFileSearch,
 	model.FileOperationChmod:          CapabilityFilePermissions,
 	model.FileOperationStat:           CapabilityFileTransfer,
 	model.FileOperationReadChunk:      CapabilityFileTransfer,

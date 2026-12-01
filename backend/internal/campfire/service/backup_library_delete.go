@@ -1,6 +1,7 @@
 package service
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"errors"
 	"os"
@@ -32,7 +33,7 @@ func (s *BackupService) DeleteArchive(ctx context.Context, expected database.Bac
 	}
 
 	if !claimed {
-		return &model.FileError{Code: model.FileConflict, Message: "Unpin the backup before deleting it, and refresh if its association changed."}
+		return model.FileProblem(model.FileConflict, validation.New("Unpin the backup before deleting it, and refresh if its association changed."))
 	}
 	// Refresh after claiming: a previous attempt may already have removed a copy.
 	row, err := s.Store.ByID(ctx, id)

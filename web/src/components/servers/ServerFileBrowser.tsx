@@ -6,7 +6,7 @@ import {
   ExtractionState,
 } from "../../contracts/domains";
 import { API_READ_TIMEOUT_MS } from "../../api/client";
-import i18n from "../../i18n";
+import i18n, { formattingLocale } from "../../i18n";
 import { useTranslation, Trans } from "react-i18next";
 import { PrerequisiteNote } from "../status/PrerequisiteNote";
 import { ActionGroup } from "../layout/ActionGroup";
@@ -41,7 +41,6 @@ import { NavigationIcon } from "../navigation/NavigationIcon";
 import { Table, TableRow } from "../table/Table";
 import { useTableSelection } from "../table/useTableSelection";
 import { TableSelectionCheckbox } from "../table/TableSelectionCheckbox";
-import { TableSelectionHelp } from "../table/TableSelectionHelp";
 import { MarqueeSelection } from "../table/MarqueeSelection";
 import { useTableDragDrop } from "../table/useTableDragDrop";
 import { canMoveItems, moveFiles } from "../files/moveFiles";
@@ -56,6 +55,7 @@ import { FileDropZone } from "../files/FileDropZone";
 import { FileUploadProgress } from "../files/FileUploadProgress";
 import type { UploadProgress } from "../files/uploadTypes";
 
+import { FileNameSearch } from "../files/FileNameSearch";
 import { FileResults } from "../files/FileResults";
 import { WorkProgress } from "../status/WorkProgress";
 import type { WorkProgress as Measurement } from "../../api/workProgress";
@@ -120,6 +120,18 @@ export function ServerFileBrowser({
   const canDelete = canWrite && hasDeletePermission;
   const [directory, setDirectory] = useState("/");
   const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [partialFolder, setPartialFolder] = useState(false);
+  const [revealed, setRevealed] = useState<{ name: string } | null>(null);
+  const fileRows = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => {
+    if (revealed) {
+      const row = fileRows.current?.querySelector<HTMLTableRowElement>(
+        "tr[data-search-match]",
+      );
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "nearest" });
+    }
+  }, [revealed]);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -127,6 +139,7 @@ export function ServerFileBrowser({
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<{
     path: string;
+    reveal?: string | undefined;
     message: string;
   } | null>(null);
   const [creating, setCreating] = useState<"file" | "folder" | null>(null);
@@ -256,13 +269,36 @@ export function ServerFileBrowser({
     [server.id],
   );
   const load = useCallback(
-    (path: string, signal?: AbortSignal, preserveSelection = false) =>
-      manageFiles(server.id, { operation: FileOperation.List, path }, signal)
+    (
+      path: string,
+      signal?: AbortSignal,
+      preserveSelection = false,
+      reveal?: string,
+    ) =>
+      manageFiles(
+        server.id,
+        {
+          operation: FileOperation.List,
+          path,
+          browse: reveal ? { reveal } : {},
+        },
+        signal,
+      )
         .then((result) => {
           if (!signal?.aborted && alive.current) {
             setEntries(result.entries ?? []);
+            setPartialFolder(!!result.incomplete);
             setDirectory(result.path);
             setLoadError(null);
+            const found =
+              reveal &&
+              result.entries?.some(
+                (entry) =>
+                  entry.name === reveal && entry.kind === FileKind.File,
+              );
+            setRevealed(found ? { name: reveal } : null);
+            if (reveal && !found)
+              setError(i18n.t("fileSearch.gone", { name: reveal }));
             setSelected((current) =>
               preserveSelection
                 ? current.filter((name) =>
@@ -276,6 +312,7 @@ export function ServerFileBrowser({
           if (!signal?.aborted && alive.current)
             setLoadError({
               path,
+              reveal,
               message:
                 cause instanceof Error
                   ? cause.message
@@ -358,7 +395,12 @@ export function ServerFileBrowser({
     void perform(async () => {
       setLoading(true);
       try {
-        await load(loadError?.path ?? directory);
+        await load(
+          loadError?.path ?? directory,
+          undefined,
+          false,
+          loadError?.reveal,
+        );
       } finally {
         if (alive.current) setLoading(false);
       }
@@ -623,6 +665,9 @@ export function ServerFileBrowser({
                 </DetailItem>
                 <DetailItem label={t("serverFileBrowser.password")}>
                   {t("serverFileBrowser.yourPersonalAPIToken")}
+                </DetailItem>
+                <DetailItem label={t("profile.keyLogin")}>
+                  {t("profile.keyUsername", { server: server.id })}
                 </DetailItem>
               </DetailsList>
               <p>
@@ -967,65 +1012,84 @@ export function ServerFileBrowser({
           </>
         ) : (
           <>
-            <nav
-              className="file-breadcrumbs"
-              aria-label={t("serverFileBrowser.fileDirectory")}
-            >
-              <button
-                {...drag.targetProps("/")}
-                className="file-breadcrumb"
-                aria-label={t("serverFileBrowser.root")}
-                title={t("serverFileBrowser.root")}
-                disabled={busy}
-                aria-current={directory === "/" ? "location" : undefined}
-                onClick={() => {
-                  void perform(() => load("/"));
-                }}
+            <div className="file-navigation-bar">
+              <nav
+                className="file-breadcrumbs"
+                aria-label={t("serverFileBrowser.fileDirectory")}
               >
-                <NavigationIcon name="folder" />
-                {t("serverFileBrowser.root")}
-              </button>
-              {directory !== "/" &&
-                directory
-                  .split("/")
-                  .filter(Boolean)
-                  .map((part, index, parts) => (
-                    <span
-                      className="file-breadcrumb-segment"
-                      key={parts.slice(0, index + 1).join("/")}
-                    >
-                      <span aria-hidden="true">/</span>
-                      <button
-                        {...drag.targetProps(
-                          `/${parts.slice(0, index + 1).join("/")}/`,
-                        )}
-                        className="file-breadcrumb"
-                        disabled={busy}
-                        aria-current={
-                          index === parts.length - 1 ? "location" : undefined
-                        }
-                        onClick={() => {
-                          void perform(() =>
-                            load(`/${parts.slice(0, index + 1).join("/")}/`),
-                          );
-                        }}
+                <button
+                  {...drag.targetProps("/")}
+                  className="file-breadcrumb"
+                  aria-label={t("serverFileBrowser.root")}
+                  title={t("serverFileBrowser.root")}
+                  disabled={busy}
+                  aria-current={directory === "/" ? "location" : undefined}
+                  onClick={() => {
+                    void perform(() => load("/"));
+                  }}
+                >
+                  <NavigationIcon name="folder" />
+                  {t("serverFileBrowser.root")}
+                </button>
+                {directory !== "/" &&
+                  directory
+                    .split("/")
+                    .filter(Boolean)
+                    .map((part, index, parts) => (
+                      <span
+                        className="file-breadcrumb-segment"
+                        key={parts.slice(0, index + 1).join("/")}
                       >
-                        {part}
-                      </button>
-                    </span>
-                  ))}
-            </nav>
-            {hasWritePermission && (
-              <TableSelectionHelp marquee>
-                <p>{t("serverFileBrowser.moveHelp")}</p>
-              </TableSelectionHelp>
-            )}
+                        <span aria-hidden="true">/</span>
+                        <button
+                          {...drag.targetProps(
+                            `/${parts.slice(0, index + 1).join("/")}/`,
+                          )}
+                          className="file-breadcrumb"
+                          disabled={busy}
+                          aria-current={
+                            index === parts.length - 1 ? "location" : undefined
+                          }
+                          onClick={() => {
+                            void perform(() =>
+                              load(`/${parts.slice(0, index + 1).join("/")}/`),
+                            );
+                          }}
+                        >
+                          {part}
+                        </button>
+                      </span>
+                    ))}
+              </nav>
+              <FileNameSearch
+                key={`${server.id}:${directory}`}
+                serverID={server.id}
+                directory={directory}
+                disabled={busy || loading}
+                onReveal={(path) => {
+                  const split = path.lastIndexOf("/") + 1;
+                  void perform(() =>
+                    load(
+                      path.slice(0, split),
+                      undefined,
+                      false,
+                      path.slice(split),
+                    ),
+                  );
+                }}
+              />
+            </div>
             {drag.draggedIDs.length > 0 && (
               <p role="status" className="file-drag-status">
                 {t("serverFileBrowser.draggingItems", {
                   count: drag.draggedIDs.length,
                 })}
               </p>
+            )}
+            {partialFolder && (
+              <InlineMessage tone="info">
+                {t("fileSearch.partialFolder")}
+              </InlineMessage>
             )}
             <MarqueeSelection selection={selection}>
               <Table
@@ -1060,12 +1124,18 @@ export function ServerFileBrowser({
                     />
                   </tr>
                 </thead>
-                <tbody>
+                <tbody ref={fileRows}>
                   {entries.map((entry) => (
                     <TableRow
                       key={entry.name}
                       {...(hasWritePermission
                         ? selection.rowProps(entry.name)
+                        : {})}
+                      {...(revealed?.name === entry.name
+                        ? {
+                            ...(!hasWritePermission && { tabIndex: -1 }),
+                            "data-search-match": true,
+                          }
                         : {})}
                       {...drag.sourceProps(
                         entry.name,
@@ -1145,7 +1215,9 @@ export function ServerFileBrowser({
                       </td>
                       <td className="table-fit file-entry-meta table-date">
                         <time dateTime={entry.modified_at}>
-                          {new Date(entry.modified_at).toLocaleString()}
+                          {new Date(entry.modified_at).toLocaleString(
+                            formattingLocale(),
+                          )}
                         </time>
                       </td>
                       <td className="table-actions">

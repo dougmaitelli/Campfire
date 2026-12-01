@@ -14,12 +14,14 @@ import (
 	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/campfire/statuspage"
+	"campfire/internal/campfire/themes"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
 
 // API translates HTTP requests into service calls.
 type API struct {
+	themeCatalog   themes.Catalog
 	sparks         *service.SparkService
 	embers         *service.EmberService
 	servers        *service.ServerService
@@ -37,6 +39,9 @@ type API struct {
 	statusPages    *service.StatusPageService
 	now            func() time.Time
 }
+
+// WithThemeCatalog publishes the startup theme catalog, including to signed-out browsers.
+func (a *API) WithThemeCatalog(c themes.Catalog) *API { a.themeCatalog = c; return a }
 
 // WithClock sets the time source for API timestamps and calendar previews.
 func (a *API) WithClock(now func() time.Time) *API {
@@ -134,7 +139,10 @@ func writeError(w http.ResponseWriter, err error) {
 		status, message = http.StatusNotFound, err.Error()
 	case errors.Is(err, statuspage.ErrConflict), errors.Is(err, statuspage.ErrLimit):
 		status, message = http.StatusConflict, err.Error()
-	case errors.Is(err, integrationservice.ErrIntegrationInput), discord.IsError(err):
+	case discord.IsError(err):
+		writeMessage(w, http.StatusBadRequest, errorText{"discord.request", err.Error(), portugueseDetail(err)}, nil)
+		return
+	case errors.Is(err, integrationservice.ErrIntegrationInput):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, repository.ErrIntegrationConflict):
 		status, message = http.StatusConflict, "Integration settings changed or have server bindings. Reload before changing the bot or Discord server."
@@ -192,6 +200,23 @@ func writeError(w http.ResponseWriter, err error) {
 		status, message = http.StatusConflict, err.Error()
 	default:
 		slog.Error("API request failed", "error", err)
+	}
+
+	if status == http.StatusInternalServerError {
+		writeMessage(w, status, internalError, nil)
+		return
+	}
+
+	if m, ok := catalogError(err); ok {
+		// Keep additional actionable details in English until that variant has a translation.
+		// Its machine-readable code still comes from the domain error, not the prose.
+		if message != m.en {
+			m.en, m.pt = message, portugueseDetail(err)
+		}
+
+		writeMessage(w, status, m, nil)
+
+		return
 	}
 
 	writeJSON(w, status, map[string]string{"error": message})

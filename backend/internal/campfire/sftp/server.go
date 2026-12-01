@@ -1,4 +1,4 @@
-// Package sftp exposes a contained, token-authenticated gateway to Spark files.
+// Package sftp exposes a gateway to Spark files using profile SSH keys or API tokens.
 package sftp
 
 import (
@@ -11,15 +11,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
 	"campfire/internal/campfire/database/repository"
-	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
-	"campfire/internal/shared/utils"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -27,6 +24,7 @@ import (
 
 // Server accepts only the SFTP subsystem, with one game root per connection.
 type Server struct {
+	resumes          resumeTable
 	Auth             *service.AuthService
 	Deployment       *service.DeploymentService
 	Audit            *repository.ActivityRepository
@@ -141,38 +139,8 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 }
 
 func (s *Server) connection(ctx context.Context, conn net.Conn) {
-	var token, serverID string
-
-	config := &ssh.ServerConfig{MaxAuthTries: 3, ServerVersion: "SSH-2.0-Campfire", PasswordCallback: func(metadata ssh.ConnMetadata, password []byte) (_ *ssh.Permissions, authErr error) {
-		defer func() {
-			if authErr != nil {
-				s.authenticationFailure()
-			}
-		}()
-
-		authCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-
-		id := metadata.User()
-		if !utils.IsValidResourceID(id) {
-			return nil, os.ErrPermission
-		}
-
-		principal, err := s.Auth.AuthenticateAPIToken(authCtx, string(password))
-		if err != nil {
-			return nil, os.ErrPermission
-		}
-
-		permissions, err := s.Auth.Access().ServerPermissions(authCtx, principal, id)
-		if err != nil || !slices.Contains(permissions, accessperm.ServerView) || !slices.Contains(permissions, accessperm.ServerFilesRead) {
-			return nil, os.ErrPermission
-		}
-
-		token, serverID = string(password), id
-
-		return nil, nil
-	}}
-	config.AddHostKey(s.HostKey)
+	handler := &fileHandler{server: s}
+	config := s.authConfig(ctx, conn.RemoteAddr().String(), handler)
 
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 
@@ -224,7 +192,7 @@ func (s *Server) connection(ctx context.Context, conn net.Conn) {
 
 		go ssh.DiscardRequests(incoming)
 
-		handler := &fileHandler{server: s, ctx: sessionCtx, token: token, id: serverID}
+		handler.ctx = sessionCtx
 
 		files := sftp.NewRequestServer(stream, sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler})
 		defer func() { _ = files.Close() }()

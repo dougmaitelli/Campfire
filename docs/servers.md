@@ -16,7 +16,9 @@ necessarily mean the game is ready for players; check its output during startup.
 ## Console
 
 The console shows installer output during installation and the game's standard
-output and error streams while running. Reading output requires
+output and error streams while running. When Spark explicitly pulls an image
+for an update, reinstall, or restore, the console shows Docker's own pull output.
+Reading output requires
 `server.console.read`; sending commands requires `server.console.write`. A Log
 viewer can follow output without power controls or command access. See the
 [permission hierarchy](/Campfire/authentication/#permission-hierarchy).
@@ -24,6 +26,13 @@ viewer can follow output without power controls or command access. See the
 CPU and memory graphs show measurements from the last hour; gaps indicate
 unavailable readings. Resource bars show current usage, including game-data disk
 usage. Disk usage has no history graph.
+
+**Uptime history** shows the last 24 hours of completed availability observations
+for this server, even if it is not on a public status page. Read the 15-minute
+bars from left to right. Green is online and ready, red is observed offline or
+not ready, and yellow is unknown (for example, a disconnected Spark). The
+percentages include unknown time. The end time can lag live status by up to
+five minutes; this is not an external connectivity test.
 
 ### Send a command
 

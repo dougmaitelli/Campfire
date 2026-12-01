@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { RuntimeState } from "../../contracts/domains";
 import { useTranslation } from "react-i18next";
 import { gameStateFresh, type GameStateView } from "../../api/gameState";
@@ -31,7 +32,7 @@ export function GameStateReadings({
     gameStateFresh(game, now);
   const state = available ? game.state : undefined;
   const updated = t("gameState.lastUpdated", {
-    time: new Date(game.updated_at * 1000).toLocaleString(),
+    time: new Date(game.updated_at * 1000).toLocaleString(formattingLocale()),
   });
   return (
     <div

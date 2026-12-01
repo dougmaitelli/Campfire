@@ -1,4 +1,5 @@
 import cronstrue from "cronstrue";
+import "cronstrue/locales/pt_BR";
 import i18n from "../i18n";
 
 export function formatCronSchedule(expression: string, action: string): string {
@@ -7,9 +8,11 @@ export function formatCronSchedule(expression: string, action: string): string {
   // Match Campfire's five-field syntax; seconds and years are not supported.
   if (normalized.split(" ").length !== 5) return fallback();
   try {
+    const portuguese = i18n.resolvedLanguage === "pt";
     const description = cronstrue
       .toString(normalized, {
-        use24HourTimeFormat: false,
+        locale: portuguese ? "pt_BR" : "en",
+        use24HourTimeFormat: portuguese,
         throwExceptionOnParseError: true,
       })
       .replace(
@@ -17,7 +20,9 @@ export function formatCronSchedule(expression: string, action: string): string {
         (_, hour: string, minute: string, period: string) =>
           `${Number(hour)}${minute === "00" ? "" : `:${minute}`}${period.toLowerCase()}`,
       );
-    const time = description.match(/^At (.+)$/)?.[1];
+    const time = portuguese
+      ? description.match(/\b\d{2}:\d{2}\b/)?.[0]
+      : description.match(/^At (.+)$/)?.[1];
     if (/^\d+ \d+ \* \* \*$/.test(normalized) && time)
       return i18n.t("scheduleNames.daily", { action, time });
     if (normalized === "0 * * * *")

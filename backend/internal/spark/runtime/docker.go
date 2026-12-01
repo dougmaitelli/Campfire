@@ -84,19 +84,25 @@ func (b *boundedOutput) Write(value []byte) (int, error) {
 }
 
 // Run captures bounded output; errors never disclose environment values or scripts.
-func (Docker) Run(ctx context.Context, input io.Reader, args ...string) (string, error) {
+func (d Docker) Run(ctx context.Context, input io.Reader, args ...string) (string, error) {
+	output := &boundedOutput{}
+	err := d.runTo(ctx, input, output, args...)
+
+	return output.String(), err
+}
+
+func (Docker) runTo(ctx context.Context, input io.Reader, output io.Writer, args ...string) error {
 	command, err := dockerCommand(ctx, args...)
 	if err != nil {
-		return "", err
+		return err
 	}
 
 	command.Stdin = input
-	output := &boundedOutput{}
 
 	command.Stdout, command.Stderr = output, output
 	if err := command.Run(); err != nil {
-		return output.String(), &runtimeFailure{code: model.RuntimeDockerFailed, cause: err, message: "Docker could not complete the operation. Check the Docker and server logs on the Spark."}
+		return &runtimeFailure{code: model.RuntimeDockerFailed, cause: err, message: "Docker could not complete the operation. Check the Docker and server logs on the Spark."}
 	}
 
-	return output.String(), nil
+	return nil
 }

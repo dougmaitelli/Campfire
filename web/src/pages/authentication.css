@@ -15,20 +15,20 @@
   grid-template-columns: 1fr 1.1fr;
   width: min(100%, 960px);
   min-height: 500px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-hero);
   background: var(--surface);
   box-shadow:
     inset 0 1px 0 var(--surface-highlight),
-    0 24px 80px #00000030;
+    0 24px 80px var(--panel-shadow);
 }
 
 .authentication-introduction {
   display: flex;
   flex-direction: column;
   padding: 3rem;
-  border-inline-end: 1px solid var(--border);
-  border-radius: 16px 0 0 16px;
+  border-inline-end: var(--border-width) solid var(--border);
+  border-radius: var(--radius-hero) 0 0 var(--radius-hero);
   background: var(--sidebar-bg);
   background-image:
     var(--surface-grain),
@@ -196,7 +196,7 @@
   .authentication-introduction {
     padding: 2rem 2rem 0;
     border: 0;
-    border-radius: 16px 16px 0 0;
+    border-radius: var(--radius-hero) var(--radius-hero) 0 0;
     background: transparent;
   }
 

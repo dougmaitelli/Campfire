@@ -50,6 +50,8 @@ type Manager struct {
 }
 
 type entry struct {
+	searching     bool // protected by mu; the filesystem walk itself does not hold mu
+	hostConsole   *hostConsoleLog
 	mu            sync.Mutex
 	recovered     atomic.Bool
 	cancel        context.CancelFunc
@@ -76,6 +78,7 @@ func New(ctx context.Context, directory string) *Manager {
 	m.Ownership = m.ownership
 	m.FileOwner = m.assignFileOwner
 	m.fileOperations = m.newFileOperations()
+	m.wg.Go(m.watchIdleUploads)
 
 	return m
 }
@@ -394,6 +397,10 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		return model.RuntimeStatus{}, errors.New("another server operation is in progress")
 	}
 
+	if q.Action.LocksFileSystem() && e.searching {
+		return model.RuntimeStatus{}, errors.New("wait for the filename search to finish")
+	}
+
 	if q.Action.LocksFileSystem() && m.fileOperations.Active(q.ServerID) {
 		return model.RuntimeStatus{}, errors.New("wait for extraction to finish or cancel it before starting this server operation")
 	}
@@ -430,6 +437,8 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	}
 
 	e.uploadQuotaMB = nil
+
+	e.hostConsole = nil
 
 	e.Status = model.RuntimeStatus{ServerID: q.ServerID, State: phase, OperationID: q.OperationID, Operation: q.Action, OperationState: model.OperationQueued, Progress: "Queued", Busy: true, FileSystemBusy: q.Action.LocksFileSystem()}
 	if err := m.persist(q.ServerID, e); err != nil {

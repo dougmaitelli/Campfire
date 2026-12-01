@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -235,6 +237,40 @@ func TestAgentEnrollmentConnectionAndRestart(t *testing.T) {
 
 	if hub.Info(node.ID).Hostname == "" {
 		t.Fatal("agent handshake metadata missing")
+	}
+
+	probe, err := hub.ReadDiagnostics(ctx, node.ID)
+	if err != nil || probe == nil || probe.ClockMS == 0 {
+		t.Fatal("live diagnostics over enrolled connection", err)
+	}
+
+	streamCtx, stopLogs := context.WithTimeout(ctx, 4*time.Second)
+	defer stopLogs()
+
+	logger := slog.New(DiagnosticLogHandler())
+	logger.Info("Spark enrolled")
+
+	delivered := errors.New("received live line")
+
+	var replayed bool
+
+	err = hub.SparkLogs(streamCtx, node.ID, func(e model.ConsoleEvent) error {
+		if strings.Contains(e.Content, "private-test") {
+			t.Error("structured attributes leaked")
+		}
+
+		if strings.Contains(e.Content, "Spark enrolled") && !replayed {
+			replayed = true
+
+			logger.Warn("Game event dropped", "detail", "private-test")
+		} else if replayed && strings.Contains(e.Content, "Game event dropped") {
+			return delivered
+		}
+
+		return nil
+	})
+	if !errors.Is(err, delivered) {
+		t.Fatal("Spark log replay and live append", err)
 	}
 
 	info := hub.Info(node.ID)

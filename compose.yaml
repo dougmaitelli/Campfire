@@ -9,6 +9,8 @@ services:
       - "${CAMPFIRE_AGENT_BIND:-0.0.0.0}:${CAMPFIRE_AGENT_PORT:-8443}:8443"
     volumes:
       - campfire-data:/var/lib/campfire
+      # Optional: mount a directory of theme manifests, then recreate the panel.
+      # - ./themes:/var/lib/campfire/themes:ro
     read_only: true
     tmpfs:
       - /tmp:mode=1777,size=64m

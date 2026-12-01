@@ -3,12 +3,12 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"time"
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // CopyService coordinates existing backup operations without moving the source.
@@ -50,7 +50,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 	}
 
 	if source.EmberReviewRequired {
-		return model.Server{}, fmt.Errorf("%w: apply the current Ember before copying", ErrInvalidServer)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "apply the current Ember before copying")
 	}
 
 	ctx, releaseDefinition, lockErr := holdDefinition(ctx, source.EmberID)
@@ -65,7 +65,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 	}
 
 	if ember.ServerNeedsEmberReview(source) {
-		return model.Server{}, fmt.Errorf("%w: apply the current Ember before copying", ErrInvalidServer)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "apply the current Ember before copying")
 	}
 
 	if quick {
@@ -74,7 +74,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 		input.SparkID = targetSpark
 		files = true
 	} else if input.EmberID != source.EmberID {
-		return model.Server{}, fmt.Errorf("%w: preserve the source Ember when copying", ErrInvalidServer)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "preserve the source Ember when copying")
 	}
 
 	input.Variables = maps.Clone(input.Variables)
@@ -89,7 +89,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 
 		if !quick {
 			if _, supplied := input.Variables[variable.Name]; supplied {
-				return model.Server{}, fmt.Errorf("%w: hidden variables cannot be supplied when copying", ErrInvalidServer)
+				return model.Server{}, validation.Detail(ErrInvalidServer, "hidden variables cannot be supplied when copying")
 			}
 		}
 
@@ -127,7 +127,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 		}
 
 		if status.Busy || (status.State != model.RuntimeStateRunning && status.State != model.RuntimeStateStopped) {
-			return model.Server{}, fmt.Errorf("%w: wait until the source is installed and no other operation is in progress", repository.ErrJobState)
+			return model.Server{}, validation.Detail(repository.ErrJobState, "wait until the source is installed and no other operation is in progress")
 		}
 
 		if _, ok := s.Deployment.Remote.(JobDispatcher); !ok {

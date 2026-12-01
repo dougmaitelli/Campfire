@@ -79,7 +79,7 @@ func (a *API) publicJob(r *http.Request, job repository.JobHistory) (jobProgress
 func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
 	serverID := r.PathValue("id")
 	if serverID == "" && (!currentUser(r).Admin || !currentUser(r).Allows(permissions.AllAccess)) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Admin access is required."})
+		writeMessage(w, http.StatusForbidden, adminRequired, nil)
 		return
 	}
 
@@ -96,7 +96,7 @@ func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
 
 		filter.Status = model.JobStatus(r.URL.Query().Get("status"))
 		if filter.Type != "" && filter.Type != model.JobCopy && filter.Type != model.JobTransfer || !slices.Contains([]model.JobStatus{"", model.JobPending, model.JobRunning, model.JobFailed, model.JobCancelling, model.JobCompleted, model.JobCancelled}, filter.Status) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid job filter"})
+			writeMessage(w, http.StatusBadRequest, invalidJobFilter, nil)
 			return
 		}
 	} else {

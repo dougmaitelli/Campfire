@@ -6,8 +6,8 @@ input[type="file"]::file-selector-button {
   justify-content: center;
   min-height: var(--control-height);
   padding: var(--button-padding, 8px 14px);
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
   background-color: var(--surface);
   color: var(--text);
   font: inherit;
@@ -18,15 +18,16 @@ input[type="file"]::file-selector-button {
     180deg,
     var(--surface-highlight),
     transparent 45%,
-    #0000000f
+    var(--button-shade)
   );
   box-shadow:
     inset 0 1px 0 var(--surface-highlight),
-    0 1px 2px #00000010;
+    0 1px 2px var(--button-shadow);
 }
 
 .button > svg {
-  filter: drop-shadow(0 -1px 0 #00000080) drop-shadow(0 1px 0 #fff1d580);
+  filter: drop-shadow(0 -1px 0 var(--icon-shadow))
+    drop-shadow(0 1px 0 var(--icon-highlight));
 }
 .button:hover:not(:disabled),
 input[type="file"]:not(:disabled)::file-selector-button:hover {
@@ -35,7 +36,7 @@ input[type="file"]:not(:disabled)::file-selector-button:hover {
 .button-primary {
   border-color: var(--accent);
   background-color: var(--accent);
-  color: var(--bg);
+  color: var(--on-fill);
 }
 .button[aria-pressed="true"] {
   border-color: var(--accent-border);
@@ -48,37 +49,49 @@ input[type="file"]:not(:disabled)::file-selector-button:hover {
 .button-success {
   border-color: var(--success);
   background-color: var(--success);
-  color: var(--bg);
+  color: var(--on-fill);
 
   &:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--success) 85%, white);
+    background-color: color-mix(in srgb, var(--success) 85%, var(--hover-mix));
   }
 }
 .button-secondary {
   border-color: var(--secondary);
   background-color: var(--secondary);
-  color: var(--bg);
+  color: var(--on-fill);
 
   &:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--secondary) 85%, white);
+    background-color: color-mix(
+      in srgb,
+      var(--secondary) 85%,
+      var(--hover-mix)
+    );
   }
 }
 .button-danger {
   border-color: var(--danger-accent);
   background-color: var(--danger-accent);
-  color: var(--bg);
+  color: var(--on-fill);
 }
 .button-warning {
   border-color: var(--warning-accent);
   background-color: var(--warning-accent);
-  color: var(--bg);
+  color: var(--on-fill);
 
   &:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--warning-accent) 85%, white);
+    background-color: color-mix(
+      in srgb,
+      var(--warning-accent) 85%,
+      var(--hover-mix)
+    );
   }
 }
 .button-danger:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--danger-accent) 85%, white);
+  background-color: color-mix(
+    in srgb,
+    var(--danger-accent) 85%,
+    var(--hover-mix)
+  );
 }
 
 .button:is(
@@ -96,7 +109,7 @@ input[type="file"]:not(:disabled)::file-selector-button:hover {
   );
   box-shadow:
     inset 0 1px 0 var(--control-rim),
-    0 1px 2px #00000014;
+    0 1px 2px var(--inset-shadow);
 }
 
 .button:disabled,
@@ -108,15 +121,15 @@ input[type="file"]:disabled::file-selector-button {
   box-shadow: inset 0 1px 0 var(--surface-highlight);
   background-image: linear-gradient(
     180deg,
-    #fff1d507,
+    var(--disabled-highlight),
     transparent 60%,
-    #00000008
+    var(--disabled-shade)
   );
 }
 
 .button:active:not(:disabled),
 input[type="file"]:not(:disabled)::file-selector-button:active {
-  box-shadow: inset 0 1px 2px #00000020;
+  box-shadow: inset 0 1px 2px var(--pressed-shadow);
   background-image: linear-gradient(180deg, var(--control-shade), transparent);
 }
 

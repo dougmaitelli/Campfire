@@ -120,7 +120,7 @@ func (a *API) auditRequests(mux *http.ServeMux, next http.Handler) http.Handler 
 		state := &auditRequest{event: &event, activity: a.activity, quiet: policy.quiet || policy.files}
 		if !state.quiet {
 			if err := state.begin(r); err != nil {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "audit storage unavailable; action was not performed"})
+				writeMessage(w, http.StatusServiceUnavailable, auditUnavailable, nil)
 				return
 			}
 		}
@@ -207,7 +207,7 @@ func (a *API) previewSchedule(w http.ResponseWriter, r *http.Request) {
 
 	next, err := recurrence.Next(input.Cron, input.TimeZone, a.now(), 3)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeValidation(w, "schedule.cron", err)
 		return
 	}
 
@@ -224,6 +224,7 @@ func (a *API) saveSchedule(w http.ResponseWriter, r *http.Request) {
 		OnlyWhenRunning  bool               `json:"only_when_running"`
 		BackupMode       model.BackupMode   `json:"backup_mode,omitempty"`
 		BackupStopServer bool               `json:"backup_stop_server"`
+		InitialBackup    bool               `json:"initial_backup"`
 		Cron             string             `json:"cron_expression"`
 		NextRunAt        int64              `json:"next_run_at"`
 		TimeZone         string             `json:"time_zone"`
@@ -234,7 +235,7 @@ func (a *API) saveSchedule(w http.ResponseWriter, r *http.Request) {
 
 	id := r.PathValue("scheduleID")
 
-	item, err := a.activity.Save(r.Context(), currentUser(r), database.Schedule{BackupStopServer: input.BackupStopServer, BackupMode: input.BackupMode, ID: id, ServerID: input.ServerID, Name: input.Name, Action: input.Action, Command: input.Command, CronExpression: input.Cron, NextRunAt: input.NextRunAt, TimeZone: input.TimeZone, OnlyWhenRunning: input.OnlyWhenRunning, Enabled: input.Enabled}, id == "")
+	item, err := a.activity.Save(r.Context(), currentUser(r), database.Schedule{InitialBackup: input.InitialBackup, BackupStopServer: input.BackupStopServer, BackupMode: input.BackupMode, ID: id, ServerID: input.ServerID, Name: input.Name, Action: input.Action, Command: input.Command, CronExpression: input.Cron, NextRunAt: input.NextRunAt, TimeZone: input.TimeZone, OnlyWhenRunning: input.OnlyWhenRunning, Enabled: input.Enabled}, id == "")
 	if err != nil {
 		writeError(w, err)
 		return

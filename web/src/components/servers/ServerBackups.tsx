@@ -4,7 +4,7 @@ import {
   ServerAction,
   BackupState as BackupStatus,
 } from "../../contracts/domains";
-import i18n from "../../i18n";
+import i18n, { formattingLocale } from "../../i18n";
 import { useTranslation } from "react-i18next";
 import { ActionGroup } from "../layout/ActionGroup";
 import { Button, ButtonLink } from "../forms/Button";
@@ -485,7 +485,9 @@ export function ServerBackups({ server }: { server: Server }) {
                   )}
                 </td>
                 <td className="backup-created">
-                  {new Date(entry.modified_at).toLocaleString()}
+                  {new Date(entry.modified_at).toLocaleString(
+                    formattingLocale(),
+                  )}
                 </td>
                 <td className="backup-size">{formatBytes(entry.size)}</td>
                 <td className="backup-storage">

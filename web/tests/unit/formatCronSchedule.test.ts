@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import i18n, { supportedLanguages, formattingLocale } from "../../src/i18n";
+import { formatCPUUsage } from "../../src/utils/cpuUsage";
 import { formatCronSchedule } from "../../src/utils/formatCronSchedule";
 
 test.each([
@@ -19,6 +21,21 @@ test.each([
 ])("describes %s without changing its meaning", (expression, expected) => {
   expect(formatCronSchedule(expression, "Backup")).toBe(expected);
 });
+
+test.each(supportedLanguages)(
+  "schedule descriptions and CPU readings use the selected catalog (%s)",
+  async (lang) => {
+    await i18n.changeLanguage(lang);
+    expect(formatCronSchedule("0 * * * *", "Backup")).toBe(
+      i18n.t("scheduleNames.hourly", { action: "Backup" }),
+    );
+    expect(formatCPUUsage(1.5, 0)).toBe(
+      i18n.t("resourceReadings.coreCount", {
+        value: new Intl.NumberFormat(formattingLocale()).format(1.5),
+      }),
+    );
+  },
+);
 
 test.each(["", "0 5", "bad input", "0 0 5 * * *", "99 25 * * *"])(
   "incomplete or unsupported expressions stay safe while editing: %s",

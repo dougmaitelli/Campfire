@@ -91,6 +91,40 @@ func TestRandomAccessCoverageAndPublishedFileLifetime(t *testing.T) {
 	}
 }
 
+func TestUnknownSizeRequiresContiguousCoverage(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+
+	s, err := CreateAt(root, "stage", -1, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	for i := int64(0); i < 130; i += 2 {
+		if err := s.Write(i, []byte{1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := s.Complete(); err == nil {
+		t.Fatal("accepted holes in unknown-size upload")
+	}
+
+	for i := int64(1); i < 130; i += 2 {
+		if err := s.Write(i, []byte{2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := s.Complete(); err != nil {
+		t.Fatal("rejected fully covered upload", err)
+	}
+}
+
 func TestPruneOnlyRemovesExpiredInactiveUploads(t *testing.T) {
 	dir := t.TempDir()
 	old := time.Now().Add(-2 * time.Hour)
