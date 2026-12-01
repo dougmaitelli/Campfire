@@ -78,7 +78,7 @@ Crash records cover abnormal game-container exits, including exits followed by
 Docker's automatic restart. Successful exits, installer containers, and observed
 intentional stops are excluded. Managed stop intent has a short expiry so a failed
 stop cannot suppress later crashes indefinitely. These are diagnostic records,
-not a new automatic-recovery policy: Docker's existing restart behavior is unchanged.
+not a recovery mechanism: recording a crash does not change the server's [automatic restart policy](#automatic-restart).
 
 Viewing a server allows reading crash metadata. The captured console tail requires
 `server.console.read`; console text is neither included in Activity summaries nor
@@ -137,6 +137,18 @@ interfaces without sharing a public address.
 This is display information, not a network setting. Configure port mappings,
 firewalls, forwarding, and DNS separately. You can change or clear it with normal
 server-edit access, without restarting the server.
+
+## Automatic restart
+
+In the server wizard, **Automatic restart** controls what Docker does after the game process exits:
+
+- **Unless stopped** (default): restart after clean or failed exits, and after Docker restarts unless the server was stopped.
+- **On failure**: restart only after a nonzero exit. A clean exit or Docker daemon restart alone does not start the game.
+- **Never**: leave the server exited until started manually or by a schedule.
+
+The setting applies to the game container on the next Campfire start, not to the installer. Saving does not restart a running server. Campfire's **Stop** and **Kill** disable container restarts before stopping it; the next start uses the saved policy again. A backup configured to stop the game synchronizes the saved configuration before stopping it, so the replacement container uses the saved policy. If synchronization fails, the backup does not stop the game. Backups without that option do not need this sync.
+
+Non-default policies require a Spark with restart-policy support. If a connected Spark lacks this feature, you can keep an existing setting or return to **Unless stopped**, but cannot select a new non-default policy. If the Spark is disconnected, you can save the choice; support is checked when the configuration is delivered.
 
 ## Restart requirements
 

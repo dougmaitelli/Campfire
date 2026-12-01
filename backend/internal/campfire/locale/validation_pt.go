@@ -138,6 +138,8 @@ var portugueseValidation = map[string]string{
 	"invalid numeric bound":                                                                                          "Limite numérico inválido.",
 	"invalid observed log alert":                                                                                     "Alerta de log observado inválido.",
 	"invalid or reserved variable %q":                                                                                "Variável inválida ou reservada: %q.",
+	"this Spark must be updated to support non-default restart policies":                                             "Atualize este Spark para usar uma política de reinicialização diferente da padrão.",
+	"invalid server restart policy":                                                                                  "Política de reinicialização do servidor inválida",
 	"invalid port mapping":                                                                                           "Mapeamento de porta inválido.",
 	"invalid properties replacement":                                                                                 "Substituição de propriedade inválida.",
 	"invalid readiness regex: %v":                                                                                    "Expressão regular de prontidão inválida: %v",

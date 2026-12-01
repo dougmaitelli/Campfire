@@ -6,6 +6,7 @@ export enum Capability {
   Prune = "spark.prune.v1",
   Configure = "server.configure.v2",
   Lifecycle = "server.lifecycle.v1",
+  RestartPolicy = "server.restart-policy.v1",
   Files = "server.files.v1",
   FilePermissions = "server.files.permissions.v1",
   FileTransfer = "server.files.transfer.v1",

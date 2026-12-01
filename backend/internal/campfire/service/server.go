@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -15,6 +16,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/protocol"
 	"campfire/internal/shared/validation"
 )
 
@@ -41,12 +43,19 @@ type ServerStore interface {
 
 // ServerService validates configurations against current Ember definitions.
 type ServerService struct {
+	sparks  *SparkService
 	store   ServerStore
 	embers  *EmberService
 	runtime interface {
 		BeforeApplyEmber(context.Context, string, model.ServerConfiguration) (func(), error)
 		BeforeEdit(context.Context, string, model.ServerConfiguration) (func(), error)
 	}
+}
+
+// WithSparks enables validation against features reported by connected Sparks.
+func (s *ServerService) WithSparks(sparks *SparkService) *ServerService {
+	s.sparks = sparks
+	return s
 }
 
 // WithRuntimeGuard serializes edits with lifecycle and reservation changes.
@@ -73,7 +82,7 @@ func (s *ServerService) CreateOwned(ctx context.Context, input model.ServerConfi
 	server := model.Server{ID: rand.Text(), ServerConfiguration: input, CreatedAt: time.Now().UTC()}
 	server.OwnerUserID = ownerID
 
-	return s.save(ctx, server, true, false)
+	return s.save(ctx, server, true, false, "")
 }
 
 // Update changes a configuration while preserving placement and game identity.
@@ -100,13 +109,18 @@ func (s *ServerService) Update(ctx context.Context, id string, input model.Serve
 		return model.Server{}, err
 	}
 
+	previous := server.RestartPolicy
 	server.ServerConfiguration = input
 
-	return s.save(ctx, server, false, false)
+	return s.save(ctx, server, false, false, previous)
 }
 
 // preserveHiddenVariables hydrates omitted values from the locked server snapshot.
 func (s *ServerService) preserveHiddenVariables(ctx context.Context, current model.Server, input model.ServerConfiguration) (model.ServerConfiguration, error) {
+	if input.RestartPolicy == "" {
+		input.RestartPolicy = current.RestartPolicy
+	}
+
 	ember, err := s.embers.Get(ctx, current.EmberID)
 	if err != nil {
 		return model.ServerConfiguration{}, err
@@ -192,12 +206,17 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 		}
 	}
 
+	if input.RestartPolicy == "" {
+		input.RestartPolicy = server.RestartPolicy
+	}
+
+	previous := server.RestartPolicy
 	server.ServerConfiguration = input
 
-	return s.save(ctx, server, false, true)
+	return s.save(ctx, server, false, true, previous)
 }
 
-func (s *ServerService) save(ctx context.Context, server model.Server, create, reviewed bool) (model.Server, error) {
+func (s *ServerService) save(ctx context.Context, server model.Server, create, reviewed bool, previous model.RestartPolicy) (model.Server, error) {
 	ctx, release, lockErr := holdDefinition(ctx, server.EmberID)
 	if lockErr != nil {
 		return model.Server{}, lockErr
@@ -206,6 +225,22 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 
 	if server.Ports == nil {
 		server.Ports = []model.ServerPort{}
+	}
+
+	if !server.RestartPolicy.Valid() {
+		return model.Server{}, validation.Detail(ErrInvalidServer, "invalid server restart policy")
+	}
+
+	server.RestartPolicy = server.RestartPolicy.Effective()
+	if s.sparks != nil && server.RestartPolicy != model.RestartUnlessStopped && server.RestartPolicy != previous.Effective() {
+		spark, err := s.sparks.Get(ctx, server.SparkID)
+		if err != nil {
+			return model.Server{}, err
+		}
+
+		if spark.Connected && spark.Protocol > 0 && !slices.Contains(spark.Capabilities, protocol.CapabilityRestartPolicy) {
+			return model.Server{}, validation.Detail(ErrInvalidServer, "this Spark must be updated to support non-default restart policies")
+		}
 	}
 
 	server.Name = strings.TrimSpace(server.Name)

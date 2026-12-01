@@ -65,6 +65,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "Prune": "spark.prune.v1",
     "Reinstall": "server.reinstall.v1",
     "RemoteBackups": "server.backups.remote.v1",
+    "RestartPolicy": "server.restart-policy.v1",
     "SelfReinstall": "spark.self-reinstall.v1",
     "SelfUpdate": "spark.self-update.v1",
   },
@@ -320,6 +321,11 @@ exports[`domain members preserve serialized contract values 1`] = `
     "Stopping": "stopping",
     "Unknown": "unknown",
     "Updating": "updating",
+  },
+  "RestartPolicy": {
+    "Never": "no",
+    "OnFailure": "on-failure",
+    "UnlessStopped": "unless-stopped",
   },
   "RoleScope": {
     "Platform": "platform",

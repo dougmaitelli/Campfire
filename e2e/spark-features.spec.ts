@@ -13,6 +13,7 @@ test("Spark features group related capabilities and report partial support", asy
     "spark.prune.v1",
     "server.configure.v2",
     "server.lifecycle.v1",
+    Capability.RestartPolicy,
     "server.files.v1",
     "server.files.permissions.v1",
     "server.files.transfer.v1",
@@ -68,9 +69,9 @@ test("Spark features group related capabilities and report partial support", asy
     exact: true,
   });
   await expect(
-    features.getByRole("heading", { name: "Features (19/19)", exact: true }),
+    features.getByRole("heading", { name: "Features (20/20)", exact: true }),
   ).toBeVisible();
-  await expect(features.getByRole("listitem")).toHaveCount(19);
+  await expect(features.getByRole("listitem")).toHaveCount(20);
   await page.setViewportSize({ width: 390, height: 1800 });
   await prepareScreenshot(page);
   await expect(features).toHaveScreenshot([
@@ -87,7 +88,7 @@ test("Spark features group related capabilities and report partial support", asy
   await page.reload();
   await details.click();
   await expect(
-    features.getByRole("heading", { name: "Features (16/19)", exact: true }),
+    features.getByRole("heading", { name: "Features (17/20)", exact: true }),
   ).toBeVisible();
   for (const label of [
     "File management",

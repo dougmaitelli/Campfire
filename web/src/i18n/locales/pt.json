@@ -1235,6 +1235,14 @@
     "loadFailed": "Não foi possível carregar os agendamentos de backup.",
     "saveFailed": "Servidor salvo, mas não foi possível confirmar o agendamento de backup. Tente salvar novamente. {{cause}}"
   },
+  "restartPolicy": {
+    "label": "Reinicialização automática",
+    "unsupported": "Este Spark só oferece a opção A menos que seja parado. Atualize o Spark para escolher outra política de reinicialização.",
+    "unless-stopped": "A menos que seja parado (padrão)",
+    "on-failure": "Em caso de falha (saída diferente de zero)",
+    "no": "Nunca",
+    "help": "Entra em vigor na próxima vez que o Campfire iniciar o servidor. Parar e forçar a parada sempre deixam o servidor parado."
+  },
   "serverDrawer": {
     "publicGameAddress": "Endereço público do jogo",
     "publicGameAddressHelp": "Substituição opcional. Insira um IP, nome de host, URL ou cadeia de conexão completa, incluindo a porta se necessário. Deixe vazio para usar o host público padrão do Spark e a porta principal do jogo. Isso não configura a rede.",
@@ -1764,6 +1772,7 @@
     "waitForServerCreationAccessToLoad": "Aguarde o carregamento do acesso à criação de servidores."
   },
   "sparkFeatures": {
+    "restartPolicies": "Políticas de reinicialização configuráveis",
     "resourceCleanup": "Limpeza de recursos Docker não utilizados",
     "gameIntegration": "Publicação de estado e eventos do servidor",
     "gameMedia": "Capturas de tela e clipes do jogo",

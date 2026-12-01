@@ -8,7 +8,7 @@ import (
 
 // SameRuntimeConfiguration ignores display metadata when comparing saved settings.
 func SameRuntimeConfiguration(a, b ServerConfiguration) bool {
-	return a.SparkID == b.SparkID && a.EmberID == b.EmberID && a.Image == b.Image && a.StartupCommand == b.StartupCommand && a.StartupOverride == b.StartupOverride &&
+	return a.RestartPolicy.Effective() == b.RestartPolicy.Effective() && a.SparkID == b.SparkID && a.EmberID == b.EmberID && a.Image == b.Image && a.StartupCommand == b.StartupCommand && a.StartupOverride == b.StartupOverride &&
 		a.CPULimit == b.CPULimit && a.MemoryMB == b.MemoryMB && a.DiskMB == b.DiskMB && a.GameIntegration == b.GameIntegration &&
 		maps.Equal(a.Variables, b.Variables) && slices.Equal(a.Ports, b.Ports)
 }
@@ -39,6 +39,7 @@ type Server struct {
 
 // ServerConfiguration contains operator-authored metadata, placement, and reservations.
 type ServerConfiguration struct {
+	RestartPolicy RestartPolicy `json:"restart_policy,omitempty"`
 	// GameAddress is operator-authored display metadata, never runtime networking.
 	GameAddress     string            `json:"game_address"`
 	StartupOverride string            `json:"startup_override,omitempty"`

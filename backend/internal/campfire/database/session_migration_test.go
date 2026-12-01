@@ -49,7 +49,7 @@ func TestSessionMetadataUpgradePreservesExistingLogin(t *testing.T) {
 		t.Cleanup(func() { _ = reopened.Close() })
 
 		var version int
-		if err := reopened.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 17 {
+		if err := reopened.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 18 {
 			t.Fatal(version, err)
 		}
 

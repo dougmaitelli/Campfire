@@ -10,6 +10,7 @@ const featureTranslationKeys = {
   [Capability.Prune]: "sparkFeatures.resourceCleanup",
   [Capability.Configure]: "sparkFeatures.serverConfiguration",
   [Capability.Lifecycle]: "sparkFeatures.serverControls",
+  [Capability.RestartPolicy]: "sparkFeatures.restartPolicies",
   [Capability.Files]: "sparkFeatures.fileManagement",
   [Capability.FileTransfer]: "sparkFeatures.fileUploadsAndDownloads",
   [Capability.FileArchive]: "sparkFeatures.archiveCreationAndExtraction",

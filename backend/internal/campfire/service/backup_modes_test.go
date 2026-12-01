@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -70,6 +72,57 @@ func TestSavedataSchedulesValidateDeclarationsAndKeepModeOnRetry(t *testing.T) {
 	options, err := s.deployment.backupOptions(ctx, "game", model.BackupModeFull)
 	if err != nil || options.Mode != model.BackupModeFull || len(options.Paths) != 0 {
 		t.Fatal("full mode must remain available without save-data declarations", options, err)
+	}
+}
+
+type backupPolicyRuntime struct {
+	*activityRuntime
+	delivered model.RestartPolicy
+	reject    bool
+}
+
+func (r *backupPolicyRuntime) Deploy(ctx context.Context, id string, d model.Deployment) (model.ConfigurationReceipt, error) {
+	if r.reject {
+		return model.ConfigurationReceipt{}, errors.New("configuration rejected")
+	}
+
+	r.delivered = d.Configuration.RestartPolicy
+
+	return r.activityRuntime.Deploy(ctx, id, d)
+}
+
+func TestStopForBackupDeliversSavedPolicyBeforeDispatch(t *testing.T) {
+	s, _, remote, _ := activityFixture(t)
+	d := s.deployment
+	r := &backupPolicyRuntime{activityRuntime: remote, reject: true}
+	d.Remote = r
+	ctx := t.Context()
+
+	server, err := d.Servers.Get(ctx, "game")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server.RestartPolicy = model.RestartNever
+	if _, err := d.Servers.Update(ctx, server.ID, server.ServerConfiguration); err != nil {
+		t.Fatal(err)
+	}
+
+	request := model.RuntimeRequest{Action: model.ServerActionBackup, ServerID: server.ID, BackupOptions: model.BackupOptions{StopServer: true}}
+	if _, err := d.dispatchRequest(ctx, request); err == nil || remote.calls != 0 {
+		t.Fatal("rejected configuration must not stop the game", remote.calls, err)
+	}
+
+	request.BackupOptions.StopServer = false
+	if _, err := d.dispatchRequest(ctx, request); err != nil || remote.calls != 1 {
+		t.Fatal("ordinary backup must not need sync", remote.calls, err)
+	}
+
+	r.reject = false
+
+	request.BackupOptions.StopServer = true
+	if _, err := d.dispatchRequest(ctx, request); err != nil || r.delivered != model.RestartNever || remote.calls != 2 {
+		t.Fatal("missing backup policy delivery", r.delivered, remote.calls, err)
 	}
 }
 

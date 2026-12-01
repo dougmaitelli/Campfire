@@ -205,6 +205,7 @@ func TestRuntimeLifecyclePersistenceAndDockerArguments(t *testing.T) {
 	m.Ownership = func(string, string) error { return nil }
 	gameDirectory := t.TempDir()
 	d.Configuration.GameIntegration = true
+	d.Configuration.RestartPolicy = model.RestartOnFailure
 	m.GameIntegrationMount = func(id string) (string, error) {
 		if id != d.ServerID {
 			t.Error("integration mount requested for wrong server", id)
@@ -253,7 +254,7 @@ func TestRuntimeLifecyclePersistenceAndDockerArguments(t *testing.T) {
 		}
 	}
 
-	for _, expected := range []string{"--user 1000:1000", "--cpus 0.5", "--memory 128m", "--memory-swap 128m", "--publish 127.0.0.1:25565:25565/tcp", "--cap-drop ALL", "--env TINI_SUBREAPER=1", "sh -c sleep ${SECONDS}"} {
+	for _, expected := range []string{"--user 1000:1000", "--cpus 0.5", "--memory 128m", "--memory-swap 128m", "--restart on-failure", "--publish 127.0.0.1:25565:25565/tcp", "--cap-drop ALL", "--env TINI_SUBREAPER=1", "sh -c sleep ${SECONDS}"} {
 		if !strings.Contains(joined, expected) {
 			t.Errorf("missing container setting %s", expected)
 		}

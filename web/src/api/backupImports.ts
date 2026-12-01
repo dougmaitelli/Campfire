@@ -3,6 +3,7 @@ import { fileLimit, encodeBytes } from "./files";
 import { BackupMode } from "./backups";
 import { isEmber, type Ember } from "./embers";
 import type { ServerConfiguration } from "./servers";
+import { RestartPolicy } from "../contracts/domains";
 import { RequestTimeout } from "../config/policies";
 import { isRecord, isEnumValue } from "../utils/validation";
 import i18n from "../i18n";
@@ -33,6 +34,8 @@ function isConfiguration(value: unknown): value is ServerConfiguration {
       typeof value.startup_command === "string") &&
     (value.startup_override === undefined ||
       typeof value.startup_override === "string") &&
+    (value.restart_policy === undefined ||
+      isEnumValue(RestartPolicy, value.restart_policy)) &&
     (value.game_integration === undefined ||
       typeof value.game_integration === "boolean")
   );

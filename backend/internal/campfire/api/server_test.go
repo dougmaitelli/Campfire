@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -71,7 +72,7 @@ func TestServerConfigurationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if server.Status != "not_installed" || server.SparkName != spark.Name || server.EmberName != ember.Name || server.Variables["SECONDS"] != "3600" {
+	if server.RestartPolicy != model.RestartUnlessStopped || server.Status != "not_installed" || server.SparkName != spark.Name || server.EmberName != ember.Name || server.Variables["SECONDS"] != "3600" {
 		t.Fatalf("incorrect server: %+v", server)
 	}
 
@@ -100,6 +101,12 @@ func TestServerConfigurationLifecycle(t *testing.T) {
 		t.Fatalf("shrunk reserved capacity: %d %s", response.Code, response.Body)
 	}
 
+	input.RestartPolicy = "sometimes"
+	if response := request(handler, "PUT", endpoint, configJSON(t, input)); response.Code != http.StatusBadRequest {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	input.RestartPolicy = model.RestartNever
 	input.Name = "Renamed server"
 	input.Description = "Updated configuration"
 	input.Variables = map[string]string{"SECONDS": "7200"}
@@ -114,8 +121,15 @@ func TestServerConfigurationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if restored.Name != input.Name || restored.Variables["SECONDS"] != "7200" || restored.Ports[0].HostPort != 25566 || !restored.CreatedAt.Equal(server.CreatedAt) {
+	if restored.RestartPolicy != model.RestartNever || restored.Name != input.Name || restored.Variables["SECONDS"] != "7200" || restored.Ports[0].HostPort != 25566 || !restored.CreatedAt.Equal(server.CreatedAt) {
 		t.Fatalf("update failed: %+v", restored)
+	}
+
+	input.RestartPolicy = ""
+
+	response = request(handler, "PUT", endpoint, configJSON(t, input))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"restart_policy":"no"`) {
+		t.Fatal(response.Code, response.Body)
 	}
 
 	response = request(handler, "DELETE", endpoint, "")

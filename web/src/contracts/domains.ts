@@ -11,6 +11,12 @@ export enum PublicServerState {
   Unknown = "unknown",
 }
 
+export enum RestartPolicy {
+  UnlessStopped = "unless-stopped",
+  OnFailure = "on-failure",
+  Never = "no",
+}
+
 export enum RuntimeState {
   NotInstalled = "not_installed",
   Installing = "installing",

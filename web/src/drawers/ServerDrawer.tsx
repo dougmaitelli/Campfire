@@ -7,8 +7,10 @@ import {
   BackupMode,
   BackupStorage,
   ScheduleAction,
+  RestartPolicy,
   VariableType,
 } from "../contracts/domains";
+import { Capability } from "../contracts/capabilities";
 import { ResourceLimits } from "../config/policies";
 import i18n from "../i18n";
 import { BackupRetentionFields } from "../components/servers/BackupRetentionFields";
@@ -295,6 +297,15 @@ export function ServerDrawer({
     (item) => item.id === server?.spark_id || isEnabledSpark(item),
   );
   const spark = sparkChoices.find((item) => item.id === value.spark_id);
+  const defaultRestartOnly =
+    spark?.connected &&
+    !!spark.protocol &&
+    !spark.capabilities?.includes(Capability.RestartPolicy);
+  const incompatiblePolicy =
+    defaultRestartOnly &&
+    value.restart_policy &&
+    value.restart_policy !== RestartPolicy.UnlessStopped &&
+    value.restart_policy !== server?.restart_policy;
   const ember = embers.find((item) => item.id === value.ember_id);
   const savedataAvailable = server
     ? server.savedata_available === true
@@ -376,6 +387,7 @@ export function ServerDrawer({
         image: value.image,
         startup_command: value.startup_command ?? "",
         startup_override: value.startup_override ?? "",
+        restart_policy: value.restart_policy ?? RestartPolicy.UnlessStopped,
         game_integration: value.game_integration ?? false,
         variables: value.variables,
         cpu_limit: value.cpu_limit,
@@ -560,6 +572,7 @@ export function ServerDrawer({
               "startup_command",
               "startup_override",
               "game_integration",
+              "restart_policy",
             ] as const
           ).some((key) => !!changes?.fields[key]),
           validate: () =>
@@ -575,7 +588,9 @@ export function ServerDrawer({
                       Object.keys(ember.startup_commands ?? {}).length > 0 &&
                       !ember.startup_commands?.[value.startup_command ?? ""]
                     ? i18n.t("serverDrawer.selectAnAvailableStartupCommand")
-                    : null,
+                    : incompatiblePolicy
+                      ? t("restartPolicy.unsupported")
+                      : null,
           content: (
             <>
               {applyRevision && (
@@ -713,6 +728,25 @@ export function ServerDrawer({
                   spark={gameAddressSpark}
                 />
               </div>
+              <FormField
+                label={t("serverDrawer.gameIntegration")}
+                change={changes?.fields.game_integration}
+              >
+                <ToggleSwitch
+                  aria-label={t("serverDrawer.gameIntegration")}
+                  checked={value.game_integration ?? false}
+                  disabled={runtimeRestricted}
+                  onChange={(event) =>
+                    setValue({
+                      ...value,
+                      game_integration: event.target.checked,
+                    })
+                  }
+                />
+              </FormField>
+              <p className="field-help">
+                {t("serverDrawer.gameIntegrationHelp")}
+              </p>
               <FormField label={t("common.spark")}>
                 <Select
                   id="server-spark"
@@ -842,25 +876,6 @@ export function ServerDrawer({
                 />
               </FormField>
               <FormField
-                label={t("serverDrawer.gameIntegration")}
-                change={changes?.fields.game_integration}
-              >
-                <ToggleSwitch
-                  aria-label={t("serverDrawer.gameIntegration")}
-                  checked={value.game_integration ?? false}
-                  disabled={runtimeRestricted}
-                  onChange={(event) =>
-                    setValue({
-                      ...value,
-                      game_integration: event.target.checked,
-                    })
-                  }
-                />
-              </FormField>
-              <p className="field-help">
-                {t("serverDrawer.gameIntegrationHelp")}
-              </p>
-              <FormField
                 label={t("serverDrawer.image")}
                 change={changes?.fields.image}
               >
@@ -876,6 +891,37 @@ export function ServerDrawer({
                   {Object.entries(ember?.images ?? {}).map(([label, image]) => (
                     <option key={label} value={image}>
                       {label}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+              <FormField
+                label={t("restartPolicy.label")}
+                description={t(
+                  defaultRestartOnly
+                    ? "restartPolicy.unsupported"
+                    : "restartPolicy.help",
+                )}
+                change={changes?.fields.restart_policy}
+              >
+                <Select<RestartPolicy>
+                  id="server-restart-policy"
+                  disabled={runtimeRestricted}
+                  value={value.restart_policy ?? RestartPolicy.UnlessStopped}
+                  onValueChange={(restart_policy) =>
+                    setValue({ ...value, restart_policy })
+                  }
+                >
+                  {Object.values(RestartPolicy).map((policy) => (
+                    <option
+                      key={policy}
+                      value={policy}
+                      disabled={
+                        defaultRestartOnly &&
+                        policy !== RestartPolicy.UnlessStopped
+                      }
+                    >
+                      {t(`restartPolicy.${policy}`)}
                     </option>
                   ))}
                 </Select>

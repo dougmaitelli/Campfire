@@ -66,6 +66,7 @@ const (
 	CapabilitySelfReinstall        = "spark.self-reinstall.v1"
 	CapabilityDiagnostics          = "spark.diagnostics.v1"
 	CapabilityPrune                = "spark.prune.v1"
+	CapabilityRestartPolicy        = "server.restart-policy.v1"
 	CapabilityGameIntegration      = "server.game-integration.v1"
 	CapabilityGameEvents           = "server.game-events.v1"
 	CapabilityGameMedia            = "server.game-media.v1"
@@ -75,7 +76,7 @@ const (
 
 // SupportedCapabilities returns a fresh catalog of features implemented here.
 func SupportedCapabilities() []string {
-	return []string{CapabilityConfigure, CapabilityLifecycle, CapabilityFiles, CapabilityFileTransfer, CapabilityTypedDelete, CapabilityDiskUsage, CapabilityFileChecksum, CapabilityArchiveBrowse, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFileContentSearch, CapabilityFilePermissions, CapabilityRecursivePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
+	return []string{CapabilityConfigure, CapabilityLifecycle, CapabilityRestartPolicy, CapabilityFiles, CapabilityFileTransfer, CapabilityTypedDelete, CapabilityDiskUsage, CapabilityFileChecksum, CapabilityArchiveBrowse, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFileContentSearch, CapabilityFilePermissions, CapabilityRecursivePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
 }
 
 // ValidCapabilities bounds handshake input while allowing unknown future names.
@@ -207,6 +208,10 @@ func RequiredCapabilities(command Command) []string {
 	required := slices.Clone(commandCapabilities[command.Name])
 	if command.Name == ConfigureServer && command.Deployment != nil && len(command.Deployment.Ember.LogAlerts) > 0 {
 		required = append(required, CapabilityLogAlerts)
+	}
+
+	if command.Name == ConfigureServer && command.Deployment != nil && command.Deployment.Configuration.RestartPolicy.Effective() != model.RestartUnlessStopped {
+		required = append(required, CapabilityRestartPolicy)
 	}
 
 	if command.Name == ConfigureServer && command.Deployment != nil && command.Deployment.Configuration.GameIntegration {

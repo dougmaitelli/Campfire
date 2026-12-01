@@ -22,6 +22,7 @@ type Deployment struct {
 
 // RuntimeConfiguration contains placement, selected values, and enforced limits.
 type RuntimeConfiguration struct {
+	RestartPolicy RestartPolicy `json:"restart_policy,omitempty"`
 	// Nil retains legacy snapshots. Zero explicitly selects no primary port.
 	ServerPort      *int              `json:"server_port,omitempty"`
 	SparkID         string            `json:"spark_id"`
@@ -122,6 +123,12 @@ func resolveDeployment(serverID string, c ServerConfiguration, e Ember) (Deploym
 		},
 	}
 
+	// Keep the default absent on the wire: existing deployment hashes and old Sparks
+	// already encode unless-stopped implicitly.
+	if c.RestartPolicy.Effective() != RestartUnlessStopped {
+		deployment.Configuration.RestartPolicy = c.RestartPolicy
+	}
+
 	return deployment, nil
 }
 
@@ -136,6 +143,10 @@ func (d Deployment) Validate() error {
 }
 
 func (c RuntimeConfiguration) validate() (map[string]string, error) {
+	if !c.RestartPolicy.Valid() {
+		return nil, errors.New("invalid server restart policy")
+	}
+
 	if c.ServerPort != nil && (*c.ServerPort < 0 || *c.ServerPort > limits.MaxPort) {
 		return nil, errors.New("invalid primary server port")
 	}

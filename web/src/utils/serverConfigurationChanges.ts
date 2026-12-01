@@ -1,3 +1,4 @@
+import { RestartPolicy } from "../contracts/domains";
 import type { ServerConfiguration } from "../api/servers";
 
 export type ConfigurationChange = "added" | "changed" | "removed";
@@ -33,6 +34,11 @@ export function serverConfigurationChanges(
   ] as const) {
     if ((before[key] ?? "") !== (after[key] ?? "")) fields[key] = "changed";
   }
+  if (
+    (before.restart_policy ?? RestartPolicy.UnlessStopped) !==
+    (after.restart_policy ?? RestartPolicy.UnlessStopped)
+  )
+    fields.restart_policy = "changed";
   if ((before.game_integration ?? false) !== (after.game_integration ?? false))
     fields.game_integration = "changed";
   const ports = (value: ServerConfiguration) =>

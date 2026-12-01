@@ -114,6 +114,10 @@ func (a *API) WithBackupImports(imports *service.BackupImports) *API {
 
 // New constructs the HTTP API with its application service.
 func New(sparks *service.SparkService, embers *service.EmberService, servers *service.ServerService) *API {
+	if servers != nil {
+		servers.WithSparks(sparks)
+	}
+
 	return &API{sparks: sparks, embers: embers, servers: servers, backupImports: service.NewBackupImports("", service.BackupStagingCopies*model.DefaultUploadLimit), now: time.Now}
 }
 

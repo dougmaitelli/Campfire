@@ -103,6 +103,62 @@ test("game integration uses an editable switch and a readonly review switch", as
   expect(await response.json()).toMatchObject({ game_integration: false });
 });
 
+test("automatic restart policy is reviewed and saved per server", async ({
+  page,
+}) => {
+  await login(page);
+  const drawer = await openServerEditor(page);
+  const policy = drawer.getByRole("combobox", { name: "Automatic restart" });
+  await expect(policy).toContainText("Unless stopped");
+  await policy.click();
+  await page.getByRole("option", { name: "On failure (nonzero exit)" }).click();
+  await drawer.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(
+    drawer.getByText("On failure (nonzero exit)", { exact: true }),
+  ).toBeVisible();
+  await drawer
+    .getByRole("button", { name: "Save changes", exact: true })
+    .click();
+  await expect(drawer).toHaveCount(0);
+  expect(
+    await (await page.request.get("/api/v1/servers/creative")).json(),
+  ).toMatchObject({ restart_policy: "on-failure" });
+});
+
+test("a connected older Spark offers only the default restart policy", async ({
+  page,
+}) => {
+  await login(page);
+  await page.route("**/api/v1/servers/creative/editor", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        sparks: body.sparks.map((spark: Record<string, unknown>) => ({
+          ...spark,
+          connected: true,
+          protocol: 1,
+          capabilities: ["server.lifecycle.v1"],
+        })),
+      },
+    });
+  });
+  const drawer = await openServerEditor(page);
+  await expect(
+    drawer.getByText(/Update the Spark to choose another restart policy/),
+  ).toBeVisible();
+  await drawer.getByRole("combobox", { name: "Automatic restart" }).click();
+  await expect(
+    page.getByRole("option", { name: "Unless stopped (default)" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("option", { name: "On failure (nonzero exit)" }),
+  ).toBeDisabled();
+  await expect(page.getByRole("option", { name: "Never" })).toBeDisabled();
+});
+
 for (const scenario of [
   { available: false, storage: "local" },
   { available: false, storage: "s3" },

@@ -36,8 +36,3 @@ scope and order may change.
 - [ ] **Event triggers and workflows** — Trigger existing actions from events and
       link steps with waits, timeouts, conditions, and failure handling. Keep simple
       schedules available and check permissions when each action runs.
-
-## Server lifecycle
-
-- [ ] **Configurable restart policies** — Let administrators choose when servers
-      restart automatically, including after crashes or unexpected exits.

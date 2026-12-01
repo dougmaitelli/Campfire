@@ -2,6 +2,7 @@ import { type PermissionID, isPermissionID } from "./permissions";
 import { isEnumValue, isRecord } from "../utils/validation";
 import {
   NetworkProtocol,
+  RestartPolicy,
   RuntimeState,
   VariableType,
 } from "../contracts/domains";
@@ -16,6 +17,7 @@ export interface ServerPort {
 }
 
 export interface ServerConfiguration {
+  restart_policy?: RestartPolicy;
   game_address?: string;
   game_integration?: boolean;
   name: string;
@@ -138,6 +140,8 @@ export function isServerConfiguration(
       typeof value.startup_command === "string") &&
     (value.startup_override === undefined ||
       typeof value.startup_override === "string") &&
+    (value.restart_policy === undefined ||
+      isEnumValue(RestartPolicy, value.restart_policy)) &&
     (value.game_integration === undefined ||
       typeof value.game_integration === "boolean") &&
     typeof value.cpu_limit === "number" &&

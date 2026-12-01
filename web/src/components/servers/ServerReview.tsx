@@ -3,6 +3,7 @@ import { GameAddressReading } from "./GameAddressReading";
 import { useTranslation, Trans } from "react-i18next";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 import type { ServerConfiguration } from "../../api/servers";
+import { RestartPolicy } from "../../contracts/domains";
 import { PortGroups } from "../network/PortGroups";
 import { formatDisplayValue } from "../../utils/formatDisplayValue";
 import { formatBytes, BYTES_PER_MEBIBYTE } from "../../utils/formatBytes";
@@ -72,6 +73,14 @@ export function ServerReview({
           change={changes?.fields.image}
         >
           {value.image}
+        </DetailItem>
+        <DetailItem
+          label={t("restartPolicy.label")}
+          change={changes?.fields.restart_policy}
+        >
+          {t(
+            `restartPolicy.${value.restart_policy ?? RestartPolicy.UnlessStopped}`,
+          )}
         </DetailItem>
         <DetailItem
           label={t("serverDrawer.gameIntegration")}

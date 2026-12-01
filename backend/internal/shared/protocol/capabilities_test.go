@@ -94,6 +94,7 @@ func TestCommandRequirementsPreventOptionalFeatureFallback(t *testing.T) {
 		capability string
 	}{
 		{Command{Name: ConfigureServer}, CapabilityConfigure},
+		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Configuration: model.RuntimeConfiguration{RestartPolicy: model.RestartNever}}}, CapabilityRestartPolicy},
 		{Command{Name: ReinstallSpark}, CapabilitySelfReinstall},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Configuration: model.RuntimeConfiguration{GameIntegration: true}}}, CapabilityGameIntegration},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Readiness: &model.Readiness{Any: []model.ReadinessMatch{{Value: "Ready"}}}}}}, CapabilityConfigure},

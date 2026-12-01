@@ -1235,6 +1235,14 @@
     "loadFailed": "Could not load backup schedules.",
     "saveFailed": "Server saved, but the backup schedule could not be confirmed. Retry saving. {{cause}}"
   },
+  "restartPolicy": {
+    "label": "Automatic restart",
+    "unsupported": "This Spark supports only Unless stopped. Update the Spark to choose another restart policy.",
+    "unless-stopped": "Unless stopped (default)",
+    "on-failure": "On failure (nonzero exit)",
+    "no": "Never",
+    "help": "Applies when Campfire next starts the server. Stop and Kill always leave the server stopped."
+  },
   "serverDrawer": {
     "publicGameAddress": "Public game address",
     "publicGameAddressHelp": "Optional override. Enter a complete IP, hostname, URL or connection string, including any needed port. Leave empty to use the Spark’s default public host and the primary game port. This does not configure networking.",
@@ -1764,6 +1772,7 @@
     "waitForServerCreationAccessToLoad": "Wait for server creation access to load."
   },
   "sparkFeatures": {
+    "restartPolicies": "Configurable restart policies",
     "resourceCleanup": "Unused Docker resource cleanup",
     "gameIntegration": "Server state and event publishing",
     "gameMedia": "Game screenshots and clips",

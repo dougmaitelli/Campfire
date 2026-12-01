@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -69,6 +70,7 @@ func TestStoppedBackupRemainsOneExclusiveOperation(t *testing.T) {
 		t.Fatal("expected the fixture Docker executor")
 	}
 
+	d.Configuration.RestartPolicy = model.RestartNever // Changed since the initial start.
 	m.Docker = backupLifecycleDocker{fakeDocker: docker, stopStarted: started, allowStop: allowed}
 	request := model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionBackup, OperationID: "scheduled-backup", BackupOptions: model.BackupOptions{StopServer: true}}
 
@@ -99,6 +101,21 @@ func TestStoppedBackupRemainsOneExclusiveOperation(t *testing.T) {
 	status = awaitBackup(t, m, d, request)
 	if status.Error != "" || status.State != model.RuntimeStateRunning || status.OperationID != request.OperationID {
 		t.Fatal("backup sequence did not finish under its original operation", status)
+	}
+
+	docker.mu.Lock()
+	defer docker.mu.Unlock()
+
+	var policies []string
+
+	for _, args := range docker.calls {
+		if i := slices.Index(args, "--restart"); args[0] == "create" && i >= 0 {
+			policies = append(policies, args[i+1])
+		}
+	}
+
+	if !slices.Equal(policies, []string{"unless-stopped", "no"}) {
+		t.Fatal("container restart policies before and after backup:", policies)
 	}
 }
 

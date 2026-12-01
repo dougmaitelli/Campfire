@@ -299,7 +299,18 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "review server values before installing game files")
 	}
 
-	if !server.EmberReviewRequired && action != model.ServerActionDelete && action != model.ServerActionStatus && action != model.ServerActionLogs && action != model.ServerActionCommand && action != model.ServerActionStop && action != model.ServerActionKill && action != model.ServerActionBackup {
+	// A stop-for-backup operation may recreate the game container. Deliver and
+	// acknowledge its configuration before Spark can stop the running game.
+	needsSync := !server.EmberReviewRequired
+
+	switch action {
+	case model.ServerActionBackup:
+		needsSync = request.BackupOptions.StopServer
+	case model.ServerActionDelete, model.ServerActionStatus, model.ServerActionLogs, model.ServerActionCommand, model.ServerActionStop, model.ServerActionKill:
+		needsSync = false
+	}
+
+	if needsSync {
 		if _, err := s.sync(ctx, id); err != nil {
 			return model.RuntimeStatus{}, err
 		}
