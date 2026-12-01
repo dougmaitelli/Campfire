@@ -702,16 +702,10 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 			return nil
 		}
 
-		if _, err := m.Docker.Run(ctx, nil, "update", "--restart", "no", container(d.ServerID)); err != nil {
+		return m.withRestartDisabled(ctx, d.ServerID, func() error {
+			_, err := m.Docker.Run(ctx, nil, "stop", "--signal", "SIGKILL", "--time", "0", container(d.ServerID))
 			return err
-		}
-
-		finish := m.expectCrashStop(ctx, d.ServerID)
-		defer finish()
-
-		_, err = m.Docker.Run(ctx, nil, "stop", "--signal", "SIGKILL", "--time", "0", container(d.ServerID))
-
-		return err
+		})
 	case model.ServerActionDelete:
 		defer m.folderSizes.Invalidate(d.ServerID, ".")
 
@@ -1061,14 +1055,7 @@ func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
 		return nil
 	}
 
-	if _, err := m.Docker.Run(ctx, nil, "update", "--restart", "no", container(d.ServerID)); err != nil {
-		return err
-	}
-
-	finish := m.expectCrashStop(ctx, d.ServerID)
-	defer finish()
-
-	args := []string{"stop", "--time", "30"}
+	var sendCommand func() error
 
 	if state == "running" && d.Ember.Stop != "" && !strings.HasPrefix(d.Ember.Stop, "^") {
 		input, ok := m.Docker.(interface {
@@ -1083,9 +1070,19 @@ func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
 			return err
 		}
 
-		if err := input.Input(ctx, container(d.ServerID), command); err != nil {
+		sendCommand = func() error { return input.Input(ctx, container(d.ServerID), command) }
+	}
+
+	return m.withRestartDisabled(ctx, d.ServerID, func() error { return m.stopGame(ctx, d.ServerID, signal, sendCommand) })
+}
+
+func (m *Manager) stopGame(ctx context.Context, id, signal string, sendCommand func() error) error {
+	args := []string{"stop", "--time", "30"}
+
+	if sendCommand != nil {
+		if err := sendCommand(); err != nil {
 			// A crash between inspect and attach must not prevent a manual stop.
-			_, stopErr := m.Docker.Run(ctx, nil, "stop", "--time", "30", container(d.ServerID))
+			_, stopErr := m.Docker.Run(ctx, nil, "stop", "--time", "30", container(id))
 			return stopErr
 		}
 
@@ -1103,7 +1100,7 @@ func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
 			case <-deadline.C:
 				waiting = false
 			case <-ticker.C:
-				state, err := m.inspect(ctx, d.ServerID)
+				state, err := m.inspect(ctx, id)
 				if err != nil {
 					return err
 				}
@@ -1123,8 +1120,8 @@ func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
 		args = append(args, "--signal", signal)
 	}
 
-	args = append(args, container(d.ServerID))
-	_, err = m.Docker.Run(ctx, nil, args...)
+	args = append(args, container(id))
+	_, err := m.Docker.Run(ctx, nil, args...)
 
 	return err
 }

@@ -33,6 +33,10 @@ func (d *copyDocker) Run(_ context.Context, _ io.Reader, args ...string) (string
 	switch args[0] {
 	case "inspect":
 		if value := d.states[name]; value != "" {
+			if strings.Contains(args[2], ".HostConfig.RestartPolicy") {
+				return name + " unless-stopped", nil
+			}
+
 			return value, nil
 		}
 

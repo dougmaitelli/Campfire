@@ -130,7 +130,7 @@ selected. Confirm the named file or folder before deleting it. Deleting a folder
 also deletes its contents. If a file is replaced by a folder before confirmation,
 Spark refuses to delete it. This protection requires a Spark with typed-delete
 support; the browser does not fall back to an unguarded delete. Use the selection
-toolbar to delete multiple items.
+toolbar to delete multiple items. Spark stops at nested mounts, including bind mounts, rather than deleting their contents. If deletion stops partway through a folder, entries already removed are not restored.
 
 ## Folder sizes
 

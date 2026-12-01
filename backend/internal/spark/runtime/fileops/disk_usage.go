@@ -18,7 +18,7 @@ func (d usageDirectory) Names(n int) ([]string, error) { return d.Readdirnames(n
 func (d usageDirectory) Inspect(name string) (model.FileEntry, diskusage.Directory, error) {
 	var e model.FileEntry
 
-	fd, err := openChmodChild(int(d.Fd()), name, unix.O_PATH)
+	fd, err := openWithinMount(int(d.Fd()), name, unix.O_PATH)
 	if errors.Is(err, unix.EXDEV) {
 		return e, nil, nil
 	}
@@ -60,7 +60,7 @@ func scanDiskUsage(ctx context.Context, root *os.Root, q model.FileRequest) (mod
 	}
 
 	for _, name := range strings.Split(q.Path, "/") {
-		fd, err := openChmodChild(int(dir.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY)
+		fd, err := openWithinMount(int(dir.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY)
 		_ = dir.Close()
 
 		if errors.Is(err, unix.EXDEV) {

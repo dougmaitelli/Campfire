@@ -231,6 +231,10 @@ func (d *wireDocker) Run(_ context.Context, _ io.Reader, args ...string) (string
 			return "no such object", errors.New("missing")
 		}
 
+		if strings.Contains(args[2], ".HostConfig.RestartPolicy") {
+			return args[len(args)-1] + " unless-stopped", nil
+		}
+
 		return d.state, nil
 	case "create":
 		d.state = "created"

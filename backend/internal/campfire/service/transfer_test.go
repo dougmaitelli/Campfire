@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +39,10 @@ func (d *transferDocker) Run(_ context.Context, _ io.Reader, args ...string) (st
 	case "inspect":
 		if d.state == "" {
 			return "no such object", errors.New("missing")
+		}
+
+		if strings.Contains(args[2], ".HostConfig.RestartPolicy") {
+			return args[len(args)-1] + " unless-stopped", nil
 		}
 
 		return d.state, nil

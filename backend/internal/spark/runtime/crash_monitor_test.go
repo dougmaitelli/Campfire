@@ -35,6 +35,8 @@ func (d *crashDockerFixture) Run(_ context.Context, _ io.Reader, args ...string)
 	switch args[0] {
 	case "inspect":
 		switch args[2] {
+		case inspectStopPolicy:
+			return args[len(args)-1] + " unless-stopped", nil
 		case "{{.State.Status}}":
 			if d.running {
 				return "running", nil

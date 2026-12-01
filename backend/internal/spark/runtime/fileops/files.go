@@ -345,13 +345,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 
 		result.Path = q.Destination
 	case model.FileOperationDelete:
-		if q.ExpectedKind != "" {
-			return result, deleteConfirmed(ctx, root, q)
-		}
-
-		if err := root.RemoveAll(q.Path); err != nil {
-			return result, Failure(model.FileConflict, "Could not delete entry or all of its contents. Refresh and try again.")
-		}
+		return result, deleteConfirmed(ctx, root, q)
 	case model.FileOperationChmod:
 		if q.Mode > 0777 {
 			return result, Failure(model.FileInvalid, "Permissions must be between 000 and 777 (octal).")
