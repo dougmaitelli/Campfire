@@ -42,6 +42,26 @@ func (a *API) runtimeStatuses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, statuses)
 }
 
+func (a *API) serverAvailabilityHistory(w http.ResponseWriter, r *http.Request) {
+	if a.deployment == nil || a.deployment.History == nil {
+		writeError(w, service.ErrDeploymentUnavailable)
+		return
+	}
+
+	id := r.PathValue("id")
+
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	histories, err := a.deployment.History.Store.Availability(ctx, []string{id}, a.now().Unix())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, histories[id])
+}
+
 func (a *API) serverResourceHistory(w http.ResponseWriter, r *http.Request) {
 	a.resourceHistory(w, r, false)
 }

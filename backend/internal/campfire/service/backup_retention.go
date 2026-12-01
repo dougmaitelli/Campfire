@@ -1,6 +1,7 @@
 package service
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"errors"
 	"time"
@@ -15,33 +16,11 @@ func expiredBackup(row database.Backup, days int, now time.Time) bool {
 }
 
 func remoteCandidates(rows []database.Backup, p model.BackupPolicy, now time.Time) map[string]bool {
-	result := make(map[string]bool)
-	index := make(map[model.BackupMode]int)
-
-	for _, row := range rows {
-		if row.Deleting || row.NoRemote || (!row.Local && !row.Remote) {
-			continue
-		}
-
-		if row.Pinned {
-			if p.Storage == model.BackupStorageS3 {
-				result[row.Name] = true
-			}
-
-			continue
-		}
-
-		mode := row.Mode.Normalized()
-		limits := p.Retention(mode)
-
-		if p.Storage == model.BackupStorageS3 && (limits.RemoteKeepLast == 0 || index[mode] < limits.RemoteKeepLast) && !expiredBackup(row, limits.RemoteMaxAgeDays, now) {
-			result[row.Name] = true
-		}
-
-		index[mode]++
+	if p.Storage != model.BackupStorageS3 {
+		return nil
 	}
 
-	return result
+	return retainedCopies(rows, p, true, func(row database.Backup) bool { return !row.Deleting && !row.NoRemote && (row.Local || row.Remote) }, now)
 }
 
 func (s *BackupService) reconcile(ctx context.Context, id string) error {
@@ -57,6 +36,19 @@ func (s *BackupService) reconcile(ctx context.Context, id string) error {
 	}
 
 	for _, row := range rows {
+		// Explicit S3 deletions set NoRemote (and whole-archive deletes set Deleting).
+		// Retain the durable checkpoint for uncertain automatic deletions until sync resumes.
+		if row.RemoteDeleting && !row.Deleting && !row.NoRemote {
+			policy, err := s.Store.Policy(ctx, id)
+			if err != nil {
+				return err
+			}
+
+			if policy.Storage != model.BackupStorageS3 {
+				continue
+			}
+		}
+
 		if row.Deleting || row.LocalDeleting || row.RemoteDeleting {
 			if err := s.deleteCopies(ctx, row); err != nil {
 				_ = s.Store.Update(ctx, id, row.Name, map[string]any{"error": "Deletion is pending; verify Spark and S3 availability."})
@@ -64,12 +56,12 @@ func (s *BackupService) reconcile(ctx context.Context, id string) error {
 		}
 	}
 
-	p, err := s.Store.Policy(ctx, id)
+	rows, err = s.Store.List(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	rows, err = s.Store.List(ctx, id)
+	p, err := s.Store.Policy(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -85,62 +77,64 @@ func (s *BackupService) reconcile(ctx context.Context, id string) error {
 		}
 	}
 
-	rows, err = s.Store.List(ctx, id)
-	if err != nil {
-		return err
+	// Re-read the inventory between physical deletions so pinning a different
+	// recovery point cannot invalidate the next claim. Bound work per sweep.
+	const maxClaimsPerSweep = 32
+	for range maxClaimsPerSweep {
+		row, err := s.claimNextRetentionDeletion(ctx, id, now, discoverErr == nil)
+		if err != nil {
+			return err
+		}
+
+		if row == nil {
+			break
+		}
+
+		if err := s.deleteCopies(ctx, *row); err != nil {
+			_ = s.Store.Update(ctx, id, row.Name, map[string]any{"error": "Retention cleanup is pending; verify Spark and S3 availability."})
+		}
 	}
 
-	p, err = s.Store.Policy(ctx, id)
-	if err != nil {
-		return err
+	return discoverErr
+}
+
+func (s *BackupService) claimNextRetentionDeletion(ctx context.Context, id string, now time.Time, discovered bool) (*database.Backup, error) {
+	return s.Store.ClaimRetentionDeletion(ctx, id, func(rows []database.Backup, p model.BackupPolicy) *database.Backup {
+		return nextRetentionDeletion(rows, p, now, discovered)
+	})
+}
+
+func nextRetentionDeletion(rows []database.Backup, p model.BackupPolicy, now time.Time, discovered bool) *database.Backup {
+	eligible := remoteCandidates(rows, p, now)
+
+	ready := func(row database.Backup) bool { return !row.Deleting && !row.LocalDeleting && !row.RemoteDeleting }
+	localKeep := retainedCopies(rows, p, false, func(row database.Backup) bool { return ready(row) && row.Local }, now)
+
+	var remoteKeep map[string]bool
+	if p.Storage == model.BackupStorageS3 {
+		remoteKeep = retainedCopies(rows, p, true, func(row database.Backup) bool { return ready(row) && row.Remote }, now)
 	}
-
-	eligible = remoteCandidates(rows, p, now)
-
-	localIndex, remoteIndex := make(map[model.BackupMode]int), make(map[model.BackupMode]int)
 
 	for _, row := range rows {
 		if row.Pinned || row.Deleting || row.LocalDeleting || row.RemoteDeleting {
 			continue
 		}
 
-		removeLocal, removeRemote := false, false
-		mode := row.Mode.Normalized()
-		limits := p.Retention(mode)
+		removeLocal := row.Local && !localKeep[row.Name] && (!eligible[row.Name] || row.Remote)
 
-		if row.Local {
-			removeLocal = limits.LocalKeepLast > 0 && localIndex[mode] >= limits.LocalKeepLast || expiredBackup(row, limits.LocalMaxAgeDays, now)
-			localIndex[mode]++
-
-			if eligible[row.Name] && !row.Remote {
-				removeLocal = false
-			}
-		}
-
-		if row.Remote {
-			removeRemote = limits.RemoteKeepLast > 0 && remoteIndex[mode] >= limits.RemoteKeepLast || expiredBackup(row, limits.RemoteMaxAgeDays, now)
-			remoteIndex[mode]++
+		removeRemote := p.Storage == model.BackupStorageS3 && row.Remote && !remoteKeep[row.Name]
+		if !discovered && p.Retention(row.Mode).LocalPreset != model.RetentionCustom {
+			removeLocal = false
 		}
 
 		if removeLocal || removeRemote {
 			row.LocalDeleting, row.RemoteDeleting = removeLocal, removeRemote
 
-			claimed, err := s.Store.BeginDeletion(ctx, id, row.Name, repository.BackupDeletion{ArchiveID: row.ID, Local: removeLocal, Remote: removeRemote})
-			if err != nil {
-				return err
-			}
-
-			if !claimed {
-				continue
-			}
-
-			if err := s.deleteCopies(ctx, row); err != nil {
-				_ = s.Store.Update(ctx, id, row.Name, map[string]any{"error": "Retention cleanup is pending; verify Spark and S3 availability."})
-			}
+			return &row
 		}
 	}
 
-	return discoverErr
+	return nil
 }
 
 // Delete persists intent before deleting either copy. Failed cleanup is retried
@@ -151,7 +145,7 @@ func (s *BackupService) Delete(ctx context.Context, id, name string, location mo
 
 func (s *BackupService) delete(ctx context.Context, id, name string, location model.BackupStorage, expectedID string) error {
 	if !model.BackupName(name) || (location != model.BackupStorageAll && location != model.BackupStorageLocal && location != model.BackupStorageS3) {
-		return &model.FileError{Code: model.FileInvalid, Message: "Select a backup and storage location."}
+		return model.FileProblem(model.FileInvalid, validation.New("Select a backup and storage location."))
 	}
 
 	release, err := s.acquire(id)
@@ -176,11 +170,11 @@ func (s *BackupService) delete(ctx context.Context, id, name string, location mo
 	}
 
 	if row.Deleting || row.LocalDeleting || row.RemoteDeleting {
-		return &model.FileError{Code: model.FileBusy, Message: "Backup deletion is already pending."}
+		return model.FileProblem(model.FileBusy, validation.New("Backup deletion is already pending."))
 	}
 
 	if row.Pinned {
-		return &model.FileError{Code: model.FileConflict, Message: "Unpin the backup before deleting it."}
+		return model.FileProblem(model.FileConflict, validation.New("Unpin the backup before deleting it."))
 	}
 
 	row.Deleting = location == model.BackupStorageAll
@@ -194,7 +188,7 @@ func (s *BackupService) delete(ctx context.Context, id, name string, location mo
 	}
 
 	if !claimed {
-		return &model.FileError{Code: model.FileConflict, Message: "Backup changed; refresh before deleting it."}
+		return model.FileProblem(model.FileConflict, validation.New("Backup changed; refresh before deleting it."))
 	}
 
 	if err := s.deleteCopies(ctx, row); err != nil {
@@ -217,7 +211,7 @@ func (s *BackupService) deleteCopies(ctx context.Context, row database.Backup) e
 
 	status, statusErr := s.Deployment.runActionUnlocked(ctx, row.ServerID, model.ServerActionStatus, "")
 	if statusErr == nil && status.Busy {
-		return &model.FileError{Code: model.FileBusy, Message: "Wait for the current server operation to finish."}
+		return model.FileProblem(model.FileBusy, validation.New("Wait for the current server operation to finish."))
 	}
 
 	if row.RemoteDeleting {
@@ -277,7 +271,7 @@ func (s *BackupService) BeforeServerDelete(ctx context.Context, id string) (func
 			// detach and clear that uncertainty, or dispatch server deletion and
 			// fence the cleanup needed to settle it. Existing cleanup can retry.
 			if row.RemoteDeleting && row.StoreID != "" {
-				err = &model.FileError{Code: model.FileBusy, Message: "Finish pending backup copy deletion before deleting the server."}
+				err = model.FileProblem(model.FileBusy, validation.New("Finish pending backup copy deletion before deleting the server."))
 				break
 			}
 		}

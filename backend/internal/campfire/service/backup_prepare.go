@@ -1,6 +1,7 @@
 package service
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"crypto/rand"
 	"time"
@@ -15,7 +16,7 @@ import (
 // their durable store. Authorization is rechecked by read for every chunk.
 func (s *BackupImports) Prepare(ctx context.Context, owner int64, row database.Backup, read func(context.Context, int64) (model.FileResult, error)) (string, error) {
 	if !row.Portable || row.Size < 1 || row.Size > model.FileTransferLimit {
-		return "", importError("This archive cannot create a server.")
+		return "", model.FileProblem(model.FileInvalid, validation.New("This archive cannot create a server."))
 	}
 
 	s.mu.Lock()
@@ -29,7 +30,7 @@ func (s *BackupImports) Prepare(ctx context.Context, owner int64, row database.B
 
 	if len(s.uploads) >= backupUploadSessions || count >= backupUploadsPerAccount {
 		s.mu.Unlock()
-		return "", importError("Too many backup sessions are active.")
+		return "", model.FileProblem(model.FileInvalid, validation.New("Too many backup sessions are active."))
 	}
 
 	token := rand.Text()
@@ -49,7 +50,7 @@ func (s *BackupImports) Prepare(ctx context.Context, owner int64, row database.B
 
 	if err != nil {
 		s.Cancel(owner, token)
-		return "", importError(err.Error())
+		return "", model.FileProblem(model.FileInvalid, err)
 	}
 
 	return token, nil

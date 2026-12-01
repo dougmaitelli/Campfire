@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/locale"
 	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/limits"
@@ -114,7 +115,10 @@ func (s *NotificationService) List(ctx context.Context, p Principal, before int6
 		return nil, repository.ErrAccessDenied
 	}
 
-	return s.Store.List(ctx, notificationAccess(p), before, unread)
+	items, err := s.Store.List(ctx, notificationAccess(p), before, unread)
+	localizeInbox(items, p.Language)
+
+	return items, err
 }
 
 // Page returns a numbered inbox page with current access and token scopes.
@@ -123,7 +127,17 @@ func (s *NotificationService) Page(ctx context.Context, p Principal, unread bool
 		return pagination.New[repository.NotificationView](nil, request, 0), repository.ErrAccessDenied
 	}
 
-	return s.Store.Page(ctx, notificationAccess(p), unread, request)
+	page, err := s.Store.Page(ctx, notificationAccess(p), unread, request)
+	localizeInbox(page.Items, p.Language)
+
+	return page, err
+}
+
+func localizeInbox(items []repository.NotificationView, language string) {
+	for i := range items {
+		n := &items[i]
+		n.Title, n.Body = n.Message.Render(language, n.Title, n.Body)
+	}
 }
 
 // Unread returns the visible unread count for the current user.
@@ -159,7 +173,7 @@ func (s *NotificationService) Test(ctx context.Context, p Principal) (int64, err
 		return 0, repository.ErrAccessDenied
 	}
 
-	item := database.Notification{TargetType: model.NotificationAccount, TargetID: strconv.FormatInt(p.UserID, 10), Kind: model.NotificationTest, Severity: model.NotificationInfo, Title: "Test notification", Body: "Campfire notifications are working. This message also tests Apprise when external delivery is configured.", CreatedAt: time.Now().Unix()}
+	item := database.Notification{Message: &locale.Notification{Key: "test"}, TargetType: model.NotificationAccount, TargetID: strconv.FormatInt(p.UserID, 10), Kind: model.NotificationTest, Severity: model.NotificationInfo, Title: "Test notification", Body: "Campfire notifications are working. This message also tests Apprise when external delivery is configured.", CreatedAt: time.Now().Unix()}
 	err := s.Store.Emit(ctx, &item, s.Apprise != nil)
 
 	return item.ID, err
@@ -173,7 +187,11 @@ func (s *NotificationService) deliver(ctx context.Context) error {
 
 	for _, item := range items {
 		message := ""
-		if err := s.Apprise.Send(ctx, item.Notification); err != nil {
+		if send, err := s.Store.PrepareDelivery(ctx, &item.Notification); err != nil {
+			message = "recipient language unavailable"
+		} else if !send {
+			continue
+		} else if err := s.Apprise.Send(ctx, item.Notification); err != nil {
 			message = err.Error()
 		}
 
@@ -240,6 +258,7 @@ func transitionAlert(state *database.AlertState, condition model.AlertCondition,
 }
 
 type alertObservation struct {
+	Value, Threshold     float64
 	TargetType           model.NotificationTarget
 	TargetID, Name, Code string
 	Condition            model.AlertCondition
@@ -258,7 +277,16 @@ func (s *NotificationService) observe(ctx context.Context, observation alertObse
 			return nil
 		}
 
-		return &events.MonitoringAlertChanged{ID: rand.Text(), TargetType: observation.TargetType, TargetID: observation.TargetID, Name: observation.Name, Code: observation.Code, Body: observation.Body, Active: state.Active}
+		key := string(observation.TargetType) + "." + observation.Code
+		if !state.Active {
+			key = "recovery"
+		} else if observation.Threshold != 0 {
+			key = "resource"
+		}
+
+		message := &locale.Notification{Key: key, Name: observation.Name, Code: observation.Code, Value: observation.Value, Threshold: observation.Threshold}
+
+		return &events.MonitoringAlertChanged{Message: message, ID: rand.Text(), TargetType: observation.TargetType, TargetID: observation.TargetID, Name: observation.Name, Code: observation.Code, Body: observation.Body, Active: state.Active}
 	})
 }
 
@@ -372,7 +400,7 @@ func (s *NotificationService) scan(ctx context.Context) error {
 			}
 
 			body := fmt.Sprintf("%s usage is %.1f%% of the server's allocation (alert threshold %.1f%%).", resource.name, resource.value, resource.threshold)
-			if err := s.observe(ctx, alertObservation{TargetType: model.NotificationServer, TargetID: server.ID, Name: server.Name, Code: resource.name, Condition: condition, Body: body, At: now}); err != nil {
+			if err := s.observe(ctx, alertObservation{TargetType: model.NotificationServer, TargetID: server.ID, Name: server.Name, Code: resource.name, Value: resource.value, Threshold: resource.threshold, Condition: condition, Body: body, At: now}); err != nil {
 				return err
 			}
 		}

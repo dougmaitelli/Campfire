@@ -3,7 +3,7 @@ import {
   ServerTab,
   BackupState as BackupStatus,
 } from "../contracts/domains";
-import i18n from "../i18n";
+import i18n, { formattingLocale } from "../i18n";
 import {
   canPerformPlatform,
   canPerformServer,
@@ -149,7 +149,7 @@ export function DashboardPage() {
     0,
   );
   const formatCPU = (value: number) =>
-    value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    value.toLocaleString(formattingLocale(), { maximumFractionDigits: 2 });
   const enabledSchedules = schedules.items.filter(
     (schedule) => schedule.enabled,
   );
@@ -314,7 +314,7 @@ export function DashboardPage() {
                         {t("dashboardPage.nextScheduledRun", {
                           time: new Date(
                             nextSchedule.next_run_at * 1000,
-                          ).toLocaleString(undefined, {
+                          ).toLocaleString(formattingLocale(), {
                             month: "short",
                             day: "numeric",
                             hour: "numeric",
@@ -570,7 +570,9 @@ export function DashboardPage() {
                       </td>
                       <td>
                         <time dateTime={backup.modified_at}>
-                          {new Date(backup.modified_at).toLocaleString()}
+                          {new Date(backup.modified_at).toLocaleString(
+                            formattingLocale(),
+                          )}
                         </time>
                       </td>
                       <td>{formatBytes(backup.size)}</td>

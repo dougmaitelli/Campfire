@@ -235,6 +235,21 @@ test("full and save-data retention settings persist independently", async ({
   await savedata
     .getByRole("spinbutton", { name: "Local maximum age (days)", exact: true })
     .fill("7");
+  await expect(
+    drawer.getByRole("combobox", { name: "S3 retention" }),
+  ).toHaveCount(0);
+  await full
+    .getByRole("combobox", { name: "Local retention", exact: true })
+    .click();
+  await page
+    .getByRole("option", { name: "3 daily copies", exact: true })
+    .click();
+  await expect(
+    full.getByRole("spinbutton", { name: "Local copies to keep" }),
+  ).toHaveCount(0);
+  await expect(
+    savedata.getByRole("spinbutton", { name: "Local copies to keep" }),
+  ).toHaveValue("12");
   await screenshot(page, "backup-retention-modes.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "backup-retention-modes-mobile.png", drawer);
@@ -263,6 +278,7 @@ test("full and save-data retention settings persist independently", async ({
   expect(await response.json()).toMatchObject({
     policy: {
       local_keep_last: 3,
+      local_preset: "daily_3",
       savedata: { local_keep_last: 12, local_max_age_days: 7 },
     },
   });

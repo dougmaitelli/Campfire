@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useTranslation } from "react-i18next";
 import { Server } from "lucide-react";
 import { CopyableText } from "../forms/CopyableText";
@@ -100,7 +101,9 @@ export function PublicServerStatus({
         <p className="public-status-checked">
           {entry.observed_at > 0
             ? t("statusPages.observed", {
-                time: new Date(entry.observed_at * 1000).toLocaleString(),
+                time: new Date(entry.observed_at * 1000).toLocaleString(
+                  formattingLocale(),
+                ),
               })
             : t("statusPages.noObservation")}
         </p>

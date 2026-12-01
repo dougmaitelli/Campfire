@@ -2,6 +2,7 @@ package discord
 
 import (
 	"bytes"
+	"campfire/internal/shared/validation"
 	"encoding/json"
 	"mime"
 	"mime/multipart"
@@ -29,14 +30,14 @@ type multipartBody struct {
 
 func attachmentBody(payload any, attachments []Attachment) (multipartBody, error) {
 	if len(attachments) > model.GameMediaEventLimit {
-		return multipartBody{}, &Error{"Too many Discord attachments."}
+		return multipartBody{}, Problem(validation.New("Too many Discord attachments."))
 	}
 
 	var size int
 
 	for _, file := range attachments {
 		if !file.Media.Valid() || len(file.Data) == 0 || int64(len(file.Data)) != file.Media.Size || len(file.Data) > AttachmentFileLimit {
-			return multipartBody{}, &Error{"Invalid Discord attachment or file exceeds the 20 MiB upload limit."}
+			return multipartBody{}, Problem(validation.New("Invalid Discord attachment or file exceeds the 20 MiB upload limit."))
 		}
 
 		size += len(file.Data)
@@ -44,7 +45,7 @@ func attachmentBody(payload any, attachments []Attachment) (multipartBody, error
 
 	// Leave room for JSON and multipart headers beneath Discord's 25 MiB request limit.
 	if size > 24<<20 {
-		return multipartBody{}, &Error{"Discord attachments exceed the message upload limit."}
+		return multipartBody{}, Problem(validation.New("Discord attachments exceed the message upload limit."))
 	}
 
 	var body bytes.Buffer

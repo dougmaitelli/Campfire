@@ -1,15 +1,14 @@
 .resource-graphs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  margin-top: 24px;
+  gap: var(--console-panel-gap);
 }
 
 .resource-graph {
   min-width: 0;
   padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-panel);
   background: var(--console-bg);
   font-variant-numeric: tabular-nums;
 }

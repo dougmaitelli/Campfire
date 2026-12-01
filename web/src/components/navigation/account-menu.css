@@ -1,7 +1,7 @@
 .sidebar-footer.account-menu {
   position: relative;
   padding: 16px 0 0;
-  border-top: 1px solid var(--border);
+  border-top: var(--border-width) solid var(--border);
 }
 
 .account-summary {
@@ -18,7 +18,7 @@
   min-width: 0;
   padding: 8px 4px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: transparent;
   color: var(--text);
   text-align: left;
@@ -33,7 +33,7 @@
   width: 34px;
   height: 34px;
   flex: 0 0 34px;
-  border: 1px solid var(--accent-border);
+  border: var(--border-width) solid var(--accent-border);
   border-radius: 50%;
   background: var(--accent-subtle);
   color: var(--accent);
@@ -80,7 +80,7 @@
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   background: transparent;
   color: var(--critical);
   cursor: pointer;
@@ -112,10 +112,10 @@
   right: 0;
   z-index: 5;
   padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
   background: var(--surface);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  box-shadow: 0 8px 24px var(--popover-shadow);
 
   & button {
     display: flex;
@@ -124,7 +124,7 @@
     width: 100%;
     padding: 10px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-item);
     background: transparent;
     color: var(--text);
     font: inherit;

@@ -1,7 +1,32 @@
 import { expect, test } from "vitest";
 import ts from "typescript";
-import i18n from "../../src/i18n";
+import i18n, { supportedLanguages } from "../../src/i18n";
 import en from "../../src/i18n/locales/en.json";
+
+test.each(supportedLanguages.filter((lang) => lang !== "en"))(
+  "catalog %s covers every English key and preserves interpolation and markup",
+  (lang) => {
+    type Tree = { [key: string]: string | Tree };
+    function check(source: Tree, translation: Tree, path: string) {
+      expect(Object.keys(translation).sort(), path).toEqual(
+        Object.keys(source).sort(),
+      );
+      for (const [key, value] of Object.entries(source)) {
+        const translated = translation[key];
+        const name = `${path}.${key}`;
+        if (typeof value === "string" && typeof translated === "string") {
+          const tokens = (text: string) =>
+            (text.match(/{{[^}]+}}|<[^>]+>/g) ?? []).sort();
+          expect(translated.trim(), name).not.toBe("");
+          expect(tokens(translated), name).toEqual(tokens(value));
+        } else if (typeof value === "object" && typeof translated === "object")
+          check(value, translated, name);
+        else throw new Error(`Catalog type mismatch: ${name}`);
+      }
+    }
+    check(en, i18n.getResourceBundle(lang, "translation"), lang);
+  },
+);
 
 test("English fallback supports interpolation and plural forms", async () => {
   await i18n.changeLanguage("unsupported");

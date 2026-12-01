@@ -5,8 +5,8 @@
   gap: 16px;
   width: min(100%, 480px);
   padding: clamp(24px, 5vw, 40px);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-tile);
   background: var(--surface);
   text-align: center;
 
@@ -30,7 +30,7 @@
   place-items: center;
   width: 88px;
   height: 88px;
-  border-radius: 12px;
+  border-radius: var(--radius-tile);
   color: var(--accent);
 
   &:not(:has(.game-art)) {

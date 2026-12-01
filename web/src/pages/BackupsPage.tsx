@@ -1,5 +1,5 @@
 import { ServerTab, BackupState as BackupStatus } from "../contracts/domains";
-import i18n from "../i18n";
+import i18n, { formattingLocale } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
 import { useResourceLinks } from "../routing/useResourceLinks";
@@ -167,7 +167,9 @@ export function BackupsPage() {
                     </span>
                   </td>
                   <td className="table-mobile-hidden">
-                    {new Date(item.modified_at).toLocaleString()}
+                    {new Date(item.modified_at).toLocaleString(
+                      formattingLocale(),
+                    )}
                   </td>
                   <td className="table-mobile-hidden">
                     {formatBytes(item.size)}

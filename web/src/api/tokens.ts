@@ -11,6 +11,7 @@ export interface APIToken {
   id: number;
   name: string;
   prefix: string;
+  allowed_ips?: string[];
   scopes: PermissionID[];
   created_at: number;
   expires_at: number;
@@ -29,6 +30,9 @@ function isToken(value: unknown): value is APIToken {
     ) &&
     typeof value.name === "string" &&
     typeof value.prefix === "string" &&
+    (value.allowed_ips === undefined ||
+      (Array.isArray(value.allowed_ips) &&
+        value.allowed_ips.every((ip) => typeof ip === "string"))) &&
     permissionIDs(value.scopes)
   );
 }
@@ -53,11 +57,17 @@ export async function createToken(
   name: string,
   days: number,
   scopes: PermissionID[],
+  allowedIPs: string[],
 ) {
   const body = await readJSON(
     await apiJSON(
       "/api/v1/tokens",
-      { name, expires_in_days: days, scopes },
+      {
+        name,
+        expires_in_days: days,
+        scopes,
+        ...(allowedIPs.length ? { allowed_ips: allowedIPs } : {}),
+      },
       { method: "POST" },
     ),
   );

@@ -40,7 +40,7 @@ func profileUpdates(user database.User, name, email *string, admin bool) (map[st
 
 // UpdateProfile can update only self-service fields. It cannot change role,
 // enabled state, username, or another account, even with a stale caller snapshot.
-func (r *AuthRepository) UpdateProfile(ctx context.Context, session database.UserSession, name, email *string, passwordHash string, proof MFAProof, now time.Time) (database.User, error) {
+func (r *AuthRepository) UpdateProfile(ctx context.Context, session database.UserSession, name, email, language *string, passwordHash string, proof MFAProof, now time.Time) (database.User, error) {
 	var user database.User
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
@@ -60,6 +60,10 @@ func (r *AuthRepository) UpdateProfile(ctx context.Context, session database.Use
 		updates, err := profileUpdates(user, name, email, false)
 		if err != nil {
 			return err
+		}
+
+		if language != nil {
+			updates["language"] = *language
 		}
 
 		if passwordHash != "" {

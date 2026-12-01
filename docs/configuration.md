@@ -23,6 +23,41 @@ SQLite is the default. To use PostgreSQL, create a dedicated database and set
 either backend: the database does not contain the panel's private signing
 authority. Run one active panel process per installation.
 
+## Installed panel themes
+
+Campfire reads regular `*.json` files directly inside `$CAMPFIRE_DATA/themes` at panel startup. This directory is optional. With Docker Compose, place your files in a host directory (for example `./themes`) and add a read-only bind mount **alongside** the existing data volume:
+
+```yaml
+services:
+  campfire:
+    volumes:
+      - campfire-data:/var/lib/campfire
+      - ./themes:/var/lib/campfire/themes:ro
+```
+
+The panel process must be able to read the files. Recreate the container after adding the mount; restart it after editing the files, then reload the browser. No image rebuild is needed. Users choose the installed names under **My profile → Theme**. The picker saves the filename, including `.json`, not the display name. Renaming the display name keeps the selection; renaming or removing the file falls back to Campfire.
+
+Example `northern-lights.json` (also in `config/themes/` in the repository):
+
+```json
+{
+  "version": 1,
+  "name": "Northern Lights",
+  "base": "fjord",
+  "tokens": {
+    "bg": "#102622",
+    "accent": "#82e8ac",
+    "border": "#406757",
+    "corner-unit": "1.2px",
+    "ansi-green": "#84e6a5"
+  }
+}
+```
+
+Use any built-in theme as the base: `campfire`, `parchment`, `fjord`, `mocha`, `emerald`, or `porcelain`. Omitted tokens inherit from that base, including its light or dark color scheme. Keys omit the leading `--`. Version 1 supports the palette, shadow colors, and 16 ANSI colors from `web/src/themes/campfire.css` as `#RRGGBB` or `#RRGGBBAA`. For sizing, `corner-unit` and `border-width` accept `0px` through `4px`. `focus-width` accepts `2px` through `4px` to preserve the keyboard focus indicator. These values allow up to two decimal places. Raw CSS, URLs, font definitions, and scripts are not supported. Test contrast in the panel and terminal before publishing.
+
+The catalog is public so themes also work before sign-in. Do not store secrets in manifests. Invalid files are skipped with a panel log warning. Files larger than 16 KiB, nested directories, and symbolic links are not loaded. Use a dedicated directory with at most 512 entries, including non-theme files and directories. A larger directory is skipped entirely with a warning. Within that budget, up to 128 themes are loaded in filename order.
+
 ## Spark connections
 
 These settings configure the panel's listener for Spark agents, not browser access.

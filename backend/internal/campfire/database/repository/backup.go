@@ -26,7 +26,7 @@ func (r *BackupRepository) Policy(ctx context.Context, id string) (model.BackupP
 		return model.BackupPolicy{Storage: model.BackupStorageLocal}, nil
 	}
 
-	return model.BackupPolicy{Storage: row.Storage, LocalKeepLast: row.LocalKeepLast, LocalMaxAgeDays: row.LocalMaxAgeDays, RemoteKeepLast: row.RemoteKeepLast, RemoteMaxAgeDays: row.RemoteMaxAgeDays, Savedata: model.BackupRetention{LocalKeepLast: row.SavedataLocalKeepLast, LocalMaxAgeDays: row.SavedataLocalMaxAgeDays, RemoteKeepLast: row.SavedataRemoteKeepLast, RemoteMaxAgeDays: row.SavedataRemoteMaxAgeDays}}, err
+	return model.BackupPolicy{Storage: row.Storage, LocalPreset: row.LocalPreset, RemotePreset: row.RemotePreset, LocalKeepLast: row.LocalKeepLast, LocalMaxAgeDays: row.LocalMaxAgeDays, RemoteKeepLast: row.RemoteKeepLast, RemoteMaxAgeDays: row.RemoteMaxAgeDays, Savedata: model.BackupRetention{LocalPreset: row.SavedataLocalPreset, RemotePreset: row.SavedataRemotePreset, LocalKeepLast: row.SavedataLocalKeepLast, LocalMaxAgeDays: row.SavedataLocalMaxAgeDays, RemoteKeepLast: row.SavedataRemoteKeepLast, RemoteMaxAgeDays: row.SavedataRemoteMaxAgeDays}}, err
 }
 
 // SavePolicy updates retention under the same placement guard as transfers.
@@ -41,7 +41,7 @@ func (r *BackupRepository) SavePolicy(ctx context.Context, id string, p model.Ba
 			return ErrServerNotFound
 		}
 
-		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&database.BackupPolicy{ServerID: id, Storage: p.Storage, LocalKeepLast: p.LocalKeepLast, LocalMaxAgeDays: p.LocalMaxAgeDays, RemoteKeepLast: p.RemoteKeepLast, RemoteMaxAgeDays: p.RemoteMaxAgeDays, SavedataLocalKeepLast: p.Savedata.LocalKeepLast, SavedataLocalMaxAgeDays: p.Savedata.LocalMaxAgeDays, SavedataRemoteKeepLast: p.Savedata.RemoteKeepLast, SavedataRemoteMaxAgeDays: p.Savedata.RemoteMaxAgeDays}).Error
+		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&database.BackupPolicy{ServerID: id, Storage: p.Storage, LocalPreset: p.LocalPreset, RemotePreset: p.RemotePreset, SavedataLocalPreset: p.Savedata.LocalPreset, SavedataRemotePreset: p.Savedata.RemotePreset, LocalKeepLast: p.LocalKeepLast, LocalMaxAgeDays: p.LocalMaxAgeDays, RemoteKeepLast: p.RemoteKeepLast, RemoteMaxAgeDays: p.RemoteMaxAgeDays, SavedataLocalKeepLast: p.Savedata.LocalKeepLast, SavedataLocalMaxAgeDays: p.Savedata.LocalMaxAgeDays, SavedataRemoteKeepLast: p.Savedata.RemoteKeepLast, SavedataRemoteMaxAgeDays: p.Savedata.RemoteMaxAgeDays}).Error
 	})
 }
 
@@ -166,6 +166,40 @@ func (r *BackupRepository) BeginDeletion(ctx context.Context, id, name string, d
 		})
 
 	return result.RowsAffected == 1, result.Error
+}
+
+// ClaimRetentionDeletion selects and claims one copy or pair of copies under the same
+// write lock as policy and metadata updates. selectNext must perform no I/O.
+func (r *BackupRepository) ClaimRetentionDeletion(ctx context.Context, serverID string, selectNext func([]database.Backup, model.BackupPolicy) *database.Backup) (*database.Backup, error) {
+	var claimed *database.Backup
+
+	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		store := NewBackupRepository(tx)
+
+		current, err := store.Policy(ctx, serverID)
+		if err != nil {
+			return err
+		}
+
+		rows, err := store.List(ctx, serverID)
+		if err != nil {
+			return err
+		}
+
+		row := selectNext(rows, current)
+		if row == nil {
+			return nil
+		}
+
+		ok, err := store.BeginDeletion(ctx, serverID, row.Name, BackupDeletion{ArchiveID: row.ID, Local: row.LocalDeleting, Remote: row.RemoteDeleting})
+		if ok {
+			claimed = row
+		}
+
+		return err
+	})
+
+	return claimed, err
 }
 
 // CheckpointArchiveCopyDeletion records a confirmed removal under its original

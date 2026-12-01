@@ -42,6 +42,8 @@ func (s *ConfigurationStore) watchRuntime(deployment model.Deployment) error {
 type ConfigurationStore struct {
 	Update             func(context.Context, string, bool) (string, error)
 	RestartExecutable  string
+	diagnosticSlot     sync.Mutex // One host probe across sessions, even if statfs stalls.
+	sampleHost         func(string) *model.SparkDiagnostics
 	NegotiatedProtocol int
 	Directory          string
 	mu                 sync.Mutex
@@ -263,6 +265,19 @@ func (s *ConfigurationStore) executeNegotiated(ctx context.Context, id string, c
 
 func (s *ConfigurationStore) execute(ctx context.Context, id string, command protocol.Command) protocol.CommandResponse {
 	result := protocol.CommandResponse{ID: command.ID}
+	// This fixed, read-only probe also diagnoses clocks too far apart to validate
+	// ordinary command deadlines. It does not run any caller-supplied operation.
+	if command.Name == protocol.DiagnoseSpark && command.ID != "" && len(command.ID) <= 128 && !command.Deadline.IsZero() {
+		sample := s.sampleHost
+		if sample == nil {
+			sample = readDiagnostics
+		}
+
+		result.Diagnostics = sample(s.Directory)
+
+		return result
+	}
+
 	if command.ID == "" || len(command.ID) > 128 || command.Deadline.IsZero() || !command.Deadline.After(time.Now()) || command.Deadline.After(time.Now().Add(protocol.CommandTimeout(command)+time.Second)) {
 		result.Error = &protocol.CommandError{Code: protocol.ErrorInvalidDeadline, Message: "command deadline is invalid or expired"}
 		return result

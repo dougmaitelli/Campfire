@@ -3,6 +3,7 @@ package runtime
 import (
 	"errors"
 	"os"
+	"time"
 
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
@@ -25,7 +26,8 @@ func (m *Manager) CanUpdate() error {
 
 	for _, entry := range entries {
 		entry.mu.Lock()
-		busy := entry.Status.Busy || entry.files.ActiveUploads() || m.fileOperations.Active(entry.Status.ServerID)
+		entry.files.ExpireUploads(time.Now())
+		busy := entry.searching || entry.Status.Busy || entry.files.ActiveUploads() || m.fileOperations.Active(entry.Status.ServerID)
 		entry.mu.Unlock()
 
 		if busy {

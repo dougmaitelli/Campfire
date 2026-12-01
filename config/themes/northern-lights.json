@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Northern Lights",
+  "base": "fjord",
+  "tokens": {
+    "bg": "#102622",
+    "accent": "#82e8ac",
+    "border": "#406757",
+    "corner-unit": "1.2px",
+    "ansi-green": "#84e6a5"
+  }
+}

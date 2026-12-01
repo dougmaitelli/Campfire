@@ -4,12 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"net/netip"
 	"time"
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // JobDispatcher moves bounded archive chunks over existing Spark sessions.
@@ -64,11 +64,11 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 	}
 
 	if server.SparkID == targetID || targetID == "" {
-		return model.TransferWork{}, fmt.Errorf("%w: choose a different destination Spark", ErrInvalidServer)
+		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "choose a different destination Spark")
 	}
 
 	if server.EmberReviewRequired {
-		return model.TransferWork{}, fmt.Errorf("%w: apply the current Ember before transferring", ErrInvalidServer)
+		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "apply the current Ember before transferring")
 	}
 
 	ctx, releaseDefinition, lockErr := holdDefinition(ctx, server.EmberID)
@@ -83,7 +83,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 	}
 
 	if ember.ServerNeedsEmberReview(server) {
-		return model.TransferWork{}, fmt.Errorf("%w: apply the current Ember before transferring", ErrInvalidServer)
+		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "apply the current Ember before transferring")
 	}
 
 	if err := s.Deployment.checkJobSparks(ctx, server.SparkID, targetID); err != nil {
@@ -91,13 +91,13 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 	}
 
 	if len(ports) != len(server.Ports) {
-		return model.TransferWork{}, fmt.Errorf("%w: preserve the game's container port mappings", ErrInvalidServer)
+		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "preserve the game's container port mappings")
 	}
 
 	for i := range ports {
 		ip, err := netip.ParseAddr(ports[i].BindIP)
 		if err != nil || ip.Zone() != "" || ip.IsMulticast() || ports[i].HostPort < 1 || ports[i].HostPort > 65535 || ports[i].ContainerPort != server.Ports[i].ContainerPort || ports[i].Protocol != server.Ports[i].Protocol {
-			return model.TransferWork{}, fmt.Errorf("%w: invalid destination port mapping", ErrInvalidServer)
+			return model.TransferWork{}, validation.Detail(ErrInvalidServer, "invalid destination port mapping")
 		}
 
 		ports[i].BindIP = ip.Unmap().String()

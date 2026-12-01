@@ -95,6 +95,24 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 		t.Fatal("resource alerts missing", len(messages), err)
 	}
 
+	reader, err := activity.principal(ctx, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader.Language = "pt"
+
+	translated, err := service.List(ctx, reader, 0, false)
+	if err != nil || len(translated) != len(messages) {
+		t.Fatal(translated, err)
+	}
+
+	for i, n := range translated {
+		if n.ID != messages[i].ID || n.Title == messages[i].Title || n.Body == "" || n.Body == messages[i].Body {
+			t.Fatal("shared alert not localized for reader", n)
+		}
+	}
+
 	foundCPU := false
 
 	for _, item := range messages {
@@ -253,6 +271,58 @@ func TestAlertObservationGapsFollowResourceInterval(t *testing.T) {
 	}
 }
 
+func TestDeletedAccountSkipsOnlyItsPersonalDelivery(t *testing.T) {
+	activity, db, _, _ := activityFixture(t)
+	service := NewNotificationService(repository.NewNotificationRepository(db.ORM()), activity.deployment, activity.auth)
+	ctx := t.Context()
+	titles := make(chan string, 2)
+
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct{ Title string }
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+
+		titles <- payload.Title
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer host.Close()
+
+	var err error
+
+	service.Apprise, err = NewAppriseClient(AppriseConfig{URL: host.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	personal := database.Notification{TargetType: model.NotificationAccount, TargetID: "3", Title: "Personal", Kind: model.NotificationTest, Severity: model.NotificationInfo}
+
+	shared := database.Notification{TargetType: model.NotificationServer, TargetID: "game", Title: "Shared", Kind: model.NotificationAlert, Severity: model.NotificationWarning}
+	for _, item := range []*database.Notification{&personal, &shared} {
+		if err := service.Store.Emit(ctx, item, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := repository.NewAccessRepository(db.ORM()).DeleteUser(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := service.deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(titles) != 1 || <-titles != "Campfire — Shared" {
+		t.Fatal("expected only shared delivery")
+	}
+
+	var rows []database.NotificationDelivery
+	if err := db.ORM().Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].NotificationID != shared.ID || rows[0].State != model.DeliveryDelivered {
+		t.Fatal(rows, err)
+	}
+}
+
 func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 	var payload struct {
 		Title, Body, Type string
@@ -315,6 +385,10 @@ func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 		t.Fatal("external failure changed inbox", err)
 	}
 
+	if err := db.ORM().Model(&database.User{}).Where("id = ?", 1).Update("language", "pt").Error; err != nil {
+		t.Fatal(err)
+	}
+
 	reject = false
 
 	if err := db.ORM().Model(&delivery).Update("next_attempt_at", 0).Error; err != nil {
@@ -333,7 +407,12 @@ func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 		t.Fatal("delivery result missing", delivery.State)
 	}
 
-	if payload.Title != "Campfire — Test notification" || payload.Type != "info" || len(payload.URLs) != 1 || len(payload.Tags) != 1 {
+	localized, err := service.List(ctx, Principal{UserID: 1, Admin: true, Language: "pt"}, 0, false)
+	if err != nil || len(localized) != 1 || localized[0].Title == messages[0].Title {
+		t.Fatal("expected localized inbox message", err)
+	}
+
+	if payload.Title != "Campfire — "+localized[0].Title || payload.Type != "info" || len(payload.URLs) != 1 || len(payload.Tags) != 1 {
 		t.Fatal("DockDash Apprise contract differs")
 	}
 

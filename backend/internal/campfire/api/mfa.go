@@ -30,7 +30,7 @@ func (a *API) mfaStatus(w http.ResponseWriter, r *http.Request) {
 
 func writeMFAError(w http.ResponseWriter, err error) {
 	if errors.Is(err, service.ErrAuthentication) || errors.Is(err, repository.ErrMFARequired) || errors.Is(err, service.ErrMFACode) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "verification failed; check your credentials and use a fresh authenticator code or an unused recovery code"})
+		writeMessage(w, http.StatusBadRequest, verificationFailed, nil)
 		return
 	}
 

@@ -21,11 +21,19 @@ export async function saveProfile(
   password: string,
   currentPassword: string,
   code: string,
+  language?: string,
 ) {
   const body = await readJSON(
     await apiJSON(
       "/api/v1/auth/profile",
-      { name, email, password, current_password: currentPassword, code },
+      {
+        name,
+        email,
+        language,
+        password,
+        current_password: currentPassword,
+        code,
+      },
       { method: "PUT" },
     ),
   );

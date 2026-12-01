@@ -137,6 +137,20 @@ The simulated inbox and failure settings reset on backend rebuilds; saved panel
 integration settings survive. A new mock session resets both. Use `make dev`
 with a real bot in a private Discord server for a live integration check.
 
+## Panel translations
+
+Keep `web/src/i18n/locales/en.json` and `pt.json` in sync. Translate the surrounding sentence, not interpolation names, component tags, command examples, or API identifiers. The catalog test checks nested keys and placeholders; `e2e/language.spec.ts` exercises language negotiation at sign-in and saved account preferences using labels from an installed catalog. Test the selection, formatting, and fallback behavior rather than hardcoding translated wording.
+
+For a backend validation message, use a literal template with `internal/shared/validation` and add its Portuguese counterpart to `internal/campfire/locale/validation_pt.go`. Pass names, paths, numbers and nested diagnostics as arguments rather than concatenating them into the template. Use `Detail` or `Failure` to retain a domain error for `errors.Is`. Format for the recipient only at the user-facing boundary; logs and stored definitions keep their original text. The Go catalog test catches missing translations and changed format arguments.
+
+## Panel themes
+
+`web/src/themes/campfire.css` defines the default palette and shared tokens for typography, borders, corners, shadows, and terminal colors. Built-in alternatives override those tokens in their own CSS files under `:root[data-theme="…"]`. UI components consume `var(--…)` rather than branching on theme names. Keep circles, the brand artwork, QR-code contrast, and forced-colors system colors independent of the palette.
+
+To add a built-in theme, import its CSS in `web/src/style.css`, register it in `web/src/themes/catalog.ts` and the manifest base validator in `backend/internal/campfire/themes/catalog.go`, and add its display name to the locale. Test normal, muted, status, and focus colors against both backgrounds and surfaces. Each theme supplies all 16 `--ansi-*` colors independently of the terminal’s default text and background. xterm resolves the requested color pairs and applies a 4.5 minimum contrast ratio for legibility. Changing themes must not reset the stream, history, or current search match.
+
+For operator-installed files see [installed panel themes](/Campfire/configuration/#installed-panel-themes). Folder discovery and manifest validation are separate: another source can register definitions through `themes.Catalog.Register` before the API is built. There is no plugin runtime or browser upload endpoint.
+
 ## Tests and checks
 
 | Suite                     | Location                            | What to cover                                                                            |

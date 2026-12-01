@@ -23,7 +23,11 @@ export function ServerConsole({
   useNavigationGuard(true, busy, false);
   return (
     <Suspense
-      fallback={<p role="status">{t("serverConsole.loadingConsole")}</p>}
+      fallback={
+        <p className="console-panel" role="status">
+          {t("serverConsole.loadingConsole")}
+        </p>
+      }
     >
       <ServerTerminal
         serverID={server.id}

@@ -13,6 +13,7 @@ import (
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ActivityRepository persists recurring schedules, executions and audit metadata.
@@ -68,7 +69,30 @@ func (r *ActivityRepository) Schedule(ctx context.Context, id string) (database.
 // SaveSchedule replaces a definition; editing explicitly assumes execution ownership.
 func (r *ActivityRepository) SaveSchedule(ctx context.Context, item *database.Schedule, create bool) error {
 	if create {
-		return accessError(r.db.WithContext(ctx).Omit("Server").Create(item).Error)
+		query := r.db.WithContext(ctx).Omit("Server")
+		if item.InitialBackup {
+			result := query.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "initial_server_id"}}, DoNothing: true}).Create(item)
+			if result.Error != nil {
+				return accessError(result.Error)
+			}
+
+			if result.RowsAffected == 0 {
+				var stored database.Schedule
+				if err := scheduleUsers(r.db.WithContext(ctx)).Take(&stored, "initial_server_id = ?", item.ServerID).Error; err != nil {
+					return err
+				}
+
+				if stored.ServerID != item.ServerID || stored.Action != item.Action || stored.RunAsUserID != item.RunAsUserID || stored.CronExpression != item.CronExpression || stored.BackupMode != item.BackupMode || stored.TimeZone != item.TimeZone || stored.Enabled != item.Enabled || stored.OnlyWhenRunning != item.OnlyWhenRunning || stored.BackupStopServer != item.BackupStopServer {
+					return ErrAccessConflict
+				}
+
+				*item = stored
+			}
+
+			return nil
+		}
+
+		return accessError(query.Create(item).Error)
 	}
 
 	result := r.db.WithContext(ctx).Model(&database.Schedule{}).Where("id = ? AND server_id = ?", item.ID, item.ServerID).
@@ -196,6 +220,7 @@ func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now t
 
 		if item.Action == model.ServerActionBackup {
 			run.BackupMode = item.BackupMode.Normalized()
+
 			run.BackupStopServer = item.BackupStopServer
 		}
 

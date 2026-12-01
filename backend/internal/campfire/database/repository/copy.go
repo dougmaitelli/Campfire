@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 
 	"gorm.io/gorm"
 )
@@ -172,7 +173,7 @@ func copyDefaults(tx *gorm.DB, source model.ServerConfiguration, sparkID string)
 		}
 
 		if !found {
-			return source, serverConflictError("The destination has insufficient available ports for this copy.")
+			return source, validation.Failure(ErrServerConflict, "The destination has insufficient available ports for this copy.")
 		}
 	}
 

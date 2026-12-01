@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -98,7 +99,7 @@ export function FileConflictDialog({
                 size: formatBytes(conflict.existing.size),
                 modified: new Date(
                   conflict.existing.modified_at,
-                ).toLocaleString(),
+                ).toLocaleString(formattingLocale()),
               })
             : conflict.kind === FileKind.Directory &&
                 conflict.existing.kind === FileKind.Directory
@@ -158,7 +159,9 @@ export function FileConflictDialog({
       {conflict.expiresAt && (
         <p>
           {t("fileExtraction.conflictExpiry", {
-            time: new Date(conflict.expiresAt).toLocaleTimeString(),
+            time: new Date(conflict.expiresAt).toLocaleTimeString(
+              formattingLocale(),
+            ),
           })}
         </p>
       )}

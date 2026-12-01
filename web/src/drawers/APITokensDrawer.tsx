@@ -1,4 +1,4 @@
-import i18n from "../i18n";
+import i18n, { formattingLocale } from "../i18n";
 import { useTranslation } from "react-i18next";
 import { FormField } from "../components/forms/FormField";
 import { Button } from "../components/forms/Button";
@@ -17,6 +17,7 @@ import { Drawer } from "../components/layout/Drawer";
 import { useConfirmation } from "../hooks/useConfirmation";
 import { CopyableText } from "../components/forms/CopyableText";
 import { CheckboxField } from "../components/forms/CheckboxField";
+import { EditableList } from "../components/forms/EditableList";
 import { Fieldset } from "../components/forms/Fieldset";
 import { ServerPermissionTree } from "../components/permissions/ServerPermissionTree";
 import { PlatformPermissionFields } from "../components/permissions/PlatformPermissionFields";
@@ -35,6 +36,9 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
   const [allAccess, setAllAccess] = useState(true);
   const [scopes, setScopes] = useState<PermissionID[]>([]);
   const [name, setName] = useState("");
+  const [allowedIPs, setAllowedIPs] = useState<string[]>([]);
+  const ipLabel = (index: number) =>
+    t("apiTokensDrawer.ipEntry", { number: index + 1 });
   const [days, setDays] = useState(90);
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<{
@@ -170,6 +174,7 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
             onClick={() => {
               setName("");
               setDays(90);
+              setAllowedIPs([]);
               setAllAccess(true);
               setScopes([]);
               setError(null);
@@ -217,10 +222,16 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
               onSubmit={(event) => {
                 event.preventDefault();
                 void perform(async () => {
+                  // Keep visible row numbers aligned with API validation errors.
+                  const entries = allowedIPs
+                    .map((ip) => ip.trim())
+                    .filter(Boolean);
+                  setAllowedIPs(entries);
                   const result = await createToken(
                     name,
                     days,
                     allAccess ? [Permission.AllAccess] : scopes,
+                    entries,
                   );
                   setTokens((current) => [result.token, ...current]);
                   setCreated(result);
@@ -251,6 +262,43 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
                   onChange={(event) => setDays(Number(event.target.value))}
                 />
               </FormField>
+              <Fieldset
+                className="form-stack form-stack-compact"
+                disabled={busy}
+              >
+                <legend>{t("apiTokensDrawer.allowedIPs")}</legend>
+                <p className="field-help">
+                  {t("apiTokensDrawer.allowedIPsHelp")}
+                </p>
+                <EditableList
+                  items={allowedIPs}
+                  maxItems={64}
+                  rowLabel={ipLabel}
+                  removeLabel={(i) =>
+                    t("apiTokensDrawer.removeIP", { number: i + 1 })
+                  }
+                  addLabel={t("apiTokensDrawer.addIP")}
+                  onAdd={() => setAllowedIPs([...allowedIPs, ""])}
+                  onRemove={(index) =>
+                    setAllowedIPs(allowedIPs.filter((_, i) => i !== index))
+                  }
+                >
+                  {(ip, index) => (
+                    <TextInput
+                      aria-label={ipLabel(index)}
+                      value={ip}
+                      spellCheck={false}
+                      onChange={(e) =>
+                        setAllowedIPs(
+                          allowedIPs.map((v, i) =>
+                            i === index ? e.target.value : v,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                </EditableList>
+              </Fieldset>
               <Fieldset
                 className="permission-fields form-stack form-stack-compact"
                 disabled={busy || loading}
@@ -330,6 +378,13 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
                       <code>{token.prefix}…</code>
                     </span>
                     <span className="row-description">
+                      {token.allowed_ips?.length
+                        ? t("apiTokensDrawer.allowedIPsSummary", {
+                            ips: token.allowed_ips.join(", "),
+                          })
+                        : t("apiTokensDrawer.anyIP")}
+                    </span>
+                    <span className="row-description">
                       {token.scopes.includes(Permission.AllAccess)
                         ? t("apiTokensDrawer.allMyCurrentPermissions")
                         : token.scopes
@@ -346,7 +401,9 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
                     <time
                       dateTime={new Date(token.expires_at * 1000).toISOString()}
                     >
-                      {new Date(token.expires_at * 1000).toLocaleDateString()}
+                      {new Date(token.expires_at * 1000).toLocaleDateString(
+                        formattingLocale(),
+                      )}
                     </time>
                   </td>
                   <td className="table-date">
@@ -356,7 +413,9 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
                           token.last_used_at * 1000,
                         ).toISOString()}
                       >
-                        {new Date(token.last_used_at * 1000).toLocaleString()}
+                        {new Date(token.last_used_at * 1000).toLocaleString(
+                          formattingLocale(),
+                        )}
                       </time>
                     ) : (
                       t("apiTokensDrawer.never")

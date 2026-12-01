@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 var eggPlaceholder = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
@@ -38,7 +39,7 @@ func eggTemplate(text string, variables []model.Variable, field string, report *
 		}
 
 		if _, ok := known[name]; !ok {
-			report.fail(field, "Unsupported placeholder "+match+".")
+			report.fail(field, validation.New("Unsupported placeholder %s.", match))
 			return match
 		}
 
@@ -47,7 +48,7 @@ func eggTemplate(text string, variables []model.Variable, field string, report *
 	if strings.Contains(result, "{{") || strings.Contains(result, "}}") {
 		remainder := eggPlaceholder.ReplaceAllString(result, "")
 		if strings.Contains(remainder, "{{") || strings.Contains(remainder, "}}") {
-			report.fail(field, "Malformed placeholder syntax.")
+			report.fail(field, validation.New("Malformed placeholder syntax."))
 		}
 	}
 

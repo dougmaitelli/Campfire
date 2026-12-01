@@ -10,9 +10,11 @@ export function connectConsole(
     mode,
     onConnection,
     onOutput,
+    preserveTimestamps = false,
   }: {
     url: string;
     mode: ConsoleStreamMode;
+    preserveTimestamps?: boolean;
     onConnection: (state: { label: string; tone: StatusTone }) => void;
     onOutput: (content: string, replace: boolean) => void;
   },
@@ -34,7 +36,6 @@ export function connectConsole(
   });
   const stream = createStream(url);
   let ended = false;
-  let replaceOutput = true;
   const timestamps = new ConsoleTimestamps();
   const flush = () => {
     const pending = timestamps.flush();
@@ -42,7 +43,8 @@ export function connectConsole(
   };
   stream.addEventListener("ready", () => {
     ended = false;
-    replaceOutput = true;
+    timestamps.reset();
+    onOutput("", true);
     if (live)
       onConnection({ label: i18n.t("consoleStream.live"), tone: "positive" });
   });
@@ -56,12 +58,16 @@ export function connectConsole(
         typeof value.content === "string" &&
         value.content.length > 0
       ) {
-        if (replaceOutput) timestamps.reset();
-        onOutput(timestamps.format(value.content), replaceOutput);
-        replaceOutput = false;
+        onOutput(
+          preserveTimestamps ? value.content : timestamps.format(value.content),
+          false,
+        );
       }
     } catch {
-      onConnection({ label: "Invalid console output.", tone: "negative" });
+      onConnection({
+        label: i18n.t("consoleStream.invalidOutput"),
+        tone: "negative",
+      });
     }
   });
   stream.addEventListener("ended", () => {
@@ -69,7 +75,7 @@ export function connectConsole(
     ended = true;
     if (!live) stream.close();
     onConnection({
-      label: live ? "Waiting for server output…" : "Stopped",
+      label: i18n.t(live ? "consoleStream.waitingForOutput" : "common.stopped"),
       tone: "neutral",
     });
   });
@@ -77,7 +83,10 @@ export function connectConsole(
     flush();
     ended = true;
     stream.close();
-    onConnection({ label: "Console access ended.", tone: "negative" });
+    onConnection({
+      label: i18n.t("consoleStream.accessEnded"),
+      tone: "negative",
+    });
   });
   stream.onerror = () => {
     flush();

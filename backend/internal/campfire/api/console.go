@@ -12,6 +12,7 @@ import (
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/protocol"
 )
 
 func (a *API) streamConsole(w http.ResponseWriter, r *http.Request) {
@@ -33,6 +34,59 @@ func (a *API) streamConsole(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	a.serveConsoleEvents(w, r, func(ctx context.Context, emit func(model.ConsoleEvent) error) error {
+		return a.deployment.StreamConsole(ctx, server.ID, emit)
+	}, func(checkCtx context.Context) bool {
+		principal, err := a.requestPrincipal(r.WithContext(checkCtx))
+		if err != nil {
+			return false
+		}
+
+		permissions, err := a.access.ServerPermissions(checkCtx, principal, server.ID)
+		if err != nil || !slices.Contains(permissions, accessperm.ServerConsoleRead) {
+			return false
+		}
+
+		current, err := a.servers.Get(checkCtx, server.ID)
+		if err != nil || current.SparkID != server.SparkID {
+			return false
+		}
+
+		node, err := a.sparks.Get(checkCtx, server.SparkID)
+
+		return err == nil && !node.Disabled
+	})
+}
+
+func (a *API) streamSparkLogs(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+
+	node, err := a.sparks.Get(r.Context(), id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	if node.Disabled || !node.Connected || !slices.Contains(node.Capabilities, protocol.CapabilityDiagnostics) || !slices.Contains(node.Capabilities, protocol.CapabilityConsole) {
+		writeError(w, service.ErrDeploymentUnavailable)
+		return
+	}
+
+	a.serveConsoleEvents(w, r, func(ctx context.Context, emit func(model.ConsoleEvent) error) error {
+		return a.sparks.SparkLogs(ctx, id, emit)
+	}, func(ctx context.Context) bool {
+		p, err := a.requestPrincipal(r.WithContext(ctx))
+		if err != nil || !p.Allows(accessperm.SparksManage) {
+			return false
+		}
+
+		node, err := a.sparks.Get(ctx, id)
+
+		return err == nil && !node.Disabled
+	})
+}
+
+func (a *API) serveConsoleEvents(w http.ResponseWriter, r *http.Request, stream func(context.Context, func(model.ConsoleEvent) error) error, allowed func(context.Context) bool) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
@@ -42,7 +96,7 @@ func (a *API) streamConsole(w http.ResponseWriter, r *http.Request) {
 
 		ended := false
 
-		_ = a.deployment.StreamConsole(ctx, server.ID, func(event model.ConsoleEvent) error {
+		_ = stream(ctx, func(event model.ConsoleEvent) error {
 			ended = event.End
 			select {
 			case events <- event:
@@ -80,24 +134,7 @@ func (a *API) streamConsole(w http.ResponseWriter, r *http.Request) {
 		checkCtx, stop := context.WithTimeout(ctx, 3*time.Second)
 		defer stop()
 
-		principal, err := a.requestPrincipal(r.WithContext(checkCtx))
-		if err != nil {
-			return false
-		}
-
-		permissions, err := a.access.ServerPermissions(checkCtx, principal, server.ID)
-		if err != nil || !slices.Contains(permissions, accessperm.ServerConsoleRead) {
-			return false
-		}
-
-		current, err := a.servers.Get(checkCtx, server.ID)
-		if err != nil || current.SparkID != server.SparkID {
-			return false
-		}
-
-		node, err := a.sparks.Get(checkCtx, server.SparkID)
-
-		return err == nil && !node.Disabled
+		return allowed(checkCtx)
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream")

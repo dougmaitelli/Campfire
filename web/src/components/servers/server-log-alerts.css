@@ -6,9 +6,9 @@
   margin-bottom: 12px;
 }
 .server-log-alert {
-  border: 1px solid var(--border);
+  border: var(--border-width) solid var(--border);
   border-left: 3px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   padding: 16px;
   margin-block: 12px;
 }

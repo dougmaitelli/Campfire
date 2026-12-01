@@ -27,6 +27,7 @@ import (
 
 	"campfire/internal/shared/agentidentity"
 	"campfire/internal/shared/buildinfo"
+	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 	"campfire/internal/shared/settings"
 	"campfire/internal/shared/sparkrelease"
@@ -515,6 +516,14 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 		}
 	}
 
+	// Searches are read-only and may wait on directory I/O. Keep the socket reader
+	// available for status, console acknowledgements, and ordered lifecycle work.
+	scanSlots := make(chan struct{}, 4)
+
+	var scans sync.WaitGroup
+
+	defer func() { cancel(); scans.Wait() }()
+
 	slog.Info("Spark connected", "spark", id, "protocol", wireVersion, "capabilities", welcome.Capabilities)
 
 	for {
@@ -553,6 +562,12 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 				return errors.New("missing console stream")
 			}
 
+			if message.Console.SparkLogs {
+				if err := protocol.Require(welcome.Capabilities, protocol.CapabilityDiagnostics); err != nil {
+					return err
+				}
+			}
+
 			if err := streams.open(ctx, id, *message.Console, configurations, send); err != nil {
 				return err
 			}
@@ -585,6 +600,50 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 		case protocol.MessageTypeCommand:
 			if message.Command == nil {
 				return errors.New("missing command")
+			}
+
+			if cmd := message.Command; cmd.Name == protocol.ServerFiles && cmd.Files != nil && cmd.Files.Operation == model.FileOperationSearch {
+				select {
+				case scanSlots <- struct{}{}:
+					scans.Go(func() {
+						defer func() { <-scanSlots }()
+
+						reply := configurations.executeNegotiated(ctx, id, *cmd, welcome.Capabilities)
+						if err := send(protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}); err != nil {
+							cancel()
+						}
+					})
+
+					continue
+				default:
+					reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.CommandErrorCode(model.FileBusy), Message: "Filename search capacity reached. Try again shortly."}}
+					outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
+				}
+
+				break
+			}
+
+			if cmd := message.Command; cmd.Name == protocol.DiagnoseSpark {
+				if !configurations.diagnosticSlot.TryLock() {
+					reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.ErrorRuntimeRejected, Message: "Host sample already in progress"}}
+					outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
+
+					break
+				}
+				// Filesystem I/O is not cancellable. Do not wait for it on disconnect;
+				// the store-wide slot bounds workers across reconnects.
+				go func() {
+					defer configurations.diagnosticSlot.Unlock()
+
+					reply := configurations.executeNegotiated(ctx, id, *cmd, welcome.Capabilities)
+					if ctx.Err() == nil {
+						if err := send(protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}); err != nil {
+							cancel()
+						}
+					}
+				}()
+
+				continue
 			}
 
 			var response protocol.CommandResponse

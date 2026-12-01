@@ -74,6 +74,7 @@ export interface CompressionStatus {
   work_progress?: WorkProgress;
 }
 export interface FileResult {
+  incomplete?: boolean;
   server_id: string;
   path: string;
   entries?: FileEntry[];
@@ -84,6 +85,8 @@ export interface FileResult {
   extraction?: ExtractionStatus;
 }
 export interface FileRequest {
+  browse?: { reveal?: string };
+  query?: string;
   operation: FileOperation;
   path: string;
   mode?: number;

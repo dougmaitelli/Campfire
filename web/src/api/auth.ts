@@ -3,12 +3,14 @@ import { StorageKey } from "../config/browser";
 import i18n from "../i18n";
 import {
   apiFetch,
+  apiHeaders,
   readJSON,
   API_REQUEST_TIMEOUT_MS,
   jsonRequest,
 } from "./client";
 
 export interface AuthState {
+  language?: string;
   oidc_auto_link_email?: boolean;
   version?: string;
   authenticated: boolean;
@@ -59,6 +61,7 @@ function isAuthState(value: unknown): value is AuthState {
     (!("version" in value) || typeof value.version === "string") &&
     (!("oidc_linked" in value) || typeof value.oidc_linked === "boolean") &&
     (!("name" in value) || typeof value.name === "string") &&
+    (!("language" in value) || typeof value.language === "string") &&
     (!("picture" in value) || typeof value.picture === "string") &&
     (!("view_as_ended" in value) || typeof value.view_as_ended === "boolean") &&
     (!("view_as" in value) ||
@@ -98,6 +101,7 @@ function isAuthState(value: unknown): value is AuthState {
 export async function readSession(signal: AbortSignal): Promise<AuthState> {
   const body = await readJSON(
     await fetch("/api/v1/auth/session", {
+      headers: apiHeaders(),
       credentials: "same-origin",
       cache: "no-store",
       signal,

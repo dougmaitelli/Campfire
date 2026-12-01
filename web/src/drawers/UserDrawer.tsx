@@ -4,8 +4,9 @@ import { saveProfile } from "../api/profile";
 import { AdminMFAReset } from "../components/navigation/AdminMFAReset";
 import { RoleScope } from "../contracts/domains";
 import { AccountLimits, BuiltinRole } from "../config/policies";
-import i18n from "../i18n";
+import i18n, { supportedLanguages } from "../i18n";
 import { useTranslation, Trans } from "react-i18next";
+import { ThemeField } from "../components/forms/ThemeField";
 import { FormField } from "../components/forms/FormField";
 import { Button } from "../components/forms/Button";
 import { InlineMessage } from "../components/status/InlineMessage";
@@ -29,6 +30,16 @@ import { useConfirmation } from "../hooks/useConfirmation";
 const APITokensDrawer = lazy(() =>
   import("./APITokensDrawer").then((module) => ({
     default: module.APITokensDrawer,
+  })),
+);
+const SSHKeysDrawer = lazy(() =>
+  import("./SSHKeysDrawer").then((module) => ({
+    default: module.SSHKeysDrawer,
+  })),
+);
+const PersonalHistoryDrawer = lazy(() =>
+  import("./PersonalHistoryDrawer").then((module) => ({
+    default: module.PersonalHistoryDrawer,
   })),
 );
 const SessionsDrawer = lazy(() =>
@@ -65,6 +76,7 @@ export function UserDrawer({
     : (!user && !canPreProvision) || session?.local_login !== false;
   const [username, setUsername] = useState(user?.username ?? "");
   const [originalUser] = useState(user);
+  const [language, setLanguage] = useState(user?.language ?? "");
   const [name, setName] = useState(user?.name ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const providerName = !!user?.oidc_name_managed;
@@ -77,7 +89,7 @@ export function UserDrawer({
   const [saving, setBusy] = useState(false);
   const [securityBusy, setSecurityBusy] = useState(false);
   const [accountDrawer, setAccountDrawer] = useState<
-    "tokens" | "sessions" | null
+    "tokens" | "ssh" | "sessions" | "history" | null
   >(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [factorPromptOpen, setFactorPromptOpen] = useState(false);
@@ -159,6 +171,7 @@ export function UserDrawer({
             passwordToSave,
             currentPassword,
             factorCode ?? "",
+            language === (originalUser?.language ?? "") ? undefined : language,
           )
         : await saveUser(
             {
@@ -197,10 +210,22 @@ export function UserDrawer({
                 onSelect: () => setAccountDrawer("tokens"),
               },
               {
+                label: t("sshKeys.title"),
+                icon: "key",
+                disabled: busy,
+                onSelect: () => setAccountDrawer("ssh"),
+              },
+              {
                 label: t("sessions.title"),
                 icon: "devices",
                 disabled: busy,
                 onSelect: () => setAccountDrawer("sessions"),
+              },
+              {
+                label: t("fleet.history"),
+                icon: "audit",
+                disabled: busy,
+                onSelect: () => setAccountDrawer("history"),
               },
             ]
           : undefined
@@ -320,6 +345,27 @@ export function UserDrawer({
             onChange={(event) => setEmail(event.target.value)}
           />
         </FormField>
+        {profile && (
+          <>
+            <FormField label={t("profile.language")}>
+              <Select
+                id="profile-language"
+                value={language || "auto"}
+                onValueChange={(value) =>
+                  setLanguage(value === "auto" ? "" : String(value))
+                }
+              >
+                <option value="auto">{t("profile.browserLanguage")}</option>
+                {supportedLanguages.map((tag) => (
+                  <option key={tag} lang={tag} value={tag}>
+                    {new Intl.DisplayNames([tag], { type: "language" }).of(tag)}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <ThemeField />
+          </>
+        )}
         {showPassword && (
           <FormField
             label={
@@ -417,7 +463,11 @@ export function UserDrawer({
           accountDrawer &&
           createPortal(
             <Suspense fallback={null}>
-              {accountDrawer === "tokens" ? (
+              {accountDrawer === "ssh" ? (
+                <SSHKeysDrawer onClose={() => setAccountDrawer(null)} />
+              ) : accountDrawer === "history" ? (
+                <PersonalHistoryDrawer onClose={() => setAccountDrawer(null)} />
+              ) : accountDrawer === "tokens" ? (
                 <APITokensDrawer onClose={() => setAccountDrawer(null)} />
               ) : (
                 <SessionsDrawer onClose={() => setAccountDrawer(null)} />

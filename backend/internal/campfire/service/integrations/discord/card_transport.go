@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"errors"
 	"net/http"
@@ -54,7 +55,7 @@ func (c *Client) CardExists(ctx context.Context, token, channelID, messageID, bo
 	}
 
 	if message.ID != messageID || message.ChannelID != channelID || message.Author.ID != botID || (nonce != "" && !slices.ContainsFunc(message.Embeds, func(embed messageEmbed) bool { return embed.Footer.Text == cardLabel(statusPage)+" · "+nonce })) {
-		return false, &Failure{Cause: &Error{"The saved card message identity could not be verified. Automatic replacement is paused."}, Permanent: true}
+		return false, &Failure{Cause: Problem(validation.New("The saved card message identity could not be verified. Automatic replacement is paused.")), Permanent: true}
 	}
 
 	return true, nil

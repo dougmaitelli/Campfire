@@ -3,9 +3,9 @@
 }
 
 .integration-server-card {
-  border: 1px solid var(--border);
+  border: var(--border-width) solid var(--border);
   border-left: 4px solid var(--muted);
-  border-radius: 6px;
+  border-radius: var(--radius-item);
   background: var(--surface);
   padding: 16px;
   overflow-wrap: anywhere;

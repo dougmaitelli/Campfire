@@ -155,7 +155,7 @@ func storeNotification(tx *gorm.DB, item *database.Notification, queue bool) err
 
 // Emit atomically stores a message, recipients and optional external delivery.
 func (r *NotificationRepository) Emit(ctx context.Context, item *database.Notification, queue bool) error {
-	publication, err := NewEventPublisher(r.db, queue).Publish(ctx, events.NotificationRequested{ID: item.ID, SourceKey: item.SourceKey, TargetType: item.TargetType, TargetID: item.TargetID, Kind: item.Kind, Severity: item.Severity, Title: item.Title, Body: item.Body}, time.Unix(item.CreatedAt, 0))
+	publication, err := NewEventPublisher(r.db, queue).Publish(ctx, events.NotificationRequested{Message: item.Message, ID: item.ID, SourceKey: item.SourceKey, TargetType: item.TargetType, TargetID: item.TargetID, Kind: item.Kind, Severity: item.Severity, Title: item.Title, Body: item.Body}, time.Unix(item.CreatedAt, 0))
 	if err == nil {
 		item.ID = publication.NotificationID
 	}
@@ -207,6 +207,27 @@ func (r *NotificationRepository) DueDeliveries(ctx context.Context, now time.Tim
 	err := r.db.WithContext(ctx).Preload("Notification").Where("state = ? AND next_attempt_at <= ?", model.DeliveryPending, now.Unix()).Order("next_attempt_at, notification_id").Limit(10).Find(&items).Error
 
 	return items, err
+}
+
+// PrepareDelivery localizes personal messages and discards queued deliveries whose
+// recipient no longer exists. Shared destinations receive the original English text.
+func (r *NotificationRepository) PrepareDelivery(ctx context.Context, n *database.Notification) (bool, error) {
+	if n.TargetType != model.NotificationAccount {
+		return true, nil
+	}
+
+	var user database.User
+	if err := r.db.WithContext(ctx).Select("language").Where("id = ?", n.TargetID).Take(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, r.db.WithContext(ctx).Where("notification_id = ? AND state = ?", n.ID, model.DeliveryPending).Delete(&database.NotificationDelivery{}).Error
+		}
+
+		return false, err
+	}
+
+	n.Title, n.Body = n.Message.Render(user.Language, n.Title, n.Body)
+
+	return true, nil
 }
 
 // FinishDelivery records a bounded retry policy separately from the inbox.

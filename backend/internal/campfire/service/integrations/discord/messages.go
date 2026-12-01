@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -99,7 +100,7 @@ func notificationEmbed(serverName string, event integrations.Event, nonce string
 // ambiguous response. Later recovery searches for the durable footer reference.
 func (c *Client) SendEvent(ctx context.Context, token, channelID, serverName, nonce string, event integrations.Event, attachments ...Attachment) (string, error) {
 	if !ValidID(channelID) || event.Validate() != nil {
-		return "", &Error{"Invalid notification destination or payload."}
+		return "", Problem(validation.New("Invalid notification destination or payload."))
 	}
 
 	payload := struct {
@@ -138,7 +139,7 @@ func (c *Client) sendMessage(ctx context.Context, token, channelID string, paylo
 		}
 
 		if err == nil {
-			err = &Failure{Cause: &Error{"Discord returned an invalid message receipt."}, Uncertain: true}
+			err = &Failure{Cause: Problem(validation.New("Discord returned an invalid message receipt.")), Uncertain: true}
 		}
 
 		var failure *Failure
@@ -170,7 +171,7 @@ func (c *Client) FindEvent(ctx context.Context, token, channelID, botID, nonce s
 
 func (c *Client) findMessage(ctx context.Context, token, channelID, botID, marker string, since int64) (string, error) {
 	if !ValidID(channelID) || !ValidID(botID) {
-		return "", &Error{"Invalid notification destination."}
+		return "", Problem(validation.New("Invalid notification destination."))
 	}
 
 	before := ""
@@ -217,5 +218,5 @@ func (c *Client) findMessage(ctx context.Context, token, channelID, botID, marke
 		before = last.ID
 	}
 
-	return "", &Failure{Cause: &Error{"Delivery could not be confirmed in recent channel history. Automatic resending is paused to avoid duplicates."}, Permanent: true, Uncertain: true}
+	return "", &Failure{Cause: Problem(validation.New("Delivery could not be confirmed in recent channel history. Automatic resending is paused to avoid duplicates.")), Permanent: true, Uncertain: true}
 }

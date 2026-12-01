@@ -201,6 +201,7 @@ function isResult(value: unknown): value is FileResult {
     "path" in value &&
     typeof value.path === "string" &&
     value.path.startsWith("/") &&
+    (!("incomplete" in value) || typeof value.incomplete === "boolean") &&
     (!("entries" in value) ||
       (Array.isArray(value.entries) && value.entries.every(isEntry))) &&
     (!("data" in value) || typeof value.data === "string") &&
@@ -234,6 +235,16 @@ export async function manageFiles(
     !isResult(body) ||
     body.server_id !== id ||
     (input.operation === FileOperation.List && !body.path.endsWith("/")) ||
+    (input.operation === FileOperation.Search &&
+      (body.path !== input.path ||
+        body.entries?.some(
+          (entry) =>
+            entry.kind !== FileKind.File ||
+            entry.name.includes("\\\\") ||
+            entry.name
+              .split("/")
+              .some((part) => !part || part === "." || part === ".."),
+        ))) ||
     (input.operation.startsWith("compress.") &&
       (!body.compression || body.compression.id !== input.compression?.id)) ||
     (input.operation.startsWith("extract.") &&

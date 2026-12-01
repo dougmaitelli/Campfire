@@ -6,11 +6,6 @@ description: Planned improvements to Campfire.
 Features we want to add to Campfire. This list is not a release schedule;
 scope and order may change.
 
-## Internationalization
-
-- [ ] **Backend internationalization (i18n)** — Support localized user-facing
-      messages from the backend, including errors and notifications.
-
 ## Notifications
 
 - [ ] **PWA push notifications** — Receive server alerts through browser push
@@ -18,18 +13,41 @@ scope and order may change.
 
 ## Game console
 
-- [ ] **Uptime graph** — Show the server's availability history alongside its
-      current status in the game console.
 - [ ] **Secondary and optional game-state fields** — Distinguish primary readings
       from secondary details and allow optional fields to be shown or hidden.
+- [ ] **Command snippets and history** — Save named commands and review an auditable
+      history filtered by permission. Redact sensitive values and confirm before resending.
+- [ ] **Pop-out console** — Explore opening the console in a separate window without
+      bypassing permissions or connection limits.
+
+## Backups
+
+- [ ] **Storage-efficient backups** — Evaluate Restic and Kopia for sharing unchanged
+      data across restore points, and Btrfs/ZFS snapshots for fast local recovery.
+      Preserve existing local and S3 backup and restore workflows. Same-host snapshots
+      are not a substitute for off-host backups.
+
+## File management
+
+- [ ] **File content search and inspection** — Search file contents within scan limits,
+      preview files, verify checksums, and see which files consume disk space.
+- [ ] **Bulk file changes** — Preview bulk renames and apply permission changes recursively.
+- [ ] **Archive browsing** — Inspect the contents of ordinary archives in the file
+      browser without extracting them. This does not include backup-library archives.
+
+## Ember definitions
+
+- [ ] **Git-backed Ember repositories** — Browse available definitions, see which are
+      installed or have updates, and review changes before importing them. Syncing a
+      repository should not install definitions or restart games.
+
+## Automation
+
+- [ ] **Event triggers and workflows** — Trigger existing actions from events and
+      link steps with waits, timeouts, conditions, and failure handling. Keep simple
+      schedules available and check permissions when each action runs.
 
 ## Server lifecycle
 
 - [ ] **Configurable restart policies** — Let administrators choose when servers
       restart automatically, including after crashes or unexpected exits.
-
-## Appearance
-
-- [ ] **Theme system** — Support switching between visual themes across the panel.
-- [ ] **Custom themes** — Allow users to create and apply their own themes on top
-      of the theme system.

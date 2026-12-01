@@ -21,7 +21,7 @@ type Session struct {
 	File                *os.File
 	Size, Limit, Offset int64
 	sequential          bool
-	ranges              [][2]int64
+	coverage            Coverage
 	cleanup             func() error
 }
 
@@ -81,33 +81,7 @@ func (s *Session) Write(offset int64, data []byte) error {
 
 	s.Offset = max(s.Offset, offset+int64(n))
 
-	if len(data) == 0 {
-		return nil
-	}
-
-	interval := [2]int64{offset, offset + int64(n)}
-
-	merged := make([][2]int64, 0, len(s.ranges)+1)
-	for _, current := range s.ranges {
-		if current[1] < interval[0] {
-			merged = append(merged, current)
-		} else if interval[1] < current[0] {
-			merged = append(merged, interval)
-			interval = current
-		} else {
-			interval[0] = min(interval[0], current[0])
-			interval[1] = max(interval[1], current[1])
-		}
-	}
-
-	merged = append(merged, interval)
-	if len(merged) > 100000 {
-		return ErrTooManyRanges
-	}
-
-	s.ranges = merged
-
-	return nil
+	return s.coverage.Add(offset, offset+int64(n))
 }
 
 // Complete checks both file size and written coverage, not just the final offset.
@@ -122,7 +96,7 @@ func (s *Session) Complete() error {
 	}
 
 	size := info.Size()
-	if size > s.Limit || s.Size >= 0 && (size != s.Size || size > 0 && (len(s.ranges) != 1 || s.ranges[0] != [2]int64{0, size})) {
+	if size > s.Limit || s.Size >= 0 && size != s.Size || !s.coverage.Complete(size) {
 		return errors.New("upload is incomplete")
 	}
 

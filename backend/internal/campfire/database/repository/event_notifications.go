@@ -20,7 +20,7 @@ func (p *EventPublisher) panelNotification(_ context.Context, tx *gorm.DB, event
 	switch event := event.(type) {
 	case events.MonitoringAlertChanged:
 		alert := monitoringAlertRecord(event, at)
-		item = database.Notification{SourceKey: "monitoring_alert:" + alert.ID, TargetType: alert.TargetType, TargetID: alert.TargetID, Kind: alert.Kind, Severity: alert.Severity, Title: alert.Title, Body: alert.Body, CreatedAt: alert.CreatedAt}
+		item = database.Notification{Message: event.Message, SourceKey: "monitoring_alert:" + alert.ID, TargetType: alert.TargetType, TargetID: alert.TargetID, Kind: alert.Kind, Severity: alert.Severity, Title: alert.Title, Body: alert.Body, CreatedAt: alert.CreatedAt}
 	case events.ConsoleAlertDetected:
 		severity := model.NotificationWarning
 		if event.Alert.Severity == model.LogError {
@@ -29,7 +29,7 @@ func (p *EventPublisher) panelNotification(_ context.Context, tx *gorm.DB, event
 
 		item = database.Notification{SourceKey: "console_alert:" + event.Alert.ID, TargetType: model.NotificationServer, TargetID: event.ServerID, Kind: model.NotificationAlert, Severity: severity, Title: event.ServerName + ": " + event.Alert.Title, Body: event.Alert.Message, CreatedAt: at.Unix()}
 	case events.NotificationRequested:
-		item = database.Notification{ID: event.ID, SourceKey: event.SourceKey, TargetType: event.TargetType, TargetID: event.TargetID, Kind: event.Kind, Severity: event.Severity, Title: event.Title, Body: event.Body, CreatedAt: at.Unix()}
+		item = database.Notification{Message: event.Message, ID: event.ID, SourceKey: event.SourceKey, TargetType: event.TargetType, TargetID: event.TargetID, Kind: event.Kind, Severity: event.Severity, Title: event.Title, Body: event.Body, CreatedAt: at.Unix()}
 	default:
 		return false, nil
 	}

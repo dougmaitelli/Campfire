@@ -42,8 +42,8 @@
   overflow-wrap: anywhere;
   padding: 12px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-item);
 }
 .activity-media {
   display: grid;
@@ -60,7 +60,7 @@
   width: 100%;
   max-height: 24rem;
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
 }
 .activity-media figcaption {
   display: flex;

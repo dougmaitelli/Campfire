@@ -30,6 +30,27 @@ Paths always start at this data root. For example, `/config/fabric/` is a folder
 and `/config/fabric/settings.json` is a file. A move destination has the same
 meaning regardless of which folder you are viewing.
 
+## Find a file
+
+Press **Ctrl+F** (**Cmd+F** on macOS) in the file browser, or choose the search
+icon at the right of the folder breadcrumbs. The search overlay finds filenames
+in the current folder and its subfolders. Press **Escape** to close it.
+Enter part of a name; matching ignores case and never reads file contents.
+Choose a match to go to its folder and highlight the file. This does not open,
+download, or check the file for bulk actions. Use the normal row actions to
+choose what to do next. Result paths are relative to the folder you searched. Search uses the same read access
+as browsing, and skips symbolic links, special files, and internal staging paths.
+
+Search and the file browser share a maximum folder depth of **64 from the server
+data root**. Starting a search in a subfolder does not reset this limit. Files
+in the last allowed folder are still visible; deeper folders are not shown.
+
+A browser listing shows at most **1,000 entries**. In a wider folder it shows a
+partial listing that includes the file you chose from search, even if it falls
+outside the first 1,000 entries. Search itself returns at most 100 matches and
+scans up to 10,000 entries for up to two seconds. Notices distinguish partial
+listings and incomplete search results from complete ones.
+
 ## Selecting and moving items
 
 Use the checkboxes to select files and folders. The header checkbox selects or
@@ -69,8 +90,7 @@ cancelled from the dialog.
 Dragging items already in the listing moves them; dragging files from your
 computer uploads them into the open folder. Dropping an OS file onto a folder row
 still uploads to the **open folder**, not that row. The **Move** and **Upload Files**
-buttons remain available without drag gestures. Expand **Selection shortcuts**
-above the listing for a reminder of the controls.
+buttons remain available without drag gestures.
 
 ## Uploads
 
@@ -234,8 +254,27 @@ publish that TCP port separately from HTTP. Connect to the panel's SFTP address,
 use the server ID shown in **Files** as the username, and use a personal API
 token as the password. Verify the panel's SSH host-key fingerprint in your client.
 
-The account and token need `server.files.read` and its prerequisites. Add
+Alternatively, add an OpenSSH **public** key under **My profile → Actions → SSH keys**. For key login the SFTP username is `USERNAME+SERVER_ID`, so the gateway knows which account and server to check. For example, `sftp -i ~/.ssh/id_ed25519 -P 2022 alice+game@panel.example.com` connects Alice to server `game` (replace the port and host). No API token is needed: the account’s current server permissions apply. Revoking a key blocks its next file operation, even on open sessions, without interrupting sessions using other keys.
+
+The account (and the token, when using password login) needs `server.files.read` and its prerequisites. Add
 `server.files.write` for uploads and file changes, and `server.files.delete` for
 deletion. SFTP exposes only that server's game files and checks current access on
-each operation. Shell access, forwarding, upload resume, and in-place editing are
-unsupported.
+each operation. Shell access, forwarding, and in-place editing are unsupported.
+
+**Interrupted uploads:** Reconnect with the same key or token and use your client's
+resume command on the **original destination**, with the same unchanged local file.
+For up to one hour after the last write, clients that open the file for resume
+and query the write handle's size can continue from the staged byte count.
+Listings, ordinary size checks, and downloads still see the last published file,
+or no file if the upload was new. A successful close replaces the destination only
+if it has not changed since the upload began.
+
+Some clients, including OpenSSH `reput`, choose the offset from a path lookup
+before opening the file. This works only if the published size matches the
+checkpoint. If the client cannot resume, choose **Overwrite** (`put` in OpenSSH)
+to explicitly discard the checkpoint and start from zero.
+
+Resume requires a contiguous staged prefix. After a write error, an expired
+checkpoint, or a panel or Spark restart, start a fresh upload. For an interrupted
+download, use `reget` only if the remote file has not changed since the first
+attempt: SFTP does not compare the local partial file with the remote contents.

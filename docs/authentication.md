@@ -191,6 +191,14 @@ persists across reloads, and applies to other tabs using that session. Open tabs
 refresh when the preview starts or stops. Start, stop, and rejected changes are
 audited under the real administrator's account.
 
+From **My profile → Actions → My action history**, a signed-in user can review
+the newest 50 retained audit records attributed to their account, including API
+token actions. The list contains time, action, target identifier and outcome,
+not request bodies, commands or credentials. The panel’s audit retention applies
+(default 90 days; 0 disables age-based expiry). It is not a complete login or
+server activity feed: unauthenticated and unattributed events are not included.
+The history is unavailable to bearer tokens and during **View as**.
+
 Permissions are rechecked on subsequent requests, including live console
 reauthorization. Disabling or deleting the selected account blocks further preview
 requests; refreshing the session ends the preview and explicitly returns to the
@@ -244,6 +252,10 @@ off, or without a matching assignment, a new identity gets an ordinary user
 account. Later sign-ins use issuer and subject, even if the provider changes
 the user's email. Each user can link one subject per provider.
 
+## Profile SSH keys
+
+For [SFTP key login](/Campfire/server-files/#sftp), open **My profile → Actions → SSH keys**. Add a named public key for each device (Ed25519, ECDSA, or RSA of at least 2048 bits; up to 32 per account). The list shows each key’s SHA-256 fingerprint. To rotate a key, add its replacement, test it, then revoke the old key. Revoking one does not affect the others. Campfire stores the fingerprint, not the key text or comment; the private key stays on your device. Key login uses the account’s server permissions, not a token’s scopes, expiry, or IP allowlist. It does not authenticate HTTP requests.
+
 ## Personal API tokens
 
 Open **My profile** from your account menu, then choose **API tokens** from the
@@ -257,6 +269,10 @@ For request examples, response formats, and the endpoint reference, see the
 A token can only use its account's current permissions. Scopes narrow that
 access; they do not grant additional rights. Revoke tokens from the same dialog
 when they are no longer needed. Both local and OIDC users can create tokens.
+
+Leave **Allowed IPs** blank to use the token from any address (the default for existing tokens). To restrict it, choose **Add IP or range** for each IPv4 or IPv6 address or CIDR range, for example `192.0.2.10` or `2001:db8:1234::/48`. You can add up to 64 entries. This applies to both the API and SFTP. To change the list, create a replacement token and revoke the old one.
+
+Campfire checks the direct connection, not forwarded headers. Behind a reverse proxy or NAT, allowing its address allows every client connecting through it to use the token if they have the secret. Enforce end-client IP restrictions at the proxy in that deployment.
 Server scopes use the same prerequisites as roles. Effective access is the
 intersection of the account's current grants and the token's scopes; missing
 prerequisites remove dependent grants from that intersection. SFTP checks file
@@ -305,6 +321,16 @@ the login screen. Session management is unavailable during **View as**.
 Browser and device labels come from the browser’s user agent. Sessions created
 before this feature may show unavailable device details or sign-in times. Last
 activity is updated periodically, rather than on every request.
+
+## Language
+
+In **My profile → Language**, choose English, Português, or **Use browser language**, then save your profile. The choice is saved to your account and follows you to other devices. When signed out or using the browser default, the panel checks the browser’s languages in preference order and uses the first supported one. For example, a browser that prefers French, then Brazilian Portuguese, uses Portuguese. If no language matches, the panel uses English. The Portuguese catalog covers the panel, including sign-in, setup, access controls and server management. Campfire’s own validation messages and compatibility guidance follow the request language; quoted parser details, provider output, filenames and other user-supplied values retain their original wording.
+
+Campfire-generated inbox alerts use the recipient’s saved language (English if none is set). Changing your choice also changes how recent alerts are displayed. Older notifications, game output, and operator-written messages keep their original wording. Apprise uses the account language for personally addressed notifications and English for shared monitoring alerts.
+
+## Appearance
+
+In **My profile → Theme**, choose **Campfire** (the original dark theme), **Parchment** (light), **Fjord** (cool dark), **Mocha** (Catppuccin Mocha-inspired pastels), **Emerald** (dark jade), **Porcelain** (cool light), or a [theme installed by the operator](/Campfire/configuration/#installed-panel-themes). The change takes effect immediately, including in other open Campfire tabs. It is saved in this browser, not in your account or on the server. The sign-in screen and public status pages use the same browser preference.
 
 ## My profile and two-factor authentication
 

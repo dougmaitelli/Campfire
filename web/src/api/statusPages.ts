@@ -1,3 +1,8 @@
+import {
+  isAvailabilityHistory,
+  type AvailabilityHistory,
+} from "./availabilityHistory";
+export type { AvailabilityHistory } from "./availabilityHistory";
 import { apiFetch, apiJSON, readJSON } from "./client";
 import { isRecord, isEnumValue } from "../utils/validation";
 import { PublicServerState } from "../contracts/domains";
@@ -22,12 +27,6 @@ export interface StatusPageInput {
 }
 export interface StatusPage extends StatusPageInput {
   id: string;
-}
-export interface AvailabilityHistory {
-  from: number;
-  to: number;
-  interval: number;
-  points: { online_seconds: number; offline_seconds: number }[];
 }
 export interface PublicStatusEntry {
   history?: AvailabilityHistory;
@@ -159,32 +158,6 @@ export async function listPageCardCleanups(
   )
     return invalid();
   return body;
-}
-function isAvailabilityHistory(v: unknown): v is AvailabilityHistory {
-  return (
-    isRecord(v) &&
-    typeof v.from === "number" &&
-    Number.isSafeInteger(v.from) &&
-    v.from >= 0 &&
-    typeof v.to === "number" &&
-    Number.isSafeInteger(v.to) &&
-    v.interval === 300 &&
-    v.from % v.interval === 0 &&
-    v.to - v.from === 86400 &&
-    Array.isArray(v.points) &&
-    v.points.length === 288 &&
-    v.points.every(
-      (point: unknown) =>
-        isRecord(point) &&
-        typeof point.online_seconds === "number" &&
-        Number.isSafeInteger(point.online_seconds) &&
-        point.online_seconds >= 0 &&
-        typeof point.offline_seconds === "number" &&
-        Number.isSafeInteger(point.offline_seconds) &&
-        point.offline_seconds >= 0 &&
-        point.online_seconds + point.offline_seconds <= 300,
-    )
-  );
 }
 function isPublicEntry(v: unknown): v is PublicStatusEntry {
   return (

@@ -32,7 +32,7 @@ func (a *API) createSpark(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) sparkUpdateStatus(w http.ResponseWriter, _ *http.Request) {
 	if a.sparks.Updates == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Spark update checks are unavailable"})
+		writeMessage(w, http.StatusServiceUnavailable, sparkChecksUnavailable, nil)
 		return
 	}
 
@@ -70,7 +70,7 @@ func (a *API) updateSparkClient(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if a.sparks.Updates == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Spark updates are unavailable"})
+		writeMessage(w, http.StatusServiceUnavailable, sparkUpdatesUnavailable, nil)
 		return
 	}
 
@@ -124,7 +124,7 @@ func (a *API) deleteSpark(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) createSparkEnrollment(w http.ResponseWriter, r *http.Request) {
 	if a.agents == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the panel agent HTTPS listener is not configured"})
+		writeMessage(w, http.StatusServiceUnavailable, agentNotConfigured, nil)
 		return
 	}
 
@@ -135,7 +135,7 @@ func (a *API) createSparkEnrollment(w http.ResponseWriter, r *http.Request) {
 
 	token, err := a.agents.CreateEnrollment(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enrollment requires an enabled Spark"})
+		writeMessage(w, http.StatusBadRequest, enrollDisabled, nil)
 		return
 	}
 
@@ -146,7 +146,7 @@ func (a *API) createSparkEnrollment(w http.ResponseWriter, r *http.Request) {
 func decodeRequest(w http.ResponseWriter, r *http.Request, input any, maxBytes int64) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
-		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
+		writeMessage(w, http.StatusUnsupportedMediaType, jsonRequired, nil)
 		return false
 	}
 
@@ -173,7 +173,7 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, input any, maxBytes i
 			status = http.StatusRequestEntityTooLarge
 		}
 
-		writeJSON(w, status, map[string]string{"error": "invalid JSON request"})
+		writeMessage(w, status, invalidJSON, nil)
 
 		return false
 	}

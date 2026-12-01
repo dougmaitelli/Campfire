@@ -104,9 +104,12 @@ test("unrestricted tokens stay wildcard-only and permission selection is explici
     }).checked,
   ).toBe(true);
   await create();
-  expect(tokens.createToken).toHaveBeenCalledWith("Automation", 90, [
-    Permission.AllAccess,
-  ]);
+  expect(tokens.createToken).toHaveBeenCalledWith(
+    "Automation",
+    90,
+    [Permission.AllAccess],
+    [],
+  );
 });
 
 test("generated token is selectable text in a warning banner with an inline copy icon", async () => {
@@ -185,9 +188,12 @@ test("platform-only token does not acquire server access", async () => {
   expect(checkbox("View server").checked).toBe(false);
   expect(checkbox("View server").disabled).toBe(false);
   await create();
-  expect(tokens.createToken).toHaveBeenCalledWith("Automation", 90, [
-    Permission.AuditView,
-  ]);
+  expect(tokens.createToken).toHaveBeenCalledWith(
+    "Automation",
+    90,
+    [Permission.AuditView],
+    [],
+  );
 });
 
 test("server tree adds prerequisites and clearing a parent preserves platform scopes", async () => {
@@ -214,9 +220,12 @@ test("server tree adds prerequisites and clearing a parent preserves platform sc
   expect(checkbox("Read files").checked).toBe(false);
   expect(checkbox("Manage Sparks").checked).toBe(true);
   await create();
-  expect(tokens.createToken).toHaveBeenCalledWith("Automation", 90, [
-    Permission.SparksManage,
-  ]);
+  expect(tokens.createToken).toHaveBeenCalledWith(
+    "Automation",
+    90,
+    [Permission.SparksManage],
+    [],
+  );
 });
 
 test("mixed token submits both sections with expanded server prerequisites", async () => {
@@ -235,6 +244,7 @@ test("mixed token submits both sections with expanded server prerequisites", asy
       Permission.ServerFilesWrite,
       Permission.ServerFilesDelete,
     ].sort(),
+    [],
   );
 });
 
@@ -252,9 +262,12 @@ test("switching permission modes retains custom selection without mixing wildcar
   expect(checkbox("Manage Sparks").checked).toBe(true);
   fireEvent.click(checkbox("All my current permissions"));
   await create();
-  expect(tokens.createToken).toHaveBeenCalledWith("Automation", 90, [
-    Permission.AllAccess,
-  ]);
+  expect(tokens.createToken).toHaveBeenCalledWith(
+    "Automation",
+    90,
+    [Permission.AllAccess],
+    [],
+  );
 });
 
 test("server roles keep their required view permission and share the same tree", async () => {

@@ -68,6 +68,19 @@ func TestMonitoringReadsStoredSamplesAndRevokesAccess(t *testing.T) {
 	}
 
 	expectAccess(t, member, "GET", endpoint+"/metrics", "", http.StatusOK)
+	response = request(member, "GET", endpoint+"/availability/history", "")
+
+	var uptime model.AvailabilityHistory
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &uptime) != nil || uptime.To-uptime.From != 86400 || len(uptime.Points) != model.AvailabilityHistoryPoints {
+		t.Fatal("missing 24h history for unpublished server", response.Code, response.Body)
+	}
+
+	for _, point := range uptime.Points {
+		if point.OnlineSeconds != 0 || point.OfflineSeconds != 0 {
+			t.Fatal("missing availability was not unknown", point)
+		}
+	}
+
 	expectAccess(t, member, "GET", endpoint+"/metrics/history", "", http.StatusOK)
 	expectAccess(t, member, "GET", endpoint+"/metrics/history?limit=1001", "", http.StatusBadRequest)
 	expectAccess(t, member, "GET", "/api/v1/sparks/"+server.SparkID+"/metrics/history", "", http.StatusForbidden)
@@ -117,6 +130,7 @@ func TestMonitoringReadsStoredSamplesAndRevokesAccess(t *testing.T) {
 	}
 
 	expectAccess(t, member, "GET", endpoint+"/metrics/history", "", http.StatusNotFound)
+	expectAccess(t, member, "GET", endpoint+"/availability/history", "", http.StatusNotFound)
 
 	f.runtime.metrics = nil
 	if err := f.history.Collect(t.Context()); err != nil {

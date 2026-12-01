@@ -9,7 +9,7 @@ import (
 
 func (a *API) transfers(w http.ResponseWriter) *service.TransferService {
 	if a.deployment == nil || a.deployment.Transfers == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Spark transfers unavailable"})
+		writeMessage(w, http.StatusServiceUnavailable, transfersUnavailable, nil)
 		return nil
 	}
 

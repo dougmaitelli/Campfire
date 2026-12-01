@@ -3,6 +3,7 @@ package integrations
 
 import (
 	"bytes"
+	"campfire/internal/shared/validation"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -44,6 +45,7 @@ type DiscordIntegrationInput struct {
 
 // DiscordIntegrationStatus contains only public configuration and checked health.
 type DiscordIntegrationStatus struct {
+	Problem             error                 `json:"-"`
 	InviteURL           string                `json:"invite_url"`
 	Configured          bool                  `json:"configured"`
 	Enabled             bool                  `json:"enabled"`
@@ -153,7 +155,8 @@ func discordStatus(connection integrationmodel.Connection, access *discord.Acces
 	result := DiscordIntegrationStatus{Configured: connection.ID != "", Enabled: connection.Enabled, Channels: []discord.Channel{}, RequiredPermissions: discord.RequiredPermissionNames()}
 	if connection.ID != "" {
 		if json.Unmarshal(connection.Config, &result.Configuration) != nil {
-			result.Error = "Saved Discord settings are invalid. Save the connection again."
+			result.Problem = validation.New("Saved Discord settings are invalid. Save the connection again.")
+			result.Error = result.Problem.Error()
 		}
 	}
 
@@ -163,7 +166,8 @@ func discordStatus(connection integrationmodel.Connection, access *discord.Acces
 
 		result.Healthy = connection.Enabled && slices.ContainsFunc(access.Channels, func(item discord.Channel) bool { return item.Available })
 		if connection.Enabled && !result.Healthy {
-			result.Error = "No text channel has all required bot permissions. Update the bot's Discord permissions."
+			result.Problem = validation.New("No text channel has all required bot permissions. Update the bot's Discord permissions.")
+			result.Error = result.Problem.Error()
 		}
 	}
 
@@ -186,7 +190,7 @@ func (s *DiscordIntegrationService) Status(ctx context.Context, p Principal) (Di
 
 	token, err := s.token(connection, "")
 	if err != nil {
-		result.Error = err.Error()
+		result.Problem, result.Error = err, err.Error()
 		return result, nil
 	}
 
@@ -195,7 +199,7 @@ func (s *DiscordIntegrationService) Status(ctx context.Context, p Principal) (Di
 
 	access, err := s.client.Check(ctx, token, result.Configuration.GuildID)
 	if err != nil {
-		result.CheckedAt, result.Error = time.Now().Unix(), err.Error()
+		result.CheckedAt, result.Problem, result.Error = time.Now().Unix(), err, err.Error()
 		return result, nil
 	}
 
@@ -383,7 +387,7 @@ func (s *DiscordIntegrationService) Channels(ctx context.Context, p Principal) (
 	}
 
 	if status.Error != "" && len(status.Channels) == 0 {
-		return nil, &discord.Error{Message: status.Error}
+		return nil, discord.Problem(status.Problem)
 	}
 
 	return status.Channels, nil

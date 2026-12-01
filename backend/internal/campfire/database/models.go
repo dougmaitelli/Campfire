@@ -44,6 +44,7 @@ type RolePermission struct {
 
 // User stores a panel account with one platform role.
 type User struct {
+	Language          string         `gorm:"type:text;not null;default:''" json:"language"`
 	ID                int64          `gorm:"primaryKey;autoIncrement" json:"id"`
 	Username          string         `gorm:"type:text;not null;uniqueIndex:users_username,expression:lower(username)" json:"username"`
 	Name              string         `gorm:"type:text;not null;default:''" json:"name"`

@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/database"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 
 	"gorm.io/gorm"
 )
@@ -123,7 +124,7 @@ func (r *ServerRepository) Save(ctx context.Context, server model.Server, create
 		}
 
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return serverConflictError(serverNameConflictMessage)
+			return ErrServerNameConflict
 		}
 
 		if err != nil {
@@ -169,7 +170,7 @@ func checkReservations(spark database.Spark, servers []database.Server) error {
 
 				overlap := other == ip || (other.BitLen() == ip.BitLen() && (other.IsUnspecified() || ip.IsUnspecified()))
 				if overlap && used.HostPort == port.HostPort && used.Protocol == port.Protocol {
-					conflicts = append(conflicts, serverConflictError(fmt.Sprintf("Port %d/%s on %s is already reserved.", port.HostPort, port.Protocol, port.BindIP)))
+					conflicts = append(conflicts, validation.Failure(ErrServerConflict, "Port %d/%s on %s is already reserved.", port.HostPort, port.Protocol, port.BindIP))
 					break
 				}
 			}
@@ -179,15 +180,15 @@ func checkReservations(spark database.Spark, servers []database.Server) error {
 	}
 
 	if spark.CPULimit > 0 && cpu > spark.CPULimit+1e-9 {
-		conflicts = append(conflicts, serverConflictError("The selected Spark has insufficient CPU capacity."))
+		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "The selected Spark has insufficient CPU capacity."))
 	}
 
 	if spark.MemoryMB > 0 && memory > spark.MemoryMB {
-		conflicts = append(conflicts, serverConflictError("The selected Spark has insufficient memory capacity."))
+		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "The selected Spark has insufficient memory capacity."))
 	}
 
 	if spark.DiskMB > 0 && disk > spark.DiskMB {
-		conflicts = append(conflicts, serverConflictError("The selected Spark has insufficient disk capacity."))
+		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "The selected Spark has insufficient disk capacity."))
 	}
 
 	return errors.Join(conflicts...)

@@ -283,6 +283,13 @@
   "portGroups": {
     "containerPort": "→ {{port}} in container"
   },
+  "uptimeHistory": {
+    "title": "Uptime history",
+    "period": "Last 24 hours · 15-minute bars, oldest first · Through {{time}}",
+    "loading": "Loading uptime history…",
+    "unavailable": "Uptime history could not be refreshed.",
+    "invalid": "Unexpected uptime history response."
+  },
   "resourceHistory": {
     "chartLabel": "{{resource}} usage history",
     "lastHour": "Last hour",
@@ -313,6 +320,19 @@
   "accessGrantLabel": {
     "role": "Platform role: {{grantRoleName}}"
   },
+  "appearance": {
+    "catalogFailed": "Installed themes could not be loaded. Built-in themes are still available.",
+    "retryCatalog": "Retry loading themes",
+    "namedFile": "{{name}} ({{file}})",
+    "theme": "Theme",
+    "campfire": "Campfire (default)",
+    "parchment": "Parchment",
+    "fjord": "Fjord",
+    "mocha": "Mocha",
+    "emerald": "Emerald",
+    "porcelain": "Porcelain",
+    "localPreference": "Applies immediately in this browser."
+  },
   "accountMenu": {
     "account": "Account",
     "accountOptions": "Account options",
@@ -328,6 +348,13 @@
     "unexpectedScheduleResponse": "Unexpected schedule response."
   },
   "apiTokensDrawer": {
+    "allowedIPs": "Allowed IPs (optional)",
+    "allowedIPsHelp": "An empty list allows any IP. Add up to 64 IPv4 or IPv6 addresses or CIDR ranges. Behind a proxy, Campfire sees the proxy’s IP.",
+    "addIP": "Add IP or range",
+    "ipEntry": "IP or range {{number}}",
+    "removeIP": "Remove IP or range {{number}}",
+    "anyIP": "Any IP address",
+    "allowedIPsSummary": "Allowed IPs: {{ips}}",
     "activeTokens": "Active tokens",
     "allMyCurrentPermissions": "All my current permissions",
     "platformPermissions": "Platform permissions",
@@ -501,6 +528,7 @@
     }
   },
   "common": {
+    "refresh": "Refresh",
     "retry": "Retry",
     "statusPages": "Status pages",
     "createAction": "Create",
@@ -578,6 +606,9 @@
     "working": "Working…"
   },
   "consoleStream": {
+    "invalidOutput": "Invalid console output.",
+    "waitingForOutput": "Waiting for server output…",
+    "accessEnded": "Console access ended.",
     "live": "Live",
     "connecting": "Connecting…",
     "connectionLostReconnecting": "Connection lost; reconnecting…",
@@ -921,8 +952,14 @@
     "markReadTitle": "Mark read: {{title}}",
     "noNotifications": "No notifications.",
     "notifications": "notifications",
-    "severityCritical": "Critical",
-    "severityError": "Error",
+    "kindAlert": "Alert",
+    "kindBackup": "Backup",
+    "kindHealth": "Health",
+    "kindRecovery": "Recovery",
+    "kindSchedule": "Schedule",
+    "kindTest": "Test",
+    "severityFailure": "Failure",
+    "severitySuccess": "Success",
     "severityInfo": "Info",
     "severityWarning": "Warning",
     "unableToLoadNotifications": "Unable to load notifications.",
@@ -959,6 +996,7 @@
     "usageAgainstAllocation": "{{label}} usage against allocation"
   },
   "resourceReadings": {
+    "coreCount": "{{value}} cores",
     "containerMemoryUseExcludingReclaimableFileCache": "Container memory use, excluding reclaimable file cache.",
     "gameData": "Game data",
     "cpuShareOfAllocatedCores": "CPU use as a percentage of allocated cores.",
@@ -1178,6 +1216,25 @@
     "serverDetailsAndConfiguration": "Server details and configuration.",
     "unexpectedServerDetailsResponse": "Unexpected server details response."
   },
+  "backupAutomation": {
+    "title": "Scheduled backups",
+    "create": "Create a backup schedule",
+    "validateTiming": "Choose a valid schedule before continuing.",
+    "description": "Create a full-backup schedule when this server is saved. Manage it later in Schedules.",
+    "none": "No schedule",
+    "name": "Scheduled full backup",
+    "localPolicy": "Local retention",
+    "remotePolicy": "S3 retention",
+    "customLimits": "Custom count and age limits",
+    "weeklyPolicy": "7 daily and 4 weekly copies",
+    "threeDailyPolicy": "3 daily copies",
+    "sevenDailyPolicy": "7 daily copies",
+    "monthlyPolicy": "7 daily, 4 weekly and 3 monthly copies",
+    "loading": "Loading backup schedules…",
+    "paused": "Paused",
+    "loadFailed": "Could not load backup schedules.",
+    "saveFailed": "Server saved, but the backup schedule could not be confirmed. Retry saving. {{cause}}"
+  },
   "serverDrawer": {
     "publicGameAddress": "Public game address",
     "publicGameAddressHelp": "Optional override. Enter a complete IP, hostname, URL or connection string, including any needed port. Leave empty to use the Spark’s default public host and the primary game port. This does not configure networking.",
@@ -1257,7 +1314,7 @@
     "use0ForUnlimitedHardLimitsRequireDiskQuotaSupport": "Use 0 for unlimited. Hard limits require disk quota support on the Spark.",
     "waitForServerAccessToLoad": "Wait for server access to load.",
     "youCanEditTheNameAndDescriptionDuringAnOperation": "You can edit the name, description and public game address during an operation. Game settings, resources and ports are locked until it finishes.",
-    "zeroDisablesALimitLocalAndS3CopiesExpireIndependently": "Zero disables a limit. Local and S3 copies expire independently. A local copy awaiting a required S3 upload is retained until sync succeeds."
+    "zeroDisablesALimitLocalAndS3CopiesExpireIndependently": "For custom retention, zero disables that limit. These settings apply to manual and scheduled backups. Local and S3 copies expire independently. A local copy awaiting a required S3 upload is retained until sync succeeds."
   },
   "fileExtraction": {
     "resolveConflict": "Resolve extraction conflict",
@@ -1332,6 +1389,49 @@
       "unconfirmed": "Completion unconfirmed"
     }
   },
+  "fleet": {
+    "history": "My action history",
+    "historyDescription": "Your 50 most recent retained audit records, including actions attributed to your API tokens. Unattributed and other users’ actions are not included.",
+    "retention": "Audit retention: {{days}} days.",
+    "noExpiry": "Audit records have no configured age limit.",
+    "noHistory": "No retained actions for this account.",
+    "connection": "Connection",
+    "protocol": "Protocol · agent version",
+    "observed": "Spark time at measurement",
+    "rtt": "Probe round trip",
+    "milliseconds": "{{value}} ms",
+    "offset": "Estimated clock offset (Spark minus panel)",
+    "load": "Host load average (1 minute)",
+    "logicalCPUs_one": "{{count}} logical CPU",
+    "logicalCPUs_other": "{{count}} logical CPUs",
+    "ram": "Host memory (non-free / total)",
+    "disk": "Spark data filesystem",
+    "diskUsed": "{{used}} / {{total}} used",
+    "diskAvailable": "{{value}} available",
+    "logs": "Recent Spark logs",
+    "searchLogs": "Search Spark logs",
+    "invalid": "Unexpected history or diagnostics response.",
+    "failed": "Could not read the snapshot.",
+    "status": {
+      "connected": "Connected",
+      "offline": "Offline",
+      "disabled": "Disabled",
+      "unsupported": "Connected · update the Spark for live diagnostics",
+      "unavailable": "Live diagnostic probe unavailable"
+    }
+  },
+  "fileSearch": {
+    "title": "Find a file",
+    "reveal": "Show in folder",
+    "partialFolder": "Showing a partial folder listing. The folder size or browsing depth limit was reached. Actions apply only to the items you select.",
+    "gone": "{{name}} is no longer in this folder. Search again to find its current location.",
+    "label": "Filename in {{directory}} and its subfolders",
+    "failed": "Could not search files.",
+    "searching": "Searching filenames…",
+    "matches_one": "{{count}} matching file.",
+    "matches_other": "{{count}} matching files.",
+    "partial": "Results are incomplete. A search limit was reached or a folder could not be scanned. Try a smaller folder."
+  },
   "serverFileBrowser": {
     "fileType": "Type",
     "folderType": "Folder",
@@ -1378,7 +1478,6 @@
     "invalidMoveDestination": "Choose a valid destination outside the selected folders.",
     "chooseDifferentFolder": "Choose a different destination folder.",
     "destinationConflict": "An item with the same name already exists in the destination.",
-    "moveHelp": "Drag a filename or selected row to a folder or breadcrumb, then confirm Move. You can also use the Move button. Existing items will not be overwritten.",
     "draggingItems_one": "Moving {{count}} item. Drop on a folder or breadcrumb to review the destination.",
     "draggingItems_other": "Moving {{count}} items. Drop on a folder or breadcrumb to review the destination.",
     "moveStopped": "{{confirmed}} of {{total}} moves confirmed. Stopped at {{name}}: {{message}} Items already moved have not been rolled back.",
@@ -1521,7 +1620,6 @@
     "sending": "Sending…",
     "sendCommand": "Send command",
     "sendCommandPlaceholder": "Send a command…",
-    "uiMonospaceSFMonoRegularMenloConsolasMonospace": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
     "unableToSendCommand": "Unable to send command."
   },
   "serverCopy": {
@@ -1577,6 +1675,9 @@
     "updating": "Updating…"
   },
   "sparkDetailsDrawer": {
+    "tabs": "Spark details",
+    "overview": "Overview",
+    "diagnostics": "Diagnostics",
     "editSpark": "Edit Spark",
     "sparkDetailsAndConfiguredCapacity": "Spark details and configured capacity.",
     "unexpectedSparkDetailsResponse": "Unexpected Spark details response."
@@ -1736,10 +1837,7 @@
     "records": "records",
     "selectAll": "Select all items",
     "selectEntry": "Select {{name}}",
-    "clearSelection": "Clear selection",
-    "selectionShortcuts": "Selection shortcuts",
-    "selectionHelp": "Select with checkboxes or row space. Shift selects a range; Ctrl/Cmd adds items. Focus a row to use arrow keys, type a name, select all with Ctrl/Cmd+A, or clear with Escape.",
-    "marqueeHelp": "Drag across unselected row space to select a group. Hold Ctrl/Cmd or Shift to add to the selection. Escape cancels the rectangle and restores the starting selection."
+    "clearSelection": "Clear selection"
   },
   "tokens": {
     "unexpectedAPITokenResponse": "Unexpected API token response."
@@ -1747,7 +1845,7 @@
   "useAuthentication": {
     "authenticationProviderIsMissing": "Authentication provider is missing.",
     "theConnectionTimedOutRetryToConnectToCampfire": "The connection timed out. Retry to connect to Campfire.",
-    "unableToConnectToCampfire": "Unable to connect to Campfire."
+    "signInOptionsUnavailable": "Campfire couldn’t load your sign-in options. Check your connection and try again."
   },
   "useCollection": {
     "unableToLoadData": "Unable to load data."
@@ -1996,7 +2094,24 @@
     "met": "Satisfied",
     "unmet": "Not satisfied"
   },
+  "sshKeys": {
+    "title": "SSH keys",
+    "description": "Manage the keys that can access SFTP with your server permissions. No API token is needed.",
+    "add": "Add SSH key",
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke key",
+    "confirm": "Revoke {{name}}? SFTP clients using this key will lose access. Other keys are not affected.",
+    "publicKey": "Public key",
+    "help": "Paste one OpenSSH public key from the .pub file on your device.",
+    "empty": "No SSH keys registered.",
+    "failed": "Unable to manage SSH keys.",
+    "privateKeyError": "Use the public .pub file. Do not submit a private key."
+  },
   "profile": {
+    "keyLogin": "SSH key login",
+    "keyUsername": "With a key saved in My profile, use USERNAME+{{server}} as the SFTP username.",
+    "language": "Language",
+    "browserLanguage": "Use browser language",
     "title": "My profile",
     "description": "Edit your profile and manage account security.",
     "save": "Save profile",
