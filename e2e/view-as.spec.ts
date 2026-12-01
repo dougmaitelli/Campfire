@@ -68,6 +68,7 @@ test("only Admin can start a persistent read-only user preview and return to the
   });
   expect(denied.status()).toBe(403);
   expect(await denied.json()).toEqual({
+    code: "access.view_as_read_only",
     error: "View as is read-only. Return to Admin to make changes.",
   });
   await screenshot(page, "view-as-mobile.png");
