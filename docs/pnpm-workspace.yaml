@@ -1,6 +1,10 @@
 packages:
   - .
 
+# astro2tsx uses emnapi core 1.x; its WASM bridge needs the matching runtime.
+overrides:
+  "@emnapi/runtime": 1.11.3
+
 allowBuilds:
   esbuild: true
   sharp: true
