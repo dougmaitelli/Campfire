@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useTranslation } from "react-i18next";
 import type { ComponentProps } from "react";
 import {
@@ -43,7 +44,7 @@ export function useResourceReadingProps({
     ? t(diskDescriptions[usage.disk_accounting ?? DiskAccounting.Logical], {
         newDateToLocaleString: new Date(
           usage.disk_sampled_at * 1000,
-        ).toLocaleString(),
+        ).toLocaleString(formattingLocale()),
       })
     : t("resourceReadings.waitingForAGameDataSizeSample");
   return [
@@ -52,7 +53,7 @@ export function useResourceReadingProps({
       label: t("common.cpu"),
       showAllocation: cpuLimit <= 0,
       format: (value: number) => formatCPUUsage(value, cpuLimit),
-      formatAllocation: () => cpuLimit.toLocaleString(),
+      formatAllocation: () => cpuLimit.toLocaleString(formattingLocale()),
       unit: "cores",
       value:
         cpu === undefined || cpu === null

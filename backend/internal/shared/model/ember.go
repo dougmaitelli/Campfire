@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -13,6 +12,7 @@ import (
 	"unicode"
 
 	"campfire/internal/shared/limits"
+	"campfire/internal/shared/validation"
 )
 
 // CurrentEmberSchema is used for all newly written definitions.
@@ -149,7 +149,7 @@ type EmberOrigin struct {
 // Validate checks a native Ember definition.
 func (e Ember) Validate() error {
 	if e.Schema == 1 && e.ConsoleCommands != nil {
-		return errors.New("console_commands requires Ember schema 2")
+		return validation.New("console_commands requires Ember schema 2")
 	}
 
 	if err := ValidateSavedataPaths(e.SavedataPaths); err != nil {
@@ -157,7 +157,7 @@ func (e Ember) Validate() error {
 	}
 
 	if e.Schema < 1 || e.Schema > CurrentEmberSchema || strings.TrimSpace(e.Name) == "" || len(e.Name) > 120 {
-		return fmt.Errorf("Ember requires a schema from 1 to %d and a name of 1–120 characters", CurrentEmberSchema)
+		return validation.New("Ember requires a schema from 1 to %d and a name of 1–120 characters", CurrentEmberSchema)
 	}
 
 	if err := ValidateArtURL(e.ArtURL); err != nil {
@@ -165,7 +165,7 @@ func (e Ember) Validate() error {
 	}
 
 	if len(e.Images) == 0 {
-		return errors.New("Ember requires at least one image")
+		return validation.New("Ember requires at least one image")
 	}
 
 	for _, image := range e.Images {
@@ -180,23 +180,23 @@ func (e Ember) Validate() error {
 	for _, v := range e.Variables {
 		_, builtin := known[v.Name]
 		if !envName.MatchString(v.Name) || seen[v.Name] || v.Name == "STARTUP" || builtin {
-			return fmt.Errorf("invalid or reserved variable %q", v.Name)
+			return validation.New("invalid or reserved variable %q", v.Name)
 		}
 
 		seen[v.Name] = true
 		if v.Validation != nil {
 			if err := v.Validation.Validate(); err != nil {
-				return fmt.Errorf("variable %s: %w", v.Name, err)
+				return validation.Failure(err, "variable %s: %v", v.Name, err)
 			}
 		}
 
 		if len(v.Pattern) > 512 {
-			return errors.New("variable pattern too long")
+			return validation.New("variable pattern too long")
 		}
 
 		if v.Pattern != "" {
 			if _, err := regexp.Compile(v.Pattern); err != nil {
-				return fmt.Errorf("variable %s: %w", v.Name, err)
+				return validation.Failure(err, "variable %s: %v", v.Name, err)
 			}
 		}
 	}
@@ -209,15 +209,15 @@ func (e Ember) Validate() error {
 		}
 
 		if primaryCount > 1 || (e.Schema == 1 && p.Primary) {
-			return errors.New("a primary port requires Ember schema 2 and at most one designation")
+			return validation.New("a primary port requires Ember schema 2 and at most one designation")
 		}
 
 		if p.Container < limits.MinPort || p.Container > limits.MaxPort || (p.Protocol != NetworkTCP && p.Protocol != NetworkUDP) {
-			return errors.New("invalid Ember required port")
+			return validation.New("invalid Ember required port")
 		}
 
 		if len(p.Description) > 80 || strings.ContainsFunc(p.Description, unicode.IsControl) {
-			return errors.New("port descriptions must be at most 80 characters without control characters")
+			return validation.New("port descriptions must be at most 80 characters without control characters")
 		}
 	}
 
@@ -231,16 +231,16 @@ func (e Ember) Validate() error {
 	}
 
 	if len(e.StartupCommands) > 32 || len(e.StartupCommands) > 0 && e.Startup != "" {
-		return errors.New("use either startup or up to 32 named startup_commands")
+		return validation.New("use either startup or up to 32 named startup_commands")
 	}
 
 	for name, command := range e.StartupCommands {
 		if strings.TrimSpace(name) == "" || len(name) > 120 || strings.ContainsAny(name, "\r\n\x00") || strings.TrimSpace(command) == "" {
-			return errors.New("startup_commands requires nonempty names and commands")
+			return validation.New("startup_commands requires nonempty names and commands")
 		}
 
 		if _, err := Startup(command, known); err != nil {
-			return fmt.Errorf("startup command %q: %w", name, err)
+			return validation.Failure(err, "startup command %q: %v", name, err)
 		}
 	}
 
@@ -255,14 +255,14 @@ func ValidateArtURL(value string) error {
 
 	parsed, err := url.Parse(value)
 	if err != nil || len(value) > 2048 || strings.ContainsFunc(value, unicode.IsSpace) || strings.ContainsFunc(value, unicode.IsControl) {
-		return errors.New("artUrl must be an HTTPS URL or a panel asset path of at most 2048 characters")
+		return validation.New("artUrl must be an HTTPS URL or a panel asset path of at most 2048 characters")
 	}
 
 	external := parsed.Scheme == "https" && parsed.Hostname() != ""
 
 	local := parsed.Scheme == "" && parsed.Host == "" && strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") && !strings.Contains(value, "\\")
 	if parsed.User != nil || (!external && !local) {
-		return errors.New("artUrl must be an HTTPS URL or a panel asset path")
+		return validation.New("artUrl must be an HTTPS URL or a panel asset path")
 	}
 
 	return nil
@@ -271,7 +271,7 @@ func ValidateArtURL(value string) error {
 // Image validates a container image reference.
 func Image(s string) error {
 	if s == "" || strings.HasPrefix(s, "-") || strings.ContainsAny(s, " \t\r\n\x00") {
-		return errors.New("invalid container image")
+		return validation.New("invalid container image")
 	}
 
 	return nil
@@ -296,7 +296,7 @@ func SafePath(s string) bool {
 func (e Ember) ResolveStartup(name string) (string, string, error) {
 	if len(e.StartupCommands) == 0 {
 		if name != "" {
-			return "", "", errors.New("this Ember has no named startup commands")
+			return "", "", validation.New("this Ember has no named startup commands")
 		}
 
 		return "", e.Startup, nil
@@ -310,7 +310,7 @@ func (e Ember) ResolveStartup(name string) (string, string, error) {
 
 	command, ok := e.StartupCommands[name]
 	if !ok {
-		return "", "", errors.New("select an available Ember startup command")
+		return "", "", validation.New("select an available Ember startup command")
 	}
 
 	return name, command, nil
@@ -325,7 +325,7 @@ func (e Ember) ServerStartup(c ServerConfiguration) (string, string, error) {
 
 	command = c.StartupOverride
 	if len(command) > 16384 || strings.TrimSpace(command) == "" || strings.ContainsRune(command, '\x00') {
-		return "", "", errors.New("custom startup command must contain 1–16384 bytes without null characters")
+		return "", "", validation.New("custom startup command must contain 1–16384 bytes without null characters")
 	}
 
 	known := BuiltinEnvironment()
@@ -354,7 +354,7 @@ func Startup(s string, env map[string]string) (string, error) {
 	})
 
 	if missing != "" {
-		return "", fmt.Errorf("unknown startup variable %s", missing)
+		return "", validation.New("unknown startup variable %s", missing)
 	}
 
 	return out, nil

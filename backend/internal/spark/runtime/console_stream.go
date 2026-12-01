@@ -123,10 +123,39 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 	ticker := time.NewTicker(consoleContainerPollInterval)
 	defer ticker.Stop()
 
+	var (
+		seen   *hostConsoleLog
+		offset int64
+	)
+
+	flushHostConsole := func(log *hostConsoleLog) error {
+		if log == nil {
+			return nil
+		}
+
+		if seen != log {
+			seen, offset = log, 0
+		}
+
+		text, next := log.since(offset)
+		offset = next
+
+		if text == "" {
+			return nil
+		}
+
+		return emit(text)
+	}
+
 	for {
 		if state.mu.TryLock() {
 			installed, busy, operation, failure := state.Installed, state.Status.Busy, state.Status.Operation, state.Status.Error
+			log := state.hostConsole
 			state.mu.Unlock()
+
+			if err := flushHostConsole(log); err != nil {
+				return err
+			}
 
 			name := container(d.ServerID)
 
@@ -169,6 +198,15 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 			}
 
 			if strings.TrimSpace(output) != "" {
+				// The pull may have finished while Docker was checking the container.
+				state.mu.Lock()
+				log = state.hostConsole
+				state.mu.Unlock()
+
+				if err := flushHostConsole(log); err != nil {
+					return err
+				}
+
 				return provider.Follow(ctx, name, emit)
 			}
 

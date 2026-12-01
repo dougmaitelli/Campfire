@@ -175,6 +175,7 @@ export enum StartupShell {
 }
 export enum FileOperation {
   List = "list",
+  Search = "search",
   Read = "read",
   Write = "write",
   Mkdir = "mkdir",

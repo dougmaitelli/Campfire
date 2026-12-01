@@ -1,6 +1,7 @@
 package service
 
 import (
+	"campfire/internal/shared/validation"
 	"context"
 	"errors"
 	"time"
@@ -27,7 +28,7 @@ func (s *DeploymentService) Files(ctx context.Context, id string, request model.
 	// Only panel configuration can set the limit sent to Spark, never API input.
 	request.UploadLimit = s.UploadLimit()
 	if (request.Operation == model.FileOperationUploadBegin || request.Operation == model.FileOperationBackupUploadBegin) && (request.Size < -1 || request.Size > request.UploadLimit) || (request.Operation == model.FileOperationUploadChunk || request.Operation == model.FileOperationBackupUploadChunk) && (request.Offset < 0 || request.Offset > request.UploadLimit-int64(len(request.Data))) {
-		return model.FileResult{}, &model.FileError{Code: model.FileLimitExceeded, Message: "Upload exceeds the configured maximum file size."}
+		return model.FileResult{}, model.FileProblem(model.FileLimitExceeded, validation.New("Upload exceeds the configured maximum file size."))
 	}
 
 	timeout := 10 * time.Second
@@ -37,6 +38,12 @@ func (s *DeploymentService) Files(ctx context.Context, id string, request model.
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+
+	// A filename scan has no panel-side mutation. Spark admits it against
+	// conflicting volume operations; do not hold the panel lock across the walk.
+	if request.Operation == model.FileOperationSearch {
+		return s.filesUnlocked(ctx, id, request)
+	}
 
 	release, err := s.lockServer(ctx, id)
 	if err != nil {
@@ -48,7 +55,7 @@ func (s *DeploymentService) Files(ctx context.Context, id string, request model.
 }
 
 func (s *DeploymentService) filesUnlocked(ctx context.Context, id string, request model.FileRequest) (model.FileResult, error) {
-	if request.Operation != model.FileOperationList && request.Operation != model.FileOperationRead && request.Operation != model.FileOperationStat && request.Operation != model.FileOperationReadChunk && request.Operation != model.FileOperationUploadCancel && request.Operation != model.FileOperationBackupList && request.Operation != model.FileOperationBackupRead && !request.Operation.IsFileControl() {
+	if request.Operation != model.FileOperationSearch && request.Operation != model.FileOperationList && request.Operation != model.FileOperationRead && request.Operation != model.FileOperationStat && request.Operation != model.FileOperationReadChunk && request.Operation != model.FileOperationUploadCancel && request.Operation != model.FileOperationBackupList && request.Operation != model.FileOperationBackupRead && !request.Operation.IsFileControl() {
 		if err := s.guardServer(ctx, id); err != nil {
 			return model.FileResult{}, err
 		}

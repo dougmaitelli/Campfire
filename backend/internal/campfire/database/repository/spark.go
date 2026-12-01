@@ -10,6 +10,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 
 	"gorm.io/gorm"
 )
@@ -58,7 +59,7 @@ func (r *SparkRepository) Delete(ctx context.Context, id string) error {
 		if count != 0 {
 			// Identify the storage filter, not archive IDs/names that this
 			// Spark manager might not have backup permission to inspect.
-			return fmt.Errorf("%w. Search the Backups page for spark:%s to find accessible archives; contact a backup administrator if none are visible", ErrSparkArchives, id)
+			return validation.Detail(ErrSparkArchives, "Search the Backups page for spark:%s to find accessible archives; contact a backup administrator if none are visible", id)
 		}
 
 		result := tx.Where("id = ?", id).Delete(&database.Spark{})

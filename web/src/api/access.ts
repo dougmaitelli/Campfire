@@ -16,6 +16,7 @@ export interface Role {
 }
 
 export interface User {
+  language?: string;
   oidc_name_managed?: boolean;
   oidc_email_managed?: boolean;
   deleted_at?: string | null;
@@ -210,6 +211,7 @@ export function isUser(value: unknown): value is User {
     typeof value.username === "string" &&
     typeof value.name === "string" &&
     typeof value.email === "string" &&
+    (value.language === undefined || typeof value.language === "string") &&
     (value.oidc_name_managed === undefined ||
       typeof value.oidc_name_managed === "boolean") &&
     (value.oidc_email_managed === undefined ||

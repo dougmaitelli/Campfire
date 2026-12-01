@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { EMPTY_VALUE } from "../../utils/formatDisplayValue";
 import "./schedule-next-run.css";
 
@@ -17,7 +18,7 @@ export function ScheduleNextRun({
         className={enabled ? undefined : "schedule-next-run-hidden"}
         aria-hidden={!enabled}
       >
-        {date.toLocaleString()}
+        {date.toLocaleString(formattingLocale())}
       </time>
       {!enabled && <span>{EMPTY_VALUE}</span>}
     </span>

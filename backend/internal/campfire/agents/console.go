@@ -12,9 +12,10 @@ import (
 )
 
 type consoleSubscription struct {
-	server   string
-	events   chan model.ConsoleEvent
-	overflow chan struct{}
+	sparkLogs bool
+	server    string
+	events    chan model.ConsoleEvent
+	overflow  chan struct{}
 }
 
 func (p *peer) consoleFrame(frame *protocol.ConsoleFrame) bool {
@@ -42,7 +43,7 @@ func (p *peer) consoleFrame(frame *protocol.ConsoleFrame) bool {
 		return true
 	}
 
-	if frame.ServerID != sub.server {
+	if frame.ServerID != sub.server || frame.SparkLogs != sub.sparkLogs {
 		return false
 	}
 
@@ -63,6 +64,14 @@ func (p *peer) consoleFrame(frame *protocol.ConsoleFrame) bool {
 
 // Console streams only from the currently authenticated Spark session.
 func (h *Hub) Console(ctx context.Context, node, server string, emit func(model.ConsoleEvent) error) error {
+	return h.openConsole(ctx, node, server, false, emit)
+}
+
+// SparkLogs subscribes to agent messages, never to a game server console.
+func (h *Hub) SparkLogs(ctx context.Context, node string, emit func(model.ConsoleEvent) error) error {
+	return h.openConsole(ctx, node, "", true, emit)
+}
+func (h *Hub) openConsole(ctx context.Context, node, server string, sparkLogs bool, emit func(model.ConsoleEvent) error) error {
 	h.mu.RLock()
 	p := h.peers[node]
 	h.mu.RUnlock()
@@ -75,8 +84,14 @@ func (h *Hub) Console(ctx context.Context, node, server string, emit func(model.
 		return err
 	}
 
+	if sparkLogs {
+		if err := protocol.Require(p.info.Capabilities, protocol.CapabilityDiagnostics); err != nil {
+			return err
+		}
+	}
+
 	id := rand.Text()
-	sub := &consoleSubscription{server: server, events: make(chan model.ConsoleEvent, 16), overflow: make(chan struct{})}
+	sub := &consoleSubscription{sparkLogs: sparkLogs, server: server, events: make(chan model.ConsoleEvent, 16), overflow: make(chan struct{})}
 
 	p.mu.Lock()
 	if p.consoles == nil {
@@ -91,7 +106,7 @@ func (h *Hub) Console(ctx context.Context, node, server string, emit func(model.
 	p.consoles[id] = sub
 	p.mu.Unlock()
 
-	frame := &protocol.ConsoleFrame{ID: id, ServerID: server}
+	frame := &protocol.ConsoleFrame{SparkLogs: sparkLogs, ID: id, ServerID: server}
 
 	defer func() {
 		p.mu.Lock()

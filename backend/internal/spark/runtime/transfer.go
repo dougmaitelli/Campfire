@@ -122,6 +122,10 @@ func (m *Manager) Job(ctx context.Context, d model.Deployment, q model.JobReques
 		return m.transferProgress(t)
 	}
 
+	if e.searching {
+		return model.JobResult{}, errors.New("wait for the filename search to finish")
+	}
+
 	if e.Status.Busy || m.fileOperations.Active(q.ServerID) {
 		return model.JobResult{}, errors.New("another server operation or extraction is in progress")
 	}

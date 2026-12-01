@@ -123,7 +123,7 @@ func auditFileRequest(w http.ResponseWriter, r *http.Request, operation model.Fi
 
 	if !state.quiet {
 		if err := state.begin(r); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "audit storage unavailable; action was not performed"})
+			writeMessage(w, http.StatusServiceUnavailable, auditUnavailable, nil)
 			return false
 		}
 	}
@@ -135,7 +135,7 @@ func routineFileOperation(operation model.FileOperation) bool {
 	switch operation {
 	// A standalone public read.chunk is still a data read: unlike internal
 	// download chunks, it has no enclosing audited transfer.
-	case model.FileOperationList, model.FileOperationStat, model.FileOperationUploadChunk, model.FileOperationCompressStatus, model.FileOperationExtractStatus:
+	case model.FileOperationSearch, model.FileOperationList, model.FileOperationStat, model.FileOperationUploadChunk, model.FileOperationCompressStatus, model.FileOperationExtractStatus:
 		return true
 	}
 

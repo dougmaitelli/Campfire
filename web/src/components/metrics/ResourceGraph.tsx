@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./resource-graph.css";
@@ -70,7 +71,7 @@ export function ResourceGraph({
       })
       .join(" ") ?? "";
   const timeLabel = (time: number) =>
-    new Date(time * 1000).toLocaleTimeString(undefined, {
+    new Date(time * 1000).toLocaleTimeString(formattingLocale(), {
       hour: "2-digit",
       minute: "2-digit",
     });
@@ -117,7 +118,7 @@ export function ResourceGraph({
                   cy={y(point.value!)}
                   r={3}
                 >
-                  <title>{`${new Date(point.time * 1000).toLocaleString()}: ${format(point.value!)}`}</title>
+                  <title>{`${new Date(point.time * 1000).toLocaleString(formattingLocale())}: ${format(point.value!)}`}</title>
                 </circle>
               ))}
             </svg>

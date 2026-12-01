@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"maps"
 	"math"
 	"net/netip"
@@ -16,6 +15,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // Server errors describe invalid configurations and reservation conflicts.
@@ -92,7 +92,7 @@ func (s *ServerService) Update(ctx context.Context, id string, input model.Serve
 	}
 
 	if input.SparkID != server.SparkID || input.EmberID != server.EmberID {
-		return model.Server{}, fmt.Errorf("%w: Spark and Ember cannot be changed", ErrInvalidServer)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "Spark and Ember cannot be changed")
 	}
 
 	input, err = s.preserveHiddenVariables(ctx, server, input)
@@ -151,11 +151,11 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 	}
 
 	if server.EmberID != expected {
-		return model.Server{}, fmt.Errorf("%w: the server's Ember changed; reopen the review", ErrServerConflict)
+		return model.Server{}, validation.Detail(ErrServerConflict, "the server's Ember changed; reopen the review")
 	}
 
 	if input.SparkID != server.SparkID || input.EmberID != server.EmberID {
-		return model.Server{}, fmt.Errorf("%w: preserve the server's Spark and Ember", ErrInvalidServer)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "preserve the server's Spark and Ember")
 	}
 
 	ctx, releaseDefinition, lockErr := holdDefinition(ctx, server.EmberID)
@@ -170,11 +170,11 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 	}
 
 	if len(expectedRevision) > 0 && expectedRevision[0] != "" && expectedRevision[0] != latest.Revision {
-		return model.Server{}, fmt.Errorf("%w: the Ember changed; reopen the server review", ErrServerConflict)
+		return model.Server{}, validation.Detail(ErrServerConflict, "the Ember changed; reopen the server review")
 	}
 
 	if !latest.ServerNeedsEmberReview(server) {
-		return model.Server{}, fmt.Errorf("%w: server values are current; synchronize the deployment instead", ErrServerConflict)
+		return model.Server{}, validation.Detail(ErrServerConflict, "server values are current; synchronize the deployment instead")
 	}
 
 	input.Variables = maps.Clone(input.Variables)
@@ -213,17 +213,17 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 		math.IsNaN(server.CPULimit) || math.IsInf(server.CPULimit, 0) || server.CPULimit < limits.ServerMinCPU || server.CPULimit > limits.MaxCPU ||
 		server.MemoryMB < limits.MinMemoryMiB || server.MemoryMB > limits.MaxMemoryMiB || server.DiskMB < 0 || server.DiskMB > limits.MaxDiskMiB ||
 		len(server.Ports) > limits.MaxServerPorts {
-		return model.Server{}, fmt.Errorf("%w: provide a name, 0.1–1024 CPU cores, at least 64 MiB memory, positive disk capacity, and at most 32 ports", ErrInvalidServer)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "provide a name, 0.1–1024 CPU cores, at least 64 MiB memory, positive disk capacity, and at most 32 ports")
 	}
 
 	description, err := validateDescription(server.Description)
 	if err != nil {
-		return model.Server{}, fmt.Errorf("%w: %w", ErrInvalidServer, err)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "%v", err)
 	}
 
 	server.Description = description
 	if !utf8.ValidString(server.GameAddress) || utf8.RuneCountInString(server.GameAddress) > limits.GameAddressLength || strings.ContainsFunc(server.GameAddress, unicode.IsControl) {
-		return model.Server{}, fmt.Errorf("%w: public game address must be at most %d characters without control characters", ErrInvalidServer, limits.GameAddressLength)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "public game address must be at most %d characters without control characters", limits.GameAddressLength)
 	}
 
 	ember, err := s.embers.Get(ctx, server.EmberID)
@@ -239,7 +239,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 
 		if ember.ServerNeedsEmberReview(current) {
 			if !model.SameRuntimeConfiguration(current.ServerConfiguration, server.ServerConfiguration) {
-				return model.Server{}, fmt.Errorf("%w: review the current Ember before changing game configuration", ErrInvalidServer)
+				return model.Server{}, validation.Detail(ErrInvalidServer, "review the current Ember before changing game configuration")
 			}
 
 			if err := s.store.Save(ctx, server, false); err != nil {
@@ -259,12 +259,12 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 	}
 
 	if !allowed {
-		return model.Server{}, fmt.Errorf("%w: image is not allowed by this Ember", ErrInvalidServer)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "image is not allowed by this Ember")
 	}
 
 	selection, _, err := ember.ServerStartup(server.ServerConfiguration)
 	if err != nil {
-		return model.Server{}, fmt.Errorf("%w: %w", ErrInvalidServer, err)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "%v", err)
 	}
 
 	server.StartupCommand = selection
@@ -274,7 +274,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 
 		ip, err := netip.ParseAddr(port.BindIP)
 		if err != nil || ip.Zone() != "" || ip.IsMulticast() || port.HostPort < limits.MinPort || port.HostPort > limits.MaxPort || port.ContainerPort < limits.MinPort || port.ContainerPort > limits.MaxPort || (port.Protocol != model.NetworkTCP && port.Protocol != model.NetworkUDP) {
-			return model.Server{}, fmt.Errorf("%w: invalid port mapping", ErrInvalidServer)
+			return model.Server{}, validation.Detail(ErrInvalidServer, "invalid port mapping")
 		}
 
 		port.BindIP = ip.Unmap().String()
@@ -294,7 +294,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 		}
 
 		if !found {
-			return model.Server{}, fmt.Errorf("%w: Ember requires container port %d/%s", ErrInvalidServer, required.Container, required.Protocol)
+			return model.Server{}, validation.Detail(ErrInvalidServer, "Ember requires container port %d/%s", required.Container, required.Protocol)
 		}
 	}
 
@@ -312,7 +312,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 		}
 
 		if variable.ValidateValue(value) != nil || (!variable.Editable && value != variable.Default) {
-			return model.Server{}, fmt.Errorf("%w: invalid variable %s", ErrInvalidServer, variable.Name)
+			return model.Server{}, validation.Detail(ErrInvalidServer, "invalid variable %s", variable.Name)
 		}
 
 		server.Variables[variable.Name] = value
@@ -320,7 +320,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 
 	for key := range server.Variables {
 		if !known[key] {
-			return model.Server{}, fmt.Errorf("%w: unknown variable %s", ErrInvalidServer, key)
+			return model.Server{}, validation.Detail(ErrInvalidServer, "unknown variable %s", key)
 		}
 	}
 
@@ -338,7 +338,7 @@ func serverError(err error) error {
 	case errors.Is(err, repository.ErrServerConflict):
 		return err
 	case errors.Is(err, repository.ErrServerPlacement):
-		return fmt.Errorf("%w: %w", ErrInvalidServer, err)
+		return validation.Detail(ErrInvalidServer, "%v", err)
 	default:
 		return err
 	}

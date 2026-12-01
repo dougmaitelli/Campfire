@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { removeMFADevice, type MFADevice, type MFAStatus } from "../../api/mfa";
@@ -45,7 +46,9 @@ export function MFADevices({
                   <td>{device.name}</td>
                   <td>
                     {device.created_at
-                      ? new Date(device.created_at * 1000).toLocaleDateString()
+                      ? new Date(device.created_at * 1000).toLocaleDateString(
+                          formattingLocale(),
+                        )
                       : "—"}
                   </td>
                   <td className="table-actions">

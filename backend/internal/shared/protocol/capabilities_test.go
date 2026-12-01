@@ -99,6 +99,7 @@ func TestCommandRequirementsPreventOptionalFeatureFallback(t *testing.T) {
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Readiness: &model.Readiness{Any: []model.ReadinessMatch{{Value: "Ready"}}}}}}, CapabilityConfigure},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Configs: []model.ConfigFile{{Parser: "json", Create: true}}}}}, CapabilityConfigure},
 		{Command{Name: ServerFiles}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "search"}}, CapabilityFileSearch},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod"}}, CapabilityFilePermissions},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "upload.begin"}}, CapabilityFileTransfer},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "read.chunk"}}, CapabilityFileTransfer},

@@ -6,4 +6,6 @@ type EmberUpdate struct {
 	CheckedAt int64  `json:"checked_at"`
 	Available bool   `json:"available"`
 	Error     string `json:"error,omitempty"`
+	// Diagnostic is available on a fresh check; persisted check history keeps its original text.
+	Diagnostic error `json:"-"`
 }

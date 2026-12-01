@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/upload"
 )
 
 func TestUploadCleanupScansPeriodicallyAndExpiresActiveSessions(t *testing.T) {
@@ -37,10 +38,27 @@ func TestUploadCleanupScansPeriodicallyAndExpiresActiveSessions(t *testing.T) {
 	}
 	first := staging(".campfire-upload-abandoned", false)
 	archive := staging(".campfire-archive-abandoned", true)
-	active := staging(".campfire-upload-active", false)
+
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = root.Close() }()
+
+	buf, err := upload.CreateAt(root, ".campfire-upload-active", -1, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer buf.Close()
+
+	active := filepath.Join(directory, ".campfire-upload-active")
+	if err := os.Chtimes(active, old, old); err != nil {
+		t.Fatal(err)
+	}
 
 	entry := &State{}
-	entry.uploads = map[string]*fileUpload{"active": {temporary: filepath.Base(active), touched: time.Now()}}
+	entry.uploads = map[string]*fileUpload{"active": {buffer: buf, temporary: filepath.Base(active), touched: time.Now()}}
 	call := func() {
 		t.Helper()
 

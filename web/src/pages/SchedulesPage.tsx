@@ -2,7 +2,7 @@ import {
   ServerAction,
   ExecutionState as ExecutionStatus,
 } from "../contracts/domains";
-import i18n from "../i18n";
+import i18n, { formattingLocale } from "../i18n";
 import {
   canPerformServer,
   canManageSchedule,
@@ -46,7 +46,9 @@ import { useResourceSelection } from "../routing/useResourceSelection";
 import { useConfirmation } from "../hooks/useConfirmation";
 
 function when(value: number) {
-  return value ? new Date(value * 1000).toLocaleString() : "—";
+  return value
+    ? new Date(value * 1000).toLocaleString(formattingLocale())
+    : "—";
 }
 
 export function SchedulesPage() {

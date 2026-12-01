@@ -245,7 +245,7 @@ func TestMFAHostResetRemovesFactorAndPreservesAPITokens(t *testing.T) {
 	}
 
 	_, _ = enrollMFA(t, auth, token)
-	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken); err != nil {
+	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken, "127.0.0.1:1234"); err != nil {
 		t.Fatal("enrollment revoked API token", err)
 	}
 
@@ -272,7 +272,7 @@ func TestMFAHostResetRemovesFactorAndPreservesAPITokens(t *testing.T) {
 		t.Fatal(status, err)
 	}
 
-	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken); err != nil {
+	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken, "127.0.0.1:1234"); err != nil {
 		t.Fatal("reset revoked API token", err)
 	}
 
@@ -376,11 +376,11 @@ func TestProfilePasswordChangeRequiresFactorsAndKeepsEnrollment(t *testing.T) {
 	password := "long test password for two factors A1!"
 
 	replacement := "new long password for profile update A1!"
-	if _, err := auth.UpdateProfile(t.Context(), token, new("Name"), nil, replacement, "wrong", codes[0]); !errors.Is(err, ErrAuthentication) {
+	if _, err := auth.UpdateProfile(t.Context(), token, new("Name"), nil, nil, replacement, "wrong", codes[0]); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("changed password without proof", err)
 	}
 
-	if _, err := auth.UpdateProfile(t.Context(), token, new("Name"), nil, replacement, password, ""); !errors.Is(err, repository.ErrMFARequired) {
+	if _, err := auth.UpdateProfile(t.Context(), token, new("Name"), nil, nil, replacement, password, ""); !errors.Is(err, repository.ErrMFARequired) {
 		t.Fatal("password change bypassed MFA", err)
 	}
 
@@ -389,7 +389,7 @@ func TestProfilePasswordChangeRequiresFactorsAndKeepsEnrollment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := auth.UpdateProfile(t.Context(), token, new("Name"), nil, replacement, password, codes[0]); err != nil {
+	if _, err := auth.UpdateProfile(t.Context(), token, new("Name"), nil, nil, replacement, password, codes[0]); err != nil {
 		t.Fatal(err)
 	}
 

@@ -23,9 +23,17 @@ func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	other := database.User{Username: "remaining", RoleID: database.UserRole}
+	if err := db.ORM().Omit("Role").Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	now := time.Now()
 	for _, record := range []any{
 		&database.UserSession{Hash: "session", UserID: user.ID, CSRF: "csrf", CredentialVersion: 3, ExpiresAt: now.Add(time.Hour).Unix(), LastSeenAt: now.Unix()},
+		&database.UserSSHKey{UserID: user.ID, Name: "one", Fingerprint: "fp1"},
+		&database.UserSSHKey{UserID: user.ID, Name: "two", Fingerprint: "fp2"},
+		&database.UserSSHKey{UserID: other.ID, Name: "other", Fingerprint: "fp1"},
 		&database.OIDCIdentity{Issuer: "issuer", Subject: "subject", UserID: user.ID},
 	} {
 		if err := db.ORM().Omit("User").Create(record).Error; err != nil {
@@ -52,8 +60,18 @@ func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
 	}
 
 	users, err := auth.Access().Users(t.Context())
-	if err != nil || len(users) != 0 {
+	if err != nil || len(users) != 1 || users[0].ID != other.ID {
 		t.Fatal("deleted user remained visible", users, err)
+	}
+
+	keys, err := auth.SSHKeys(t.Context(), user.ID)
+	if err != nil || len(keys) != 0 {
+		t.Fatal("deleted user's SSH keys retained", keys, err)
+	}
+
+	keys, err = auth.SSHKeys(t.Context(), other.ID)
+	if err != nil || len(keys) != 1 || keys[0].Name != "other" {
+		t.Fatal("unrelated key removed", keys, err)
 	}
 
 	credential, err := auth.FindCredential(t.Context(), user.Username)
@@ -65,7 +83,7 @@ func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
 		t.Fatal("session survived deletion", err)
 	}
 
-	if _, err := auth.APIToken(t.Context(), "token", now); !errors.Is(err, repository.ErrAuthentication) {
+	if _, err := auth.APIToken(t.Context(), "token", now, "127.0.0.1:1234"); !errors.Is(err, repository.ErrAuthentication) {
 		t.Fatal("API token survived deletion", err)
 	}
 

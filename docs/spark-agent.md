@@ -205,6 +205,12 @@ usage totals combine its game servers, not the entire host; totals using differe
 accounting methods are labeled as mixed. Disk usage is current-only: retained
 resource history and graphs intentionally cover CPU and memory, not disk.
 
+## Spark diagnostics
+
+Open **Sparks → Spark details → Diagnostics** with `sparks.manage`. While this tab is open, the panel samples host resources and clock timing again five seconds after each reading. Switching back to Overview or closing the drawer stops the updates. A connected Spark with diagnostics support reports its one-minute host load average, free and total RAM, used, total, and available space on the Spark data filesystem, and clock time. A separate read-only stream replays up to 50 retained allowlisted messages from the Spark process and then follows new messages as they are logged. Log attributes, commands, game console output, and raw errors are not sent. The load bar compares load average to the host’s online logical CPUs; it is not CPU utilization. The memory bar shows non-free RAM (total minus free), including reclaimable caches. The disk bar shows used blocks against total filesystem capacity. Available space is shown separately because some free blocks may be reserved. Clock offset is an estimate relative to the midpoint of the panel’s request; round-trip time includes node processing.
+
+Offline, disabled, and older nodes do not have live measurements. On connected nodes, log lines retain their full UTC date and time in both search and downloads. A failed host reading does not interrupt the log stream; if the stream itself reconnects, the terminal replaces its buffer with the Spark’s current tail. There is no command input.
+
 ## Crash diagnostics
 
 Sparks advertising `server.crash-records.v1` observe Docker events independently

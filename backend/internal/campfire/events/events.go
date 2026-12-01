@@ -1,7 +1,10 @@
 // Package events defines application facts independently of storage and delivery providers.
 package events
 
-import "campfire/internal/shared/model"
+import (
+	"campfire/internal/campfire/locale"
+	"campfire/internal/shared/model"
+)
 
 // Event is a typed application publication. Handlers accept these value types;
 // an unsupported publication fails its transaction rather than disappearing.
@@ -41,6 +44,7 @@ type OperationFinished struct {
 // MonitoringAlertChanged reports a sustained monitoring condition transition.
 // Notification formatting, severity and routing belong to publication handlers.
 type MonitoringAlertChanged struct {
+	Message              *locale.Notification
 	ID                   string
 	TargetType           model.NotificationTarget
 	TargetID, Name, Code string
@@ -83,6 +87,7 @@ type PowerStateChanged struct {
 // NotificationRequested preserves the existing inbox/Apprise notification policy
 // for account, server, and Spark notifications. It does not imply integration delivery.
 type NotificationRequested struct {
+	Message    *locale.Notification
 	ID         int64
 	SourceKey  string
 	TargetType model.NotificationTarget

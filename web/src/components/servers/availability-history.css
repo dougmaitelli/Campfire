@@ -1,0 +1,40 @@
+.history-online {
+  --availability-color: var(--success);
+}
+.history-offline {
+  --availability-color: var(--danger);
+}
+.history-unknown {
+  --availability-color: var(--warning);
+}
+svg .history-online,
+svg .history-offline,
+svg .history-unknown {
+  fill: var(--availability-color);
+}
+.console-availability {
+  margin: 0;
+}
+.console-availability-graph {
+  width: 100%;
+  height: 36px;
+  display: block;
+}
+.availability-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 4px;
+}
+.availability-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--availability-color);
+}
+.console-availability figcaption {
+  color: var(--muted);
+}

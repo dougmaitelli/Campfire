@@ -1,10 +1,11 @@
 package model
 
 import (
-	"errors"
 	"path"
 	"strings"
 	"unicode"
+
+	"campfire/internal/shared/validation"
 )
 
 // BackupMode selects the contents of one backup, independently of server settings.
@@ -51,18 +52,18 @@ const BackupMetadataName = ".campfire-backup.json"
 // ValidateSavedataPaths rejects ambiguous roots and paths that could escape game data.
 func ValidateSavedataPaths(paths []SavedataPath) error {
 	if len(paths) > 64 {
-		return errors.New("savedata_paths supports at most 64 paths")
+		return validation.New("savedata_paths supports at most 64 paths")
 	}
 
 	for i, item := range paths {
 		p := item.Path
 		if p == "" || p == "." || len(p) > 1024 || path.Clean(p) != p || !SafePath(p) || strings.ContainsAny(p, "\\*?[]{}$") || strings.ContainsFunc(p, unicode.IsControl) || p == BackupMetadataName || strings.HasPrefix(p, BackupMetadataName+"/") {
-			return errors.New("savedata_paths requires literal relative paths below the game-data root")
+			return validation.New("savedata_paths requires literal relative paths below the game-data root")
 		}
 
 		for _, other := range paths[:i] {
 			if p == other.Path || strings.HasPrefix(p, other.Path+"/") || strings.HasPrefix(other.Path, p+"/") {
-				return errors.New("savedata_paths cannot contain duplicate or overlapping paths")
+				return validation.New("savedata_paths cannot contain duplicate or overlapping paths")
 			}
 		}
 	}
@@ -90,14 +91,14 @@ func (o BackupOptions) Validate() error {
 	switch o.Mode.Normalized() {
 	case BackupModeFull:
 		if len(o.Paths) != 0 {
-			return errors.New("full backups cannot specify selected paths")
+			return validation.New("full backups cannot specify selected paths")
 		}
 	case BackupModeSavedata:
 		if len(o.Paths) == 0 {
-			return errors.New("save-data backups require Ember savedata_paths")
+			return validation.New("save-data backups require Ember savedata_paths")
 		}
 	default:
-		return errors.New("invalid backup mode")
+		return validation.New("invalid backup mode")
 	}
 
 	return ValidateSavedataPaths(o.Paths)

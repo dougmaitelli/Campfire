@@ -139,10 +139,23 @@ for (const [tab, label] of serverTabs) {
   });
 }
 
-test("console shows CPU and memory history and keeps graphs out of other tabs", async ({
+test("console shows resource and uptime history and keeps graphs out of other tabs", async ({
   page,
 }) => {
   const to = Math.floor(new Date("2026-10-22T12:00:00Z").getTime() / 1000);
+  await page.route("**/api/v1/servers/survival/availability/history", (route) =>
+    route.fulfill({
+      json: {
+        from: to - 86400,
+        to,
+        interval: 300,
+        points: Array.from({ length: 288 }, (_, i) => ({
+          online_seconds: i < 36 ? 0 : 300,
+          offline_seconds: i >= 18 && i < 36 ? 300 : 0,
+        })),
+      },
+    }),
+  );
   const history = {
     from: to - 3600,
     to,
@@ -173,6 +186,12 @@ test("console shows CPU and memory history and keeps graphs out of other tabs", 
     memory.getByRole("img", { name: "Memory usage history" }),
   ).toBeVisible();
   await expect(memory).toContainText("1.5 GiB");
+  const uptime = page.getByRole("region", { name: "Uptime history" });
+  await expect(uptime).toContainText("Online: 87.5%");
+  await expect(uptime).toHaveScreenshot([
+    "crops",
+    "console-uptime-history.png",
+  ]);
   await expect(page.locator(".resource-graphs")).toHaveScreenshot([
     "crops",
     "server-resource-graphs.png",
@@ -184,6 +203,7 @@ test("console shows CPU and memory history and keeps graphs out of other tabs", 
   ]);
   await page.getByRole("link", { name: "Files", exact: true }).click();
   await expect(cpu).toHaveCount(0);
+  await expect(uptime).toHaveCount(0);
   await page.getByRole("link", { name: "Console", exact: true }).click();
   await expect(
     cpu.getByRole("img", { name: "CPU usage history" }),

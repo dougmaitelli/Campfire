@@ -96,7 +96,7 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 	}
 
 	switch request.Operation {
-	case model.FileOperationList:
+	case model.FileOperationList, model.FileOperationSearch:
 		if !directory {
 			return result, fileError(model.FileNotFound, "Directory not found.")
 		}
@@ -104,11 +104,28 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 		result.Entries = []model.FileEntry{}
 
 		for key, value := range record.Files {
-			if path.Dir(strings.TrimSuffix(key, "/")) != name {
+			entryName := path.Base(key)
+			if request.Operation == model.FileOperationSearch {
+				prefix := ""
+				if name != "." {
+					prefix = name + "/"
+				}
+
+				if !strings.HasPrefix(key, prefix) || strings.HasSuffix(key, "/") || !strings.Contains(strings.ToLower(entryName), strings.ToLower(request.Query)) {
+					continue
+				}
+
+				if model.FolderDepth(path.Dir(key)) > model.MaxFolderDepth {
+					result.Incomplete = true
+					continue
+				}
+
+				entryName = strings.TrimPrefix(key, prefix)
+			} else if path.Dir(strings.TrimSuffix(key, "/")) != name {
 				continue
 			}
 
-			entry := model.FileEntry{Name: path.Base(key), Kind: model.FileKindFile, Size: int64(len(mockFileContent(value))), ModifiedAt: time.Unix(1700000000, 0).UTC()}
+			entry := model.FileEntry{Name: entryName, Kind: model.FileKindFile, Size: int64(len(mockFileContent(value))), ModifiedAt: time.Unix(1700000000, 0).UTC()}
 
 			entry.Mode = 0600
 			if strings.HasSuffix(key, "/") {
@@ -124,6 +141,13 @@ func (r *Runtime) Files(ctx context.Context, spark string, request model.FileReq
 		}
 
 		sort.Slice(result.Entries, func(i, j int) bool { return result.Entries[i].Name < result.Entries[j].Name })
+
+		result.BoundBrowserListing(request)
+
+		if request.Operation == model.FileOperationSearch && len(result.Entries) > model.FileSearchResultLimit {
+			result.Incomplete = true
+			result.Entries = result.Entries[:model.FileSearchResultLimit]
+		}
 
 		return result, nil
 	case model.FileOperationRead, model.FileOperationStat, model.FileOperationReadChunk:

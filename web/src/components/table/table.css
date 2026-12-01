@@ -10,7 +10,7 @@
   display: block;
   margin-top: 6px;
   color: var(--muted);
-  font-family: monospace;
+  font-family: var(--font-code);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -46,7 +46,7 @@
     color: var(--muted);
     font-size: 14px;
     font-weight: 650;
-    border-bottom: 1px solid var(--border);
+    border-bottom: var(--border-width) solid var(--border);
   }
 
   & td {
@@ -76,11 +76,11 @@
   }
 
   & :where(tbody tr + tr) > td {
-    border-top: 1px solid var(--border);
+    border-top: var(--border-width) solid var(--border);
   }
 
   & :where(tbody tr:last-child) > td {
-    border-bottom: 1px solid var(--border);
+    border-bottom: var(--border-width) solid var(--border);
   }
 
   & tbody tr:hover {
@@ -218,7 +218,7 @@
 .table-row-trigger {
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-micro);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -259,7 +259,7 @@
       display: grid;
       gap: 6px 12px;
       padding: var(--table-row-padding-block, 16px) var(--table-row-edge-inset);
-      border-bottom: 1px solid var(--border);
+      border-bottom: var(--border-width) solid var(--border);
     }
 
     & tbody td {

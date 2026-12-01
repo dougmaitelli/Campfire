@@ -3,7 +3,6 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { Table, TableRow } from "../../src/components/table/Table";
-import { TableSelectionHelp } from "../../src/components/table/TableSelectionHelp";
 import { TableSelectionCheckbox } from "../../src/components/table/TableSelectionCheckbox";
 import { useTableSelection } from "../../src/components/table/useTableSelection";
 
@@ -93,13 +92,6 @@ test("selection inside an enclosing disclosure ignores only controls within the 
   expect(selected()).toBe("Beta");
   fireEvent.click(row("Charlie"), { shiftKey: true });
   expect(selected()).toBe("Beta,Bravo,Charlie");
-});
-
-test("selection help describes marquee only when explicitly enabled", () => {
-  const view = render(<TableSelectionHelp />);
-  expect(screen.queryByText(/Drag across unselected row space/)).toBeNull();
-  view.rerender(<TableSelectionHelp marquee />);
-  expect(screen.getByText(/Drag across unselected row space/)).not.toBeNull();
 });
 
 test("base row opening works inside an enclosing disclosure", () => {

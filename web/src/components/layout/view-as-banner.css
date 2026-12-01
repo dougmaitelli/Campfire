@@ -6,8 +6,8 @@
   gap: 16px;
   padding: 16px;
   margin-bottom: 24px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
+  border: var(--border-width) solid var(--accent);
+  border-radius: var(--radius-item);
   background: var(--accent-subtle);
 
   & p {

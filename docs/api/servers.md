@@ -7,17 +7,18 @@ Paths are relative to `/api/v1`. Use the `id` from the server inventory wherever
 
 ## Inventory and measurements
 
-| Method and path                     | Scope                         | Response or query                                                                                                           |
-| ----------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `GET /servers`                      | `server.view` for each result | Array of visible servers, including `id`, `name`, `spark_id`, `ember_id`, cached `status`, and effective `permissions`.     |
-| `GET /servers/{id}`                 | `server.view`                 | One server with its configuration, reservations, permission flags, and Ember and Spark information.                         |
-| `GET /servers/status`               | `server.view` for each result | Array of runtime status objects keyed by their `server_id` field.                                                           |
-| `GET /servers/{id}/status`          | `server.view`                 | Current runtime status including `state`, `ready`, `busy`, and available operation details.                                 |
-| `GET /monitoring`                   | Filtered by current grants    | Fleet snapshot with `collected_at`, `sample_interval_seconds`, `servers`, `incomplete`, and Spark readings when authorized. |
-| `GET /servers/{id}/metrics`         | `server.view`                 | Latest stored resource usage, including timestamps and available CPU, memory, and disk measurements.                        |
-| `GET /servers/{id}/metrics/history` | `server.view`                 | CPU and memory series. Accepts `from` and `to` in Unix seconds and `limit` in points.                                       |
+| Method and path                          | Scope                         | Response or query                                                                                                                                                          |
+| ---------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /servers`                           | `server.view` for each result | Array of visible servers, including `id`, `name`, `spark_id`, `ember_id`, cached `status`, and effective `permissions`.                                                    |
+| `GET /servers/{id}`                      | `server.view`                 | One server with its configuration, reservations, permission flags, and Ember and Spark information.                                                                        |
+| `GET /servers/status`                    | `server.view` for each result | Array of runtime status objects keyed by their `server_id` field.                                                                                                          |
+| `GET /servers/{id}/status`               | `server.view`                 | Current runtime status including `state`, `ready`, `busy`, and available operation details.                                                                                |
+| `GET /monitoring`                        | Filtered by current grants    | Fleet snapshot with `collected_at`, `sample_interval_seconds`, `servers`, `incomplete`, and Spark readings when authorized.                                                |
+| `GET /servers/{id}/metrics`              | `server.view`                 | Latest stored resource usage, including timestamps and available CPU, memory, and disk measurements.                                                                       |
+| `GET /servers/{id}/availability/history` | `server.view`                 | Last 24 hours of completed 5-minute buckets: `from`, `to`, `interval` (Unix seconds), and `points` with `online_seconds` and `offline_seconds`. Remaining time is unknown. |
+| `GET /servers/{id}/metrics/history`      | `server.view`                 | CPU and memory series. Accepts `from` and `to` in Unix seconds and `limit` in points.                                                                                      |
 
-History defaults to the last 24 hours and up to 240 points. Request up to 1,000 points across at most 365 days. The result has `from`, `to`, `interval_seconds`, and `samples`. Each sample includes `collected_at`, counts of measurements, and `usage.cpu_percent` and `usage.memory_bytes`, which can be null.
+CPU and memory history defaults to the last 24 hours and up to 240 points. Request up to 1,000 points across at most 365 days. The result has `from`, `to`, `interval_seconds`, and `samples`. Each sample includes `collected_at`, counts of measurements, and `usage.cpu_percent` and `usage.memory_bytes`, which can be null.
 
 Current disk readings include `disk_bytes` and `disk_quota_enforced`.
 `disk_accounting` identifies logical file sizes (`logical` or omitted), filesystem

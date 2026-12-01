@@ -15,7 +15,7 @@ func (a *API) integrationAdmin(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if a.integrations == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "integrations unavailable"})
+			writeMessage(w, http.StatusServiceUnavailable, integrationsUnavailable, nil)
 			return
 		}
 
@@ -28,6 +28,16 @@ func (a *API) discordIntegration(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+
+	writeDiscordStatus(w, status)
+}
+
+func writeDiscordStatus(w http.ResponseWriter, status integrations.DiscordIntegrationStatus) {
+	if status.Problem != nil && responseLanguage(w) == "pt" {
+		if text := portugueseDetail(status.Problem); text != "" {
+			status.Error = text
+		}
 	}
 
 	writeJSON(w, http.StatusOK, status)
@@ -50,6 +60,9 @@ func (a *API) previewDiscordIntegration(w http.ResponseWriter, r *http.Request) 
 
 		// Keep setup possible when identity validation succeeds but guild discovery fails.
 		preview.GuildError = "Discord servers could not be loaded. Add the bot to Discord, then try again."
+		if responseLanguage(w) == "pt" {
+			preview.GuildError = "Não foi possível carregar os servidores do Discord. Adicione o bot ao Discord e tente novamente."
+		}
 	}
 
 	writeJSON(w, http.StatusOK, preview)
@@ -68,7 +81,7 @@ func (a *API) saveDiscordIntegration(w http.ResponseWriter, r *http.Request) {
 	}
 
 	auditDetail(r, "integration.discord.save", "integrations:discord")
-	writeJSON(w, http.StatusOK, status)
+	writeDiscordStatus(w, status)
 }
 
 func (a *API) discordIntegrationChannels(w http.ResponseWriter, r *http.Request) {

@@ -18,6 +18,7 @@ import (
 
 // Principal is derived from persisted credentials, never from client-supplied roles.
 type Principal struct {
+	Language          string               `json:"language,omitempty"`
 	APITokenID        int64                `json:"api_token_id,omitempty"`
 	TokenScopes       []model.PermissionID `json:"-"`
 	ScopeLimit        []model.PermissionID `json:"-"`
@@ -43,7 +44,7 @@ type RoleView struct {
 
 // PrincipalFromSession uses the account and permission set freshly loaded during authentication.
 func PrincipalFromSession(session database.UserSession) Principal {
-	return Principal{UserID: session.UserID, Username: session.User.Username, Name: session.User.Name, Picture: session.User.Picture, RoleID: session.User.RoleID, Role: session.User.Role.Name, Admin: session.User.RoleID == database.AdminRole, Permissions: roleActions(session.User.Role), CredentialVersion: session.User.CredentialVersion}
+	return Principal{UserID: session.UserID, Language: session.User.Language, Username: session.User.Username, Name: session.User.Name, Picture: session.User.Picture, RoleID: session.User.RoleID, Role: session.User.Role.Name, Admin: session.User.RoleID == database.AdminRole, Permissions: roleActions(session.User.Role), CredentialVersion: session.User.CredentialVersion}
 }
 
 // Allows checks a platform action against the user's permissions and token scopes.

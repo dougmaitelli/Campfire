@@ -1,3 +1,4 @@
+import { formattingLocale } from "../i18n";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
@@ -21,15 +22,27 @@ import { useNotifications } from "../hooks/useNotifications";
 import { API_READ_TIMEOUT_MS } from "../api/client";
 import { StatusPill } from "../components/status/StatusPill";
 import { NavigationIcon } from "../components/navigation/NavigationIcon";
+import type {
+  NotificationSeverity,
+  NotificationKind,
+} from "../contracts/domains";
 import "./notifications.css";
 
 export function NotificationsPage() {
   const { t } = useTranslation();
-  const severityLabels: Record<string, string> = {
+  const severityLabels: Record<NotificationSeverity, string> = {
     info: t("notificationsPage.severityInfo"),
     warning: t("notificationsPage.severityWarning"),
-    critical: t("notificationsPage.severityCritical"),
-    error: t("notificationsPage.severityError"),
+    failure: t("notificationsPage.severityFailure"),
+    success: t("notificationsPage.severitySuccess"),
+  };
+  const kindLabels: Record<NotificationKind, string> = {
+    recovery: t("notificationsPage.kindRecovery"),
+    alert: t("notificationsPage.kindAlert"),
+    backup: t("notificationsPage.kindBackup"),
+    health: t("notificationsPage.kindHealth"),
+    schedule: t("notificationsPage.kindSchedule"),
+    test: t("notificationsPage.kindTest"),
   };
   const links = useResourceLinks();
   const inbox = useNotifications();
@@ -148,9 +161,11 @@ export function NotificationsPage() {
               <p>{item.body}</p>
               <p className="field-help">
                 <time dateTime={new Date(item.created_at * 1000).toISOString()}>
-                  {new Date(item.created_at * 1000).toLocaleString()}
+                  {new Date(item.created_at * 1000).toLocaleString(
+                    formattingLocale(),
+                  )}
                 </time>{" "}
-                · {severityLabels[item.severity] ?? item.severity} · {item.kind}
+                · {severityLabels[item.severity]} · {kindLabels[item.kind]}
               </p>
             </div>
             {!item.read_at && (

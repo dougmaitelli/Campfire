@@ -14,7 +14,7 @@
     position: absolute;
     inset-block: 0;
     inset-inline-start: -12px;
-    border-inline-start: 1px solid var(--border);
+    border-inline-start: var(--border-width) solid var(--border);
   }
 
   & > .usage-reading-icon {

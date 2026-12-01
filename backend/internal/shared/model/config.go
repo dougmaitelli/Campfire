@@ -1,9 +1,10 @@
 package model
 
 import (
-	"errors"
 	"strings"
 	"unicode"
+
+	"campfire/internal/shared/validation"
 )
 
 // ConfigParser identifies a supported game configuration file format.
@@ -21,18 +22,18 @@ const (
 // ConfigKey validates the supported parser-specific path syntax before dispatch.
 func ConfigKey(parser ConfigParser, key string) error {
 	if key == "" || len(key) > 1024 || strings.ContainsFunc(key, unicode.IsControl) {
-		return errors.New("invalid config replacement key")
+		return validation.New("invalid config replacement key")
 	}
 
 	if parser == ConfigParserJSON || parser == ConfigParserYAML {
 		parts := strings.Split(key, ".")
 		if len(parts) > 32 {
-			return errors.New("config paths are limited to 32 components")
+			return validation.New("config paths are limited to 32 components")
 		}
 
 		for _, part := range parts {
 			if part == "" || strings.ContainsAny(part, "[]") || strings.Contains(part, "*") && part != "*" {
-				return errors.New("config paths use dot-separated keys, numeric array indices and whole-component wildcards")
+				return validation.New("config paths use dot-separated keys, numeric array indices and whole-component wildcards")
 			}
 		}
 	}
@@ -52,7 +53,7 @@ func INIKey(key string) (string, string, error) {
 	if strings.HasPrefix(key, "[") {
 		end := strings.Index(key, "].")
 		if end < 2 {
-			return "", "", errors.New("invalid bracketed INI section")
+			return "", "", validation.New("invalid bracketed INI section")
 		}
 
 		section, name, found = key[1:end], key[end+2:], true
@@ -63,7 +64,7 @@ func INIKey(key string) (string, string, error) {
 	}
 
 	if name == "" || strings.ContainsAny(section, "[]\r\n") || strings.ContainsAny(name, "[]=\r\n") {
-		return "", "", errors.New("invalid INI section or key")
+		return "", "", validation.New("invalid INI section or key")
 	}
 
 	return section, name, nil

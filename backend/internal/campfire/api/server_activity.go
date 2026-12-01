@@ -62,7 +62,7 @@ func (a *API) serverActivityList(w http.ResponseWriter, r *http.Request) {
 		if raw := query.Get(field.name); raw != "" {
 			value, parseErr := strconv.ParseInt(raw, 10, 64)
 			if parseErr != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid activity time range."})
+				writeMessage(w, http.StatusBadRequest, invalidActivityRange, nil)
 				return
 			}
 
@@ -73,7 +73,7 @@ func (a *API) serverActivityList(w http.ResponseWriter, r *http.Request) {
 	for name, values := range query {
 		if strings.HasPrefix(name, "data.") {
 			if len(values) != 1 {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Use each field filter once."})
+				writeMessage(w, http.StatusBadRequest, duplicateActivityFilter, nil)
 				return
 			}
 
@@ -82,7 +82,7 @@ func (a *API) serverActivityList(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := filter.Validate(); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeValidation(w, "activity.input", err)
 		return
 	}
 
@@ -94,7 +94,7 @@ func (a *API) serverActivityList(w http.ResponseWriter, r *http.Request) {
 	page, err := store.List(r.Context(), r.PathValue("id"), access, filter, request)
 	if err != nil {
 		if errors.Is(err, repository.ErrActivityInput) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid activity cursor."})
+			writeMessage(w, http.StatusBadRequest, invalidActivityCursor, nil)
 			return
 		}
 
@@ -116,7 +116,7 @@ func (a *API) serverActivityFilters(w http.ResponseWriter, r *http.Request) {
 	choices, err := store.FilterChoices(r.Context(), r.PathValue("id"), r.URL.Query().Get("kind"))
 	if err != nil {
 		if errors.Is(err, repository.ErrActivityInput) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid activity type."})
+			writeMessage(w, http.StatusBadRequest, invalidActivityType, nil)
 			return
 		}
 
@@ -199,7 +199,7 @@ func (a *API) serverActivityNotifications(w http.ResponseWriter, r *http.Request
 	page, err := store.Notifications(r.Context(), r.PathValue("id"), r.PathValue("entryKey"), access, "", request)
 	if err != nil {
 		if errors.Is(err, repository.ErrActivityInput) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid activity cursor."})
+			writeMessage(w, http.StatusBadRequest, invalidActivityCursor, nil)
 			return
 		}
 

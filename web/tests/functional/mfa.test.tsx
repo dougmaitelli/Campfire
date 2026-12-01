@@ -529,7 +529,10 @@ test.each([
         target: { value: "old long password" },
       });
     }
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: "Platform role" }),
+    ).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Theme" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Reset user’s 2FA" }),

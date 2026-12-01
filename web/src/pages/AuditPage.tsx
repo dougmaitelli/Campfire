@@ -1,3 +1,4 @@
+import { formattingLocale } from "../i18n";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listAudit } from "../api/activity";
@@ -111,7 +112,11 @@ export function AuditPage() {
           <tbody>
             {items.map((item) => (
               <tr key={item.id}>
-                <td>{new Date(item.created_at * 1000).toLocaleString()}</td>
+                <td>
+                  {new Date(item.created_at * 1000).toLocaleString(
+                    formattingLocale(),
+                  )}
+                </td>
                 <td>
                   <ResourceLink
                     href={

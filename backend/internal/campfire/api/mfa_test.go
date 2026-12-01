@@ -168,7 +168,7 @@ func TestAdminMFAResetRestoresPasswordLoginAndPreservesTokens(t *testing.T) {
 		t.Fatal("reset still requires MFA", err)
 	}
 
-	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken.Secret); err != nil {
+	if _, err := auth.AuthenticateAPIToken(t.Context(), apiToken.Secret, "127.0.0.1:1234"); err != nil {
 		t.Fatal("reset revoked API token", err)
 	}
 }

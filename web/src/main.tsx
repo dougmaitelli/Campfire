@@ -5,6 +5,11 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./style.css";
 
+import { initializeTheme } from "./themes/theme";
+
+const cleanupTheme = initializeTheme();
+if (import.meta.hot) import.meta.hot.dispose(cleanupTheme);
+
 const root = document.getElementById("root");
 
 if (!(root instanceof HTMLElement)) {

@@ -1,3 +1,4 @@
+import { formattingLocale } from "../i18n";
 import { ScheduleAction, BackupMode } from "../contracts/domains";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -117,7 +118,9 @@ export function ScheduleDetailsDrawer({
               <time
                 dateTime={new Date(schedule.next_run_at * 1000).toISOString()}
               >
-                {new Date(schedule.next_run_at * 1000).toLocaleString()}
+                {new Date(schedule.next_run_at * 1000).toLocaleString(
+                  formattingLocale(),
+                )}
               </time>
             </DetailItem>
           )}

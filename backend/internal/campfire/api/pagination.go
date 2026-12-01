@@ -1,14 +1,15 @@
 package api
 
 import (
-	"campfire/internal/campfire/pagination"
 	"net/http"
+
+	"campfire/internal/campfire/pagination"
 )
 
 func pageRequest(w http.ResponseWriter, r *http.Request) (pagination.Request, bool) {
 	request, err := pagination.Parse(r.URL.Query())
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeValidation(w, "pagination.input", err)
 		return request, false
 	}
 

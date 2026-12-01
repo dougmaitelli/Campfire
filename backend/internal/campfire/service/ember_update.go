@@ -2,12 +2,12 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 const emberCheckInterval = 24 * time.Hour
@@ -75,16 +75,17 @@ func (s *EmberUpdateService) check(ctx context.Context, id string) (model.EmberU
 
 	address := emberUpdateURL(ember)
 	if address == "" {
-		return model.EmberUpdate{}, EmberPreview{}, fmt.Errorf("%w: this Ember has no update URL", ErrInvalidEmber)
+		return model.EmberUpdate{}, EmberPreview{}, validation.Detail(ErrInvalidEmber, "this Ember has no update URL")
 	}
 
 	preview, fetchErr := s.fetch(ctx, address, ImportOptions{})
 
 	item := model.EmberUpdate{EmberID: id, CheckedAt: s.now().UTC().Unix()}
 	if fetchErr != nil {
-		item.Error = fetchErr.Error()
+		item.Diagnostic, item.Error = fetchErr, fetchErr.Error()
 	} else if preview.Ember == nil || len(preview.Errors) > 0 {
-		item.Error = "The update URL did not return a compatible definition."
+		item.Diagnostic = validation.New("The update URL did not return a compatible definition.")
+		item.Error = item.Diagnostic.Error()
 	} else {
 		item.Available = emberFingerprint(ember) != emberFingerprint(*preview.Ember)
 	}

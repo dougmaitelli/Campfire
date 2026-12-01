@@ -1,3 +1,4 @@
+import { formattingLocale } from "../../i18n";
 import { useTranslation } from "react-i18next";
 import { CrashReason } from "../../contracts/domains";
 import type { CrashRecord } from "../../api/crashes";
@@ -15,7 +16,7 @@ export function CrashDetails({
     <>
       <DetailsList>
         <DetailItem label={t("crashes.exitedAt")}>
-          {new Date(record.exited_at * 1000).toLocaleString()}
+          {new Date(record.exited_at * 1000).toLocaleString(formattingLocale())}
         </DetailItem>
         <DetailItem label={t("crashes.exitCode")}>
           {record.exit_code}

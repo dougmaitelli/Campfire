@@ -4,15 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
-var errConsoleCommandsUnsupported = fmt.Errorf("%w: this game does not support console commands", ErrInvalidServer)
+var errConsoleCommandsUnsupported = validation.Detail(ErrInvalidServer, "this game does not support console commands")
 
 // RuntimeDispatcher invokes the runtime over a Spark session.
 type RuntimeDispatcher interface {
@@ -56,7 +56,7 @@ func (s *DeploymentService) backupOptions(ctx context.Context, id string, mode m
 	}
 
 	if err := options.Validate(); err != nil {
-		return options, fmt.Errorf("%w: %w", ErrInvalidServer, err)
+		return options, validation.Detail(ErrInvalidServer, "%v", err)
 	}
 
 	return options, nil
@@ -296,7 +296,7 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 	}
 
 	if server.EmberReviewRequired && (action == model.ServerActionInstall || action == model.ServerActionUpdate || action == model.ServerActionReinstall) {
-		return model.RuntimeStatus{}, fmt.Errorf("%w: review server values before installing game files", ErrInvalidServer)
+		return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "review server values before installing game files")
 	}
 
 	if !server.EmberReviewRequired && action != model.ServerActionDelete && action != model.ServerActionStatus && action != model.ServerActionLogs && action != model.ServerActionCommand && action != model.ServerActionStop && action != model.ServerActionKill && action != model.ServerActionBackup {
@@ -449,7 +449,7 @@ func (s *DeploymentService) Delete(ctx context.Context, id string) error {
 			}
 
 			if status.State == model.RuntimeStateNotInstalled {
-				return fmt.Errorf("%w: review server values before deleting an uninstalled server", ErrInvalidServer)
+				return validation.Detail(ErrInvalidServer, "review server values before deleting an uninstalled server")
 			}
 		}
 	}
