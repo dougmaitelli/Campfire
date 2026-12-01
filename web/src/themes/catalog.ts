@@ -1,3 +1,4 @@
+import { validThemeToken } from "./appearance";
 import { isRecord } from "../utils/validation";
 
 export const builtIns = [
@@ -26,13 +27,7 @@ function isInstalled(value: unknown): value is InstalledTheme {
     typeof value.name === "string" &&
     builtIns.some((base) => base === value.base) &&
     isRecord(value.tokens) &&
-    Object.entries(value.tokens).every(
-      ([key, v]) =>
-        /^[a-z][a-z-]*$/.test(key) &&
-        typeof v === "string" &&
-        (/^(?:#[a-f\d]{6}|#[a-f\d]{8})$/i.test(v) ||
-          /^[0-4](?:\.\d{1,2})?px$/.test(v)),
-    )
+    Object.entries(value.tokens).every(([key, v]) => validThemeToken(key, v))
   );
 }
 export async function readThemeCatalog(

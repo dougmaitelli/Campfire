@@ -6,23 +6,42 @@ input[type="file"]::file-selector-button {
   justify-content: center;
   min-height: var(--control-height);
   padding: var(--button-padding, 8px 14px);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-control);
-  background-color: var(--surface);
+  --_button-state-border: initial;
+  border: var(--appearance-button-border-width, var(--border-width))
+    var(--appearance-button-border-style, solid)
+    var(
+      --_button-state-border,
+      var(--appearance-button-border-color, var(--border))
+    );
+  border-radius: var(--appearance-button-radius, var(--radius-control));
+  /* Variants and interactive states set a palette fill. Tint the shared
+     surface with that color, leaving ordinary resting buttons untinted. */
+  --_button-fill: initial;
+  --_button-tint: color-mix(in srgb, var(--_button-fill) 85%, transparent);
+  --_button-overlay: linear-gradient(var(--_button-tint), var(--_button-tint));
+  --_button-base: var(--appearance-button-background, var(--button-background));
+  --_button-themed: var(--_button-overlay, none), var(--_button-base);
+  --_button-shadow: var(--appearance-button-shadow);
+  background: var(
+    --_button-themed,
+    var(--_button-sheen) var(--_button-fill, var(--surface))
+  );
   color: var(--text);
   font: inherit;
   font-size: var(--button-font-size, 14px);
   font-weight: 500;
   cursor: pointer;
-  background-image: linear-gradient(
+  --_button-sheen: linear-gradient(
     180deg,
     var(--surface-highlight),
     transparent 45%,
     var(--button-shade)
   );
-  box-shadow:
+  box-shadow: var(
+    --_button-shadow,
     inset 0 1px 0 var(--surface-highlight),
-    0 1px 2px var(--button-shadow);
+    0 1px 2px var(--button-shadow)
+  );
 }
 
 .button > svg {
@@ -31,55 +50,62 @@ input[type="file"]::file-selector-button {
 }
 .button:hover:not(:disabled),
 input[type="file"]:not(:disabled)::file-selector-button:hover {
-  background-color: var(--surface-hover);
+  --_button-hover: var(
+    --appearance-button-hover-background,
+    var(--appearance-button-background, var(--button-background))
+  );
+  --_button-base: var(--_button-hover);
+  --_button-state-border: var(--appearance-button-hover-border-color);
+  --_button-shadow: var(
+    --appearance-button-hover-shadow,
+    var(--appearance-button-shadow)
+  );
+  --_button-offset: var(--appearance-button-hover-offset);
+  --_button-fill: var(--surface-hover);
 }
 .button-primary {
   border-color: var(--accent);
-  background-color: var(--accent);
+  --_button-fill: var(--accent);
   color: var(--on-fill);
 }
 .button[aria-pressed="true"] {
   border-color: var(--accent-border);
-  background-color: var(--accent-subtle);
+  --_button-fill: var(--accent-subtle);
   color: var(--accent);
 }
 .button-primary:hover:not(:disabled) {
-  background-color: var(--accent-hover);
+  --_button-fill: var(--accent-hover);
 }
 .button-success {
   border-color: var(--success);
-  background-color: var(--success);
+  --_button-fill: var(--success);
   color: var(--on-fill);
 
   &:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--success) 85%, var(--hover-mix));
+    --_button-fill: color-mix(in srgb, var(--success) 85%, var(--hover-mix));
   }
 }
 .button-secondary {
   border-color: var(--secondary);
-  background-color: var(--secondary);
+  --_button-fill: var(--secondary);
   color: var(--on-fill);
 
   &:hover:not(:disabled) {
-    background-color: color-mix(
-      in srgb,
-      var(--secondary) 85%,
-      var(--hover-mix)
-    );
+    --_button-fill: color-mix(in srgb, var(--secondary) 85%, var(--hover-mix));
   }
 }
 .button-danger {
   border-color: var(--danger-accent);
-  background-color: var(--danger-accent);
+  --_button-fill: var(--danger-accent);
   color: var(--on-fill);
 }
 .button-warning {
   border-color: var(--warning-accent);
-  background-color: var(--warning-accent);
+  --_button-fill: var(--warning-accent);
   color: var(--on-fill);
 
   &:hover:not(:disabled) {
-    background-color: color-mix(
+    --_button-fill: color-mix(
       in srgb,
       var(--warning-accent) 85%,
       var(--hover-mix)
@@ -87,7 +113,7 @@ input[type="file"]:not(:disabled)::file-selector-button:hover {
   }
 }
 .button-danger:hover:not(:disabled) {
-  background-color: color-mix(
+  --_button-fill: color-mix(
     in srgb,
     var(--danger-accent) 85%,
     var(--hover-mix)
@@ -101,25 +127,30 @@ input[type="file"]:not(:disabled)::file-selector-button:hover {
   .button-warning,
   .button-danger
 ) {
-  background-image: linear-gradient(
+  --_button-sheen: linear-gradient(
     180deg,
     var(--control-highlight),
     transparent 45%,
     var(--control-shade)
   );
-  box-shadow:
+  box-shadow: var(
+    --_button-shadow,
     inset 0 1px 0 var(--control-rim),
-    0 1px 2px var(--inset-shadow);
+    0 1px 2px var(--inset-shadow)
+  );
 }
 
 .button:disabled,
 input[type="file"]:disabled::file-selector-button {
   border-color: var(--border);
-  background-color: var(--surface-hover);
+  --_button-fill: var(--surface-hover);
   color: var(--muted);
   cursor: default;
-  box-shadow: inset 0 1px 0 var(--surface-highlight);
-  background-image: linear-gradient(
+  box-shadow: var(
+    --appearance-button-shadow,
+    inset 0 1px 0 var(--surface-highlight)
+  );
+  --_button-sheen: linear-gradient(
     180deg,
     var(--disabled-highlight),
     transparent 60%,
@@ -129,8 +160,22 @@ input[type="file"]:disabled::file-selector-button {
 
 .button:active:not(:disabled),
 input[type="file"]:not(:disabled)::file-selector-button:active {
-  box-shadow: inset 0 1px 2px var(--pressed-shadow);
-  background-image: linear-gradient(180deg, var(--control-shade), transparent);
+  --_button-base: var(
+    --appearance-button-pressed-background,
+    var(
+      --_button-hover,
+      var(--appearance-button-background, var(--button-background))
+    )
+  );
+  --_button-state-border: var(
+    --appearance-button-pressed-border-color,
+    var(--appearance-button-hover-border-color)
+  );
+  box-shadow: var(
+    --appearance-button-pressed-shadow,
+    var(--_button-shadow, inset 0 1px 2px var(--pressed-shadow))
+  );
+  --_button-sheen: linear-gradient(180deg, var(--control-shade), transparent);
 }
 
 .button:focus-visible,
@@ -141,17 +186,19 @@ input[type="file"]:focus-visible::file-selector-button {
 @media (prefers-reduced-motion: no-preference) {
   .button,
   input[type="file"]::file-selector-button {
-    transition:
-      background-color var(--motion-fast) ease,
-      border-color var(--motion-fast) ease,
-      box-shadow var(--motion-fast) ease,
-      color var(--motion-fast) ease,
-      transform var(--motion-fast) var(--ease-settle);
+    transition-duration: var(--appearance-button-duration, var(--motion-fast));
+    transition-property:
+      background-color, border-color, box-shadow, color, transform;
+    transition-timing-function: ease, ease, ease, ease, var(--ease-settle);
   }
-
+  .button:hover:not(:disabled),
+  input[type="file"]:not(:disabled)::file-selector-button:hover {
+    transform: translateY(var(--_button-offset));
+  }
+  /* pressed takes precedence whether activated by pointer or keyboard */
   .button:active:not(:disabled),
   input[type="file"]:not(:disabled)::file-selector-button:active {
-    transform: translateY(1px);
+    transform: translateY(var(--appearance-button-pressed-offset, 1px));
   }
 }
 input[type="file"] {

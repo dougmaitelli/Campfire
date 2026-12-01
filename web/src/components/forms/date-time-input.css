@@ -9,7 +9,6 @@
     top: 50%;
     transform: translateY(-50%);
     color: var(--text);
-    background: var(--control-bg);
     font-size: 14px;
     pointer-events: none;
   }
@@ -48,9 +47,12 @@
     height: 26px;
     transform: translateY(-50%);
     color: var(--muted);
-    /* Firefox does not expose its native picker icon to CSS. */
-    background: var(--control-bg);
     pointer-events: none;
+
+    /* Leave the native indicator visible when the browser cannot hide it. */
+    @supports not selector(::-webkit-calendar-picker-indicator) {
+      display: none;
+    }
 
     & svg {
       width: 18px;

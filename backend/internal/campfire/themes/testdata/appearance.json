@@ -1,0 +1,15 @@
+{
+  "manifest": {
+    "version": 1, "name": "Fixture", "base": "fjord", "tokens": {"accent":"#aabbcc"},
+    "appearance": {
+      "fonts": {"body":["Open Sans","sans-serif"],"monospace":["Consolas","monospace"],"headingWeight":700},
+      "roles": {"control":{"radius":8,"border":{"width":2,"style":"dashed","color":"#123456"},"hover":{"translateY":-2,"borderColor":"#abcdef"},"durationMs":200},"panel":{"shadow":[{"x":0,"y":1,"blur":3,"spread":0,"color":"#abcdef44","inset":true}]}},
+      "components":{"button":{"border":{"style":"dotted"},"hover":{"translateY":0},"pressed":{"shadow":"none"}}}
+    }
+  },
+  "expected": {
+    "accent":"#aabbcc", "font-body":"\"Open Sans\", sans-serif", "font-code":"\"Consolas\", monospace", "font-terminal":"\"Consolas\", monospace", "heading-weight":"700",
+    "appearance-control-radius":"8px", "appearance-control-border-width":"2px", "appearance-control-border-style":"dashed", "appearance-control-border-color":"#123456", "appearance-control-hover-offset":"-2px", "appearance-control-hover-border-color":"#abcdef", "appearance-control-duration":"200ms",
+    "appearance-button-radius":"8px", "appearance-button-border-width":"2px", "appearance-button-border-style":"dotted", "appearance-button-border-color":"#123456", "appearance-button-hover-offset":"0px", "appearance-button-hover-border-color":"#abcdef", "appearance-button-duration":"200ms", "appearance-button-pressed-shadow":"none", "appearance-panel-shadow":"inset 0px 1px 3px 0px #abcdef44"
+  }
+}

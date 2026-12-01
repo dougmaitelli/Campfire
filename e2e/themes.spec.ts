@@ -18,7 +18,11 @@ test("profile retries unavailable themes and distinguishes colliding names", asy
         name: "Fjord",
         version: 1,
         base: "fjord",
-        tokens: { bg: i === 0 ? "#123456" : "#654321" },
+        tokens: {
+          bg: i === 0 ? "#123456" : "#654321",
+          "sidebar-background":
+            i === 0 ? "#123456" : "linear-gradient(135deg, #294849, #142332)",
+        },
       })),
     });
   });
@@ -35,6 +39,9 @@ test("profile retries unavailable themes and distinguishes colliding names", asy
   await retry.click();
   const picker = page.getByRole("combobox", { name: "Theme", exact: true });
   await expect(picker).toHaveText("Fjord (first.json)");
+  const sidebar = page.locator(".desktop-sidebar");
+  await expect(sidebar).toHaveCSS("background-image", "none");
+  await expect(sidebar).toHaveCSS("background-color", "rgb(18, 52, 86)");
   await expect(page.locator("body")).toHaveCSS(
     "background-color",
     "rgb(18, 52, 86)",
@@ -50,7 +57,81 @@ test("profile retries unavailable themes and distinguishes colliding names", asy
     "background-color",
     "rgb(101, 67, 33)",
   );
+  await expect(sidebar).toHaveCSS(
+    "background-image",
+    /linear-gradient\(135deg/,
+  );
+  await picker.click();
+  await page.getByRole("option", { name: "Fjord", exact: true }).click();
+  await expect(sidebar).toHaveCSS("background-image", /radial-gradient/);
 });
+
+for (const [kind, background] of [
+  ["solid", "#123456"],
+  ["gradient", "linear-gradient(90deg, #123456, #abcdef)"],
+] as const) {
+  test(`buttons share the ${kind} theme surface across variants and states`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("campfire:theme", "buttons.json"),
+    );
+    await page.route("**/api/v1/public/themes", (route) =>
+      route.fulfill({
+        json: [
+          {
+            file: "buttons.json",
+            name: "Buttons",
+            version: 1,
+            base: "fjord",
+            tokens: {
+              "button-background": background,
+            },
+          },
+        ],
+      }),
+    );
+    await login(page);
+    const sample = page.locator("#button-gradient-sample");
+    await page.evaluate(() => {
+      const button = document.createElement("button");
+      button.id = "button-gradient-sample";
+      button.className = "button";
+      button.textContent = "Sample";
+      document.body.prepend(button);
+    });
+    // The last layer is the theme surface; a uniform tint distinguishes states.
+    const base =
+      kind === "solid"
+        ? "none"
+        : "linear-gradient(90deg, rgb(18, 52, 86), rgb(171, 205, 239))";
+    const image = () =>
+      sample.evaluate((el) => getComputedStyle(el).backgroundImage);
+    await expect(sample).toHaveCSS("background-image", `none, ${base}`);
+    if (kind === "solid")
+      await expect(sample).toHaveCSS("background-color", "rgb(18, 52, 86)");
+    await sample.evaluate((el) => el.classList.add("button-danger"));
+    const danger = await image();
+    expect(
+      danger.startsWith("linear-gradient(") && danger.endsWith(`, ${base}`),
+    ).toBe(true);
+    await sample.hover();
+    await page.mouse.down();
+    expect((await image()).endsWith(`, ${base}`)).toBe(true);
+    await expect(sample).toHaveCSS("box-shadow", /inset/);
+    await page.mouse.up();
+    await sample.evaluate((el) => el.setAttribute("disabled", ""));
+    const disabled = await image();
+    expect(disabled).not.toBe(danger);
+    expect(
+      disabled.startsWith("linear-gradient(") && disabled.endsWith(`, ${base}`),
+    ).toBe(true);
+    await expect(page.locator(".desktop-sidebar")).toHaveCSS(
+      "background-image",
+      /radial-gradient/,
+    );
+  });
+}
 
 test("profile themes recolor the panel and persist across reloads and tabs", async ({
   page,
@@ -114,7 +195,18 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
       await picker.click();
       await page.getByRole("option", { name, exact: true }).click();
     };
+    const sidebar = page.locator(".desktop-sidebar");
+    const cancelButton = page
+      .getByRole("dialog")
+      .locator("footer")
+      .getByRole("button", { name: "Cancel", exact: true });
     await change("Parchment");
+    await expect(cancelButton).toHaveCSS(
+      "background-color",
+      "rgb(255, 253, 247)",
+    );
+    await expect(cancelButton).not.toHaveCSS("background-image", /gradient/);
+    await expect(sidebar).toHaveCSS("background-image", "none");
     await expect(root).toHaveCSS("color-scheme", "light");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
@@ -163,6 +255,25 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
       ["Porcelain", "light", "rgb(238, 243, 248)"],
     ] as const) {
       await change(name);
+      if (name === "Emerald") {
+        await expect(cancelButton).toHaveCSS(
+          "background-image",
+          /linear-gradient/,
+        );
+      } else {
+        await expect(cancelButton).not.toHaveCSS(
+          "background-image",
+          /gradient/,
+        );
+        await expect(cancelButton).toHaveCSS(
+          "background-color",
+          name === "Mocha" ? "rgb(39, 39, 56)" : "rgb(252, 253, 255)",
+        );
+      }
+      await expect(sidebar).toHaveCSS(
+        "background-image",
+        name === "Emerald" ? /radial-gradient/ : "none",
+      );
       await expect(root).toHaveCSS("color-scheme", scheme);
       await expect(page.locator("body")).toHaveCSS(
         "background-color",
@@ -196,6 +307,13 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
     await page.reload();
     await openProfile();
     await expect(picker).toHaveText("Northern Lights");
+    await change("Soft Paper");
+    await expect(output.locator(".xterm-rows")).toHaveCSS(
+      "font-family",
+      /^"?Consolas"?, monospace$/,
+    );
+    await expect(counter).toHaveText("2 / 3");
+    expect(streams).toBe(originalStreams);
     await change("Campfire (default)");
     await expect(other.locator("html")).toHaveAttribute(
       "data-theme",

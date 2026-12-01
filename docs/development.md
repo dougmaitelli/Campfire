@@ -147,11 +147,9 @@ For a backend validation message, use a literal template with `internal/shared/v
 
 ## Panel themes
 
-`web/src/themes/campfire.css` defines the default palette and shared tokens for typography, borders, corners, shadows, and terminal colors. Built-in alternatives override those tokens in their own CSS files under `:root[data-theme="…"]`. UI components consume `var(--…)` rather than branching on theme names. Keep circles, the brand artwork, QR-code contrast, and forced-colors system colors independent of the palette.
+Built-in themes live in `web/src/themes/builtins/`. They use the same version 1 manifest format and validator as operator-installed themes (`backend/internal/campfire/themes`). Campfire supplies the default palette. The panel bundles the built-ins in `web/src/themes/builtins.css`, so they work without a catalog request. Installed themes are loaded at startup and served through the public theme catalog.
 
-To add a built-in theme, import its CSS in `web/src/style.css`, register it in `web/src/themes/catalog.ts` and the manifest base validator in `backend/internal/campfire/themes/catalog.go`, and add its display name to the locale. Test normal, muted, status, and focus colors against both backgrounds and surfaces. Each theme supplies all 16 `--ansi-*` colors independently of the terminal’s default text and background. xterm resolves the requested color pairs and applies a 4.5 minimum contrast ratio for legibility. Changing themes must not reset the stream, history, or current search match.
-
-For operator-installed files see [installed panel themes](/Campfire/configuration/#installed-panel-themes). Folder discovery and manifest validation are separate: another source can register definitions through `themes.Catalog.Register` before the API is built. There is no plugin runtime or browser upload endpoint.
+See [installed panel themes](/Campfire/configuration/#installed-panel-themes) for the manifest fields, examples, and installation instructions.
 
 ## Tests and checks
 

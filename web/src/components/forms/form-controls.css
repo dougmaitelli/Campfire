@@ -3,12 +3,18 @@
 .select {
   min-height: var(--control-height);
   padding: 10px 12px;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-control);
-  background-color: var(--control-bg);
-  box-shadow:
+  border: var(--appearance-control-border-width, var(--border-width))
+    var(--appearance-control-border-style, solid)
+    var(--appearance-control-border-color, var(--border));
+  border-radius: var(--appearance-control-radius, var(--radius-control));
+  background: var(--_input-bg, var(--control-bg));
+  --_input-bg: var(--appearance-control-background);
+  --_input-shadow: var(--appearance-control-shadow);
+  box-shadow: var(
+    --_input-shadow,
     inset 0 2px 4px var(--control-shadow),
-    0 1px 0 var(--surface-highlight);
+    0 1px 0 var(--surface-highlight)
+  );
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -27,16 +33,29 @@
 }
 
 :is(.text-input, .textarea, .select):hover:not(:disabled) {
-  border-color: var(--border-strong);
+  border-color: var(
+    --appearance-control-hover-border-color,
+    var(--border-strong)
+  );
+  --_input-bg: var(
+    --appearance-control-hover-background,
+    var(--appearance-control-background)
+  );
+  --_input-shadow: var(
+    --appearance-control-hover-shadow,
+    var(--appearance-control-shadow)
+  );
 }
 
 :is(.text-input, .textarea, .select):focus-visible {
   border-color: var(--accent-border);
   outline: var(--focus-width) solid var(--accent);
   outline-offset: 2px;
-  box-shadow:
+  box-shadow: var(
+    --_input-shadow,
     inset 0 1px 3px var(--control-shadow),
-    0 0 0 5px var(--ember-glow);
+    0 0 0 5px var(--ember-glow)
+  );
 }
 
 :is(.text-input, .textarea, .select):is(
@@ -53,5 +72,6 @@
     transition:
       border-color var(--motion-fast) ease,
       box-shadow var(--motion-fast) ease;
+    transition-duration: var(--appearance-control-duration, var(--motion-fast));
   }
 }

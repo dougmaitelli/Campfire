@@ -86,6 +86,29 @@ func TestFocusWidthCannotHideFocus(t *testing.T) {
 	}
 }
 
+func TestBackgroundTokens(t *testing.T) {
+	for value, valid := range map[string]bool{
+		"#313244":   true,
+		"#334455aa": true,
+		"none":      false,
+		"linear-gradient(359deg, #a12345, #00ABCDef)":                    true,
+		"radial-gradient(ellipse at bottom right, #004422ff, #00442200)": true,
+		"linear-gradient(360deg, #eeeeee, #ffffff)":                      false,
+		"linear-gradient(45deg, var(--text), #ffffff)":                   false,
+		"none, url(https://example.org/image)":                           false,
+		"radial-gradient(ellipse at top left, #123, #abcdef)":            false,
+	} {
+		for _, key := range []string{"sidebar-background", "button-background"} {
+			var c Catalog
+
+			err := c.Register("test.json", Manifest{Version: 1, Name: "Test", Base: "campfire", Tokens: map[string]string{key: value}})
+			if (err == nil) != valid {
+				t.Errorf("%s %q: %v", key, value, err)
+			}
+		}
+	}
+}
+
 func TestRegisterValidatesEverySource(t *testing.T) {
 	var c Catalog
 

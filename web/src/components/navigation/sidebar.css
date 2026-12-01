@@ -16,13 +16,12 @@
   box-shadow:
     inset -1px 0 0 var(--border),
     8px 0 24px -12px var(--sidebar-shadow);
-  background: var(--sidebar-bg);
-  background-image:
-    var(--surface-grain),
-    radial-gradient(ellipse at 0 0, var(--ember-glow), transparent 65%);
-  background-size:
-    160px 160px,
-    100% 100%;
+  background: var(
+    --sidebar-background,
+    var(--surface-grain) 0 0 / 160px 160px,
+    radial-gradient(ellipse at 0 0, var(--ember-glow), transparent 65%) 0 0 /
+      100% 100% var(--sidebar-bg)
+  );
 }
 
 :where(.sidebar) .brand {

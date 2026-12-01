@@ -4,13 +4,17 @@
   max-height: calc(100dvh - 32px);
   padding: 28px;
   overflow: auto;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
+  border: var(--appearance-panel-border-width, var(--border-width))
+    var(--appearance-panel-border-style, solid)
+    var(--appearance-panel-border-color, var(--border));
+  border-radius: var(--appearance-panel-radius, var(--radius-panel));
+  background: var(--appearance-panel-background, var(--surface));
   color: var(--text);
-  box-shadow:
+  box-shadow: var(
+    --appearance-panel-shadow,
     inset 0 1px 0 var(--surface-highlight),
-    0 24px 80px var(--dialog-shadow);
+    0 24px 80px var(--dialog-shadow)
+  );
 
   &::backdrop {
     background: var(--backdrop);
@@ -20,7 +24,7 @@
   & h2 {
     margin: 0;
     font-size: 24px;
-    font-weight: 600;
+    font-weight: var(--heading-weight, 600);
     line-height: 1.3;
   }
 }

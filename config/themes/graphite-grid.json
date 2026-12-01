@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "Graphite Grid",
+  "base": "mocha",
+  "tokens": { "border": "#77778e", "sidebar-background": "#181825" },
+  "appearance": {
+    "fonts": { "body": ["system-ui", "sans-serif"], "headingWeight": 600 },
+    "roles": {
+      "control": {
+        "background": "#272738",
+        "border": { "style": "solid", "width": 1 },
+        "radius": 0,
+        "shadow": "none",
+        "hover": { "translateY": 0 },
+        "pressed": { "translateY": 0, "shadow": "none" },
+        "durationMs": 0
+      },
+      "panel": { "radius": 0, "shadow": "none" },
+      "popup": {
+        "border": { "style": "solid", "width": 1 },
+        "radius": 0,
+        "shadow": "none"
+      }
+    }
+  }
+}

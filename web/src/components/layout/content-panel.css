@@ -1,6 +1,12 @@
 .content-panel {
   padding-block: 24px;
   min-width: 0;
+  background: var(--appearance-panel-background, transparent);
+  border: var(--appearance-panel-border-width, var(--border-width))
+    var(--appearance-panel-border-style, none)
+    var(--appearance-panel-border-color, var(--border));
+  border-radius: var(--appearance-panel-radius, 0px);
+  box-shadow: var(--appearance-panel-shadow, none);
 
   & + .content-panel {
     margin-top: 24px;

@@ -61,7 +61,7 @@
 .authentication-headline {
   margin: 0;
   font-size: 2.25rem;
-  font-weight: 500;
+  font-weight: var(--heading-weight, 500);
   letter-spacing: -0.04em;
   line-height: 1.2;
   text-wrap: balance;
@@ -84,7 +84,7 @@
   & h1 {
     margin: 0 0 0.75rem;
     font-size: 2rem;
-    font-weight: 500;
+    font-weight: var(--heading-weight, 500);
     letter-spacing: -0.035em;
     line-height: 1.2;
   }

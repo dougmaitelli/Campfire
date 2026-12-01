@@ -4,6 +4,7 @@
   "base": "fjord",
   "tokens": {
     "bg": "#102622",
+    "sidebar-background": "linear-gradient(135deg, #294849, #142332)",
     "accent": "#82e8ac",
     "border": "#406757",
     "corner-unit": "1.2px",

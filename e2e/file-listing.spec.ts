@@ -82,13 +82,11 @@ test("content search marks an oversized file as unsearched", async ({
 }) => {
   await login(page);
   await openServerTab(page, "files", "Files");
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles({
-      name: "oversize-search.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.alloc(1024 * 1024 + 1, 120),
-    });
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "oversize-search.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.alloc(1024 * 1024 + 1, 120),
+  });
   await expect(
     page.getByRole("button", { name: "oversize-search.txt", exact: true }),
   ).toBeVisible();

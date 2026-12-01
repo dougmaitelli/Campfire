@@ -11,11 +11,13 @@
   min-width: 180px;
   max-width: calc(100vw - 32px);
   padding: 6px;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
+  border: var(--appearance-popup-border-width, var(--border-width))
+    var(--appearance-popup-border-style, solid)
+    var(--appearance-popup-border-color, var(--border));
+  border-radius: var(--appearance-popup-radius, var(--radius-panel));
+  background: var(--appearance-popup-background, var(--surface));
   color: var(--text);
-  box-shadow: 0 8px 24px var(--popover-shadow);
+  box-shadow: var(--appearance-popup-shadow, 0 8px 24px var(--popover-shadow));
 
   & button {
     display: flex;

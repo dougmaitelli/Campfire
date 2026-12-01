@@ -8,11 +8,17 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-left: var(--border-width) solid var(--border);
-  background: var(--surface);
-  box-shadow:
+  border-left: var(--appearance-panel-border-width, var(--border-width))
+    var(--appearance-panel-border-style, solid)
+    var(--appearance-panel-border-color, var(--border));
+  border-radius: var(--appearance-panel-radius, 0px) 0 0
+    var(--appearance-panel-radius, 0px);
+  background: var(--appearance-panel-background, var(--surface));
+  box-shadow: var(
+    --appearance-panel-shadow,
     inset 1px 0 0 var(--surface-highlight),
-    -16px 0 56px var(--panel-shadow);
+    -16px 0 56px var(--panel-shadow)
+  );
   color: var(--text);
 
   &::backdrop {
@@ -77,7 +83,7 @@
   & .panel-footer {
     position: sticky;
     bottom: 0;
-    background: var(--surface);
+    background: var(--appearance-panel-background, var(--surface));
   }
 }
 

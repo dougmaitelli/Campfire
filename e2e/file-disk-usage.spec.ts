@@ -17,11 +17,9 @@ test("folder totals arrive automatically without blocking or reordering the live
   });
   try {
     await openServerTab(page, "files", "Files");
-    const folder = page
-      .getByRole("row")
-      .filter({
-        has: page.getByRole("button", { name: "config", exact: true }),
-      });
+    const folder = page.getByRole("row").filter({
+      has: page.getByRole("button", { name: "config", exact: true }),
+    });
     await expect(folder).toBeVisible();
     const names = page.locator(".file-list tbody .file-name-column");
     const before = await names.allTextContents();
@@ -32,11 +30,9 @@ test("folder totals arrive automatically without blocking or reordering the live
     await expect(folder).toContainText(/\d+ B/);
     expect(await names.allTextContents()).toEqual(before);
     await folder.getByRole("button", { name: "config", exact: true }).click();
-    const fabric = page
-      .getByRole("row")
-      .filter({
-        has: page.getByRole("button", { name: "fabric", exact: true }),
-      });
+    const fabric = page.getByRole("row").filter({
+      has: page.getByRole("button", { name: "fabric", exact: true }),
+    });
     await expect(fabric).toContainText(/\d+ B/);
   } finally {
     release();

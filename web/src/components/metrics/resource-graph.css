@@ -7,9 +7,12 @@
 .resource-graph {
   min-width: 0;
   padding: 20px;
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--console-bg);
+  border: var(--appearance-panel-border-width, var(--border-width))
+    var(--appearance-panel-border-style, solid)
+    var(--appearance-panel-border-color, var(--border));
+  border-radius: var(--appearance-panel-radius, var(--radius-panel));
+  background: var(--appearance-panel-background, var(--console-bg));
+  box-shadow: var(--appearance-panel-shadow, none);
   font-variant-numeric: tabular-nums;
 }
 
@@ -23,7 +26,7 @@
   & h2 {
     margin: 0 0 6px;
     font-size: 16px;
-    font-weight: 500;
+    font-weight: var(--heading-weight, 500);
   }
 
   & span {

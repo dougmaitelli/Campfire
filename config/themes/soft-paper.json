@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "name": "Soft Paper",
+  "base": "parchment",
+  "tokens": { "sidebar-background": "#ebe5d9" },
+  "appearance": {
+    "fonts": {
+      "heading": ["Georgia", "serif"],
+      "headingWeight": 600,
+      "monospace": ["Consolas", "monospace"]
+    },
+    "roles": {
+      "control": { "border": { "style": "solid", "width": 1 }, "radius": 7 },
+      "panel": {
+        "radius": 14,
+        "shadow": [
+          { "x": 0, "y": 6, "blur": 24, "spread": 0, "color": "#472b1624" }
+        ]
+      },
+      "popup": {
+        "radius": 8,
+        "shadow": [
+          { "x": 0, "y": 3, "blur": 12, "spread": 0, "color": "#472b1633" }
+        ]
+      }
+    },
+    "components": {
+      "button": {
+        "background": "linear-gradient(180deg, #fffdf7, #efe6d7)",
+        "shadow": [
+          { "x": 0, "y": 1, "blur": 3, "spread": 0, "color": "#472b1633" }
+        ],
+        "hover": { "translateY": -1 },
+        "pressed": { "translateY": 1, "shadow": "none" },
+        "durationMs": 100
+      }
+    }
+  }
+}

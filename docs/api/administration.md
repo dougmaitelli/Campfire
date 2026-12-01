@@ -11,7 +11,7 @@ Paths are relative to `/api/v1`. Platform scopes narrow the token owner's existi
 | -------------------- | ------ | --------------------------------------------------------------------------------------------- |
 | `GET /public/themes` | Public | Array of installed manifests (`file`, `name`, `version`, `base`, `tokens`) in filename order. |
 
-An empty installation returns `[]`; built-in themes ship with the panel and are not listed. See [installed panel themes](/Campfire/configuration/#installed-panel-themes) for the file format.
+Entries retain the version 1 shape. `tokens` includes validated, normalized appearance properties, not the raw optional `appearance` object from disk. An empty installation returns `[]`; built-in themes ship with the panel and are not listed. See [installed panel themes](/Campfire/configuration/#installed-panel-themes) for the file format.
 
 ## Provisioning and access
 
