@@ -29,7 +29,6 @@ var portugueseValidation = map[string]string{
 	"Do not mix Ember and Egg schemas.":                                                                                                             "Não misture esquemas de Ember e Egg.",
 	"Ember requires a schema from 1 to %d and a name of 1–120 characters":                                                                           "O Ember exige um esquema de 1 a %d e um nome de 1 a 120 caracteres.",
 	"Ember requires at least one image":                                                                                                             "O Ember exige pelo menos uma imagem.",
-	"Ember requires container port %d/%s":                                                                                                           "O Ember exige a porta %d/%s no contêiner.",
 	"Export at least one named startup command.":                                                                                                    "Exporte pelo menos um commando de inicialização nomeado.",
 	"Export inherited settings as a self-contained Egg.":                                                                                            "Exporte as configurações herdadas como um Egg independence.",
 	"External mounts are unsupported.":                                                                                                              "Montagens externas não são aceitas.",

@@ -57,6 +57,22 @@ func configJSON(t *testing.T, input model.ServerConfiguration) string {
 	return string(body)
 }
 
+func TestCreateServerWithPartiallyPublishedPorts(t *testing.T) {
+	handler, _ := openAPI(t, filepath.Join(t.TempDir(), "panel.db"))
+	_, ember, input := serverFixture(t, handler)
+	ember.RequiredPorts = append(ember.RequiredPorts, model.RequiredPort{Container: 25575, Protocol: model.NetworkUDP})
+	body, err := json.Marshal(ember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := request(handler, "PUT", "/api/v1/embers/"+ember.ID, string(body)); r.Code != http.StatusCreated {
+		t.Fatal(r.Code, r.Body)
+	}
+	if r := request(handler, "POST", "/api/v1/servers", configJSON(t, input)); r.Code != http.StatusCreated {
+		t.Fatal(r.Code, r.Body)
+	}
+}
+
 func TestServerConfigurationLifecycle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "panel.db")
 	handler, closeDB := openAPI(t, path)
@@ -205,7 +221,7 @@ func TestServerValidationAndReservations(t *testing.T) {
 			c.Ports = []model.ServerPort{{BindIP: "0.0.0.0", HostPort: 30000, ContainerPort: 25565, Protocol: "tcp"}}
 		},
 		func(c *model.ServerConfiguration) {
-			c.Ports = []model.ServerPort{{BindIP: "0.0.0.0", HostPort: 25565, ContainerPort: 25566, Protocol: "tcp"}}
+			c.Ports = []model.ServerPort{{BindIP: "0.0.0.0", HostPort: 25565, ContainerPort: 65536, Protocol: "tcp"}}
 		},
 	} {
 		candidate := input

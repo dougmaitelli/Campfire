@@ -3,7 +3,11 @@ import type { Spark } from "../../src/api/sparks";
 import type { ServerPort } from "../../src/api/servers";
 import { NetworkProtocol } from "../../src/contracts/domains";
 import { emptyEmber } from "../../src/components/embers/emberDraft";
-import { copyPorts, defaultPorts } from "../../src/utils/serverDefaults";
+import {
+  copyPorts,
+  defaultPorts,
+  nextPortMapping,
+} from "../../src/utils/serverDefaults";
 
 const spark: Spark = {
   id: "node",
@@ -57,6 +61,43 @@ test("declared ports are allocated independently of primary designation", () => 
       protocol: NetworkProtocol.TCP,
     },
   ]);
+});
+
+test("adding mappings selects missing container/protocol pairs and unused host bindings", () => {
+  const protocol = NetworkProtocol.UDP;
+  const udpSpark = {
+    ...spark,
+    port_allocations: [
+      { bind_ip: "0.0.0.0", start: 2456, end: 2457, protocol },
+    ],
+  };
+  const ember = {
+    ...emptyEmber(),
+    required_ports: [
+      { container: 2456, protocol },
+      { container: 2457, protocol },
+    ],
+  };
+  const draft: ServerPort[] = [];
+  for (const n of [2456, 2457]) {
+    const mapping = nextPortMapping(udpSpark, ember, [], draft);
+    expect(mapping).toEqual({
+      bind_ip: "0.0.0.0",
+      container_port: n,
+      host_port: n,
+      protocol,
+    });
+    draft.push(mapping!);
+  }
+  expect(nextPortMapping(udpSpark, ember, [], draft)).toBeUndefined();
+  expect(
+    nextPortMapping(
+      udpSpark,
+      ember,
+      [],
+      [{ ...draft[0]!, container_port: 9000, bind_ip: "127.0.0.1" }],
+    ),
+  ).toMatchObject({ container_port: 2456, host_port: 2457, protocol });
 });
 
 test("copies preserve explicit custom mappings and empty port lists", () => {

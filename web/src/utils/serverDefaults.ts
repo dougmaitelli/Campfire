@@ -2,6 +2,89 @@ import type { Ember } from "../api/embers";
 import type { Server, ServerPort } from "../api/servers";
 import type { Spark } from "../api/sparks";
 
+type TargetPort = { container: number; protocol: ServerPort["protocol"] };
+
+function portAllocator(
+  spark: Spark,
+  servers: Server[],
+  draft: ServerPort[],
+  excludedID?: string,
+) {
+  const used = new Map<string, Set<string>>();
+  function reserve(port: ServerPort) {
+    const key = `${port.protocol}/${port.host_port}`;
+    const ips = used.get(key) ?? new Set<string>();
+    ips.add(port.bind_ip);
+    used.set(key, ips);
+  }
+  for (const server of servers) {
+    if (server.id !== excludedID && server.spark_id === spark.id)
+      server.ports.forEach(reserve);
+  }
+  draft.forEach(reserve);
+  return (
+    target?: TargetPort,
+    preferMatchingHost = false,
+  ): ServerPort | undefined => {
+    const ranges = spark.port_allocations.filter(
+      (a) => !target || a.protocol === target.protocol,
+    );
+    const pick = (exact?: number) => {
+      for (const a of ranges) {
+        if (exact !== undefined && (exact < a.start || exact > a.end)) continue;
+        for (let host = exact ?? a.start; host <= (exact ?? a.end); host++) {
+          const ips = used.get(`${a.protocol}/${host}`);
+          const overlaps =
+            ips &&
+            [...ips].some(
+              (ip) =>
+                ip === a.bind_ip ||
+                (ip.includes(":") === a.bind_ip.includes(":") &&
+                  [ip, a.bind_ip].some((s) => s === "0.0.0.0" || s === "::")),
+            );
+          if (overlaps) continue;
+          const mapping = {
+            bind_ip: a.bind_ip,
+            host_port: host,
+            container_port: target?.container ?? host,
+            protocol: a.protocol,
+          };
+          reserve(mapping);
+          return mapping;
+        }
+      }
+    };
+    return (
+      (preferMatchingHost && target ? pick(target.container) : undefined) ??
+      pick()
+    );
+  };
+}
+
+export function nextPortMapping(
+  spark: Spark | undefined,
+  ember: Ember | undefined,
+  servers: Server[],
+  draft: ServerPort[],
+  excludedID?: string,
+) {
+  if (!spark) return;
+  const allocate = portAllocator(spark, servers, draft, excludedID);
+  for (const target of ember?.required_ports ?? []) {
+    if (
+      draft.some(
+        (p) =>
+          p.container_port === target.container &&
+          p.protocol === target.protocol,
+      )
+    )
+      continue;
+    const mapping = allocate(target, true);
+    if (mapping) return mapping;
+  }
+  return allocate();
+}
+
 export function defaultPorts(
   spark: Spark | undefined,
   ember: Ember | undefined,
@@ -10,11 +93,7 @@ export function defaultPorts(
   mappings?: ServerPort[],
 ): ServerPort[] {
   if (!spark || (!ember && !mappings)) return [];
-  const used = servers
-    .filter(
-      (server) => server.spark_id === spark.id && server.id !== excludedID,
-    )
-    .flatMap((server) => server.ports);
+  const allocate = portAllocator(spark, servers, [], excludedID);
   const required = mappings
     ? mappings.map((port) => ({
         container: port.container_port,
@@ -23,35 +102,8 @@ export function defaultPorts(
     : (ember?.required_ports ?? []);
   const result: ServerPort[] = [];
   for (const port of required) {
-    for (const allocation of spark.port_allocations) {
-      if (allocation.protocol !== port.protocol) continue;
-      let host = allocation.start;
-      while (
-        host <= allocation.end &&
-        used.some(
-          (port) =>
-            port.host_port === host &&
-            port.protocol === allocation.protocol &&
-            (port.bind_ip === allocation.bind_ip ||
-              (port.bind_ip.includes(":") ===
-                allocation.bind_ip.includes(":") &&
-                [port.bind_ip, allocation.bind_ip].some(
-                  (ip) => ip === "0.0.0.0" || ip === "::",
-                ))),
-        )
-      )
-        host++;
-      if (host > allocation.end) continue;
-      const mapping = {
-        bind_ip: allocation.bind_ip,
-        host_port: host,
-        container_port: port.container,
-        protocol: allocation.protocol,
-      };
-      result.push(mapping);
-      used.push(mapping);
-      break;
-    }
+    const mapping = allocate(port);
+    if (mapping) result.push(mapping);
   }
   return result;
 }

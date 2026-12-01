@@ -54,6 +54,76 @@ test("save-path-only Ember updates apply immediately without a restart notice", 
   );
 });
 
+test("reviewing an Ember can publish one or both newly declared UDP ports", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "console", "Console");
+  const { csrf_token } = await readAuthenticatedSession(
+    await page.request.get("/api/v1/auth/session"),
+  );
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Start", exact: true }),
+  ).toBeEnabled();
+  const serverURL = "/api/v1/servers/survival";
+  const server = (await (await page.request.get(serverURL)).json()) as Server;
+  const url = `/api/v1/embers/${server.ember_id}`;
+  const ember = (await (await page.request.get(url)).json()) as Ember;
+  const updated = await page.request.put(url, {
+    headers: { "X-CSRF-Token": csrf_token, Origin: "http://127.0.0.1:8099" },
+    data: {
+      ...ember,
+      images: { Updated: "example/game:updated" },
+      required_ports: [
+        { container: 2456, protocol: "udp", primary: true },
+        { container: 2457, protocol: "udp" },
+      ],
+    },
+  });
+  expect(updated.ok(), await updated.text()).toBeTruthy();
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Review Ember update", exact: true })
+    .click();
+  const editor = page.getByRole("dialog", {
+    name: "Update Ember",
+    exact: true,
+  });
+  const resources = editor.getByRole("button", {
+    name: "Resources & ports",
+    exact: true,
+  });
+  await resources.click();
+  await editor.getByRole("button", { name: "Remove mapping 1" }).click();
+  const add = editor.getByRole("button", { name: "Add mapping" });
+  await add.click();
+  await expect(
+    editor.getByLabel("Container port", { exact: true }),
+  ).toHaveValue("2456");
+  const review = editor.getByRole("button", { name: "Review", exact: true });
+  await review.click();
+  await expect(
+    editor.getByRole("button", { name: "Update Ember", exact: true }),
+  ).toBeEnabled();
+  await resources.click();
+  await add.click();
+  await expect(
+    editor.getByLabel("Container port", { exact: true }).nth(1),
+  ).toHaveValue("2457");
+  await review.click();
+  await editor
+    .getByRole("button", { name: "Update Ember", exact: true })
+    .click();
+  await expect(editor).toHaveCount(0);
+  const saved = (await (await page.request.get(serverURL)).json()) as Server;
+  expect(saved.ports.map((p) => [p.container_port, p.protocol])).toEqual([
+    [2456, "udp"],
+    [2457, "udp"],
+  ]);
+  expect(new Set(saved.ports.map((p) => p.host_port)).size).toBe(2);
+});
+
 test("an older metadata poll cannot overwrite a newly saved server", async ({
   page,
 }) => {

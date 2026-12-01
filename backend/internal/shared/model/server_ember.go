@@ -75,16 +75,6 @@ func (e Ember) serverDeployment(server Server) (Deployment, bool) {
 		return Deployment{}, true
 	}
 
-	if len(current.Ports) > 0 {
-		for _, required := range e.RequiredPorts {
-			if !slices.ContainsFunc(current.Ports, func(port ServerPort) bool {
-				return port.ContainerPort == required.Container && port.Protocol == required.Protocol
-			}) {
-				return Deployment{}, true
-			}
-		}
-	}
-
 	deployment, err := resolveDeployment(server.ID, current, e)
 	if err != nil {
 		return Deployment{}, true

@@ -107,7 +107,7 @@ Resource links from other pages open a read-only details drawer without leaving
 the current page.
 
 Configure game settings in **Variables** and adjust resources and port mappings
-as needed. To customize the imported startup command for this server, edit
+as needed. Publish none, some, or all of the Ember’s declared container ports. **Add mapping** suggests the next unmapped Ember port with an available host allocation of the same protocol. The primary container port still supplies `SERVER_PORT` even if it is not published. To customize the imported startup command for this server, edit
 **Startup command text** under **General**, or select **Use Ember default** to
 reset it. Ember variable placeholders are supported; changes to the startup
 command apply on the next server restart.

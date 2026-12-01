@@ -53,6 +53,7 @@ import { ServerReview } from "../components/servers/ServerReview";
 import {
   copyPorts,
   defaultPorts,
+  nextPortMapping,
   defaultVariables,
 } from "../utils/serverDefaults";
 import {
@@ -351,6 +352,13 @@ export function ServerDrawer({
     });
   }
   const allocations = spark?.port_allocations ?? [];
+  const nextMapping = nextPortMapping(
+    spark,
+    ember,
+    servers,
+    value.ports,
+    server?.id,
+  );
   function changeBackupPolicy(next: BackupPolicy) {
     setBackupPolicy(next);
     setPolicyDirty(true);
@@ -976,20 +984,6 @@ export function ServerDrawer({
           changed: (
             ["cpu_limit", "memory_mb", "disk_mb", "ports"] as const
           ).some((key) => !!changes?.fields[key]),
-          validate: () =>
-            value.ports.length > 0 &&
-            (ember?.required_ports ?? []).some(
-              (required) =>
-                !value.ports.some(
-                  (port) =>
-                    port.container_port === required.container &&
-                    port.protocol === required.protocol,
-                ),
-            )
-              ? i18n.t(
-                  "serverDrawer.mapEveryRequiredEmberContainerPortAndProtocol",
-                )
-              : null,
           content: (
             <Fieldset disabled={runtimeRestricted}>
               <p className="field-help">
@@ -1086,7 +1080,7 @@ export function ServerDrawer({
               <EditableList
                 items={value.ports}
                 maxItems={32}
-                addDisabled={allocations.length === 0}
+                addDisabled={!nextMapping}
                 rowLabel={(index) =>
                   `${t("serverDrawer.mapping")} ${index + 1}`
                 }
@@ -1101,19 +1095,10 @@ export function ServerDrawer({
                   })
                 }
                 onAdd={() => {
-                  const first = allocations[0];
-                  if (first)
+                  if (nextMapping)
                     setValue({
                       ...value,
-                      ports: [
-                        ...value.ports,
-                        {
-                          bind_ip: first.bind_ip,
-                          host_port: first.start,
-                          container_port: first.start,
-                          protocol: first.protocol,
-                        },
-                      ],
+                      ports: [...value.ports, nextMapping],
                     });
                 }}
               >

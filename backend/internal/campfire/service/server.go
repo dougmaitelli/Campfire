@@ -315,24 +315,6 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 		port.BindIP = ip.Unmap().String()
 	}
 
-	for _, required := range ember.RequiredPorts {
-		if len(server.Ports) == 0 {
-			break
-		}
-
-		found := false
-
-		for _, port := range server.Ports {
-			if port.ContainerPort == required.Container && port.Protocol == required.Protocol {
-				found = true
-			}
-		}
-
-		if !found {
-			return model.Server{}, validation.Detail(ErrInvalidServer, "Ember requires container port %d/%s", required.Container, required.Protocol)
-		}
-	}
-
 	if server.Variables == nil {
 		server.Variables = make(map[string]string)
 	}

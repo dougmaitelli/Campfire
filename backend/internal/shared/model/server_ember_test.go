@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"testing"
 )
 
@@ -105,7 +106,7 @@ func TestServerEmberInvalidExistingValueRequiresReview(t *testing.T) {
 }
 
 func TestServerEmberStatusRetainsSavedValueValidation(t *testing.T) {
-	for _, change := range []string{"resources", "port", "environment", "startup override", "required port"} {
+	for _, change := range []string{"resources", "port", "environment", "startup override"} {
 		t.Run(change, func(t *testing.T) {
 			ember, server := emberReviewFixture(t)
 
@@ -118,9 +119,6 @@ func TestServerEmberStatusRetainsSavedValueValidation(t *testing.T) {
 				server.Variables["DELAY"] = "unsafe\x00value"
 			case "startup override":
 				server.StartupOverride = "sleep {{MISSING}}"
-			case "required port":
-				ember.RequiredPorts = []RequiredPort{{Container: 25565, Protocol: NetworkUDP}}
-				server.Ports = []ServerPort{{BindIP: "0.0.0.0", HostPort: 25565, ContainerPort: 25565, Protocol: NetworkTCP}}
 			}
 
 			server.SetEmberStatus(ember)
@@ -129,6 +127,17 @@ func TestServerEmberStatusRetainsSavedValueValidation(t *testing.T) {
 				t.Fatal("invalid saved values escaped review", server)
 			}
 		})
+	}
+}
+
+func TestPartialPublicationDoesNotRequireEmberReview(t *testing.T) {
+	ember, server := emberReviewFixture(t)
+	ember.Schema = 2
+	ember.RequiredPorts = []RequiredPort{{Container: 2456, Protocol: NetworkUDP, Primary: true}, {Container: 2457, Protocol: NetworkUDP}}
+	server.Ports = []ServerPort{{BindIP: "0.0.0.0", HostPort: 30457, ContainerPort: 2457, Protocol: NetworkUDP}}
+	d, review := ember.serverDeployment(server)
+	if review || d.Configuration.ServerPort == nil || *d.Configuration.ServerPort != 2456 || !slices.Equal(d.Configuration.Ports, server.Ports) {
+		t.Fatal("unpublished primary should supply SERVER_PORT without adding a host mapping", d.Configuration, review)
 	}
 }
 
