@@ -1528,6 +1528,7 @@
     "move": "Move",
     "moveSelected": "Move selected items",
     "destinationFolder": "Destination folder",
+    "archiveFolderDescription": "Archive the folder {{name}} and its contents. End the name in .tar.gz, .tgz, or .zip.",
     "archiveDescription_one": "Create an archive containing {{count}} selected item. End the name in .tar.gz, .tgz, or .zip.",
     "archiveDescription_other": "Create an archive containing {{count}} selected items. End the name in .tar.gz, .tgz, or .zip.",
     "moveDescription": "Move {{count}} selected items to an existing folder. Paths start at /, which represents this server’s data directory. Existing files will not be overwritten.",

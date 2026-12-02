@@ -1528,6 +1528,7 @@
     "move": "Mover",
     "moveSelected": "Mover itens selecionados",
     "destinationFolder": "Pasta de destino",
+    "archiveFolderDescription": "Compacte a pasta {{name}} e seu conteúdo. Termine o nome com .tar.gz, .tgz ou .zip.",
     "archiveDescription_one": "Crie um arquivo compactado com {{count}} item selecionado. Termine o nome com .tar.gz, .tgz ou .zip.",
     "archiveDescription_other": "Crie um arquivo compactado com {{count}} itens selecionados. Termine o nome com .tar.gz, .tgz ou .zip.",
     "moveDescription": "Mova {{count}} itens selecionados para uma pasta existente. Os caminhos começam com /, que representa o diretório de dados deste servidor. Arquivos existentes não serão sobrescritos.",

@@ -166,7 +166,7 @@ ambiguous, unsupported, or oversized archives fail without returning a partial l
 
 Use **Archive** to create one archive from the selected items. Choose the format
 with the archive name: `.tar.gz` (or `.tgz`) for gzip-compressed tar, or `.zip` for
-ZIP. The default remains `archive.tar.gz`.
+ZIP. The toolbar defaults to `archive.tar.gz`. To archive just one folder, choose **Archive** from that folder’s **…** menu. It suggests `<folder>.tar.gz` and leaves the table selection unchanged.
 
 | Format                                        | Extract                                    | Create |
 | --------------------------------------------- | ------------------------------------------ | ------ |

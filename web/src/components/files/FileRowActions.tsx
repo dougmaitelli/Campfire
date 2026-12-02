@@ -11,6 +11,7 @@ export function FileRowActions({
   onDownload,
   onChecksum,
   onExtract,
+  onArchive,
   onRename,
   onDelete,
 }: {
@@ -20,6 +21,7 @@ export function FileRowActions({
   onDownload: () => void;
   onChecksum: () => void;
   onExtract: (() => void) | undefined;
+  onArchive: (() => void) | undefined;
   onRename: (() => void) | undefined;
   onDelete: (() => void) | undefined;
 }) {
@@ -48,6 +50,13 @@ export function FileRowActions({
         onSelect: onExtract,
       });
   }
+  if (entry.kind === FileKind.Directory && onArchive)
+    items.push({
+      label: t("serverFileBrowser.archiveSelected"),
+      icon: "compress",
+      disabled: !writable,
+      onSelect: onArchive,
+    });
   if (entry.kind !== FileKind.Unsupported && onRename)
     items.push({
       label: t("serverFileBrowser.rename2"),

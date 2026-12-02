@@ -62,6 +62,40 @@ test("rename acts on the file or folder row, not the selection", async ({
   ).toBeChecked();
 });
 
+test("folder row archives only that folder without changing the selection", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  const selected = page.getByRole("checkbox", {
+    name: "Select server.properties",
+    exact: true,
+  });
+  await selected.check();
+  const archived: FileRequest[] = [];
+  await page.route("**/api/v1/servers/survival/files", async (route) => {
+    const q = route.request().postDataJSON() as FileRequest;
+    if (q.operation !== FileOperation.CompressStart) return route.continue();
+    archived.push(q);
+    await route.fulfill({
+      json: {
+        server_id: "survival",
+        path: q.destination,
+        compression: { id: q.compression!.id, state: "completed" },
+      },
+    });
+  });
+  await selectFileAction(page, "world", "Archive");
+  const dialog = page.getByRole("dialog", { name: "Archive", exact: true });
+  await expect(dialog.getByRole("textbox")).toHaveValue("world.tar.gz");
+  await dialog.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(archived).toMatchObject([
+    { paths: ["/world"], destination: "/world.tar.gz" },
+  ]);
+  await expect(selected).toBeChecked();
+});
+
 test("row delete confirms only the named item regardless of selection", async ({
   page,
 }) => {

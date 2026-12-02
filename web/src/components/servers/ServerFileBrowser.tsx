@@ -177,10 +177,13 @@ export function ServerFileBrowser({
     FileEntry[] | null
   >(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const [moveDestination, setMoveDestination] = useState<string | null>(null);
-  const [bulkAction, setBulkAction] = useState<"compress" | "move" | null>(
-    null,
-  );
+  const [bulkAction, setBulkAction] = useState<
+    | { kind: "compress"; folder?: FileEntry }
+    | { kind: "move"; destination: string }
+    | null
+  >(null);
+  const archiving = bulkAction?.kind === "compress";
+  const archiveFolder = archiving ? bulkAction.folder : undefined;
   const selectable = entries.filter(
     (entry) => entry.kind !== FileKind.Unsupported,
   );
@@ -188,6 +191,7 @@ export function ServerFileBrowser({
   const selectedEntries = selectable.filter((entry) =>
     selectedNames.has(entry.name),
   );
+  const actionEntries = archiveFolder ? [archiveFolder] : selectedEntries;
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const pending = useRef(true);
   const alive = useRef(true);
@@ -248,8 +252,7 @@ export function ServerFileBrowser({
       canMoveItems(directory, names, destination),
     onDrop: (names, destination) => {
       setSelected([...names]);
-      setMoveDestination(destination);
-      setBulkAction("move");
+      setBulkAction({ kind: "move", destination });
     },
   });
   useNavigationGuard(
@@ -633,7 +636,7 @@ export function ServerFileBrowser({
     }
   }
   async function bulkSubmit(value: string) {
-    if (!canWrite || !selectedEntries.length) return;
+    if (!bulkAction || !canWrite || !actionEntries.length) return;
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -641,13 +644,13 @@ export function ServerFileBrowser({
     const controller = new AbortController();
     transfer.current = controller;
     try {
-      if (bulkAction === "compress") {
+      if (archiving) {
         const name = entryName(value);
         if (!name) return;
         const published = await compressArchive({
           id: server.id,
           path: directory,
-          paths: selectedEntries.map((entry) => join(directory, entry.name)),
+          paths: actionEntries.map((entry) => join(directory, entry.name)),
           destination: join(directory, name),
           signal: controller.signal,
           onProgress: (value) => {
@@ -669,7 +672,7 @@ export function ServerFileBrowser({
       }
       completed = true;
     } finally {
-      await load(directory, undefined, !completed);
+      await load(directory, undefined, !completed || !!archiveFolder);
       pending.current = false;
       transfer.current = null;
       if (alive.current) {
@@ -822,38 +825,41 @@ export function ServerFileBrowser({
         {bulkAction && (
           <InputDialog
             title={t(
-              bulkAction === "compress"
+              archiving
                 ? "serverFileBrowser.archiveSelected"
                 : "serverFileBrowser.moveSelected",
             )}
             label={t(
-              bulkAction === "compress"
+              archiving
                 ? "serverFileBrowser.archiveName"
                 : "serverFileBrowser.destinationFolder",
             )}
-            description={t(
-              bulkAction === "compress"
-                ? "serverFileBrowser.archiveDescription"
-                : "serverFileBrowser.moveDescription",
-              { count: selectedEntries.length },
-            )}
+            description={
+              archiveFolder
+                ? t("serverFileBrowser.archiveFolderDescription", {
+                    name: archiveFolder.name,
+                  })
+                : t(
+                    archiving
+                      ? "serverFileBrowser.archiveDescription"
+                      : "serverFileBrowser.moveDescription",
+                    { count: actionEntries.length },
+                  )
+            }
             submitLabel={t(
-              bulkAction === "compress"
+              archiving
                 ? "serverFileBrowser.archiveSelected"
                 : "serverFileBrowser.move",
             )}
             initialValue={
-              bulkAction === "compress"
-                ? "archive.tar.gz"
-                : (moveDestination ?? directory)
+              archiving
+                ? `${archiveFolder?.name ?? "archive"}.tar.gz`
+                : bulkAction.destination
             }
-            onClose={() => {
-              setBulkAction(null);
-              setMoveDestination(null);
-            }}
+            onClose={() => setBulkAction(null)}
             onSubmit={bulkSubmit}
             busyContent={
-              bulkAction === "compress" &&
+              archiving &&
               (archiveProgress ? (
                 <WorkProgress progress={archiveProgress} />
               ) : (
@@ -861,9 +867,7 @@ export function ServerFileBrowser({
               ))
             }
             onCancelBusy={
-              bulkAction === "compress"
-                ? () => transfer.current?.abort()
-                : undefined
+              archiving ? () => transfer.current?.abort() : undefined
             }
           />
         )}
@@ -1276,6 +1280,15 @@ export function ServerFileBrowser({
                           onChecksum={() =>
                             setChecksumPath(join(directory, entry.name))
                           }
+                          onArchive={
+                            hasWritePermission
+                              ? () =>
+                                  setBulkAction({
+                                    kind: "compress",
+                                    folder: entry,
+                                  })
+                              : undefined
+                          }
                           onExtract={
                             hasWritePermission
                               ? () => setFileAction({ kind: "extract", entry })
@@ -1346,10 +1359,9 @@ export function ServerFileBrowser({
                     aria-label={fileActionLabels.move}
                     title={fileActionLabels.move}
                     disabled={busy || !canWrite || !selectedEntries.length}
-                    onClick={() => {
-                      setMoveDestination(directory);
-                      setBulkAction("move");
-                    }}
+                    onClick={() =>
+                      setBulkAction({ kind: "move", destination: directory })
+                    }
                   >
                     <NavigationIcon name="move" />
                     <span className="file-action-label">
@@ -1360,7 +1372,7 @@ export function ServerFileBrowser({
                     aria-label={fileActionLabels.archive}
                     title={fileActionLabels.archive}
                     disabled={busy || !canWrite || !selectedEntries.length}
-                    onClick={() => setBulkAction("compress")}
+                    onClick={() => setBulkAction({ kind: "compress" })}
                   >
                     <NavigationIcon name="compress" />
                     <span className="file-action-label">
