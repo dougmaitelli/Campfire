@@ -323,13 +323,16 @@ test("admins publish selected servers on a standalone anonymous status page", as
   async function expectActionsAtRowEnd() {
     expect(
       await drawer.locator(".editable-list-row-actions").evaluate((actions) => {
-        const fields = actions.parentElement?.querySelector(
-          ".editable-list-row-fields",
+        const fields = actions.parentElement?.querySelectorAll(
+          ":scope > .form-field",
         );
-        if (!fields) return false;
+        if (!fields?.length) return false;
         return (
-          actions.getBoundingClientRect().left >=
-            fields.getBoundingClientRect().right &&
+          [...fields].every(
+            (field) =>
+              actions.getBoundingClientRect().left >=
+              field.getBoundingClientRect().right,
+          ) &&
           new Set(
             [...actions.querySelectorAll("button")].map(
               (button) => button.getBoundingClientRect().top,

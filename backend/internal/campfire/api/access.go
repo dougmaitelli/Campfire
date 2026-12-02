@@ -378,6 +378,12 @@ func (a *API) provisioning(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if ok && !spark.Disabled {
+			spark, err := a.servers.EditorSpark(r.Context(), spark, "")
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+
 			allowed = append(allowed, spark)
 		}
 	}
@@ -405,6 +411,12 @@ func (a *API) serverEditor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ember, err := a.embers.Get(r.Context(), server.EmberID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	spark, err = a.servers.EditorSpark(r.Context(), spark, server.ID)
 	if err != nil {
 		writeError(w, err)
 		return

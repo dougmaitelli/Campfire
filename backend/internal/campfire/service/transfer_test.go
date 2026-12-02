@@ -68,6 +68,25 @@ type transferRouter struct {
 	offsets       []int64
 }
 
+func TestEditorPortRangesIncludePendingTransferReservations(t *testing.T) {
+	f := newTransferFixture(t)
+	if _, err := f.service.Begin(t.Context(), f.server.ID, "target", f.ports); err != nil {
+		t.Fatal(err)
+	}
+
+	d := f.service.Deployment
+
+	target, err := d.Sparks.Get(t.Context(), "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	editor, err := d.Servers.EditorSpark(t.Context(), target, "")
+	if err != nil || len(editor.PortAllocations) != 2 || editor.PortAllocations[0].Start != 25565 || editor.PortAllocations[0].End != 25565 || editor.PortAllocations[1].Start != 25567 || editor.PortAllocations[1].End != 25570 {
+		t.Fatal("target reservation did not split allocation range", editor.PortAllocations, err)
+	}
+}
+
 func TestTransferCanQueueBeforeTheFirstConfigurationAcknowledgement(t *testing.T) {
 	f := newTransferFixture(t)
 

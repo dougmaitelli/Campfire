@@ -46,4 +46,14 @@ func TestEmberPrimaryAgreesWithRuntimeAndPublishedMapping(t *testing.T) {
 	if err != nil || startup != "game --port ${SERVER_PORT}" || environment(d)["SERVER_PORT"] != "25565" || model.PrimaryHostPort(c.Ports, e.RequiredPorts) != 30001 {
 		t.Fatal(startup, err)
 	}
+
+	// An unmapped primary must not make the game listen on an unpublished port.
+	// The second mapping has the primary's number, but the wrong protocol.
+	e.RequiredPorts = []model.RequiredPort{{Container: 321, Protocol: model.NetworkTCP, Primary: true}}
+	c.Ports = []model.ServerPort{{BindIP: "0.0.0.0", ContainerPort: 123, HostPort: 30123, Protocol: model.NetworkTCP}, {BindIP: "0.0.0.0", ContainerPort: 321, HostPort: 30321, Protocol: model.NetworkUDP}}
+
+	d, err = model.NewDeployment("server", c, e)
+	if err != nil || environment(d)["SERVER_PORT"] != "123" || model.PrimaryHostPort(c.Ports, e.RequiredPorts) != 0 {
+		t.Fatal(d.Configuration, err)
+	}
 }

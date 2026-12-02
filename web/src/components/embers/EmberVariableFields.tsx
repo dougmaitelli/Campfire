@@ -31,7 +31,6 @@ export function EmberVariableFields({
     <>
       <p className="field-help">{t("emberEditor.variablesHelp")}</p>
       <EditableList
-        className="ember-variable-list"
         items={variables}
         maxItems={128}
         rowLabel={(index) => {
@@ -69,7 +68,7 @@ export function EmberVariableFields({
           }
           return (
             <>
-              <div className="ember-editor-checks">
+              <div className="form-inline">
                 <EditorCheck
                   label={t("emberEditor.required")}
                   value={variable.required}
@@ -108,7 +107,7 @@ export function EmberVariableFields({
               />
               {rules && (
                 <>
-                  <div className="ember-editor-grid">
+                  <div className="form-grid">
                     <FormField label={t("emberEditor.valueType")}>
                       <Select
                         value={rules.format ?? rules.type}
@@ -158,7 +157,7 @@ export function EmberVariableFields({
                   />
                   {rules.type === VariableType.String && (
                     <>
-                      <div className="ember-editor-grid">
+                      <div className="form-grid">
                         {(["min_length", "max_length"] as const).map((key) => (
                           <FormField key={key} label={t(`emberEditor.${key}`)}>
                             <TextInput
@@ -187,7 +186,7 @@ export function EmberVariableFields({
                   )}
                   {(rules.type === VariableType.Integer ||
                     rules.type === VariableType.Numeric) && (
-                    <div className="ember-editor-grid">
+                    <div className="form-grid">
                       {(["min", "max"] as const).map((key) => (
                         <FormField key={key} label={t(`emberEditor.${key}`)}>
                           <TextInput

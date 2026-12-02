@@ -70,7 +70,7 @@ export function EmberLogAlertFields({
                 }
               />
             </FormField>
-            <div className="ember-editor-grid">
+            <div className="form-grid">
               <FormField label={t("logAlerts.phase")}>
                 <Select
                   value={alert.phase ?? ""}
@@ -157,7 +157,7 @@ export function EmberLogAlertFields({
                 change(index, { any: [...alert.any, { value: "" }] })
               }
               renderBody={(match, condition) => (
-                <div className="ember-editor-checks">
+                <div className="form-inline">
                   <EditorCheck
                     label={t("emberEditor.regularExpression")}
                     value={match.regex}

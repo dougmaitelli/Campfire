@@ -14,6 +14,7 @@ const (
 	MaxMemoryMiB              = 1 << 20
 	MaxDiskMiB                = 1 << 30
 	MaxServerPorts            = 32
+	MaxEmberPortDeclarations  = 128
 	MinPort                   = 1
 	MaxPort                   = 65535
 	UsernameMin               = 3

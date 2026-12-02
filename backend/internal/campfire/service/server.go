@@ -30,6 +30,7 @@ var (
 
 // ServerStore persists server configurations and their reservations.
 type ServerStore interface {
+	AvailablePorts(context.Context, model.Spark, string) ([]model.PortAllocation, error)
 	Save(context.Context, model.Server, bool) error
 	List(context.Context) ([]model.Server, error)
 	ListVisible(context.Context, int64, bool) ([]model.Server, error)
@@ -81,7 +82,7 @@ func (s *ServerService) CreateOwned(ctx context.Context, input model.ServerConfi
 	server := model.Server{ID: rand.Text(), ServerConfiguration: input, CreatedAt: time.Now().UTC()}
 	server.OwnerUserID = ownerID
 
-	return s.save(ctx, server, true, false, "")
+	return s.save(ctx, server, true, false, model.ServerConfiguration{})
 }
 
 // Update changes a configuration while preserving placement and game identity.
@@ -108,7 +109,7 @@ func (s *ServerService) Update(ctx context.Context, id string, input model.Serve
 		return model.Server{}, err
 	}
 
-	previous := server.RestartPolicy
+	previous := server.ServerConfiguration
 	server.ServerConfiguration = input
 
 	return s.save(ctx, server, false, false, previous)
@@ -209,13 +210,13 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 		input.RestartPolicy = server.RestartPolicy
 	}
 
-	previous := server.RestartPolicy
+	previous := server.ServerConfiguration
 	server.ServerConfiguration = input
 
 	return s.save(ctx, server, false, true, previous)
 }
 
-func (s *ServerService) save(ctx context.Context, server model.Server, create, reviewed bool, previous model.RestartPolicy) (model.Server, error) {
+func (s *ServerService) save(ctx context.Context, server model.Server, create, reviewed bool, previous model.ServerConfiguration) (model.Server, error) {
 	ctx, release, lockErr := holdDefinition(ctx, server.EmberID)
 	if lockErr != nil {
 		return model.Server{}, lockErr
@@ -231,7 +232,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 	}
 
 	server.RestartPolicy = server.RestartPolicy.Effective()
-	if s.sparks != nil && server.RestartPolicy != model.RestartUnlessStopped && server.RestartPolicy != previous.Effective() {
+	if s.sparks != nil && server.RestartPolicy != model.RestartUnlessStopped && server.RestartPolicy != previous.RestartPolicy.Effective() {
 		spark, err := s.sparks.Get(ctx, server.SparkID)
 		if err != nil {
 			return model.Server{}, err
@@ -303,12 +304,19 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 
 	server.StartupCommand = selection
 
+	validateTargets := create || !slices.Equal(previous.Ports, server.Ports)
 	for i := range server.Ports {
 		port := &server.Ports[i]
 
 		ip, err := netip.ParseAddr(port.BindIP)
 		if err != nil || ip.Zone() != "" || ip.IsMulticast() || port.HostPort < limits.MinPort || port.HostPort > limits.MaxPort || port.ContainerPort < limits.MinPort || port.ContainerPort > limits.MaxPort || (port.Protocol != model.NetworkTCP && port.Protocol != model.NetworkUDP) {
 			return model.Server{}, validation.Detail(ErrInvalidServer, "invalid port mapping")
+		}
+
+		if validateTargets && slices.ContainsFunc(server.Ports[:i], func(other model.ServerPort) bool {
+			return other.ContainerPort == port.ContainerPort && other.Protocol == port.Protocol
+		}) {
+			return model.Server{}, validation.Detail(ErrInvalidServer, "container port %d/%s is mapped more than once", port.ContainerPort, port.Protocol)
 		}
 
 		port.BindIP = ip.Unmap().String()
@@ -362,6 +370,14 @@ func serverError(err error) error {
 
 // List returns saved server configurations.
 func (s *ServerService) List(ctx context.Context) ([]model.Server, error) { return s.store.List(ctx) }
+
+// EditorSpark returns a snapshot of selectable host bindings without exposing other servers.
+func (s *ServerService) EditorSpark(ctx context.Context, spark model.Spark, excludeID string) (model.Spark, error) {
+	free, err := s.store.AvailablePorts(ctx, spark, excludeID)
+	spark.PortAllocations = free
+
+	return spark, err
+}
 
 // ListVisible reads only servers assigned to the authenticated account.
 func (s *ServerService) ListVisible(ctx context.Context, principal Principal) ([]model.Server, error) {

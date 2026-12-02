@@ -202,6 +202,10 @@ func (e Ember) Validate() error {
 		}
 	}
 
+	if len(e.RequiredPorts) > limits.MaxEmberPortDeclarations {
+		return validation.New("at most %d container ports may be declared", limits.MaxEmberPortDeclarations)
+	}
+
 	primaryCount := 0
 
 	for _, p := range e.RequiredPorts {

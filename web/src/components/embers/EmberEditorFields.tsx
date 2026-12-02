@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { ComponentProps, ReactNode } from "react";
-import { useId } from "react";
+import { Fieldset } from "../forms/Fieldset";
 import { FormField } from "../forms/FormField";
 import { TextInput } from "../forms/TextInput";
 import { Textarea } from "../forms/Textarea";
@@ -145,15 +145,11 @@ export function AllowedValues({
   onChange: (values: string[]) => void;
 }) {
   const { t } = useTranslation();
-  const listID = useId();
   const title = t("emberEditor.choice");
   return (
-    <div role="group" aria-labelledby={listID}>
-      <div className="ember-list-label" id={listID}>
-        {t("emberEditor.allowedValues")}
-      </div>
+    <Fieldset className="form-stack form-stack-compact">
+      <legend>{t("emberEditor.allowedValues")}</legend>
       <EditableList
-        className="ember-value-list"
         items={values}
         rowLabel={(index) =>
           t("emberEditor.item", { name: title, number: index + 1 })
@@ -182,6 +178,6 @@ export function AllowedValues({
           />
         )}
       </EditableList>
-    </div>
+    </Fieldset>
   );
 }

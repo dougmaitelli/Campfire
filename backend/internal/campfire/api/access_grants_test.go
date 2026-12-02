@@ -80,6 +80,39 @@ func TestUserAndRoleAccessGrants(t *testing.T) {
 	expectAccess(t, viewer, "GET", "/api/v1/sparks", "", http.StatusForbidden)
 }
 
+func TestEditorPortRangesExcludeHiddenServersButKeepOwnBindings(t *testing.T) {
+	f := newAccessFixture(t)
+	_, creator := f.user("creator", database.UserRole)
+	node, _, input := serverFixture(t, f.admin)
+	expectAccess(t, f.admin, "POST", "/api/v1/sparks/"+node.ID+"/access/grants", `{"username":"creator","access_role_id":2}`, http.StatusNoContent)
+	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var hidden model.Server
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &hidden) != nil {
+		t.Fatal(response.Body)
+	}
+
+	expectAccess(t, creator, "GET", "/api/v1/servers/"+hidden.ID, "", http.StatusNotFound)
+
+	check := func(h http.Handler, path string, start int) {
+		t.Helper()
+
+		r := request(h, "GET", path, "")
+
+		var options struct{ Sparks []model.Spark }
+		if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &options) != nil || len(options.Sparks) != 1 {
+			t.Fatal(r.Body)
+		}
+
+		ranges := options.Sparks[0].PortAllocations
+		if len(ranges) != 1 || ranges[0].Start != start || ranges[0].End != 25570 {
+			t.Fatal("incorrect available bindings", ranges)
+		}
+	}
+	check(creator, "/api/v1/provisioning", 25566)
+	check(f.admin, "/api/v1/servers/"+hidden.ID+"/editor", 25565)
+}
+
 func TestAccessUserChoicesRespectResourcePermissions(t *testing.T) {
 	f := newAccessFixture(t)
 	_, creator := f.user("picker-owner", database.CreatorRole)

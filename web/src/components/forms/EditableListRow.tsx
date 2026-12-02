@@ -32,24 +32,20 @@ export function EditableListRow({
     </Button>
   );
   return (
-    <Fieldset
-      className={
-        reorderControls
-          ? "editable-list-row editable-list-row-reorderable"
-          : "editable-list-row"
-      }
-    >
+    <Fieldset className="editable-list-item">
       <legend className="visually-hidden">{label}</legend>
-      <div className="editable-list-row-fields">{children}</div>
-      {reorderControls ? (
-        <div className="editable-list-row-actions">
-          {reorderControls}
-          {remove}
-        </div>
-      ) : (
-        remove
-      )}
-      {body && <div className="editable-list-row-body">{body}</div>}
+      <div className="editable-list-row">
+        {children}
+        {reorderControls ? (
+          <div className="editable-list-row-actions">
+            {reorderControls}
+            {remove}
+          </div>
+        ) : (
+          remove
+        )}
+      </div>
+      {body && <div className="form-stack form-stack-compact">{body}</div>}
     </Fieldset>
   );
 }

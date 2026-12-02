@@ -23,7 +23,6 @@ export function EditableList<T>({
   addDisabled = false,
   children,
   renderBody,
-  className,
   reorderable = false,
   onMove,
   itemKey,
@@ -38,20 +37,10 @@ export function EditableList<T>({
   addDisabled?: boolean;
   children: (item: T, index: number) => ReactNode;
   renderBody?: (item: T, index: number) => ReactNode;
-  className?: string;
 } & Reordering<T>) {
   const { t } = useTranslation();
   return (
-    <div
-      className={[
-        "editable-list",
-        "form-stack",
-        "form-stack-compact",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
+    <div className="editable-list form-stack form-stack-compact">
       {items.map((item, index) => (
         <EditableListRow
           key={itemKey ? itemKey(item) : index}

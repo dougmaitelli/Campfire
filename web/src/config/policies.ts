@@ -8,6 +8,7 @@ export const ResourceLimits = {
   MaxMemoryMiB: 1048576,
   MaxDiskMiB: 1073741824,
   MaxPorts: 32,
+  MaxEmberPortDeclarations: 128,
   MinPort: 1,
   MaxPort: 65535,
 } as const;

@@ -81,7 +81,7 @@ func validateEmber(ember *model.Ember) error {
 		return validation.Detail(ErrInvalidEmber, "%v", err)
 	}
 
-	if len(ember.Variables) > 128 || len(ember.Images) > 32 || len(ember.RequiredPorts) > 32 || strings.TrimSpace(ember.Startup) == "" && len(ember.StartupCommands) == 0 {
+	if len(ember.Variables) > 128 || len(ember.Images) > 32 || strings.TrimSpace(ember.Startup) == "" && len(ember.StartupCommands) == 0 {
 		return validation.Detail(ErrInvalidEmber, "definition exceeds limits or has no startup command")
 	}
 

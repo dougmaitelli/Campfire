@@ -12,6 +12,31 @@ func (e Ember) PrimaryPort() (RequiredPort, bool) {
 	return RequiredPort{}, false
 }
 
+// effectiveServerPort resolves the container-side builtin without inferring a public address.
+func (e Ember) effectiveServerPort(mappings []ServerPort) int {
+	primary, hasPrimary := e.PrimaryPort()
+
+	if len(mappings) > 0 {
+		for _, port := range mappings {
+			if hasPrimary && port.ContainerPort == primary.Container && port.Protocol == primary.Protocol {
+				return primary.Container
+			}
+		}
+
+		return mappings[0].ContainerPort
+	}
+
+	if hasPrimary {
+		return primary.Container
+	}
+
+	if len(e.RequiredPorts) > 0 {
+		return e.RequiredPorts[0].Container
+	}
+
+	return 0
+}
+
 // PrimaryHostPort resolves a designated port through this server's mappings.
 // Multiple mappings are usable only when they agree on the external port.
 func PrimaryHostPort(ports []ServerPort, required []RequiredPort) int {

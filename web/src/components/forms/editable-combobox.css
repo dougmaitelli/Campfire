@@ -1,0 +1,31 @@
+.editable-combo {
+  position: relative;
+  min-width: 0;
+}
+.editable-combo .text-input {
+  width: 100%;
+  padding-inline-end: 40px;
+}
+.editable-combo-toggle {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.editable-combo-menu {
+  inset: auto;
+  position-area: bottom span-right;
+  justify-self: start;
+  position-try-fallbacks: flip-block, flip-inline;
+  margin: 4px 0;
+  padding: 6px;
+  width: anchor-size(width);
+  max-height: min(280px, 40vh);
+  overflow-y: auto;
+}

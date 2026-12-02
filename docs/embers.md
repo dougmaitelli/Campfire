@@ -20,10 +20,7 @@ Older definitions with declared ports adopt the first as primary during
 normalization; current definitions retain an intentional **No primary port**
 choice. Review the selection before saving and synchronizing servers.
 
-In **Ports**, optionally designate one **Primary game port**. It supplies the
-container-side `SERVER_PORT`; its published host mapping also supplies the port
-for inherited player connection addresses. **No primary port** leaves
-`SERVER_PORT` empty. Games can have no ports or several ports without a primary.
+In **Ports**, optionally designate one **Primary game port**. If its number and protocol are mapped, it supplies `SERVER_PORT` and its host mapping supplies the inherited player connection port. Otherwise, `SERVER_PORT` uses the first mapped container port without inferring a public address. With no mappings it uses the primary, then the first declared port, and is empty if neither exists.
 
 ## Import a definition
 

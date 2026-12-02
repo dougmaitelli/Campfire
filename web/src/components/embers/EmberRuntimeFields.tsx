@@ -46,55 +46,58 @@ export function EmberRuntimeFields({
   }
   return (
     <>
-      <div className={usesImageLauncher ? undefined : "ember-editor-grid"}>
-        <FormField
-          label={t("emberEditor.startupMode")}
-          description={
-            usesImageLauncher ? t("emberEditor.imageLauncherHelp") : undefined
-          }
-        >
-          <Select
-            value={value.startup_mode ?? StartupMode.Direct}
-            onValueChange={(startup_mode) => patch({ startup_mode })}
+      <div className="form-stack">
+        <div className="form-grid">
+          <FormField
+            label={t("emberEditor.startupMode")}
+            description={
+              usesImageLauncher ? t("emberEditor.imageLauncherHelp") : undefined
+            }
           >
-            <option value={StartupMode.Direct}>
-              {t("emberEditor.runDirect")}
-            </option>
-            <option value={StartupMode.Image}>
-              {t("emberEditor.useImageLauncher")}
-            </option>
-          </Select>
-        </FormField>
-        {!usesImageLauncher && (
-          <FormField label={t("emberEditor.shell")}>
             <Select
-              value={value.startup_shell ?? StartupShell.Sh}
-              onValueChange={(startup_shell) => patch({ startup_shell })}
+              value={value.startup_mode ?? StartupMode.Direct}
+              onValueChange={(startup_mode) => patch({ startup_mode })}
             >
-              {Object.values(StartupShell).map((shell) => (
-                <option key={shell} value={shell}>
-                  {shell}
-                </option>
-              ))}
+              <option value={StartupMode.Direct}>
+                {t("emberEditor.runDirect")}
+              </option>
+              <option value={StartupMode.Image}>
+                {t("emberEditor.useImageLauncher")}
+              </option>
             </Select>
           </FormField>
-        )}
-      </div>
-      <div className="ember-editor-grid">
-        <EditorText
-          label={t("emberEditor.user")}
-          value={value.user}
-          required
-          pattern="[1-9][0-9]*(?::[0-9]+)?"
-          placeholder={t("emberEditor.userPlaceholder")}
-          onChange={(user) => patch({ user })}
-        />
-        <EditorText
-          label={t("emberEditor.workDirectory")}
-          value={value.work_dir}
-          required
-          onChange={(work_dir) => patch({ work_dir })}
-        />
+          {!usesImageLauncher && (
+            <FormField label={t("emberEditor.shell")}>
+              <Select
+                value={value.startup_shell ?? StartupShell.Sh}
+                onValueChange={(startup_shell) => patch({ startup_shell })}
+              >
+                {Object.values(StartupShell).map((shell) => (
+                  <option key={shell} value={shell}>
+                    {shell}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
+        </div>
+        <div className="form-grid">
+          <EditorText
+            label={t("emberEditor.user")}
+            value={value.user}
+            required
+            pattern="[1-9][0-9]*(?::[0-9]+)?"
+            placeholder={t("emberEditor.userPlaceholder")}
+            onChange={(user) => patch({ user })}
+          />
+
+          <EditorText
+            label={t("emberEditor.workDirectory")}
+            value={value.work_dir}
+            required
+            onChange={(work_dir) => patch({ work_dir })}
+          />
+        </div>
       </div>
       <EditorCheck
         label={t("emberEditor.consoleCommands")}
@@ -280,7 +283,7 @@ export function EmberRuntimeFields({
                 })
               }
               renderBody={(match, index) => (
-                <div className="ember-editor-checks">
+                <div className="form-inline">
                   <EditorCheck
                     label={t("emberEditor.regularExpression")}
                     value={match.regex}

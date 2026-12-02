@@ -43,23 +43,34 @@ func TestExplicitPrimaryPortIsIndependentOfOrdering(t *testing.T) {
 	}
 }
 
-func TestNoPrimaryNeverInfersFromRequiredPortsOrMappings(t *testing.T) {
+func TestNoPrimaryResolvesListeningPortWithoutInferringPublicPort(t *testing.T) {
 	c, e := deploymentSource()
 	e.Schema = 2
 
-	c.Ports = []ServerPort{{BindIP: "0.0.0.0", ContainerPort: 25565, HostPort: 30001, Protocol: NetworkTCP}}
-	for _, ports := range [][]ServerPort{c.Ports, nil} {
-		c.Ports = ports
+	mapped := []ServerPort{{BindIP: "0.0.0.0", ContainerPort: 2456, HostPort: 30001, Protocol: NetworkUDP}}
+	for _, tc := range []struct {
+		ports []ServerPort
+		want  int
+	}{{mapped, 2456}, {nil, 25565}} {
+		c.Ports = tc.ports
 
 		d, err := NewDeployment("server", c, e)
-		if err != nil || d.Configuration.ServerPort == nil || *d.Configuration.ServerPort != 0 || PrimaryHostPort(ports, e.RequiredPorts) != 0 {
+		if err != nil || d.Configuration.ServerPort == nil || *d.Configuration.ServerPort != tc.want || PrimaryHostPort(tc.ports, e.RequiredPorts) != 0 {
 			t.Fatal(d, err)
 		}
 	}
 
 	e.RequiredPorts = nil
+	c.Ports = mapped
 
 	d, err := NewDeployment("server", c, e)
+	if err != nil || *d.Configuration.ServerPort != 2456 || PrimaryHostPort(mapped, nil) != 0 {
+		t.Fatal(d, err)
+	}
+
+	c.Ports = nil
+
+	d, err = NewDeployment("server", c, e)
 	if err != nil || *d.Configuration.ServerPort != 0 {
 		t.Fatal(d, err)
 	}
@@ -92,6 +103,24 @@ func TestLegacyEmberDeploymentRemainsUnchangedUntilAdopted(t *testing.T) {
 
 	if server.EmberReviewRequired || !server.DeploymentSyncRequired {
 		t.Fatal(server)
+	}
+}
+
+func TestEmberPortDeclarationsHaveIndependentLimit(t *testing.T) {
+	_, e := deploymentSource()
+	e.RequiredPorts = nil
+
+	for port := 1; port <= 128; port++ {
+		e.RequiredPorts = append(e.RequiredPorts, RequiredPort{Container: port, Protocol: NetworkUDP})
+	}
+
+	if err := e.Validate(); err != nil {
+		t.Fatal("valid declarations constrained by server mapping limit", err)
+	}
+
+	e.RequiredPorts = append(e.RequiredPorts, RequiredPort{Container: 129, Protocol: NetworkUDP})
+	if e.Validate() == nil {
+		t.Fatal("unbounded declaration count")
 	}
 }
 

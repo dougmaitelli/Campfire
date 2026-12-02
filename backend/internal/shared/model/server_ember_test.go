@@ -137,8 +137,8 @@ func TestPartialPublicationDoesNotRequireEmberReview(t *testing.T) {
 	server.Ports = []ServerPort{{BindIP: "0.0.0.0", HostPort: 30457, ContainerPort: 2457, Protocol: NetworkUDP}}
 
 	d, review := ember.serverDeployment(server)
-	if review || d.Configuration.ServerPort == nil || *d.Configuration.ServerPort != 2456 || !slices.Equal(d.Configuration.Ports, server.Ports) {
-		t.Fatal("unpublished primary should supply SERVER_PORT without adding a host mapping", d.Configuration, review)
+	if review || d.Configuration.ServerPort == nil || *d.Configuration.ServerPort != 2457 || !slices.Equal(d.Configuration.Ports, server.Ports) {
+		t.Fatal("only mapped port should supply SERVER_PORT without adding a host mapping", d.Configuration, review)
 	}
 }
 

@@ -107,7 +107,7 @@ Resource links from other pages open a read-only details drawer without leaving
 the current page.
 
 Configure game settings in **Variables** and adjust resources and port mappings
-as needed. Publish none, some, or all of the Ember’s declared container ports. **Add mapping** suggests the next unmapped Ember port with an available host allocation of the same protocol. The primary container port still supplies `SERVER_PORT` even if it is not published. To customize the imported startup command for this server, edit
+as needed. Publish none, some, or all of the Ember’s declared container ports. On creation, the wizard lists each declared port and preselects only an available host allocation with the same number and protocol. Choose a host allocation for each row you keep. Remove a row to leave that port unpublished; remove all rows to publish nothing. A container port may appear once per protocol, and each mapping needs its own available host binding. **Add mapping** starts blank; choose an Ember suggestion or type a custom port in the same **Container port** field. A value such as `2456/udp` restricts the host choices to UDP; a bare number takes the protocol from the host allocation. Editing a server preserves its saved mappings. `SERVER_PORT` uses the primary if its number and protocol are mapped; otherwise it uses the first mapped container port. With no mappings it uses the primary, then the first declared port, or stays empty. To customize the imported startup command for this server, edit
 **Startup command text** under **General**, or select **Use Ember default** to
 reset it. Ember variable placeholders are supported; changes to the startup
 command apply on the next server restart.

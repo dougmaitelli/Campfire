@@ -161,7 +161,7 @@ their names or `STARTUP` as Ember variables.
 
 | Built-in         | Meaning and units                                                                                                     |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `SERVER_PORT`    | Designated primary container port, not the public host port; empty without a primary.                                 |
+| `SERVER_PORT`    | Mapped primary or first mapped container port. Without mappings: primary, then first declared, then empty.            |
 | `SERVER_IP`      | Container listen address, `0.0.0.0`; not the Spark's public game address.                                             |
 | `SERVER_MEMORY`  | Configured memory limit in MiB, without a suffix; for example, `2048`.                                                |
 | `SERVER_CPU`     | Configured CPU allocation as a percentage of one core: `100` is one core and `250` is 2.5 cores.                      |
@@ -277,9 +277,11 @@ Each entry specifies a `container` integer from 1–65535, a `protocol` of `tcp`
 characters. Declare each protocol separately when both are needed.
 
 At most one entry may have `primary: true`. Zero primary ports is
-valid, including definitions with zero or multiple required ports. Only that
-explicit designation supplies `SERVER_PORT` for startup, configuration files,
-and the container environment. No primary leaves this built-in empty. A primary
+valid, including definitions with zero or multiple required ports. Startup, configuration files, and the container environment use the same
+An Ember may declare up to 128 ports. Each server can publish up to 32; remove any mapping rows it does not need.
+
+`SERVER_PORT`: when the server publishes ports, use the Ember primary if its container number and protocol are mapped, otherwise the first mapped **container** port. Without mappings, use the primary, otherwise the first declared container port. With no declarations or mappings it is empty.
+Only an explicit primary is considered for public address inference. A primary
 may exist without published mappings; in that case it still supplies the
 container-side value but cannot derive a public address. The matching published
 host port is used with a Spark default public host for connection addresses.

@@ -23,7 +23,7 @@ type Deployment struct {
 // RuntimeConfiguration contains placement, selected values, and enforced limits.
 type RuntimeConfiguration struct {
 	RestartPolicy RestartPolicy `json:"restart_policy,omitempty"`
-	// Nil retains legacy snapshots. Zero explicitly selects no primary port.
+	// Nil retains legacy snapshots. Zero explicitly leaves SERVER_PORT empty.
 	ServerPort      *int              `json:"server_port,omitempty"`
 	SparkID         string            `json:"spark_id"`
 	EmberID         string            `json:"ember_id"`
@@ -106,8 +106,7 @@ func resolveDeployment(serverID string, c ServerConfiguration, e Ember) (Deploym
 	var serverPort *int
 
 	if e.Schema >= 2 {
-		port, _ := e.PrimaryPort()
-		serverPort = new(port.Container)
+		serverPort = new(e.effectiveServerPort(c.Ports))
 	}
 
 	deployment := Deployment{

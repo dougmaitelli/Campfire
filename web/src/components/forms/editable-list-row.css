@@ -1,56 +1,72 @@
-.fieldset.editable-list-row {
+.editable-list {
+  container-type: inline-size;
+}
+
+.fieldset.editable-list-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--control-height);
-  align-items: end;
-  gap: 10px;
+  gap: 12px;
   padding: 12px;
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-panel);
 }
 
-.editable-list-row-fields {
+/* One column per field, followed by a content-sized actions column. */
+.editable-list-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
-  align-items: end;
-  gap: 10px;
-  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr)) minmax(
+      var(--control-height),
+      max-content
+    );
+  align-items: start;
+  column-gap: 10px;
 
-  & .form-field {
-    margin-bottom: 0;
+  & > * {
+    grid-row: 2;
   }
 
-  & .form-field > label {
+  & > .form-field {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: 1 / span 4;
+    min-width: 0;
+    margin: 0;
+    align-items: start;
+  }
+
+  & > .form-field > label {
     margin-bottom: 6px;
     font-size: 12px;
   }
-}
 
-.fieldset.editable-list-row-reorderable {
-  grid-template-columns: minmax(0, 1fr) auto;
+  & > :last-child {
+    grid-column: -2;
+  }
 }
 
 .editable-list-row-actions {
   display: flex;
-  justify-content: flex-end;
   gap: 6px;
 }
 
-.editable-list-row-body {
-  display: grid;
-  grid-column: 1 / -1;
-  gap: 10px;
-  min-width: 0;
+@container (max-width: 360px) {
+  .editable-list-row {
+    grid-template-columns: minmax(0, 1fr) max-content;
 
-  & > .checkbox-field {
-    margin: 0;
-  }
+    & > :not(:last-child) {
+      grid-column: 1;
+      grid-row: auto;
+    }
 
-  & .form-field {
-    margin-bottom: 0;
-  }
+    & > .form-field {
+      grid-row: span 4;
+    }
 
-  & .form-field > label {
-    margin-bottom: 6px;
-    font-size: 12px;
+    & > :first-child:not(.form-field) {
+      grid-row: 2;
+    }
+
+    & > :not(:first-child, :last-child) {
+      margin-top: 10px;
+    }
   }
 }

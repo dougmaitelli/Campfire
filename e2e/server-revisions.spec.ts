@@ -97,20 +97,67 @@ test("reviewing an Ember can publish one or both newly declared UDP ports", asyn
   await resources.click();
   await editor.getByRole("button", { name: "Remove mapping 1" }).click();
   const add = editor.getByRole("button", { name: "Add mapping" });
-  await add.click();
-  await expect(
-    editor.getByLabel("Container port", { exact: true }),
-  ).toHaveValue("2456");
+  async function addPort(index: number, container: number, host: number) {
+    await add.click();
+    const target = editor
+      .getByLabel("Container port", { exact: true })
+      .nth(index);
+    const allocation = editor
+      .getByLabel("Host port", { exact: true })
+      .nth(index);
+    await expect(target).toHaveValue("");
+    await expect(editor.getByRole("alert")).toHaveCount(0);
+    await expect(target).not.toHaveAttribute("aria-invalid", "true");
+    await expect(allocation).toHaveText("Select host port");
+    await editor
+      .getByRole("button", { name: "Show Ember ports" })
+      .nth(index)
+      .click();
+    const choices = editor.getByRole("listbox", { name: "Show Ember ports" });
+    await expect(choices.getByRole("option")).toHaveCount(2);
+    if (index === 0) {
+      await choices
+        .getByRole("option", { name: new RegExp(`^${container}/udp`) })
+        .click();
+      await expect(target).toHaveValue(`${container}/udp`);
+      await target.press("ArrowDown");
+      await target.press("ArrowDown");
+      await target.press("Enter");
+      await expect(target).toHaveValue("2457/udp");
+      await target.fill(`${container}/udp`);
+    } else {
+      await target.fill("32001");
+      await expect(choices).toContainText("Type a custom port");
+      await target.press("Escape");
+      await expect(target).toHaveValue("32001");
+      await target.fill(`${container}`);
+    }
+    await target.press("Escape");
+    await expect(choices).toBeHidden();
+    await allocation.click();
+    await page
+      .getByRole("option", { name: new RegExp(`${host} / UDP$`) })
+      .click();
+  }
+  await addPort(0, 2456, 25565);
   const review = editor.getByRole("button", { name: "Review", exact: true });
   await review.click();
   await expect(
     editor.getByRole("button", { name: "Update Ember", exact: true }),
   ).toBeEnabled();
   await resources.click();
-  await add.click();
-  await expect(
-    editor.getByLabel("Container port", { exact: true }).nth(1),
-  ).toHaveValue("2457");
+  await addPort(1, 2457, 25566);
+  const secondTarget = editor
+    .getByLabel("Container port", { exact: true })
+    .nth(1);
+  await secondTarget.fill("2456/udp");
+  await secondTarget.press("Escape");
+  await expect(secondTarget).toHaveAccessibleDescription(/already mapped/);
+  await expect(editor.getByRole("alert")).toHaveCount(0);
+  await expect(review).toBeDisabled();
+  await expect(secondTarget).toBeVisible();
+  await secondTarget.fill("2457/udp");
+  await secondTarget.press("Escape");
   await review.click();
   await editor
     .getByRole("button", { name: "Update Ember", exact: true })
@@ -427,6 +474,60 @@ for (const mobile of [false, true]) {
     expect(saved.ember_update_available).toBe(false);
   });
 }
+
+test("renaming a legacy server sends both unchanged target aliases", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "console", "Console");
+  const original = (await (
+    await page.request.get("/api/v1/servers/survival")
+  ).json()) as Server;
+  const ports = [
+    ...original.ports,
+    { ...original.ports[0]!, host_port: 25599 },
+  ];
+  await page.route("**/api/v1/servers", async (route) => {
+    const response = await route.fetch();
+    const servers = (await response.json()) as Server[];
+    await route.fulfill({
+      response,
+      json: servers.map((s) => (s.id === original.id ? { ...s, ports } : s)),
+    });
+  });
+  await page.route("**/api/v1/servers/survival", async (route) => {
+    await route.fulfill({
+      json: {
+        ...original,
+        ...(route.request().method() === "PUT"
+          ? route.request().postDataJSON()
+          : {}),
+        ports,
+      },
+    });
+  });
+  await page
+    .getByRole("button", { name: "More server actions", exact: true })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "Edit server", exact: true })
+    .click();
+  const editor = page.getByRole("dialog", { name: "Edit server", exact: true });
+  await editor
+    .getByLabel("Server name", { exact: true })
+    .fill("Renamed legacy server");
+  await editor.getByRole("button", { name: "Review", exact: true }).click();
+  const saving = page.waitForRequest(
+    (r) => r.url().endsWith("/api/v1/servers/survival") && r.method() === "PUT",
+  );
+  await editor
+    .getByRole("button", { name: "Save changes", exact: true })
+    .click();
+  expect((await saving).postDataJSON()).toMatchObject({
+    name: "Renamed legacy server",
+    ports,
+  });
+});
 
 test("ordinary runtime edits request a restart and metadata edits do not", async ({
   page,

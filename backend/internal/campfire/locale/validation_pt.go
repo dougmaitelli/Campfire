@@ -142,6 +142,8 @@ var portugueseValidation = map[string]string{
 	"invalid or reserved variable %q":                                                                                "Variável inválida ou reservada: %q.",
 	"this Spark must be updated to support non-default restart policies":                                             "Atualize este Spark para usar uma política de reinicialização diferente da padrão.",
 	"invalid server restart policy":                                                                                  "Política de reinicialização do servidor inválida",
+	"container port %d/%s is mapped more than once":                                                                  "A porta %d/%s do contêiner está mapeada mais de uma vez.",
+	"at most %d container ports may be declared":                                                                     "É possível declarar no máximo %d portas de contêiner.",
 	"invalid port mapping":                                                                                           "Mapeamento de porta inválido.",
 	"invalid properties replacement":                                                                                 "Substituição de propriedade inválida.",
 	"invalid readiness regex: %v":                                                                                    "Expressão regular de prontidão inválida: %v",

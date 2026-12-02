@@ -168,8 +168,7 @@ func checkReservations(spark database.Spark, servers []database.Server) error {
 			for _, used := range ports {
 				other, _ := netip.ParseAddr(used.BindIP)
 
-				overlap := other == ip || (other.BitLen() == ip.BitLen() && (other.IsUnspecified() || ip.IsUnspecified()))
-				if overlap && used.HostPort == port.HostPort && used.Protocol == port.Protocol {
+				if bindAddressesOverlap(ip, other) && used.HostPort == port.HostPort && used.Protocol == port.Protocol {
 					conflicts = append(conflicts, validation.Failure(ErrServerConflict, "Port %d/%s on %s is already reserved.", port.HostPort, port.Protocol, port.BindIP))
 					break
 				}

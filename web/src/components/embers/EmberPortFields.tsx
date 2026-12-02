@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { ResourceLimits } from "../../config/policies";
 import { NetworkProtocol } from "../../contracts/domains";
 import { FormField } from "../forms/FormField";
 import { Select } from "../forms/Select";
@@ -49,7 +50,7 @@ export function EmberPortFields({
       </FormField>
       <EditableList
         items={ports}
-        maxItems={32}
+        maxItems={ResourceLimits.MaxEmberPortDeclarations}
         rowLabel={(index) =>
           t("emberEditor.item", {
             name: t("emberEditor.port"),

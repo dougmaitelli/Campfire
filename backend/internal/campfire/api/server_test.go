@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -221,6 +222,16 @@ func TestServerValidationAndReservations(t *testing.T) {
 		func(c *model.ServerConfiguration) { c.CPULimit = -1 },
 		func(c *model.ServerConfiguration) { c.MemoryMB = 0 },
 		func(c *model.ServerConfiguration) {
+			p := c.Ports[0]
+			p.HostPort++
+			c.Ports = append(c.Ports, p)
+		},
+		func(c *model.ServerConfiguration) {
+			p := c.Ports[0]
+			p.HostPort = 0
+			c.Ports = []model.ServerPort{p}
+		},
+		func(c *model.ServerConfiguration) {
 			c.Ports = []model.ServerPort{{BindIP: "0.0.0.0", HostPort: 30000, ContainerPort: 25565, Protocol: "tcp"}}
 		},
 		func(c *model.ServerConfiguration) {
@@ -267,6 +278,41 @@ func TestServerValidationAndReservations(t *testing.T) {
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("placement on disabled Spark allowed: %d", response.Code)
 	}
+}
+
+func TestRenameServerWithLegacyTargetAliases(t *testing.T) {
+	f := newAccessFixture(t)
+	_, _, input := serverFixture(t, f.admin)
+	r := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var saved model.Server
+	if r.Code != http.StatusCreated || json.Unmarshal(r.Body.Bytes(), &saved) != nil {
+		t.Fatal(r.Body)
+	}
+
+	alias := input.Ports[0]
+	alias.HostPort++
+	input.Ports = append(input.Ports, alias)
+
+	ports, err := json.Marshal(input.Ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.db.ORM().Exec("UPDATE servers SET ports = ? WHERE id = ?", string(ports), saved.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	input.Name = "Renamed legacy server"
+	endpoint := "/api/v1/servers/" + saved.ID
+
+	r = request(f.admin, "PUT", endpoint, configJSON(t, input))
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &saved) != nil || !slices.Equal(saved.Ports, input.Ports) || saved.Name != input.Name {
+		t.Fatal("legacy bindings were rejected or lost", r.Body)
+	}
+
+	input.Ports[1].HostPort++
+	expectAccess(t, f.admin, "PUT", endpoint, configJSON(t, input), http.StatusBadRequest)
 }
 
 func TestConcurrentServerReservations(t *testing.T) {
