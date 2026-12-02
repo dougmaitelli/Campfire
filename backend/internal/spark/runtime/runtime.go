@@ -582,6 +582,35 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 	}
 }
 
+// ConfirmServerAbsent is a read-only check when no saved configuration can
+// establish ownership. Never remove orphaned files or containers by name alone.
+func (m *Manager) ConfirmServerAbsent(ctx context.Context, id string) error {
+	if !utils.IsValidResourceID(id) {
+		return errors.New("invalid server identity")
+	}
+
+	if _, err := os.Lstat(m.root(id)); err == nil {
+		return errors.New("server directory remains without saved configuration; operator recovery required")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	// Resource IDs contain only ASCII alphanumerics, hyphens and underscores.
+	// Separate searches: Docker combines a name and a label filter with AND.
+	for _, filter := range []string{"label=campfire.server=" + id, "name=^/" + container(id) + "(-install)?$"} {
+		out, err := m.Docker.Run(ctx, nil, "container", "ls", "--all", "--quiet", "--filter", filter)
+		if err != nil {
+			return err
+		}
+
+		if strings.TrimSpace(out) != "" {
+			return errors.New("server container remains without saved configuration; operator recovery required")
+		}
+	}
+
+	return nil
+}
+
 func (m *Manager) inspect(ctx context.Context, id string) (string, error) {
 	out, err := m.Docker.Run(ctx, nil, "inspect", "--format", "{{.State.Status}}", container(id))
 	if err != nil {
@@ -976,6 +1005,10 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	}
 
 	env["STARTUP"] = startup
+	if d.Ember.StartupMode == model.StartupImage {
+		// Wings gives the image the template; its launcher handles expansion.
+		env["STARTUP"] = d.Ember.Startup
+	}
 	// Images may launch their own Tini beneath Docker's PID 1 init process.
 	env["TINI_SUBREAPER"] = "1"
 
@@ -1005,7 +1038,7 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	}
 
 	args = append(args, d.Configuration.Image)
-	if startup != "" {
+	if d.Ember.StartupMode != model.StartupImage && startup != "" {
 		shell := d.Ember.StartupShell
 		if shell == "" {
 			shell = "sh"

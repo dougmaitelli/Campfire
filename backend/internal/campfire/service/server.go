@@ -36,7 +36,6 @@ type ServerStore interface {
 	Get(context.Context, string) (model.Server, error)
 	Delete(context.Context, string) error
 	BeginDeletion(context.Context, string) error
-	DeletionPending(context.Context, string) (bool, error)
 	GuardMutation(context.Context, string) error
 	AcknowledgeConfiguration(context.Context, model.Server, string) error
 }

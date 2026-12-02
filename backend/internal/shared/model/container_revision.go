@@ -33,7 +33,8 @@ func ContainerRevision(deployment Deployment) string {
 		WorkDir       string
 		User          string
 		Configs       []ConfigFile
-	}{deployment.Configuration, deployment.Ember.Startup, deployment.Ember.StartupShell, deployment.Ember.WorkDir, deployment.Ember.User, deployment.Ember.Configs})
+		ImageLauncher bool `json:",omitempty"`
+	}{deployment.Configuration, deployment.Ember.Startup, deployment.Ember.StartupShell, deployment.Ember.WorkDir, deployment.Ember.User, deployment.Ember.Configs, deployment.Ember.StartupMode == StartupImage})
 	hash := sha256.Sum256(data)
 
 	return hex.EncodeToString(hash[:])

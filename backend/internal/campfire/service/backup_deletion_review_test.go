@@ -4,11 +4,10 @@ import (
 	"errors"
 	"testing"
 
-	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/model"
 )
 
-func TestDeletionReviewDoesNotFenceAnUndeployedServer(t *testing.T) {
+func TestDeletionNeedsNeitherAnEmberReviewNorAnInitialDeployment(t *testing.T) {
 	f, _, _, _ := backupFixture(t)
 	d := f.service.Deployment
 	input := f.server.ServerConfiguration
@@ -29,31 +28,13 @@ func TestDeletionReviewDoesNotFenceAnUndeployedServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server, err = d.Servers.Get(t.Context(), server.ID)
-	if err != nil || !server.EmberReviewRequired {
-		t.Fatal("expected review", server, err)
-	}
-
-	for range 2 {
-		if err := d.Delete(t.Context(), server.ID); !errors.Is(err, ErrInvalidServer) {
-			t.Fatal("expected review before deletion", err)
+	for _, id := range []string{server.ID, f.server.ID} {
+		if err := d.Delete(t.Context(), id); err != nil {
+			t.Fatal("deletion unnecessarily required configuration", err)
 		}
 
-		pending, err := repository.NewServerRepository(f.db.ORM()).DeletionPending(t.Context(), server.ID)
-		if err != nil || pending {
-			t.Fatal("undispatched deletion fenced review", pending, err)
+		if _, err := d.Servers.Get(t.Context(), id); !errors.Is(err, ErrServerNotFound) {
+			t.Fatal("server reservation remains", err)
 		}
-	}
-
-	if _, err := d.Servers.ApplyEmber(t.Context(), server.ID, ember.ID, ember.ProposedServerConfiguration(server.ServerConfiguration)); err != nil {
-		t.Fatal("review could not repair configuration", err)
-	}
-
-	if err := d.Delete(t.Context(), server.ID); err != nil {
-		t.Fatal("deletion after review failed", err)
-	}
-	// A deployed server can still be removed without adopting changed Ember values.
-	if err := d.Delete(t.Context(), f.server.ID); err != nil {
-		t.Fatal("existing deployment unnecessarily required review", err)
 	}
 }

@@ -48,6 +48,7 @@ relevant fields into one Ember; do not combine mutually exclusive alternatives.
 | `images`           | object  | Required nonempty map of image labels to container references             |
 | `startup`          | string  | One startup command; alternative to `startup_commands`                    |
 | `startup_commands` | object  | Named startup alternatives; cannot accompany a nonempty `startup`         |
+| `startup_mode`     | string  | `direct` (default) or `image`                                             |
 | `startup_shell`    | string  | `sh` (default), `bash`, or `ash`                                          |
 | `work_dir`         | string  | Required absolute container working directory                             |
 | `user`             | string  | Required numeric non-root `UID` or `UID:GID`                              |
@@ -125,7 +126,8 @@ source as the update URL. See [definition updates](/Campfire/embers/#definition-
 | --------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `images`        | At least one label-to-image entry; references must be nonempty, contain no whitespace/nulls, and not begin with `-` |
 | `startup`       | Command template; referenced variables must be declared or built in                                                 |
-| `startup_shell` | Shell name only: `sh`, `bash`, or `ash`; must exist in the selected image                                           |
+| `startup_mode`  | `direct` passes the command to the shell; `image` preserves the image's ENTRYPOINT and CMD                          |
+| `startup_shell` | Direct mode only: `sh`, `bash`, or `ash`; must exist in the selected image                                          |
 | `work_dir`      | Absolute container path; no comma, newline, or null character                                                       |
 | `user`          | Positive numeric UID, optionally followed by a numeric GID; root UID is not allowed                                 |
 
@@ -152,8 +154,7 @@ name; a single choice can be selected automatically. A nonempty `startup` and
 ### Placeholders
 
 Use `{{NAME}}` for a declared variable or built-in environment value. Unknown
-startup placeholders are rejected. Variable contents remain literal values during
-startup expansion rather than becoming shell syntax.
+startup placeholders are rejected. In direct mode Spark converts placeholders to shell variable references rather than inserting variable contents into the command. In image mode Spark passes the selected template (or server override) as `STARTUP` without converting `{{NAME}}` or appending shell arguments. The image controls how it interprets that template; use a trusted image designed for this contract. Install scripts and configuration-file rendering are independent of startup mode.
 
 Campfire supplies these reserved environment values as strings. Do not redeclare
 their names or `STARTUP` as Ember variables.

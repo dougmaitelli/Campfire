@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/protocol"
 	"campfire/internal/shared/validation"
 )
 
@@ -235,6 +237,10 @@ func (s *DeploymentService) dispatchAction(ctx context.Context, id string, actio
 	return s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: id, Action: action, Content: content, OperationID: operationID})
 }
 
+func configureUpgradeRequired(node model.Spark) bool {
+	return node.Protocol > 0 && !slices.Contains(node.Capabilities, protocol.CapabilityConfigure)
+}
+
 func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.RuntimeRequest) (model.RuntimeStatus, error) {
 	id, action, content := request.ServerID, request.Action, request.Content
 	switch action {
@@ -304,6 +310,12 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 	needsSync := !server.EmberReviewRequired
 
 	switch action {
+	case model.ServerActionStart, model.ServerActionRestart:
+		// An older peer can still launch its local deployment. Do not deliver
+		// or acknowledge pending changes until it supports Configure again.
+		if configureUpgradeRequired(node) {
+			needsSync = false
+		}
 	case model.ServerActionBackup:
 		needsSync = request.BackupOptions.StopServer
 	case model.ServerActionDelete, model.ServerActionStatus, model.ServerActionLogs, model.ServerActionCommand, model.ServerActionStop, model.ServerActionKill:
@@ -434,37 +446,7 @@ func (s *DeploymentService) Delete(ctx context.Context, id string) error {
 		defer releaseBackups()
 	}
 
-	pending, err := s.Servers.store.DeletionPending(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	if !pending {
-		server, err := s.Servers.Get(ctx, id)
-		if err != nil {
-			return err
-		}
-		// Prepare configuration before persisting intent. Failures here have not
-		// dispatched deletion and must not prevent correcting configuration.
-		if !server.EmberReviewRequired {
-			if _, err := s.sync(ctx, id); err != nil {
-				return err
-			}
-		} else {
-			// An uninstalled server may have no saved Spark configuration.
-			// Do not fence the review needed to deliver it. Status is read-only;
-			// once deletion is dispatched, ambiguous failures must keep intent.
-			status, err := s.runActionUnlocked(ctx, id, model.ServerActionStatus, "")
-			if err != nil {
-				return err
-			}
-
-			if status.State == model.RuntimeStateNotInstalled {
-				return validation.Detail(ErrInvalidServer, "review server values before deleting an uninstalled server")
-			}
-		}
-	}
-	// Retries use the already delivered configuration and never resume retention.
+	// Delete by ID using Spark's saved placement, never the next deployment.
 	if err := s.Servers.store.BeginDeletion(ctx, id); err != nil {
 		return err
 	}

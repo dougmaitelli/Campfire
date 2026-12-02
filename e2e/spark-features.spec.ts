@@ -11,7 +11,7 @@ test("Spark features group related capabilities and report partial support", asy
     "server.game-events.v1",
     "server.game-integration.v1",
     "spark.prune.v1",
-    "server.configure.v2",
+    "server.configure.v3",
     "server.lifecycle.v1",
     Capability.RestartPolicy,
     "server.files.v1",

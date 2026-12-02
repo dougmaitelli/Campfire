@@ -89,6 +89,7 @@ type Ember struct {
 	Images          map[string]string `json:"images"`
 	Startup         string            `json:"startup"`
 	StartupCommands map[string]string `json:"startup_commands,omitempty"`
+	StartupMode     StartupMode       `json:"startup_mode,omitempty"`
 	StartupShell    string            `json:"startup_shell,omitempty"`
 	WorkDir         string            `json:"work_dir"`
 	User            string            `json:"user"`
@@ -225,7 +226,7 @@ func (e Ember) Validate() error {
 		known[v.Name] = ""
 	}
 
-	runtime := RuntimeDefinition{Startup: e.Startup, StartupShell: e.StartupShell, WorkDir: e.WorkDir, User: e.User, Installer: e.Installer, Stop: e.Stop, Ready: e.Ready, Readiness: e.Readiness, LogAlerts: e.LogAlerts, Configs: e.Configs}
+	runtime := RuntimeDefinition{Startup: e.Startup, StartupMode: e.StartupMode, StartupShell: e.StartupShell, WorkDir: e.WorkDir, User: e.User, Installer: e.Installer, Stop: e.Stop, Ready: e.Ready, Readiness: e.Readiness, LogAlerts: e.LogAlerts, Configs: e.Configs}
 	if err := runtime.validate(known); err != nil {
 		return err
 	}

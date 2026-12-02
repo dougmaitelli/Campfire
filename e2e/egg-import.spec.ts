@@ -4,6 +4,68 @@ import type { Ember } from "../web/src/contracts/ember";
 import type { Server } from "../web/src/api/servers";
 import { login, openScreen, openServerEditor } from "./screens";
 
+test("Egg preview allows opting out of the image launcher before import", async ({
+  page,
+}) => {
+  await login(page);
+  await openScreen(page, "embers", "Embers");
+  await page
+    .getByRole("button", { name: "+ Import Ember", exact: true })
+    .click();
+  const drawer = page.getByRole("dialog", {
+    name: "Import Ember",
+    exact: true,
+  });
+  const source = await readFile(
+    new URL(
+      "../backend/internal/campfire/service/testdata/eggs/valheim-bepinex.yaml",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  await drawer.getByLabel("Definition", { exact: true }).fill(source);
+  await expect(
+    drawer.getByText("Definition is valid", { exact: true }),
+  ).toBeVisible();
+  await drawer.getByRole("tab", { name: "Visual editor" }).click();
+  for (const step of ["Installation", "Runtime"])
+    await drawer
+      .getByRole("button", { name: `Next: ${step}`, exact: true })
+      .click();
+  const mode = drawer.getByLabel("Startup mode", { exact: true });
+  await expect(mode).toHaveText("Use image launcher");
+  await expect(drawer.getByLabel("Startup shell", { exact: true })).toHaveCount(
+    0,
+  );
+  const [modeBox, userBox, directoryBox] = await Promise.all([
+    mode.boundingBox(),
+    drawer.getByLabel("Server user", { exact: true }).boundingBox(),
+    drawer.getByLabel("Working directory", { exact: true }).boundingBox(),
+  ]);
+  if (!modeBox || !userBox || !directoryBox)
+    throw new Error("Missing runtime controls");
+  expect(userBox.y).toBeCloseTo(directoryBox.y, 0);
+  expect(directoryBox.x).toBeGreaterThan(userBox.x + userBox.width);
+  expect(modeBox.x).toBeCloseTo(userBox.x, 0);
+  expect(modeBox.x + modeBox.width).toBeCloseTo(
+    directoryBox.x + directoryBox.width,
+    0,
+  );
+  await mode.click();
+  await page
+    .getByRole("option", { name: "Run startup command directly" })
+    .click();
+  await expect(drawer.getByLabel("Startup shell", { exact: true })).toHaveText(
+    "bash",
+  );
+  await drawer.getByRole("tab", { name: "JSON / YAML" }).click();
+  expect(
+    JSON.parse(
+      await drawer.getByLabel("Definition", { exact: true }).inputValue(),
+    ),
+  ).toMatchObject({ startup_mode: "direct" });
+});
+
 test("Pelican Valheim BepInEx YAML previews and imports without losing URL constraints or game backup variables", async ({
   page,
 }) => {
@@ -66,6 +128,7 @@ test("Pelican Valheim BepInEx YAML previews and imports without losing URL const
     imported?.variables.find((variable) => variable.name === "BACKUP_COUNT")
       ?.default,
   ).toBe("4");
+  expect(imported.startup_mode).toBe("image");
   expect(imported?.startup_commands.Default).toContain(
     "-backups {{BACKUP_COUNT}}",
   );

@@ -62,39 +62,51 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 		return nil, ErrServerActive
 	}
 
-	if status.State == model.RuntimeStateRunning || status.State == model.RuntimeStateUnknown || status.State == "unavailable" {
-		server, err := s.Servers.Get(ctx, id)
+	if reservationErr := checkRetainedReservations(server, input); reservationErr != nil {
+		if status.State == model.RuntimeStateRunning || status.State == model.RuntimeStateUnknown || status.State == "unavailable" {
+			release()
+			return nil, reservationErr
+		}
+
+		node, err := s.Sparks.Get(ctx, server.SparkID)
 		if err != nil {
 			release()
 			return nil, err
 		}
 
-		if input.CPULimit < server.CPULimit || input.MemoryMB < server.MemoryMB || input.DiskMB < server.DiskMB {
+		if !node.Connected || configureUpgradeRequired(node) {
 			release()
-			return nil, validation.Detail(ErrServerActive, "stop the server before reducing resource reservations")
-		}
-
-		for _, used := range server.Ports {
-			found := false
-
-			for _, port := range input.Ports {
-				oldIP, oldErr := netip.ParseAddr(used.BindIP)
-
-				newIP, newErr := netip.ParseAddr(port.BindIP)
-				if oldErr == nil && newErr == nil && oldIP.Unmap() == newIP.Unmap() && used.HostPort == port.HostPort && used.Protocol == port.Protocol {
-					found = true
-					break
-				}
-			}
-
-			if !found {
-				release()
-				return nil, validation.Detail(ErrServerActive, "stop the server before removing or replacing reserved host ports")
-			}
+			return nil, validation.Detail(ErrServerActive, "connect and update the Spark before releasing server reservations")
 		}
 	}
 
 	return release, nil
+}
+
+func checkRetainedReservations(server model.Server, input model.ServerConfiguration) error {
+	if input.CPULimit < server.CPULimit || input.MemoryMB < server.MemoryMB || input.DiskMB < server.DiskMB {
+		return validation.Detail(ErrServerActive, "stop the server before reducing resource reservations")
+	}
+
+	for _, used := range server.Ports {
+		found := false
+
+		for _, port := range input.Ports {
+			oldIP, oldErr := netip.ParseAddr(used.BindIP)
+
+			newIP, newErr := netip.ParseAddr(port.BindIP)
+			if oldErr == nil && newErr == nil && oldIP.Unmap() == newIP.Unmap() && used.HostPort == port.HostPort && used.Protocol == port.Protocol {
+				found = true
+				break
+			}
+		}
+
+		if !found {
+			return validation.Detail(ErrServerActive, "stop the server before removing or replacing reserved host ports")
+		}
+	}
+
+	return nil
 }
 
 func (s *DeploymentService) lockServer(ctx context.Context, id string) (func(), error) {

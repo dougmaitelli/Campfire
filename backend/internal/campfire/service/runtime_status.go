@@ -86,9 +86,11 @@ func (s *RuntimeStatusService) Collect(ctx context.Context) error {
 		return err
 	}
 
-	online := make(map[string]bool, len(nodes))
+	online := make(map[string]model.Spark, len(nodes))
 	for _, node := range nodes {
-		online[node.ID] = node.Connected && !node.Disabled
+		if node.Connected && !node.Disabled {
+			online[node.ID] = node
+		}
 	}
 
 	present := make(map[string]bool, len(targets))
@@ -116,14 +118,17 @@ func (s *RuntimeStatusService) Collect(ctx context.Context) error {
 			defer workers.Done()
 
 			for target := range jobs {
-				if !online[target.SparkID] {
+				node, connected := online[target.SparkID]
+				if !connected {
 					d.cacheStatus(target.SparkID, model.RuntimeStatus{ServerID: target.ID, State: model.RuntimeStateUnknown})
 					continue
 				}
 
 				sample, cancel := context.WithTimeout(ctx, resourceSampleTimeout)
-				if err := d.syncChanged(sample, target.ID); err != nil && sample.Err() == nil {
-					slog.Warn("deliver saved server configuration", "server", target.ID, "error", err)
+				if !configureUpgradeRequired(node) {
+					if err := d.syncChanged(sample, target.ID); err != nil && sample.Err() == nil {
+						slog.Warn("deliver saved server configuration", "server", target.ID, "error", err)
+					}
 				}
 
 				_, err := d.Action(sample, target.ID, model.ServerActionStatus)

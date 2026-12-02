@@ -119,7 +119,14 @@ func (m *Manager) backupFiles(ctx context.Context, d model.Deployment, q model.F
 		return result, err
 	}
 
-	e, err := m.load(q.ServerID)
+	// Backup custody can outlive a deployment. In that case only inspect the
+	// archives; do not run game-directory recovery on unowned restore stages.
+	load := m.load
+	if d.Configuration.SparkID == "" {
+		load = m.loadState
+	}
+
+	e, err := load(q.ServerID)
 	if err != nil {
 		return result, fileFailure(model.FileIO, "Backup storage unavailable.")
 	}

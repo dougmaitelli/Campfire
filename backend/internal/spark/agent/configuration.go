@@ -140,6 +140,21 @@ func (s *ConfigurationStore) Action(ctx context.Context, id string, request mode
 		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled}, nil
 	}
 
+	if errors.Is(err, os.ErrNotExist) && request.Action == model.ServerActionDelete {
+		checker, ok := s.Runtime.(interface {
+			ConfirmServerAbsent(context.Context, string) error
+		})
+		if !ok {
+			return model.RuntimeStatus{}, errors.New("cannot confirm server is absent without saved configuration")
+		}
+
+		if err := checker.ConfirmServerAbsent(ctx, request.ServerID); err != nil {
+			return model.RuntimeStatus{}, err
+		}
+
+		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateDeleted}, nil
+	}
+
 	if errors.Is(err, os.ErrNotExist) && request.Action == model.ServerActionMetrics {
 		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled, Metrics: &model.ResourceUsage{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled, ContainerError: "Deliver configuration before collecting usage.", DiskError: "Deliver configuration before collecting usage."}}, nil
 	}

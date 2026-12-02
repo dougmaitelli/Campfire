@@ -39,6 +39,7 @@ type RuntimeConfiguration struct {
 // RuntimeDefinition is the executable subset of an Ember, with one startup command.
 type RuntimeDefinition struct {
 	Startup      string       `json:"startup"`
+	StartupMode  StartupMode  `json:"startup_mode,omitempty"`
 	StartupShell string       `json:"startup_shell,omitempty"`
 	WorkDir      string       `json:"work_dir"`
 	User         string       `json:"user"`
@@ -121,6 +122,12 @@ func resolveDeployment(serverID string, c ServerConfiguration, e Ember) (Deploym
 			Startup: startup, StartupShell: e.StartupShell, WorkDir: e.WorkDir, User: e.User,
 			Installer: e.Installer, Stop: e.Stop, Ready: e.Ready, Readiness: e.Readiness, LogAlerts: e.LogAlerts, Configs: e.Configs,
 		},
+	}
+
+	// Omit the direct default to preserve existing deployment fingerprints.
+	if e.StartupMode == StartupImage {
+		deployment.Ember.StartupMode = StartupImage
+		deployment.Ember.StartupShell = "" // the image owns shell selection
 	}
 
 	// Keep the default absent on the wire: existing deployment hashes and old Sparks

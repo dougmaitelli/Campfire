@@ -14,7 +14,7 @@ func TestValheimHiddenVariablesAndBashStartup(t *testing.T) {
 	}
 
 	ember := report.Ember
-	if ember.StartupShell != "bash" || ember.Stop != "^C" || ember.Ready != "DungeonDB Start" {
+	if ember.StartupMode != model.StartupImage || ember.StartupShell != "bash" || ember.Stop != "^C" || ember.Ready != "DungeonDB Start" {
 		t.Fatalf("lost process behavior: %+v", ember)
 	}
 
@@ -38,7 +38,7 @@ func TestValheimHiddenVariablesAndBashStartup(t *testing.T) {
 	}
 
 	var restored model.Ember
-	if err := json.Unmarshal(data, &restored); err != nil || restored.StartupShell != "bash" || !restored.Variables[5].Hidden {
+	if err := json.Unmarshal(data, &restored); err != nil || restored.StartupMode != model.StartupImage || restored.StartupShell != "bash" || !restored.Variables[5].Hidden {
 		t.Fatal("native definition lost visibility or shell", err)
 	}
 }

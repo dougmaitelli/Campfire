@@ -46,7 +46,7 @@ exports[`domain members preserve serialized contract values 1`] = `
   "Capability": {
     "ArchiveFormats": "server.files.archive-formats.v1",
     "Backups": "server.backups.v4",
-    "Configure": "server.configure.v2",
+    "Configure": "server.configure.v3",
     "Console": "server.console.stream.v1",
     "CrashRecords": "server.crash-records.v1",
     "Diagnostics": "spark.diagnostics.v1",
@@ -391,6 +391,10 @@ exports[`domain members preserve serialized contract values 1`] = `
     "Backups": "backups",
     "Console": "console",
     "Files": "files",
+  },
+  "StartupMode": {
+    "Direct": "direct",
+    "Image": "image",
   },
   "StartupShell": {
     "Ash": "ash",

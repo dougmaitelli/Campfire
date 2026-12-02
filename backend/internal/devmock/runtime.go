@@ -238,6 +238,10 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 	defer r.mu.Unlock()
 
 	record, err := r.load(ctx, spark, request.ServerID)
+	if errors.Is(err, gorm.ErrRecordNotFound) && request.Action == model.ServerActionDelete {
+		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateDeleted}, nil
+	}
+
 	if errors.Is(err, gorm.ErrRecordNotFound) && (request.Action == model.ServerActionStatus || request.Action == model.ServerActionMetrics) {
 		status := model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled}
 		if request.Action == model.ServerActionMetrics {

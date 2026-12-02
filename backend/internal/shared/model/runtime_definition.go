@@ -7,6 +7,15 @@ import (
 	"campfire/internal/shared/validation"
 )
 
+// StartupMode selects which program interprets the startup template.
+type StartupMode string
+
+// Supported startup modes; omission retains direct execution.
+const (
+	StartupDirect StartupMode = "direct"
+	StartupImage  StartupMode = "image"
+)
+
 // validate is shared with Ember authoring validation so both boundaries enforce
 // the same container, configuration-file, and command safety constraints.
 func (e RuntimeDefinition) validate(known map[string]string) error {
@@ -31,6 +40,10 @@ func (e RuntimeDefinition) validate(known map[string]string) error {
 
 	if e.WorkDir == "" || !strings.HasPrefix(e.WorkDir, "/") || strings.ContainsAny(e.WorkDir, ",\x00\n") {
 		return validation.New("work_dir must be an absolute container path")
+	}
+
+	if e.StartupMode != "" && e.StartupMode != StartupDirect && e.StartupMode != StartupImage {
+		return validation.New("startup_mode must be direct or image")
 	}
 
 	if e.StartupShell != "" && e.StartupShell != "sh" && e.StartupShell != "bash" && e.StartupShell != "ash" {

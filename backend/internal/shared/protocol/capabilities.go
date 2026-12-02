@@ -37,7 +37,7 @@ func CommandTimeout(command Command) time.Duration {
 // of the wire protocol. Incompatible feature changes require a new capability
 // version; only explicitly negotiated names are supported.
 const (
-	CapabilityConfigure            = "server.configure.v2"
+	CapabilityConfigure            = "server.configure.v3"
 	CapabilityLifecycle            = "server.lifecycle.v1"
 	CapabilityFiles                = "server.files.v1"
 	CapabilityFileContentSearch    = "server.files.content-search.v1"

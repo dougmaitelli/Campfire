@@ -4,7 +4,7 @@ export enum Capability {
   GameIntegration = "server.game-integration.v1",
   GameEvents = "server.game-events.v1",
   Prune = "spark.prune.v1",
-  Configure = "server.configure.v2",
+  Configure = "server.configure.v3",
   Lifecycle = "server.lifecycle.v1",
   RestartPolicy = "server.restart-policy.v1",
   Files = "server.files.v1",

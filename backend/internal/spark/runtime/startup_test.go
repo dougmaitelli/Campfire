@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"campfire/internal/shared/model"
 	"context"
 	"encoding/json"
 	"os"
@@ -125,7 +126,16 @@ func TestNativeStartupShellValidation(t *testing.T) {
 }
 
 func TestRuntimeStartsResolvedCommand(t *testing.T) {
+	for _, mode := range []model.StartupMode{model.StartupDirect, model.StartupImage} {
+		t.Run(string(mode), func(t *testing.T) { testStartupInvocation(t, mode) })
+	}
+}
+
+func testStartupInvocation(t *testing.T, mode model.StartupMode) {
+	t.Helper()
+
 	d := runtimeFixture()
+	d.Ember.StartupMode = mode
 	d.Ember.Startup = "echo custom; sleep {{SECONDS}}"
 	m := newTestManager(t.Context(), t.TempDir())
 	t.Cleanup(m.Close)
@@ -144,9 +154,24 @@ func TestRuntimeStartsResolvedCommand(t *testing.T) {
 	defer docker.mu.Unlock()
 
 	for _, args := range docker.calls {
-		if args[0] == "create" && args[len(args)-1] == "echo custom; sleep ${SECONDS}" && slices.Contains(args, "STARTUP=echo custom; sleep ${SECONDS}") {
-			return
+		if args[0] != "create" {
+			continue
 		}
+
+		image := slices.Index(args, d.Configuration.Image)
+		if image < 0 || slices.Contains(args, "--entrypoint") {
+			t.Fatal("image entrypoint not preserved", args)
+		}
+
+		if mode == model.StartupImage {
+			if image != len(args)-1 || !slices.Contains(args, "STARTUP="+d.Ember.Startup) {
+				t.Fatal("image CMD or raw STARTUP not preserved", args)
+			}
+		} else if !slices.Equal(args[image+1:], []string{"sh", "-c", "echo custom; sleep ${SECONDS}"}) || !slices.Contains(args, "STARTUP=echo custom; sleep ${SECONDS}") {
+			t.Fatal("direct startup changed", args)
+		}
+
+		return
 	}
 
 	t.Fatal("custom command was not used for shell arguments and STARTUP", docker.calls)

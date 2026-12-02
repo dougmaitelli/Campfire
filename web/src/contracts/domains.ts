@@ -174,6 +174,11 @@ export enum ConfigParser {
   INI = "ini",
   File = "file",
 }
+export enum StartupMode {
+  Direct = "direct",
+  Image = "image",
+}
+
 export enum StartupShell {
   Sh = "sh",
   Bash = "bash",

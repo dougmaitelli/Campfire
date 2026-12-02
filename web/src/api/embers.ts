@@ -1,5 +1,6 @@
 import {
   ConfigParser,
+  StartupMode,
   StartupShell,
   NetworkProtocol,
   VariableType,
@@ -57,6 +58,8 @@ export function isEmber(value: unknown): value is Ember {
         Object.values(value.startup_commands).every(
           (command: unknown) => typeof command === "string",
         ))) &&
+    (!("startup_mode" in value) ||
+      isEnumValue(StartupMode, value.startup_mode)) &&
     (!("startup_shell" in value) ||
       isEnumValue(StartupShell, value.startup_shell)) &&
     "work_dir" in value &&

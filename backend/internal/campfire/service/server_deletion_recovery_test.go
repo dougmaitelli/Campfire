@@ -26,32 +26,24 @@ func (r lostDeleteResponse) Action(ctx context.Context, spark string, request mo
 	return status, err
 }
 
-type failedDeletePreparation struct{ *backupTestRouter }
-
-func (r failedDeletePreparation) Deploy(context.Context, string, model.Deployment) (model.ConfigurationReceipt, error) {
-	return model.ConfigurationReceipt{}, errors.New("configuration delivery failed")
-}
-
-func TestDeletionPreparationFailureDoesNotFenceAnUndispatchedServer(t *testing.T) {
+func TestDeleteWithoutSavedConfigurationPreservesOrphanedData(t *testing.T) {
 	f, backups, _, router := backupFixture(t)
-	backups.Deployment.delivered = nil
-
-	backups.Deployment.Remote = failedDeletePreparation{router}
-	if err := backups.Deployment.Delete(t.Context(), f.server.ID); err == nil {
-		t.Fatal("expected preparation failure")
-	}
-
-	pending, err := repository.NewServerRepository(f.db.ORM()).DeletionPending(t.Context(), f.server.ID)
-	if err != nil || pending {
-		t.Fatal("undispatched server cannot be corrected", pending, err)
-	}
-
-	if err := backups.Deployment.guardServer(t.Context(), f.server.ID); err != nil {
+	// Simulate a Spark that lost its saved configuration after acknowledging it.
+	if err := os.Remove(filepath.Join(router.stores[f.server.SparkID].Directory, f.server.SparkID, f.server.ID+".json")); err != nil {
 		t.Fatal(err)
 	}
 
+	if err := backups.Deployment.Delete(t.Context(), f.server.ID); err == nil {
+		t.Fatal("expected orphaned data to prevent deletion")
+	}
+
+	pending, err := repository.NewServerRepository(f.db.ORM()).DeletionPending(t.Context(), f.server.ID)
+	if err != nil || !pending {
+		t.Fatal("lost deletion intent or released reservation", pending, err)
+	}
+
 	if _, err := os.Stat(filepath.Join(f.source.Directory, f.server.ID, "data", "world.bin")); err != nil {
-		t.Fatal("preparation deleted game data", err)
+		t.Fatal("deleted orphaned game data", err)
 	}
 }
 

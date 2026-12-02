@@ -69,7 +69,7 @@ func TestWelcomeCannotExpandAnOffer(t *testing.T) {
 }
 
 func TestExecutionConfigurationRequiresNewContractOnly(t *testing.T) {
-	_, capabilities, err := Negotiate(Message{Protocol: ProtocolVersion, Capabilities: []string{"server.configure.v1", "server.startup-override.v1", CapabilityLifecycle, CapabilitySelfUpdate}})
+	_, capabilities, err := Negotiate(Message{Protocol: ProtocolVersion, Capabilities: []string{"server.configure.v2", "server.startup-override.v1", CapabilityLifecycle, CapabilitySelfUpdate}})
 	if err != nil {
 		t.Fatal(err)
 	}

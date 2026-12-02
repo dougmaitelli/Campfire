@@ -1,5 +1,6 @@
 import type {
   ConfigParser,
+  StartupMode,
   StartupShell,
   NetworkProtocol,
   VariableType,
@@ -69,6 +70,7 @@ export interface Ember {
   images: Record<string, string>;
   startup: string;
   startup_commands?: Record<string, string>;
+  startup_mode?: StartupMode;
   startup_shell?: StartupShell;
   work_dir: string;
   user: string;

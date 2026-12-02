@@ -387,9 +387,6 @@ func (h *Hub) CheckCapabilities(id string, required ...string) error {
 // CheckRuntime validates lifecycle features before configuration delivery.
 func (h *Hub) CheckRuntime(id string, request model.RuntimeRequest) error {
 	required := protocol.RequiredCapabilities(protocol.Command{Name: protocol.ServerAction, Runtime: &request})
-	if request.Action != model.ServerActionStatus && request.Action != model.ServerActionLogs && request.Action != model.ServerActionCommand && request.Action != model.ServerActionMetrics {
-		required = append(required, protocol.CapabilityConfigure)
-	}
 
 	return h.CheckCapabilities(id, required...)
 }

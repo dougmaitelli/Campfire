@@ -61,8 +61,7 @@ Empty Egg lists exported as `[]`, `{}`, or `null` are accepted.
 
 Warnings identify behavior to review, such as ports or panel-specific features.
 Neither a warning acknowledgement nor successful conversion guarantees the image
-or installer will work. Converted runtime images need Bash and must support the
-startup command with their existing entrypoint.
+or installer will work. New Egg imports select **Use image launcher**: Spark supplies the Egg command as `STARTUP` and preserves the image's default command, including boot-time setup such as SteamCMD updates. For a plain image that needs Spark to run the command, choose **Run startup command directly** in the visual editor’s **Runtime** step before importing. Native Embers without `startup_mode` and already-saved imports keep direct execution. When switching a server that used a manual launcher wrapper, restore the original game command before restarting so the launcher is not invoked twice.
 
 Blocking errors indicate behavior Campfire cannot preserve: examples include
 inherited definitions, external mounts, privileged installers, custom log-file

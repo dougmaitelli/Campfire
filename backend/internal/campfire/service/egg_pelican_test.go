@@ -28,7 +28,7 @@ func TestPelicanValheimBepInExConversion(t *testing.T) {
 			}
 
 			ember := report.Ember
-			if report.Format != "PLCN_v3" || ember.StartupShell != "bash" || ember.Ready != "Game server connected" || ember.Stop != "^C" || len(ember.Variables) != 17 {
+			if report.Format != "PLCN_v3" || ember.StartupMode != model.StartupImage || ember.StartupShell != "bash" || ember.Ready != "Game server connected" || ember.Stop != "^C" || len(ember.Variables) != 17 {
 				t.Fatal("lost game process or variable behavior", ember)
 			}
 

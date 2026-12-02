@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"path"
 	"sort"
 	"strings"
@@ -15,6 +16,8 @@ import (
 	"campfire/internal/devfixture"
 	"campfire/internal/shared/model"
 	"campfire/internal/spark/runtime/fileops/archivemanifest"
+
+	"gorm.io/gorm"
 )
 
 func fileError(code model.FileErrorCode, message string) error {
@@ -128,6 +131,10 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 	defer r.mu.Unlock()
 
 	record, err := r.load(ctx, spark, request.ServerID)
+	if errors.Is(err, gorm.ErrRecordNotFound) && request.Operation == model.FileOperationBackupList {
+		return model.FileResult{ServerID: request.ServerID, Path: request.Path}, nil
+	}
+
 	if err != nil {
 		return model.FileResult{}, err
 	}

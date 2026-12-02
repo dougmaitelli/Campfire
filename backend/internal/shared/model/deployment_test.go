@@ -7,6 +7,35 @@ import (
 	"testing"
 )
 
+func TestStartupModeProjection(t *testing.T) {
+	c, e := deploymentSource()
+	c.StartupOverride = "echo {{PASSWORD}}"
+
+	direct, err := NewDeployment("server", c, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e.StartupMode = StartupDirect
+
+	explicit, err := NewDeployment("server", c, e)
+	if err != nil || explicit.Ember.StartupMode != "" || DeploymentHash(direct) != DeploymentHash(explicit) || ContainerRevision(direct) != ContainerRevision(explicit) {
+		t.Fatal("explicit direct mode changed execution", err)
+	}
+
+	e.StartupMode = StartupImage
+
+	image, err := NewDeployment("server", c, e)
+	if err != nil || image.Ember.Startup != c.StartupOverride || image.Ember.StartupMode != StartupImage || image.Ember.StartupShell != "" || DeploymentHash(direct) == DeploymentHash(image) || ContainerRevision(direct) == ContainerRevision(image) {
+		t.Fatal("image mode did not change execution", err)
+	}
+
+	e.StartupMode = "unknown"
+	if e.Validate() == nil {
+		t.Fatal("invalid mode accepted")
+	}
+}
+
 func deploymentSource() (ServerConfiguration, Ember) {
 	c := ServerConfiguration{
 		Name: "Panel server name", Description: "Panel server description", GameAddress: "https://Play.Example.test:32100/Join", SparkID: "node", EmberID: "game",

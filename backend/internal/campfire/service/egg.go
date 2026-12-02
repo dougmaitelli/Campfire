@@ -228,13 +228,14 @@ func convertEgg(data []byte, report *EmberPreview) model.Ember {
 		ember.StartupCommands[name] = eggTemplate(command, ember.Variables, "startup_commands."+name, report)
 	}
 
-	ember.StartupShell = "bash"
+	ember.StartupMode = model.StartupImage
+	ember.StartupShell = "bash" // fallback if the operator chooses direct mode
 
 	ember.Stop = eggTemplate(ember.Stop, ember.Variables, "config.stop", report)
 
 	convertEggProcess(egg.Config.Startup, egg.Config.Logs, &ember, report)
 	ember.Configs = convertEggFiles(egg.Config.Files, ember.Variables, report)
-	report.note("runtime", validation.New("Uses /home/container and UID 1000:1000. Startup is supplied as STARTUP and bash -c arguments; the image ENTRYPOINT remains active. The runtime image must include Bash."))
+	report.note("runtime", validation.New("Uses /home/container and UID 1000:1000. The image launcher receives the startup template in STARTUP; its ENTRYPOINT and CMD are preserved."))
 	report.warn("ports", validation.New("Configure the game's TCP/UDP ports when creating the server; Egg exports do not include port mappings."))
 
 	for _, issue := range report.Warnings {
