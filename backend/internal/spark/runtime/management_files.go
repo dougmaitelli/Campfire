@@ -10,6 +10,10 @@ import (
 // Files applies runtime lifecycle/transfer/quota policy before dispatching to
 // fileops, which owns filesystem implementation and file-operation state.
 func (m *Manager) Files(ctx context.Context, d model.Deployment, q model.FileRequest) (model.FileResult, error) {
+	if q.Execution() == model.FileUnclassified {
+		return model.FileResult{}, fileFailure(model.FileInvalid, "Unsupported file operation.")
+	}
+
 	if q.Operation.IsBackup() {
 		return m.backupFiles(ctx, d, q)
 	}
@@ -64,7 +68,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, q model.FileReq
 
 	// Upload begin reconciles the kernel limit. Recheck on a later chunk only
 	// when the allocation changed; SFTP can send thousands of small packets.
-	upload := q.Operation.IsUpload()
+	upload := q.Operation == model.FileOperationUploadBegin
 	if q.Operation == model.FileOperationUploadChunk || q.Operation == model.FileOperationUploadCommit {
 		upload = e.uploadQuotaMB == nil || *e.uploadQuotaMB != d.Configuration.DiskMB
 	}

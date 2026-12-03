@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
@@ -121,9 +122,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 		return model.FileResult{}, Failure(model.FileBusy, "Wait for compression to finish.")
 	}
 
-	switch q.Operation {
-	case model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationCopy, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
-	default:
+	if q.Execution() == model.FileUnclassified || q.Operation.IsBackup() {
 		return model.FileResult{}, Failure(model.FileInvalid, "Unsupported file operation.")
 	}
 
@@ -156,20 +155,27 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 		return searchFiles(ctx, root, q, model.FileResult{ServerID: q.ServerID, Path: q.Path})
 	}
 
-	if q.Browse == nil {
+	// Recovery can recursively remove abandoned stages. Never do it as a
+	// side effect of an inline read, rename or upload chunk on the socket reader.
+	switch q.Execution() {
+	case model.FileExclusiveWorker, model.FileStagedBuild:
 		m.pruneUploads(root, e)
+	default:
+		if q.Browse == nil {
+			e.ExpireUploads(time.Now())
+		}
 	}
 
 	if q.Operation.IsUpload() {
 		return m.uploadFile(ctx, d, root, volume, e, q)
 	}
 
-	if q.Operation == model.FileOperationCompress || q.Operation == model.FileOperationExtract {
-		return m.archiveFiles(ctx, d, root, volume, q)
+	if q.Execution() == model.FileStagedBuild {
+		return m.runStagedBuild(ctx, d, root, volume, q)
 	}
 
-	if q.Operation == model.FileOperationCopy {
-		return m.copyEntry(ctx, d, root, volume, q)
+	if q.Operation == model.FileOperationExtract {
+		return m.extractNewDirectory(ctx, d, root, q)
 	}
 
 	if err := ContainedPath(root, q.Path, q.Operation == model.FileOperationWrite || q.Operation == model.FileOperationMkdir); err != nil {
@@ -374,6 +380,8 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 		if err := file.Chmod(fs.FileMode(q.Mode)); err != nil {
 			return result, Failure(model.FileIO, "Could not change permissions.")
 		}
+	default:
+		return result, Failure(model.FileInvalid, "Unsupported file operation.")
 	}
 
 	return result, nil

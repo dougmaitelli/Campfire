@@ -46,7 +46,8 @@ const (
 
 // IsReadScan identifies bounded read-only walks dispatched outside the command reader.
 func (o FileOperation) IsReadScan() bool {
-	return o == FileOperationSearch || o == FileOperationArchiveBrowse || o == FileOperationChecksum || o == FileOperationDiskUsage
+	plan := (FileRequest{Operation: o}).Execution()
+	return plan == FileReadScan || plan == FileMeasurement
 }
 
 // IsBackupUpload identifies archive ingestion, isolated from game-file uploads.

@@ -1,6 +1,7 @@
 package fileops
 
 import (
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,8 +37,21 @@ func TestUploadCleanupScansPeriodicallyAndExpiresActiveSessions(t *testing.T) {
 
 		return path
 	}
-	first := staging(".campfire-upload-abandoned", false)
-	archive := staging(".campfire-archive-abandoned", true)
+	first := staging(UploadStagingPrefix+rand.Text(), false)
+
+	archive := staging(ArchiveStagingPrefix+rand.Text(), false)
+
+	protectedDirs := []string{".campfire-upload-notes", ".campfire-archive-notes", UploadStagingPrefix + rand.Text(), ArchiveStagingPrefix + rand.Text()}
+	for _, name := range protectedDirs {
+		dir := staging(name, true)
+		if err := os.WriteFile(filepath.Join(dir, "keep"), []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.Chtimes(dir, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	root, err := os.OpenRoot(directory)
 	if err != nil {
@@ -46,19 +60,22 @@ func TestUploadCleanupScansPeriodicallyAndExpiresActiveSessions(t *testing.T) {
 
 	defer func() { _ = root.Close() }()
 
-	buf, err := upload.CreateAt(root, ".campfire-upload-active", -1, 1024)
+	id := rand.Text()
+	activeName := UploadStagingPrefix + id
+
+	buf, err := upload.CreateAt(root, activeName, -1, 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer buf.Close()
 
-	active := filepath.Join(directory, ".campfire-upload-active")
+	active := filepath.Join(directory, activeName)
 	if err := os.Chtimes(active, old, old); err != nil {
 		t.Fatal(err)
 	}
 
 	entry := &State{}
-	entry.uploads = map[string]*fileUpload{"active": {buffer: buf, temporary: filepath.Base(active), touched: time.Now()}}
+	entry.uploads = map[string]*fileUpload{id: {buffer: buf, temporary: filepath.Base(active), touched: time.Now()}}
 	call := func() {
 		t.Helper()
 
@@ -68,6 +85,12 @@ func TestUploadCleanupScansPeriodicallyAndExpiresActiveSessions(t *testing.T) {
 	}
 
 	call()
+
+	for _, name := range protectedDirs {
+		if data, err := os.ReadFile(filepath.Join(directory, name, "keep")); err != nil || string(data) != "keep" {
+			t.Fatal("cleanup changed an unrelated directory", name, err)
+		}
+	}
 
 	for _, path := range []string{first, archive} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
@@ -79,8 +102,8 @@ func TestUploadCleanupScansPeriodicallyAndExpiresActiveSessions(t *testing.T) {
 		t.Fatal("discovery removed an active upload", err)
 	}
 
-	second := staging(".campfire-upload-later", false)
-	entry.uploads["active"].touched = old
+	second := staging(UploadStagingPrefix+rand.Text(), false)
+	entry.uploads[id].touched = old
 
 	call()
 

@@ -16,6 +16,8 @@ import (
 	"campfire/internal/shared/model"
 	uploadstore "campfire/internal/shared/upload"
 	"campfire/internal/spark/runtime/fileops/gamepath"
+
+	"golang.org/x/sys/unix"
 )
 
 const uploadScanInterval = time.Minute
@@ -115,6 +117,13 @@ func (m *Manager) pruneUploads(root *os.Root, e *State) {
 	}
 
 	e.lastUploadScan = now
+
+	base, err := root.Open(".")
+	if err != nil {
+		return
+	}
+
+	defer func() { _ = base.Close() }()
 	// Recover abandoned staging files after a Spark restart, without following links.
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
@@ -133,20 +142,19 @@ func (m *Manager) pruneUploads(root *os.Root, e *State) {
 
 		info, err := item.Info()
 		if err == nil && now.Sub(info.ModTime()) > time.Hour {
-			if strings.HasPrefix(item.Name(), gamepath.CopyStagingPrefix) {
-				base, err := root.Open(".")
-				if err == nil {
-					if stage, err := openCopyStage(base, item.Name()); err == nil {
-						stage.close(base)
-					}
-
-					_ = base.Close()
+			if strings.HasPrefix(item.Name(), gamepath.BuildStagingPrefix) {
+				if stage, err := openPrivateStage(base, item.Name()); err == nil {
+					stage.close(base)
 				}
 
 				continue
 			}
 
-			_ = root.RemoveAll(item.Name())
+			// Archive and upload stages are individual files. Unlinkat without
+			// AT_REMOVEDIR cannot remove a directory even if the name changes.
+			if info.Mode().IsRegular() && (generatedStage(item.Name(), UploadStagingPrefix) || generatedStage(item.Name(), ArchiveStagingPrefix)) {
+				_ = unix.Unlinkat(int(base.Fd()), item.Name(), 0)
+			}
 		}
 	}
 }

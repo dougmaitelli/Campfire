@@ -142,7 +142,7 @@ func (m *Manager) compress(ctx context.Context, d model.Deployment, volume strin
 	if err == nil {
 		q := s.request
 		q.Operation = model.FileOperationCompress
-		_, err = m.archiveFiles(ctx, d, root, volume, q)
+		_, err = m.runStagedBuild(ctx, d, root, volume, q)
 		_ = root.Close()
 	}
 

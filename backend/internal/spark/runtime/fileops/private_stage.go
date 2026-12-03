@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"strings"
 
 	"campfire/internal/spark/runtime/fileops/gamepath"
 
@@ -16,18 +15,18 @@ import (
 // Keep unpublished data on the game volume (including its quota), but behind
 // a Spark-owned 0700 directory. Game processes can rename the wrapper in the
 // volume root; never reopen it by name to publish or recursively remove data.
-type copyStage struct {
+type privateStage struct {
 	dir  *os.File
 	name string // The private payload uses the same random basename as its wrapper.
 }
 
-func createCopyStage(base *os.File) (*copyStage, error) {
-	name := gamepath.CopyStagingPrefix + rand.Text()
+func createPrivateStage(base *os.File) (*privateStage, error) {
+	name := gamepath.BuildStagingPrefix + rand.Text()
 	if err := unix.Mkdirat(int(base.Fd()), name, 0700); err != nil {
 		return nil, err
 	}
 
-	stage, err := openCopyStage(base, name)
+	stage, err := openPrivateStage(base, name)
 	if err != nil {
 		return nil, err
 	}
@@ -40,27 +39,27 @@ func createCopyStage(base *os.File) (*copyStage, error) {
 	return stage, nil
 }
 
-func openCopyStage(base *os.File, name string) (*copyStage, error) {
-	id, ok := strings.CutPrefix(name, gamepath.CopyStagingPrefix)
-	if !ok || len(id) < 20 || strings.Trim(id, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
+func openPrivateStage(base *os.File, name string) (*privateStage, error) {
+	if !generatedStage(name, gamepath.BuildStagingPrefix) {
 		return nil, os.ErrInvalid
 	}
 
-	dir, err := openCopyNode(base, name, unix.O_DIRECTORY|unix.O_RDONLY)
+	dir, err := openPublicationDir(base, name)
 	if err != nil {
 		return nil, err
 	}
 
+	// Directories can inherit setgid; it grants no group access.
 	var info unix.Stat_t
-	if err := unix.Fstat(int(dir.Fd()), &info); err != nil || info.Uid != uint32(os.Geteuid()) || info.Mode&07777 != 0700 {
+	if err := unix.Fstat(int(dir.Fd()), &info); err != nil || info.Uid != uint32(os.Geteuid()) || info.Mode&07777&^unix.S_ISGID != 0700 {
 		_ = dir.Close()
 		return nil, os.ErrPermission
 	}
 
-	return &copyStage{dir: dir, name: name}, nil
+	return &privateStage{dir: dir, name: name}, nil
 }
 
-func (s *copyStage) close(base *os.File) {
+func (s *privateStage) close(base *os.File) {
 	defer func() { _ = s.dir.Close() }()
 	// Only remove our randomly named payload under the verified private parent.
 	// Never perform recursive cleanup through a path in the game-writable root.

@@ -23,7 +23,7 @@ func TestOldCopyStageCleanupRemovesOnlyVerifiedWork(t *testing.T) {
 
 	old := time.Now().Add(-2 * time.Hour)
 
-	abandoned, other := gamepath.CopyStagingPrefix+rand.Text(), gamepath.CopyStagingPrefix+rand.Text()
+	abandoned, other := gamepath.BuildStagingPrefix+rand.Text(), gamepath.BuildStagingPrefix+rand.Text()
 	for _, name := range []string{abandoned, other} {
 		dir := filepath.Join(volume, name)
 		if err := os.Mkdir(dir, 0700); err != nil {

@@ -40,7 +40,7 @@ func (s *ConfigurationStore) watchRuntime(deployment model.Deployment) error {
 
 // ConfigurationStore stores desired state on standalone Spark agents.
 type ConfigurationStore struct {
-	fileWalks          fileWalks
+	fileCoordinator    fileCoordinator
 	Update             func(context.Context, string, bool) (string, error)
 	RestartExecutable  string
 	diagnosticSlot     sync.Mutex // One host probe across sessions, even if statfs stalls.

@@ -2,9 +2,7 @@ package fileops
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -13,21 +11,15 @@ import (
 	"syscall"
 
 	"campfire/internal/shared/model"
-	"campfire/internal/shared/workprogress"
 	"campfire/internal/spark/runtime/fileops/archive"
 	"campfire/internal/spark/runtime/fileops/archivemanifest"
 )
 
-func (m *Manager) archiveFiles(ctx context.Context, d model.Deployment, root *os.Root, volume string, q model.FileRequest) (model.FileResult, error) {
-	result := model.FileResult{ServerID: q.ServerID, Path: q.Destination}
-	if err := ctx.Err(); err != nil {
-		return result, err
-	}
-
+func archiveSources(root *os.Root, q model.FileRequest) ([]string, error) {
 	sources := []string{q.Path}
 	if len(q.Paths) > 0 {
 		if q.Operation != model.FileOperationCompress || len(q.Paths) > 1000 {
-			return result, Failure(model.FileInvalid, "Select at most 1,000 archive items.")
+			return nil, Failure(model.FileInvalid, "Select at most 1,000 archive items.")
 		}
 
 		sources = q.Paths
@@ -35,7 +27,7 @@ func (m *Manager) archiveFiles(ctx context.Context, d model.Deployment, root *os
 		seen := make(map[string]bool, len(sources))
 		for _, source := range sources {
 			if !ValidPath(source, false) || path.Dir(source) != q.Path || seen[source] {
-				return result, Failure(model.FileInvalid, "Select distinct items from the current directory.")
+				return nil, Failure(model.FileInvalid, "Select distinct items from the current directory.")
 			}
 
 			seen[source] = true
@@ -44,74 +36,44 @@ func (m *Manager) archiveFiles(ctx context.Context, d model.Deployment, root *os
 
 	for _, source := range sources {
 		if source == q.Destination || strings.HasPrefix(q.Destination, source+"/") {
-			return result, Failure(model.FileInvalid, "Choose a destination outside the selected items.")
+			return nil, Failure(model.FileInvalid, "Choose a destination outside the selected items.")
 		}
 
 		if err := ContainedPath(root, source, false); err != nil {
-			return result, err
+			return nil, err
 		}
 	}
 
-	if !ValidPath(q.Destination, false) {
-		return result, Failure(model.FileInvalid, "Choose a new destination outside the source directory.")
-	}
+	return sources, nil
+}
 
-	if err := ContainedPath(root, q.Path, false); err != nil {
-		return result, err
-	}
-
-	if err := ContainedPath(root, q.Destination, true); err != nil {
-		return result, err
-	}
-
-	if _, err := root.Lstat(q.Destination); !errors.Is(err, os.ErrNotExist) {
-		return result, Failure(model.FileConflict, fmt.Sprintf("Destination %q already exists. Choose a new name; existing entries are not merged or overwritten.", q.Destination))
-	}
-
-	if q.Operation == model.FileOperationExtract {
-		if err := root.Mkdir(q.Destination, 0700); err != nil {
-			return result, Failure(model.FileConflict, "Destination appeared before extraction started.")
-		}
-
-		defer m.ArchiveChanged(d.ServerID, q.Destination) // also invalidate on partial extraction
-
-		if err := m.ownExtractionDirectory(root, d, q.Destination); err != nil {
-			return result, err
-		}
-
-		if err := m.extractFiles(ctx, d, root, q.Path, q.Destination); err != nil {
-			return result, ArchiveFailure(err)
-		}
-
-		return result, nil
-	}
-
-	temporary := ArchiveStagingPrefix + rand.Text()
-	defer func() { _ = root.RemoveAll(temporary) }()
-
-	if err := m.compressFiles(ctx, d, root, sources, temporary, q.Destination); err != nil {
-		return result, ArchiveFailure(err)
-	}
-
-	workprogress.New(ctx, workprogress.Committing, 0).Flush()
-
-	if err := CheckWriteCapacity(ctx, volume, m.LogicalDiskLimitMB(d.Configuration.DiskMB), 0, 0); err != nil {
-		return result, err
-	}
-
+// Fresh extraction is intentionally direct: successful members and an unfinished
+// file remain after cancellation, just as in the interactive merge path.
+func (m *Manager) extractNewDirectory(ctx context.Context, d model.Deployment, root *os.Root, q model.FileRequest) (model.FileResult, error) {
+	result := model.FileResult{ServerID: q.ServerID, Path: q.Destination}
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 
-	if err := RenameNoReplace(root, temporary, q.Destination); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return result, Failure(model.FileConflict, "Destination appeared during archive preparation. Nothing was replaced.")
-		}
-
-		return result, Failure(model.FileIO, "Could not publish archive result.")
+	if _, err := archiveSources(root, q); err != nil {
+		return result, err
 	}
 
-	m.ArchiveChanged(d.ServerID, q.Destination)
+	target, err := publishEmptyDirectory(ctx, root, q.Destination)
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = target.Close() }()
+
+	defer m.ArchiveChanged(d.ServerID, q.Destination) // also invalidate on partial extraction
+
+	if err := m.ownExtractionDirectory(target, d, "."); err != nil {
+		return result, err
+	}
+
+	if err := m.extractFiles(ctx, d, root, target, q.Path); err != nil {
+		return result, ArchiveFailure(err)
+	}
 
 	return result, nil
 }
@@ -130,13 +92,7 @@ func ArchiveFailure(err error) error {
 	return Failure(model.FileIO, "Archive operation failed. Check the archive, disk allocation and Spark logs.")
 }
 
-func (m *Manager) compressFiles(ctx context.Context, d model.Deployment, root *os.Root, sources []string, temporary, destination string) error {
-	file, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = file.Close() }()
-
+func (m *Manager) compressFiles(ctx context.Context, d model.Deployment, root *os.Root, sources []string, file *os.File, destination string) error {
 	output := &limitedArchiveWriter{Writer: file}
 
 	encoder, err := archive.NewWriter(ctx, output, destination)
@@ -241,7 +197,7 @@ func (m *Manager) compressFiles(ctx context.Context, d model.Deployment, root *o
 	return file.Sync()
 }
 
-func (m *Manager) extractFiles(ctx context.Context, d model.Deployment, root *os.Root, source, destination string) error {
+func (m *Manager) extractFiles(ctx context.Context, d model.Deployment, root, target *os.Root, source string) error {
 	input, err := root.OpenFile(source, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
@@ -261,13 +217,6 @@ func (m *Manager) extractFiles(ctx context.Context, d model.Deployment, root *os
 	if err != nil {
 		return err
 	}
-
-	target, err := root.OpenRoot(destination)
-	if err != nil {
-		return err
-	}
-
-	defer func() { _ = target.Close() }()
 
 	members := archivemanifest.NewMembers(archiveEntryLimit, model.FileTransferLimit)
 	mkdir := func(name string) error {

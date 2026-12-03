@@ -27,7 +27,6 @@ import (
 
 	"campfire/internal/shared/agentidentity"
 	"campfire/internal/shared/buildinfo"
-	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 	"campfire/internal/shared/settings"
 	"campfire/internal/shared/sparkrelease"
@@ -516,16 +515,11 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 		}
 	}
 
-	// Searches are read-only and may wait on directory I/O. Keep the socket reader
-	// available for status, console acknowledgements, and ordered lifecycle work.
-	scanSlots := make(chan struct{}, 4)
-	// Bound background request handlers (including cache waiters) independently.
-	// The runtime admits actual folder walks only after a cache miss.
-	measurementRequests := make(chan struct{}, 32)
+	commands := commandDispatch{store: configurations, send: send, execute: func(cmd protocol.Command) protocol.CommandResponse {
+		return configurations.executeNegotiated(ctx, id, cmd, welcome.Capabilities)
+	}}
 
-	var scans sync.WaitGroup
-
-	defer func() { cancel(); scans.Wait() }()
+	defer func() { cancel(); commands.scans.Wait() }()
 
 	slog.Info("Spark connected", "spark", id, "protocol", wireVersion, "capabilities", welcome.Capabilities)
 
@@ -605,91 +599,12 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 				return errors.New("missing command")
 			}
 
-			cmd := message.Command
-
-			release, admitted := configurations.fileWalks.admit(*cmd)
-			if !admitted {
-				reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.CommandErrorCode(model.FileBusy), Message: "Wait for the current file operation to finish."}}
-				outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
-
-				break
-			}
-
-			if release != nil {
-				go func() {
-					reply := configurations.executeNegotiated(ctx, id, *cmd, welcome.Capabilities)
-
-					release()
-
-					if ctx.Err() == nil {
-						if err := send(protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}); err != nil {
-							cancel()
-						}
-					}
-				}()
-
+			response := commands.dispatch(ctx, cancel, *message.Command)
+			if response == nil {
 				continue
 			}
 
-			if cmd.Name == protocol.ServerFiles && cmd.Files != nil && cmd.Files.Operation.IsReadScan() {
-				slots := scanSlots
-				if cmd.Files.Operation == model.FileOperationDiskUsage {
-					slots = measurementRequests
-				}
-
-				select {
-				case slots <- struct{}{}:
-					scans.Go(func() {
-						defer func() { <-slots }()
-
-						reply := configurations.executeNegotiated(ctx, id, *cmd, welcome.Capabilities)
-						if err := send(protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}); err != nil {
-							cancel()
-						}
-					})
-
-					continue
-				default:
-					reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.CommandErrorCode(model.FileBusy), Message: "File scan capacity reached. Try again shortly."}}
-					outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
-				}
-
-				break
-			}
-
-			if cmd := message.Command; cmd.Name == protocol.DiagnoseSpark {
-				if !configurations.diagnosticSlot.TryLock() {
-					reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.ErrorRuntimeRejected, Message: "Host sample already in progress"}}
-					outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
-
-					break
-				}
-				// Filesystem I/O is not cancellable. Do not wait for it on disconnect;
-				// the store-wide slot bounds workers across reconnects.
-				go func() {
-					defer configurations.diagnosticSlot.Unlock()
-
-					reply := configurations.executeNegotiated(ctx, id, *cmd, welcome.Capabilities)
-					if ctx.Err() == nil {
-						if err := send(protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}); err != nil {
-							cancel()
-						}
-					}
-				}()
-
-				continue
-			}
-
-			var response protocol.CommandResponse
-			if message.Command.Name == protocol.UpdateSpark || message.Command.Name == protocol.ReinstallSpark || message.Command.Name == protocol.PruneSpark {
-				response = updateWithHeartbeats(ctx, func() protocol.CommandResponse {
-					return configurations.executeNegotiated(ctx, id, *message.Command, welcome.Capabilities)
-				}, send)
-			} else {
-				response = configurations.executeNegotiated(ctx, id, *message.Command, welcome.Capabilities)
-			}
-
-			outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &response}
+			outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: response}
 		default:
 			return errors.New("unsupported panel message")
 		}

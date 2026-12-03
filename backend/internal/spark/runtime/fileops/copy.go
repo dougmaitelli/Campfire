@@ -8,44 +8,15 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"time"
 
 	"campfire/internal/shared/model"
 
 	"golang.org/x/sys/unix"
 )
 
-// Build privately and publish the whole copy in one no-replace rename.
-func (m *Manager) copyEntry(ctx context.Context, d model.Deployment, root *os.Root, volume string, q model.FileRequest) (model.FileResult, error) {
-	result := model.FileResult{ServerID: q.ServerID, Path: q.Destination}
-	if !ValidPath(q.Destination, false) || q.Path == q.Destination || strings.HasPrefix(q.Destination, q.Path+"/") {
-		return result, Failure(model.FileInvalid, "Choose a new destination outside the source folder.")
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-
-	base, err := root.Open(".")
-	if err != nil {
-		return result, err
-	}
-
-	defer func() { _ = base.Close() }()
-
-	parent, err := openCopyNode(base, path.Dir(q.Destination), unix.O_DIRECTORY|unix.O_RDONLY)
-	if err != nil {
-		return result, Failure(model.FileInvalid, "Choose an existing destination directory inside game data.")
-	}
-
-	defer func() { _ = parent.Close() }()
-
-	var existing unix.Stat_t
-	if err := unix.Fstatat(int(parent.Fd()), path.Base(q.Destination), &existing, unix.AT_SYMLINK_NOFOLLOW); !errors.Is(err, os.ErrNotExist) {
-		if err == nil {
-			return result, Failure(model.FileConflict, "Destination already exists.")
-		}
-
-		return result, Failure(model.FileIO, "Could not inspect copy destination.")
+func (m *Manager) buildCopy(ctx context.Context, d model.Deployment, volume string, q model.FileRequest, base *os.File, stage *privateStage) error {
+	if q.Path == q.Destination || strings.HasPrefix(q.Destination, q.Path+"/") {
+		return Failure(model.FileInvalid, "Choose a new destination outside the source folder.")
 	}
 
 	budget := model.FileTransferLimit
@@ -53,7 +24,7 @@ func (m *Manager) copyEntry(ctx context.Context, d model.Deployment, root *os.Ro
 	if mb := m.LogicalDiskLimitMB(d.Configuration.DiskMB); mb > 0 {
 		used, err := FileUsage(ctx, volume)
 		if err != nil {
-			return result, err
+			return err
 		}
 
 		budget = min(budget, mb*1024*1024-used)
@@ -61,50 +32,13 @@ func (m *Manager) copyEntry(ctx context.Context, d model.Deployment, root *os.Ro
 
 	walk := copyWalk{remaining: 10000, bytes: budget, owner: func(f *os.File) error { return m.FileOwner(f, d.Ember.User) }}
 
-	stage, err := createCopyStage(base)
-	if err != nil {
-		return result, Failure(model.FileIO, "Could not prepare a private copy.")
-	}
-	defer stage.close(base)
-
-	err = walk.copy(ctx, base, q.Path, stage.dir, stage.name, q.Destination)
-	if err == nil {
-		err = ctx.Err()
-	}
-
-	if err == nil {
-		err = unix.Renameat2(int(stage.dir.Fd()), stage.name, int(parent.Fd()), path.Base(q.Destination), unix.RENAME_NOREPLACE)
-	}
-
-	if err != nil {
-		var problem *model.FileError
-		if errors.As(err, &problem) {
-			return result, err
-		}
-
-		if errors.Is(err, os.ErrExist) {
-			return result, Failure(model.FileConflict, "Destination already exists.")
-		}
-
-		return result, Failure(model.FileIO, "Copy did not finish. No copy was published.")
-	}
-
-	return result, nil
+	return walk.copy(ctx, base, q.Path, stage.dir, stage.name, q.Destination)
 }
 
 type copyWalk struct {
 	remaining int
 	bytes     int64
 	owner     func(*os.File) error
-}
-
-func openCopyNode(parent *os.File, name string, flags uint64) (*os.File, error) {
-	fd, err := openWithinMount(int(parent.Fd()), name, flags)
-	if err != nil {
-		return nil, err
-	}
-
-	return os.NewFile(uintptr(fd), name), nil
 }
 
 func (w *copyWalk) copy(ctx context.Context, srcDir *os.File, src string, dstDir *os.File, dst, destination string) error {
@@ -117,7 +51,7 @@ func (w *copyWalk) copy(ctx context.Context, srcDir *os.File, src string, dstDir
 		return Failure(model.FileLimitExceeded, "Copy exceeds the entry or destination path limit.")
 	}
 
-	node, err := openCopyNode(srcDir, src, unix.O_PATH)
+	node, err := openPinnedNode(srcDir, src, unix.O_PATH)
 	if err != nil {
 		return err
 	}
@@ -156,7 +90,7 @@ func (w *copyWalk) copy(ctx context.Context, srcDir *os.File, src string, dstDir
 			return err
 		}
 
-		output, err = openCopyNode(dstDir, dst, unix.O_RDONLY|unix.O_DIRECTORY)
+		output, err = openPinnedNode(dstDir, dst, unix.O_RDONLY|unix.O_DIRECTORY)
 	} else {
 		if info.Size() > w.bytes {
 			return Failure(model.FileLimitExceeded, "Copy exceeds the available disk allocation or transfer limit.")

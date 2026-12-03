@@ -151,6 +151,16 @@ Built-in themes live in `web/src/themes/builtins/`. They use the same version 1 
 
 See [installed panel themes](/Campfire/configuration/#installed-panel-themes) for the manifest fields, examples, and installation instructions.
 
+## Adding a server file operation
+
+Declare the wire operation in `backend/internal/shared/model` and classify its request in `file_execution.go`. Unknown operations fail closed on Spark; the architecture test checks every declared operation. Keep authorization and capability checks at their existing API and protocol boundaries.
+
+- Use **inline** for short requests such as a no-replace rename. For recursive or potentially long synchronous mutations, use an **exclusive worker**. Spark’s `agent/file_coordinator.go` bounds workers and rejects conflicting commands before they can block the command reader. Read scans and folder measurements have separate budgets.
+- For a **new result that must appear all at once**, use **staged build**. Add the builder to `runtime/fileops/staged_build.go`; write the payload inside the supplied private stage and return an error on failure. The coordinator pins the destination parent, checks cancellation, publishes without replacement and cleans up. Copy and compression (including progress sessions) use this path. Do not implement publication in the builder.
+- Use **session** for commands that observe, resolve or cancel an existing progress workflow. Archive startup, backup listing and requests that may reconcile disk quota use the shared **exclusive worker** so they cannot block the command reader. A session that builds an atomic result calls the same staged-build entry point. Do not stage in-place operations as a side effect of making them asynchronous: moves are atomic renames, deletion is in-place, and extraction currently promises to retain completed and partial writes even for a new folder. Fresh extraction publishes an empty directory and writes through its pinned handle, not through the public name. Revision-checked edits and resumable uploads retain their own replacement and custody rules.
+
+Test the handler’s own semantics. Worker isolation and atomic publication also have shared contract tests: `agent/search_dispatch_test.go` and `runtime/fileops/staged_build_test.go`.
+
 ## Tests and checks
 
 | Suite                     | Location                            | What to cover                                                                            |

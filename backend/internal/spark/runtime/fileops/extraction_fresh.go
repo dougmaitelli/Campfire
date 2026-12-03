@@ -21,7 +21,7 @@ func (m *Manager) scanFreshExtraction(d model.Deployment, s *extractionSession) 
 
 	root, err := os.OpenRoot(s.volume)
 	if err == nil {
-		_, err = m.archiveFiles(ctx, d, root, s.volume, model.FileRequest{ServerID: s.serverID, Operation: model.FileOperationExtract, Path: s.source, Destination: s.destination})
+		_, err = m.extractNewDirectory(ctx, d, root, model.FileRequest{ServerID: s.serverID, Operation: model.FileOperationExtract, Path: s.source, Destination: s.destination})
 		_ = root.Close()
 	}
 
