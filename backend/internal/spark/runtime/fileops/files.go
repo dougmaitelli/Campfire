@@ -122,7 +122,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 	}
 
 	switch q.Operation {
-	case model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
+	case model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationCopy, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
 	default:
 		return model.FileResult{}, Failure(model.FileInvalid, "Unsupported file operation.")
 	}
@@ -166,6 +166,10 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 
 	if q.Operation == model.FileOperationCompress || q.Operation == model.FileOperationExtract {
 		return m.archiveFiles(ctx, d, root, volume, q)
+	}
+
+	if q.Operation == model.FileOperationCopy {
+		return m.copyEntry(ctx, d, root, volume, q)
 	}
 
 	if err := ContainedPath(root, q.Path, q.Operation == model.FileOperationWrite || q.Operation == model.FileOperationMkdir); err != nil {

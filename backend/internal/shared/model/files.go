@@ -19,6 +19,7 @@ const (
 	FileOperationRead               FileOperation = "read"
 	FileOperationWrite              FileOperation = "write"
 	FileOperationMkdir              FileOperation = "mkdir"
+	FileOperationCopy               FileOperation = "copy"
 	FileOperationRename             FileOperation = "rename"
 	FileOperationDelete             FileOperation = "delete"
 	FileOperationChmod              FileOperation = "chmod"

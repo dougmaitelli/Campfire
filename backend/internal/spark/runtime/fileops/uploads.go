@@ -15,6 +15,7 @@ import (
 
 	"campfire/internal/shared/model"
 	uploadstore "campfire/internal/shared/upload"
+	"campfire/internal/spark/runtime/fileops/gamepath"
 )
 
 const uploadScanInterval = time.Minute
@@ -132,6 +133,19 @@ func (m *Manager) pruneUploads(root *os.Root, e *State) {
 
 		info, err := item.Info()
 		if err == nil && now.Sub(info.ModTime()) > time.Hour {
+			if strings.HasPrefix(item.Name(), gamepath.CopyStagingPrefix) {
+				base, err := root.Open(".")
+				if err == nil {
+					if stage, err := openCopyStage(base, item.Name()); err == nil {
+						stage.close(base)
+					}
+
+					_ = base.Close()
+				}
+
+				continue
+			}
+
 			_ = root.RemoveAll(item.Name())
 		}
 	}

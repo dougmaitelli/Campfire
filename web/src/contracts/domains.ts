@@ -190,6 +190,7 @@ export enum FileOperation {
   Read = "read",
   Write = "write",
   Mkdir = "mkdir",
+  Copy = "copy",
   Rename = "rename",
   Delete = "delete",
   ArchiveBrowse = "archive.browse",

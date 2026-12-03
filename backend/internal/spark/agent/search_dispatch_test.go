@@ -41,7 +41,7 @@ func (*waitingSearchRuntime) Execute(_ context.Context, d model.Deployment, _ mo
 	return model.RuntimeStatus{ServerID: d.ServerID}, nil
 }
 func TestSessionReadsStatusWhileFileWorkAndHostProbeArePaused(t *testing.T) {
-	for _, op := range []model.FileOperation{model.FileOperationSearch, model.FileOperationChmod, model.FileOperationDiskUsage} {
+	for _, op := range []model.FileOperation{model.FileOperationSearch, model.FileOperationChmod, model.FileOperationCopy, model.FileOperationDiskUsage} {
 		t.Run(string(op), func(t *testing.T) { checkPausedFileDispatch(t, op) })
 	}
 }
@@ -145,7 +145,7 @@ func checkPausedFileDispatch(t *testing.T, op model.FileOperation) {
 		}
 	}
 
-	if op == model.FileOperationChmod {
+	if op == model.FileOperationChmod || op == model.FileOperationCopy {
 		send(protocol.Command{ID: "conflict", Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{ServerID: "one", Action: model.ServerActionStatus}})
 
 		if r := read().Response; r == nil || r.ID != "conflict" || r.Error == nil || r.Error.Code != protocol.CommandErrorCode(model.FileBusy) {

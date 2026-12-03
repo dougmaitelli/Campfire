@@ -168,6 +168,8 @@ Use **Archive** to create one archive from the selected items. Choose the format
 with the archive name: `.tar.gz` (or `.tgz`) for gzip-compressed tar, or `.zip` for
 ZIP. The toolbar defaults to `archive.tar.gz`. To archive just one folder, choose **Archive** from that folder’s **…** menu. It suggests `<folder>.tar.gz` and leaves the table selection unchanged.
 
+Choose **… → Copy** on an individual file or folder to duplicate it, including folder contents. Enter a destination path including the new name; a relative path starts in the current folder and `/` starts at the game-data root. The parent folder must already exist. Copy never merges or overwrites existing entries. The destination appears only after the copy finishes. A failed or interrupted copy does not publish partial files.
+
 | Format                                        | Extract                                    | Create |
 | --------------------------------------------- | ------------------------------------------ | ------ |
 | ZIP (`.zip`)                                  | Yes                                        | Yes    |

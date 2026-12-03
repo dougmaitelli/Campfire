@@ -363,7 +363,7 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 		}
 
 		delete(record.FileModes, name)
-	case model.FileOperationRename:
+	case model.FileOperationRename, model.FileOperationCopy:
 		destination, err := cleanPath(request.Destination)
 		if err != nil {
 			return result, err
@@ -396,7 +396,9 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 		for key, mode := range record.FileModes {
 			if key == name || directory && strings.HasPrefix(key, name+"/") {
 				movedModes[destination+strings.TrimPrefix(key, name)] = mode
-				delete(record.FileModes, key)
+				if request.Operation == model.FileOperationRename {
+					delete(record.FileModes, key)
+				}
 			}
 		}
 
@@ -410,7 +412,9 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 			for key, value := range record.Files {
 				if strings.HasPrefix(key, name+"/") {
 					moved[destination+strings.TrimPrefix(key, name)] = value
-					delete(record.Files, key)
+					if request.Operation == model.FileOperationRename {
+						delete(record.Files, key)
+					}
 				}
 			}
 
@@ -419,7 +423,9 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 			}
 		} else {
 			record.Files[destination] = data
-			delete(record.Files, name)
+			if request.Operation == model.FileOperationRename {
+				delete(record.Files, name)
+			}
 		}
 	case model.FileOperationCompress:
 		if err := mockCompress(ctx, &record, request); err != nil {

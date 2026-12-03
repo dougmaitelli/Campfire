@@ -240,7 +240,8 @@ export async function manageFiles(
     input.operation === FileOperation.Extract ||
     input.operation === FileOperation.ExtractStart
       ? RequestTimeout.Archive
-      : input.operation === FileOperation.Checksum
+      : input.operation === FileOperation.Checksum ||
+          input.operation === FileOperation.Copy
         ? RequestTimeout.Default
         : RequestTimeout.Read;
   const body = await readJSON(

@@ -167,7 +167,7 @@ export function ServerFileBrowser({
   } | null>(null);
   const [creating, setCreating] = useState<"file" | "folder" | null>(null);
   const [fileAction, setFileAction] = useState<{
-    kind: "rename" | "extract";
+    kind: "rename" | "copy" | "extract";
     entry: FileEntry;
   } | null>(null);
   const [deleting, setDeleting] = useState<FileEntry[] | null>(null);
@@ -871,7 +871,32 @@ export function ServerFileBrowser({
             }
           />
         )}
-        {fileAction && (
+        {fileAction?.kind === "copy" && (
+          <InputDialog
+            title={t("serverFileBrowser.copy")}
+            label={t("serverFileBrowser.copyDestination")}
+            description={t("serverFileBrowser.copyHelp", {
+              name: fileAction.entry.name,
+            })}
+            submitLabel={t("serverFileBrowser.copy")}
+            initialValue={join(
+              directory,
+              t("serverFileBrowser.copyName", { name: fileAction.entry.name }),
+            )}
+            onClose={() => setFileAction(null)}
+            onSubmit={async (value) => {
+              await manageFiles(server.id, {
+                operation: FileOperation.Copy,
+                path: join(directory, fileAction.entry.name),
+                destination: value.startsWith("/")
+                  ? value
+                  : join(directory, value),
+              });
+              await load(directory, undefined, true);
+            }}
+          />
+        )}
+        {fileAction && fileAction.kind !== "copy" && (
           <InputDialog
             title={
               fileAction.kind === "rename"
@@ -1292,6 +1317,12 @@ export function ServerFileBrowser({
                           onExtract={
                             hasWritePermission
                               ? () => setFileAction({ kind: "extract", entry })
+                              : undefined
+                          }
+                          onCopy={
+                            hasWritePermission &&
+                            canPerformServer(server, "readFiles")
+                              ? () => setFileAction({ kind: "copy", entry })
                               : undefined
                           }
                           onRename={

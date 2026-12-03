@@ -32,7 +32,7 @@ func (s *DeploymentService) Files(ctx context.Context, id string, request model.
 	}
 
 	timeout := 10 * time.Second
-	if request.Operation == model.FileOperationChecksum {
+	if request.Operation == model.FileOperationChecksum || request.Operation == model.FileOperationCopy {
 		timeout = 28 * time.Second
 	}
 

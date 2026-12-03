@@ -10,6 +10,7 @@ import {
   CircleCheck,
   CircleX,
   ClipboardList,
+  Copy,
   Cpu,
   Download,
   File,
@@ -79,6 +80,7 @@ type NavigationIconName =
   | "checksum"
   | "extract"
   | "restore"
+  | "copy"
   | "rename"
   | "pin"
   | "unpin"
@@ -140,6 +142,7 @@ const icons: Record<NavigationIconName, LucideIcon> = {
   checksum: Hash,
   extract: ArchiveRestore,
   restore: ArchiveRestore,
+  copy: Copy,
   rename: SquarePen,
   permissions: ShieldCheck,
   delete: Trash2,

@@ -230,7 +230,7 @@ func (r *runtime) fixtureFiles(ctx context.Context, input model.FileRequest) (mo
 				delete(modes, strings.TrimSuffix(key, "/"))
 			}
 		}
-	case "rename":
+	case model.FileOperationRename, model.FileOperationCopy:
 		destination := path.Clean(input.Destination)
 		if name == "." || destination == "." || destination == name || strings.HasPrefix(destination, name+"/") {
 			return result, &model.FileError{Code: model.FileInvalid, Message: "Invalid move destination."}
@@ -261,10 +261,14 @@ func (r *runtime) fixtureFiles(ctx context.Context, input model.FileRequest) (mo
 
 			target := destination + strings.TrimPrefix(filename, name)
 			files[target] = contents
-			delete(files, filename)
+			if input.Operation == model.FileOperationRename {
+				delete(files, filename)
+			}
 			if mode, exists := modes[filename]; exists {
 				modes[target] = mode
-				delete(modes, filename)
+				if input.Operation == model.FileOperationRename {
+					delete(modes, filename)
+				}
 			}
 		}
 

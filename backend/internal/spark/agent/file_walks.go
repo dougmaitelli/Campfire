@@ -7,16 +7,16 @@ import (
 	"campfire/internal/shared/protocol"
 )
 
-// The runtime holds the server's entry lock throughout recursive chmod. Reject
+// The runtime holds the server's entry lock throughout copy and recursive chmod. Reject
 // conflicting commands before the socket reader can block on that lock. Keep
 // admission across reconnects until the worker actually leaves the filesystem.
-type permissionWalks struct {
+type fileWalks struct {
 	mu     sync.Mutex
 	active map[string]bool
 }
 
 // admit returns a release function only for a newly reserved worker.
-func (w *permissionWalks) admit(cmd protocol.Command) (release func(), ok bool) {
+func (w *fileWalks) admit(cmd protocol.Command) (release func(), ok bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -29,7 +29,7 @@ func (w *permissionWalks) admit(cmd protocol.Command) (release func(), ok bool) 
 	case protocol.ServerFiles:
 		if cmd.Files != nil {
 			server = cmd.Files.ServerID
-			walk = cmd.Files.Operation == model.FileOperationChmod && cmd.Files.Recursive
+			walk = cmd.Files.Operation == model.FileOperationCopy || cmd.Files.Operation == model.FileOperationChmod && cmd.Files.Recursive
 		}
 	case protocol.ServerAction:
 		if cmd.Runtime != nil {

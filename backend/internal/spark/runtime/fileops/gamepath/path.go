@@ -10,13 +10,14 @@ import (
 
 // Private staging prefixes are not part of the public game-data namespace.
 const (
+	CopyStagingPrefix    = ".campfire-copy-"
 	ArchiveStagingPrefix = ".campfire-archive-"
 	UploadStagingPrefix  = ".campfire-upload-"
 )
 
 // IsStagingName reports whether a component belongs to a private staging area.
 func IsStagingName(name string) bool {
-	return strings.HasPrefix(name, ArchiveStagingPrefix) || strings.HasPrefix(name, UploadStagingPrefix)
+	return strings.HasPrefix(name, CopyStagingPrefix) || strings.HasPrefix(name, ArchiveStagingPrefix) || strings.HasPrefix(name, UploadStagingPrefix)
 }
 
 // Reserved reports whether any path component uses a private staging name.

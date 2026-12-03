@@ -69,7 +69,7 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, q model.FileReq
 		upload = e.uploadQuotaMB == nil || *e.uploadQuotaMB != d.Configuration.DiskMB
 	}
 
-	if mutate && (q.Operation == model.FileOperationWrite || q.Operation == model.FileOperationMkdir || upload || q.Operation.IsArchive() || q.Operation == model.FileOperationCompressStart) {
+	if mutate && (q.Operation == model.FileOperationWrite || q.Operation == model.FileOperationMkdir || q.Operation == model.FileOperationCopy || upload || q.Operation.IsArchive() || q.Operation == model.FileOperationCompressStart) {
 		if err := m.resizeMountedQuota(ctx, volume, d.Configuration.DiskMB); err != nil {
 			e.uploadQuotaMB = nil
 			return model.FileResult{}, fileFailure(model.FileLimitExceeded, err.Error())

@@ -229,6 +229,8 @@ func (c *Cache) After(q model.FileRequest, r *model.FileResult, err error) {
 		}
 	case model.FileOperationWrite, model.FileOperationDelete, model.FileOperationMkdir, model.FileOperationChmod, model.FileOperationUploadCommit:
 		c.Invalidate(q.ServerID, q.Path)
+	case model.FileOperationCopy:
+		c.Invalidate(q.ServerID, q.Destination)
 	case model.FileOperationRename:
 		c.Invalidate(q.ServerID, q.Path)
 		c.Invalidate(q.ServerID, q.Destination)

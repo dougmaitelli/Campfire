@@ -62,6 +62,30 @@ test("rename acts on the file or folder row, not the selection", async ({
   ).toBeChecked();
 });
 
+test("copy duplicates individual file and folder rows without changing selection", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  const selected = page.getByRole("checkbox", {
+    name: "Select server.properties",
+    exact: true,
+  });
+  await selected.check();
+  for (const name of ["world", "eula.txt"]) {
+    await selectFileAction(page, name, "Copy");
+    const dialog = page.getByRole("dialog", { name: "Copy", exact: true });
+    await expect(dialog.getByRole("textbox")).toHaveValue(`/Copy of ${name}`);
+    await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    for (const item of [name, `Copy of ${name}`])
+      await expect(
+        page.getByRole("button", { name: item, exact: true }),
+      ).toBeVisible();
+  }
+  await expect(selected).toBeChecked();
+});
+
 test("folder row archives only that folder without changing the selection", async ({
   page,
 }) => {

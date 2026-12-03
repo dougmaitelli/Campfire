@@ -7,8 +7,8 @@ import (
 	"campfire/internal/shared/protocol"
 )
 
-func TestPermissionWalkAdmissionBoundsWorkersAndFencesMaintenance(t *testing.T) {
-	var walks permissionWalks
+func TestFileWalkAdmissionBoundsWorkersAndFencesMaintenance(t *testing.T) {
+	var walks fileWalks
 
 	cmd := func(id string) protocol.Command {
 		return protocol.Command{Name: protocol.ServerFiles, Files: &model.FileRequest{ServerID: id, Operation: model.FileOperationChmod, Recursive: true}}

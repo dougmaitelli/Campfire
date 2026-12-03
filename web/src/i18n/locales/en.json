@@ -1490,6 +1490,11 @@
     "partial": "Results are incomplete. A search limit was reached or a folder could not be scanned. Try a smaller folder."
   },
   "serverFileBrowser": {
+    "copy": "Copy",
+    "copyDestination": "Destination path",
+    "copyHelp": "Copy {{name}} to a new path. Include the new name; existing items will not be overwritten.",
+    "copyName": "Copy of {{name}}",
+
     "fileType": "Type",
     "folderType": "Folder",
     "specialType": "Special file",

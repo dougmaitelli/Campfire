@@ -1490,6 +1490,11 @@
     "partial": "Os resultados estão incompletos. Foi atingido um limite da busca ou não foi possível examinar uma pasta. Tente uma pasta menor."
   },
   "serverFileBrowser": {
+    "copy": "Copiar",
+    "copyDestination": "Caminho de destino",
+    "copyHelp": "Copie {{name}} para um novo caminho. Inclua o novo nome; itens existentes não serão sobrescritos.",
+    "copyName": "Cópia de {{name}}",
+
     "fileType": "Tipo",
     "folderType": "Pasta",
     "specialType": "Arquivo especial",

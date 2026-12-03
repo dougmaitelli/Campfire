@@ -607,9 +607,9 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 
 			cmd := message.Command
 
-			release, admitted := configurations.permissionWalks.admit(*cmd)
+			release, admitted := configurations.fileWalks.admit(*cmd)
 			if !admitted {
-				reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.CommandErrorCode(model.FileBusy), Message: "Wait for the current recursive permission changes to finish."}}
+				reply := protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.CommandErrorCode(model.FileBusy), Message: "Wait for the current file operation to finish."}}
 				outgoing = protocol.Message{Type: protocol.MessageTypeResponse, Response: &reply}
 
 				break

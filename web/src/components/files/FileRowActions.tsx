@@ -12,6 +12,7 @@ export function FileRowActions({
   onChecksum,
   onExtract,
   onArchive,
+  onCopy,
   onRename,
   onDelete,
 }: {
@@ -22,6 +23,7 @@ export function FileRowActions({
   onChecksum: () => void;
   onExtract: (() => void) | undefined;
   onArchive: (() => void) | undefined;
+  onCopy: (() => void) | undefined;
   onRename: (() => void) | undefined;
   onDelete: (() => void) | undefined;
 }) {
@@ -56,6 +58,13 @@ export function FileRowActions({
       icon: "compress",
       disabled: !writable,
       onSelect: onArchive,
+    });
+  if (entry.kind !== FileKind.Unsupported && onCopy)
+    items.push({
+      label: t("serverFileBrowser.copy"),
+      icon: "copy",
+      disabled: !writable,
+      onSelect: onCopy,
     });
   if (entry.kind !== FileKind.Unsupported && onRename)
     items.push({
