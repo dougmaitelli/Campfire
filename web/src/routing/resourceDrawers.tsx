@@ -11,10 +11,7 @@ import { ImportEmberDrawer } from "../drawers/ImportEmberDrawer";
 import { ScheduleDetailsDrawer } from "../drawers/ScheduleDetailsDrawer";
 import { ServerDetailsDrawer } from "../drawers/ServerDetailsDrawer";
 import { SparkDetailsDrawer } from "../drawers/SparkDetailsDrawer";
-import { Drawer } from "../components/layout/Drawer";
-import { Button } from "../components/forms/Button";
-import { ContentState } from "../components/layout/ContentState";
-import { InlineMessage } from "../components/status/InlineMessage";
+import { ResourceDetailsDrawer } from "../drawers/ResourceDetailsDrawer";
 
 import type { InspectionProps } from "./routeRegistry";
 import { useEffect } from "react";
@@ -48,23 +45,12 @@ function InspectionState({
 }) {
   const { t } = useTranslation();
   return (
-    <Drawer
+    <ResourceDetailsDrawer
       title={t("resourceDetailsDrawer.details")}
-      busy={false}
       onClose={onClose}
-      footerLeft={<Button onClick={onClose}>{t("common.close")}</Button>}
-      footerRight={null}
-    >
-      {error ? (
-        <InlineMessage role="alert">{error}</InlineMessage>
-      ) : (
-        <ContentState
-          loading
-          resource={t("resourceDetailsDrawer.details")}
-          compact
-        />
-      )}
-    </Drawer>
+      loading={!error}
+      error={error}
+    />
   );
 }
 

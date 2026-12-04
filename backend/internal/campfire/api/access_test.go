@@ -18,6 +18,7 @@ import (
 )
 
 type accessRuntime struct {
+	execute   func(context.Context, model.RuntimeRequest) (model.RuntimeStatus, error)
 	configure func(model.Deployment)
 	calls     atomic.Int64
 	files     func(model.FileRequest) (model.FileResult, error)
@@ -47,8 +48,12 @@ func (d *accessRuntime) Deploy(_ context.Context, _ string, definition model.Dep
 
 	return model.ConfigurationReceipt{ServerID: definition.ServerID, Revision: model.DeploymentHash(definition)}, nil
 }
-func (d *accessRuntime) Action(_ context.Context, _ string, action model.RuntimeRequest) (model.RuntimeStatus, error) {
+func (d *accessRuntime) Action(ctx context.Context, _ string, action model.RuntimeRequest) (model.RuntimeStatus, error) {
 	d.calls.Add(1)
+
+	if d.execute != nil {
+		return d.execute(ctx, action)
+	}
 
 	if action.Action == model.ServerActionStatus && d.status != nil {
 		return d.status(action)

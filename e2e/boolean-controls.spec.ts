@@ -140,7 +140,7 @@ test("a connected older Spark offers only the default restart policy", async ({
           ...spark,
           connected: true,
           protocol: 1,
-          capabilities: ["server.lifecycle.v1"],
+          restart_policy_supported: false,
         })),
       },
     });

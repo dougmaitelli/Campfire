@@ -5,6 +5,9 @@ import { completeEmber } from "../fixtures/ember";
 test("Ember responses accept the full editor model and nullable server fields", () => {
   const ember = completeEmber();
   expect(isEmber(ember)).toBe(true);
+  expect(
+    isEmber({ ...ember, installer: { type: "steamcmd", app_id: 896660 } }),
+  ).toBe(true);
   ember.variables = null;
   ember.required_ports = null;
   ember.configs![0]!.values = null;
@@ -14,6 +17,9 @@ test("Ember responses accept the full editor model and nullable server fields", 
 
 test.each([
   { installer: { image: "alpine", entrypoint: "sh", script: null } },
+  { installer: { type: "steamcmd", app_id: 0 } },
+  { installer: { type: "steamcmd", app_id: 4294967296 } },
+  { installer: { type: "steamcmd", app_id: 896660, script: "" } },
   { stop: false },
   { ready: 1 },
   { readiness: { any: null } },

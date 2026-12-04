@@ -15,7 +15,7 @@ import { useConfirmation } from "../../hooks/useConfirmation";
 import { canPerformServer } from "../../permissions";
 import { useResourceLinks } from "../../routing/useResourceLinks";
 import { LogAction } from "../../contracts/logAlerts";
-import { Drawer } from "../layout/Drawer";
+import { ResourceDetailsDrawer } from "../../drawers/ResourceDetailsDrawer";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 import { ContentState } from "../layout/ContentState";
 import { InlineMessage } from "../status/InlineMessage";
@@ -125,269 +125,251 @@ export function ActivityDetailsDrawer({
     new Date(value * 1000).toLocaleString(i18n.language);
   return (
     <>
-      <Drawer
+      <ResourceDetailsDrawer
         title={details ? activityTitle(details) : t("serverActivity.details")}
         busy={busy}
         onClose={onClose}
-        footerLeft={
-          <Button onClick={onClose} disabled={busy}>
-            {t("common.close")}
-          </Button>
-        }
-        footerRight={null}
+        contentClassName="activity-details"
+        actionError={actionError}
       >
-        <div className="panel-content activity-details">
-          {actionError && (
-            <InlineMessage role="alert">{actionError}</InlineMessage>
-          )}
-          {error && details && (
-            <InlineMessage role="alert">
-              {error}
-              <Button onClick={() => void refresh()}>
-                {t("common.tryAgain")}
-              </Button>
-            </InlineMessage>
-          )}
-          {!details ? (
-            <ContentState
-              loading={loading}
-              error={error}
-              resource={t("serverActivity.details")}
-              onRetry={() => void refresh()}
-            />
-          ) : (
-            <>
-              {!details.job && (
-                <DetailsList>
-                  <DetailItem label={t("serverActivity.type")}>
-                    {t(`serverActivity.kinds.${details.kind}`)}
+        {error && details && (
+          <InlineMessage role="alert">
+            {error}
+            <Button onClick={() => void refresh()}>
+              {t("common.tryAgain")}
+            </Button>
+          </InlineMessage>
+        )}
+        {!details ? (
+          <ContentState
+            loading={loading}
+            error={error}
+            resource={t("serverActivity.details")}
+            onRetry={() => void refresh()}
+          />
+        ) : (
+          <>
+            {!details.job && (
+              <DetailsList>
+                <DetailItem label={t("serverActivity.type")}>
+                  {t(`serverActivity.kinds.${details.kind}`)}
+                </DetailItem>
+                {details.crash ? (
+                  <DetailItem label={t("crashes.container")}>
+                    <code>{details.crash.container_id}</code>
                   </DetailItem>
-                  {details.crash ? (
-                    <DetailItem label={t("crashes.container")}>
-                      <code>{details.crash.container_id}</code>
-                    </DetailItem>
-                  ) : (
-                    <DetailItem label={t("serverActivity.recorded")}>
-                      {date(details.created_at)}
+                ) : (
+                  <DetailItem label={t("serverActivity.recorded")}>
+                    {date(details.created_at)}
+                  </DetailItem>
+                )}
+                {!!details.state && (
+                  <DetailItem label={t("common.status")}>
+                    <ActivityStatus state={details.state} />
+                  </DetailItem>
+                )}
+              </DetailsList>
+            )}
+            {details.source_key &&
+              (details.source_available ? (
+                <Button onClick={() => onOpen(details.source_key!)}>
+                  {t("serverActivity.viewSource")}
+                </Button>
+              ) : (
+                <p className="field-help">
+                  {t("serverActivity.sourceUnavailable")}
+                </p>
+              ))}
+            {details.game_event && (
+              <GameEventDetails event={details.game_event} />
+            )}
+            {details.crash && (
+              <CrashDetails
+                record={details.crash}
+                canReadConsole={canPerformServer(server, "readConsole")}
+              />
+            )}
+            {details.monitoring_alert && <p>{details.monitoring_alert.body}</p>}
+            {details.alert && (
+              <>
+                <p>{details.alert.message}</p>
+                {!!details.alert.line && (
+                  <pre className="activity-evidence">{details.alert.line}</pre>
+                )}
+                {details.alert.action?.type === LogAction.OpenFile &&
+                  canPerformServer(server, "readFiles") && (
+                    <ButtonLink
+                      href={`#servers/${encodeURIComponent(server.id)}/files/${encodeURIComponent(details.alert.action.path ?? "")}`}
+                    >
+                      {t("serverActivity.openFile")}
+                    </ButtonLink>
+                  )}
+                {details.state === "active" &&
+                  canPerformServer(server, "operate") && (
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        void change(() =>
+                          dismissLogAlert(server.id, details.alert!.id),
+                        )
+                      }
+                    >
+                      {t("serverActivity.dismiss")}
+                    </Button>
+                  )}
+              </>
+            )}
+            {details.operation && (
+              <>
+                <DetailsList>
+                  <DetailItem label={t("serverActivity.initiator")}>
+                    <ResourceLink href={links.user(details.operation.user_id)}>
+                      {details.operation.username}
+                    </ResourceLink>
+                  </DetailItem>
+                  <DetailItem label={t("serverActivity.trigger")}>
+                    {t(
+                      details.operation.schedule_id
+                        ? "serverActivity.scheduled"
+                        : "serverActivity.manual",
+                    )}
+                  </DetailItem>
+                  {!!details.operation.started_at && (
+                    <DetailItem label={t("serverActivity.started")}>
+                      {date(details.operation.started_at)}
                     </DetailItem>
                   )}
-                  {!!details.state && (
-                    <DetailItem label={t("common.status")}>
-                      <ActivityStatus state={details.state} />
+                  {!!details.operation.finished_at && (
+                    <DetailItem label={t("serverActivity.finished")}>
+                      {date(details.operation.finished_at)}
                     </DetailItem>
                   )}
                 </DetailsList>
-              )}
-              {details.source_key &&
-                (details.source_available ? (
-                  <Button onClick={() => onOpen(details.source_key!)}>
-                    {t("serverActivity.viewSource")}
+                {details.operation.message && (
+                  <p>{details.operation.message}</p>
+                )}
+                {details.can_retry_operation && (
+                  <Button disabled={busy} onClick={() => void retryOperation()}>
+                    {t("common.tryAgain")}
                   </Button>
-                ) : (
-                  <p className="field-help">
-                    {t("serverActivity.sourceUnavailable")}
-                  </p>
-                ))}
-              {details.game_event && (
-                <GameEventDetails event={details.game_event} />
-              )}
-              {details.crash && (
-                <CrashDetails
-                  record={details.crash}
-                  canReadConsole={canPerformServer(server, "readConsole")}
-                />
-              )}
-              {details.monitoring_alert && (
-                <p>{details.monitoring_alert.body}</p>
-              )}
-              {details.alert && (
-                <>
-                  <p>{details.alert.message}</p>
-                  {!!details.alert.line && (
-                    <pre className="activity-evidence">
-                      {details.alert.line}
-                    </pre>
-                  )}
-                  {details.alert.action?.type === LogAction.OpenFile &&
-                    canPerformServer(server, "readFiles") && (
-                      <ButtonLink
-                        href={`#servers/${encodeURIComponent(server.id)}/files/${encodeURIComponent(details.alert.action.path ?? "")}`}
-                      >
-                        {t("serverActivity.openFile")}
-                      </ButtonLink>
-                    )}
-                  {details.state === "active" &&
-                    canPerformServer(server, "operate") && (
-                      <Button
-                        disabled={busy}
-                        onClick={() =>
-                          void change(() =>
-                            dismissLogAlert(server.id, details.alert!.id),
-                          )
-                        }
-                      >
-                        {t("serverActivity.dismiss")}
-                      </Button>
-                    )}
-                </>
-              )}
-              {details.operation && (
-                <>
-                  <DetailsList>
-                    <DetailItem label={t("serverActivity.initiator")}>
-                      <ResourceLink
-                        href={links.user(details.operation.user_id)}
-                      >
-                        {details.operation.username}
-                      </ResourceLink>
+                )}
+              </>
+            )}
+            {details.job && (
+              <Table
+                aria-label={t("common.jobs")}
+                className="jobs-table table-stacked"
+              >
+                <thead>
+                  <tr>
+                    <th>{t("serverJobs.jobColumn")}</th>
+                    <th>{t("common.status")}</th>
+                    <th>{t("serverJobs.created")}</th>
+                    <th className="table-actions">
+                      <span className="visually-hidden">
+                        {t("common.actions")}
+                      </span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <JobRow
+                    job={details.job}
+                    serverID={server.id}
+                    busy={busy}
+                    onChange={async (job, action) =>
+                      change(() => changeJob(job.id, action))
+                    }
+                  />
+                </tbody>
+              </Table>
+            )}
+            {details.notification && (
+              <>
+                <DetailsList>
+                  <DetailItem label={t("serverActivity.provider")}>
+                    {details.notification.name}
+                  </DetailItem>
+                  {!!details.destination && (
+                    <DetailItem label={t("serverActivity.destination")}>
+                      #{details.destination}
                     </DetailItem>
-                    <DetailItem label={t("serverActivity.trigger")}>
-                      {t(
-                        details.operation.schedule_id
-                          ? "serverActivity.scheduled"
-                          : "serverActivity.manual",
-                      )}
-                    </DetailItem>
-                    {!!details.operation.started_at && (
-                      <DetailItem label={t("serverActivity.started")}>
-                        {date(details.operation.started_at)}
-                      </DetailItem>
-                    )}
-                    {!!details.operation.finished_at && (
-                      <DetailItem label={t("serverActivity.finished")}>
-                        {date(details.operation.finished_at)}
-                      </DetailItem>
-                    )}
-                  </DetailsList>
-                  {details.operation.message && (
-                    <p>{details.operation.message}</p>
                   )}
-                  {details.can_retry_operation && (
+                  <DetailItem label={t("serverActivity.attempts")}>
+                    {details.notification.attempts}
+                  </DetailItem>
+                  {!!details.notification.delivered_at && (
+                    <DetailItem label={t("serverActivity.delivered")}>
+                      {date(details.notification.delivered_at)}
+                    </DetailItem>
+                  )}
+                  {!!details.notification.next_attempt_at && (
+                    <DetailItem label={t("serverActivity.nextAttempt")}>
+                      {date(details.notification.next_attempt_at)}
+                    </DetailItem>
+                  )}
+                </DetailsList>
+                {details.notification.body && (
+                  <p>{details.notification.body}</p>
+                )}
+                {details.notification.data && (
+                  <GameFields
+                    data={details.notification.data}
+                    labels={details.notification.field_labels}
+                  />
+                )}
+                {details.notification.attachment &&
+                  details.source_available && (
+                    <GameMediaGallery
+                      serverID={server.id}
+                      eventID={details.notification.attachment.game_event_id}
+                      attachments={[details.notification.attachment.media]}
+                    />
+                  )}
+                {details.notification.error && (
+                  <InlineMessage tone="warning">
+                    {details.notification.error}
+                  </InlineMessage>
+                )}
+                <div className="activity-actions">
+                  {details.notification.can_retry && (
                     <Button
                       disabled={busy}
-                      onClick={() => void retryOperation()}
+                      onClick={() =>
+                        void change(() =>
+                          retryActivityNotification(server.id, entryKey),
+                        )
+                      }
                     >
-                      {t("common.tryAgain")}
+                      {t(
+                        details.state === "uncertain"
+                          ? "serverActivity.checkDelivery"
+                          : "common.tryAgain",
+                      )}
                     </Button>
                   )}
-                </>
-              )}
-              {details.job && (
-                <Table
-                  aria-label={t("common.jobs")}
-                  className="jobs-table table-stacked"
-                >
-                  <thead>
-                    <tr>
-                      <th>{t("serverJobs.jobColumn")}</th>
-                      <th>{t("common.status")}</th>
-                      <th>{t("serverJobs.created")}</th>
-                      <th className="table-actions">
-                        <span className="visually-hidden">
-                          {t("common.actions")}
-                        </span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <JobRow
-                      job={details.job}
-                      serverID={server.id}
-                      busy={busy}
-                      onChange={async (job, action) =>
-                        change(() => changeJob(job.id, action))
-                      }
-                    />
-                  </tbody>
-                </Table>
-              )}
-              {details.notification && (
-                <>
-                  <DetailsList>
-                    <DetailItem label={t("serverActivity.provider")}>
-                      {details.notification.name}
-                    </DetailItem>
-                    {!!details.destination && (
-                      <DetailItem label={t("serverActivity.destination")}>
-                        #{details.destination}
-                      </DetailItem>
-                    )}
-                    <DetailItem label={t("serverActivity.attempts")}>
-                      {details.notification.attempts}
-                    </DetailItem>
-                    {!!details.notification.delivered_at && (
-                      <DetailItem label={t("serverActivity.delivered")}>
-                        {date(details.notification.delivered_at)}
-                      </DetailItem>
-                    )}
-                    {!!details.notification.next_attempt_at && (
-                      <DetailItem label={t("serverActivity.nextAttempt")}>
-                        {date(details.notification.next_attempt_at)}
-                      </DetailItem>
-                    )}
-                  </DetailsList>
-                  {details.notification.body && (
-                    <p>{details.notification.body}</p>
+                  {details.notification.external_url && (
+                    <a
+                      href={details.notification.external_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t("serverActivity.openMessage")}
+                    </a>
                   )}
-                  {details.notification.data && (
-                    <GameFields
-                      data={details.notification.data}
-                      labels={details.notification.field_labels}
-                    />
-                  )}
-                  {details.notification.attachment &&
-                    details.source_available && (
-                      <GameMediaGallery
-                        serverID={server.id}
-                        eventID={details.notification.attachment.game_event_id}
-                        attachments={[details.notification.attachment.media]}
-                      />
-                    )}
-                  {details.notification.error && (
-                    <InlineMessage tone="warning">
-                      {details.notification.error}
-                    </InlineMessage>
-                  )}
-                  <div className="activity-actions">
-                    {details.notification.can_retry && (
-                      <Button
-                        disabled={busy}
-                        onClick={() =>
-                          void change(() =>
-                            retryActivityNotification(server.id, entryKey),
-                          )
-                        }
-                      >
-                        {t(
-                          details.state === "uncertain"
-                            ? "serverActivity.checkDelivery"
-                            : "common.tryAgain",
-                        )}
-                      </Button>
-                    )}
-                    {details.notification.external_url && (
-                      <a
-                        href={details.notification.external_url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {t("serverActivity.openMessage")}
-                      </a>
-                    )}
-                  </div>
-                </>
-              )}
-              {details.notification_count > 0 && (
-                <ActivityNotifications
-                  serverID={server.id}
-                  entryKey={entryKey}
-                  onOpen={onOpen}
-                />
-              )}
-            </>
-          )}
-        </div>
-      </Drawer>
+                </div>
+              </>
+            )}
+            {details.notification_count > 0 && (
+              <ActivityNotifications
+                serverID={server.id}
+                entryKey={entryKey}
+                onOpen={onOpen}
+              />
+            )}
+          </>
+        )}
+      </ResourceDetailsDrawer>
       {confirmation.dialog}
     </>
   );

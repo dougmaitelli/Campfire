@@ -15,6 +15,9 @@ import { isWorkProgress, type WorkProgress } from "./workProgress";
 export { ServerAction };
 
 export interface RuntimeStatus {
+  steamcmd?: boolean;
+  game_update_available?: boolean;
+  update_incomplete?: boolean;
   server_id: string;
   state: RuntimeState;
   ready: boolean;
@@ -50,6 +53,11 @@ function isRuntimeStatus(value: unknown): value is RuntimeStatus {
     typeof value.busy === "boolean" &&
     "file_system_busy" in value &&
     typeof value.file_system_busy === "boolean" &&
+    (!("update_incomplete" in value) ||
+      typeof value.update_incomplete === "boolean") &&
+    (!("game_update_available" in value) ||
+      typeof value.game_update_available === "boolean") &&
+    (!("steamcmd" in value) || typeof value.steamcmd === "boolean") &&
     (!("restart_required" in value) ||
       typeof value.restart_required === "boolean") &&
     "disk_quota_enforced" in value &&

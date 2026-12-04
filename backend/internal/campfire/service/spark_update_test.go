@@ -29,6 +29,10 @@ type updateTestPeer struct {
 
 func (p *updateTestPeer) Connected(string) bool { return p.connected }
 func (p *updateTestPeer) SparkFeatures(string) (int, string, []string) {
+	if !p.connected {
+		return 0, "", nil
+	}
+
 	features := []string{}
 	if p.capable {
 		features = append(features, protocol.CapabilitySelfUpdate)

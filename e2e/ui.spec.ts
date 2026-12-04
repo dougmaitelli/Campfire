@@ -744,7 +744,15 @@ test("Spark can force update the current panel build remotely without an update"
       agent_version: "v1.1.0",
       latest_agent_version: "v1.1.0",
       agent_update_available: false,
-      capabilities: capable ? ["spark.self-reinstall.v1"] : [],
+      capabilities: capable
+        ? [
+            {
+              id: "spark.self-reinstall.v1",
+              state: "available",
+              supported_version: 1,
+            },
+          ]
+        : [],
     });
     await route.fulfill({
       response,

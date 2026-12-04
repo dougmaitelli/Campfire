@@ -4,13 +4,20 @@ import { serverNeedsEmberReview, type Server } from "../../api/servers";
 export function ServerConfigurationNotices({
   server,
   restartRequired,
+  gameUpdateAvailable,
 }: {
   server: Server | undefined;
   restartRequired: boolean | undefined;
+  gameUpdateAvailable: boolean | undefined;
 }) {
   const { t } = useTranslation();
   return (
     <>
+      {gameUpdateAvailable && (
+        <span className="row-description server-configuration-notice">
+          {t("serverOperationsPage.gameUpdateAvailable")}
+        </span>
+      )}
       {serverNeedsEmberReview(server) && (
         <span className="row-description server-configuration-notice">
           {t("emberUpdate.available")}
