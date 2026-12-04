@@ -30,7 +30,9 @@ build tag. The simulator can call panel and Spark implementations directly witho
 making them shared production packages. Neither regular executable imports the
 simulator, even in an untagged development build. The browser harness uses the
 same fixtures but keeps its deterministic runtime separate from interactive mock
-scenarios.
+scenarios. Use `dev-mock` for manual validation. Put automated regression tests
+beside the production behavior they protect, using a fixture or fake dependency
+as needed rather than testing the simulator’s seed data or transitions.
 
 ## Mock scenarios
 
