@@ -18,6 +18,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/protocol"
 )
 
 func openAPI(t *testing.T, path string) (http.Handler, func()) {
@@ -95,7 +96,10 @@ func TestSparkPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !reflect.DeepEqual(restored, spark) {
+	expectedDetails := spark
+	expectedDetails.CapabilityReport = protocol.CapabilityReport(false, nil, nil)
+
+	if !reflect.DeepEqual(restored, expectedDetails) {
 		t.Fatalf("persisted Spark differs: %+v", restored)
 	}
 
@@ -106,7 +110,7 @@ func TestSparkPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if response.Code != http.StatusOK || len(sparks) != 1 || !reflect.DeepEqual(sparks[0], spark) {
+	if response.Code != http.StatusOK || len(sparks) != 1 || sparks[0].CapabilityReport != nil || !reflect.DeepEqual(sparks[0], spark) {
 		t.Fatalf("list after reopen: %d %s", response.Code, response.Body)
 	}
 }
@@ -337,6 +341,8 @@ func TestSparkRenameValidationAndPersistence(t *testing.T) {
 	}
 
 	original.Name = "renamed node"
+
+	original.CapabilityReport = protocol.CapabilityReport(false, nil, nil)
 	if !reflect.DeepEqual(renamed, original) {
 		t.Fatalf("rename changed other fields or did not persist: %+v", renamed)
 	}
@@ -379,6 +385,7 @@ func TestSparkCapacityAndNetworking(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	original.CapabilityReport = protocol.CapabilityReport(false, nil, nil)
 	if !reflect.DeepEqual(original, restored) {
 		t.Fatalf("settings changed after reopen: %+v", restored)
 	}

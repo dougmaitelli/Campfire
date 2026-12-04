@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { SparkFeatures } from "../../src/components/sparks/SparkFeatures";
+import { Capability } from "../../src/contracts/capabilities";
 import type { Spark } from "../../src/api/sparks";
 
 const spark: Spark = {
@@ -17,93 +18,89 @@ const spark: Spark = {
   created_at: "2026-10-24T00:00:00Z",
 };
 
-test("Spark features translate known capabilities and preserve unmapped keys", () => {
-  const capabilities = [
-    "server.game-media.v1",
-    "server.future-feature.v1",
-    "constructor",
-  ];
-  const view = render(<SparkFeatures spark={{ ...spark, capabilities }} />);
-  expect(screen.getByText("Game screenshots and clips")).toBeDefined();
-  expect(screen.getByText("server.future-feature.v1")).toBeDefined();
-  expect(screen.getByText("constructor")).toBeDefined();
-  expect(
-    screen.getByText("server.future-feature.v1").closest("li")?.textContent,
-  ).toContain("Available");
-  view.rerender(
-    <SparkFeatures spark={{ ...spark, capabilities, connected: false }} />,
-  );
-  expect(screen.getByText("server.future-feature.v1")).toBeDefined();
-  expect(
-    screen.getByText("server.future-feature.v1").closest("li")?.textContent,
-  ).toContain("Unknown");
-});
-
-test("merged features require every capability and count supported groups", () => {
-  const base = [
-    "server.files.v1",
-    "spark.self-update.v1",
-    "server.game-integration.v1",
-  ];
-  const extensions = [
-    "server.files.permissions.v1",
-    "spark.self-reinstall.v1",
-    "server.game-events.v1",
-  ];
-  const labels = [
-    "File management",
-    "Remote Spark updates",
-    "Server state and event publishing",
-  ];
-  const view = render(
-    <SparkFeatures spark={{ ...spark, capabilities: base }} />,
-  );
-  function expectState(state: string) {
-    for (const label of labels) {
-      expect(
-        within(screen.getByText(label).closest("li")!).getByText(state),
-      ).toBeDefined();
-    }
-    expect(screen.getAllByRole("listitem")).toHaveLength(20);
-    for (const capability of extensions) {
-      expect(screen.queryByText(capability)).toBeNull();
-    }
-  }
-  expectState("Partial support");
-  expect(
-    screen.getByRole("heading", { name: "Features (0/20)" }),
-  ).toBeDefined();
-
-  view.rerender(
-    <SparkFeatures
-      spark={{ ...spark, capabilities: [...base, ...extensions] }}
-    />,
-  );
-  expectState("Available");
-  expect(
-    screen.getByRole("heading", { name: "Features (3/20)" }),
-  ).toBeDefined();
-
-  view.rerender(
-    <SparkFeatures spark={{ ...spark, capabilities: extensions }} />,
-  );
-  expectState("Partial support");
-  expect(
-    screen.getByRole("heading", { name: "Features (0/20)" }),
-  ).toBeDefined();
-
-  view.rerender(<SparkFeatures spark={{ ...spark, capabilities: [] }} />);
-  expectState("Unavailable");
-
-  view.rerender(
+test("one localized row for every current protocol capability", () => {
+  const ids = Object.values(Capability);
+  render(
     <SparkFeatures
       spark={{
         ...spark,
-        capabilities: [...base, ...extensions],
-        connected: false,
+        capabilities: ids.map((id) => ({
+          id,
+          state: "available",
+          supported_version: Number(id.split(".v").pop()),
+        })),
       }}
     />,
   );
-  expectState("Unknown");
-  expect(screen.getByRole("heading", { name: "Features" })).toBeDefined();
+  expect(screen.getAllByRole("listitem")).toHaveLength(ids.length);
+  expect(screen.getByRole("heading").textContent).toBe(
+    `Features (${ids.length}/${ids.length})`,
+  );
+  for (const id of ids) {
+    expect(screen.getByTitle(id).textContent).not.toMatch(
+      /sparkFeatures\.|\.v\d/,
+    );
+  }
+});
+
+test("only negotiated versions count; old versions get one upgrade indicator", () => {
+  const report: Spark = {
+    ...spark,
+    capabilities: [
+      { id: Capability.Files, state: "available", supported_version: 1 },
+      {
+        id: Capability.Configure,
+        state: "outdated",
+        supported_version: 2,
+        latest_version: 3,
+      },
+      {
+        id: Capability.FilePermissions,
+        state: "unavailable",
+        latest_version: 1,
+      },
+    ],
+  };
+  const view = render(<SparkFeatures spark={report} />);
+  expect(screen.getByTitle(Capability.Configure).textContent).toContain(
+    "v2 → v3",
+  );
+  expect(screen.getByTitle(Capability.Files).textContent).toContain(
+    "Available",
+  );
+  expect(screen.getByTitle(Capability.FilePermissions).textContent).toContain(
+    "Unavailable",
+  );
+  expect(screen.getByRole("heading").textContent).toBe("Features (1/3)");
+  view.rerender(
+    <SparkFeatures
+      spark={{
+        ...report,
+        capabilities: [
+          {
+            id: Capability.Configure,
+            state: "available",
+            supported_version: 3,
+          },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByTitle(Capability.Configure).textContent).toContain(
+    "Available",
+  );
+  view.rerender(
+    <SparkFeatures
+      spark={{
+        ...report,
+        connected: false,
+        capabilities: [
+          { id: Capability.Configure, state: "unknown", latest_version: 3 },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByTitle(Capability.Configure).textContent).toContain(
+    "Unknown",
+  );
 });

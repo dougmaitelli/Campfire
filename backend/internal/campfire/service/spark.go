@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -13,6 +14,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/protocol"
 	"campfire/internal/shared/sparkrelease"
 )
 
@@ -110,7 +112,7 @@ func (s *SparkService) Create(ctx context.Context, input CreateSparkInput) (mode
 		return model.Spark{}, err
 	}
 
-	return s.withConnectivity(spark), nil
+	return s.withConnectivity(spark, false), nil
 }
 
 // List returns registered nodes.
@@ -121,7 +123,7 @@ func (s *SparkService) List(ctx context.Context) ([]model.Spark, error) {
 	}
 
 	for i := range sparks {
-		sparks[i] = s.withConnectivity(sparks[i])
+		sparks[i] = s.withConnectivity(sparks[i], false)
 	}
 
 	return sparks, nil
@@ -129,12 +131,25 @@ func (s *SparkService) List(ctx context.Context) ([]model.Spark, error) {
 
 // Get returns a registered node or ErrSparkNotFound.
 func (s *SparkService) Get(ctx context.Context, id string) (model.Spark, error) {
+	return s.get(ctx, id, false)
+}
+
+// Details includes the per-capability version report for the inspection view.
+func (s *SparkService) Details(ctx context.Context, id string) (model.Spark, error) {
+	return s.get(ctx, id, true)
+}
+
+func (s *SparkService) get(ctx context.Context, id string, includeReport bool) (model.Spark, error) {
 	spark, err := s.store.Get(ctx, id)
 	if errors.Is(err, repository.ErrNotFound) {
 		return model.Spark{}, ErrSparkNotFound
 	}
 
-	return s.withConnectivity(spark), err
+	if err != nil {
+		return model.Spark{}, err
+	}
+
+	return s.withConnectivity(spark, includeReport), nil
 }
 
 // Update changes operator fields without changing node identity.
@@ -184,17 +199,35 @@ func (s *SparkService) Update(ctx context.Context, id string, input UpdateSparkI
 		}
 	}
 
-	return s.withConnectivity(spark), err
+	return s.withConnectivity(spark, false), err
 }
 
-func (s *SparkService) withConnectivity(spark model.Spark) model.Spark {
-	spark.Connected = !spark.Disabled && s.connectivity != nil && s.connectivity.Connected(spark.ID)
-	if spark.Connected {
-		if features, ok := s.connectivity.(interface {
+func (s *SparkService) withConnectivity(spark model.Spark, includeReport bool) model.Spark {
+	var advertised []string
+
+	if !spark.Disabled && s.connectivity != nil {
+		switch features := s.connectivity.(type) {
+		case interface {
+			SparkFeatureReport(string) (int, string, []string, []string)
+		}:
+			spark.Protocol, spark.AgentVersion, spark.Capabilities, advertised = features.SparkFeatureReport(spark.ID)
+			spark.Connected = spark.Protocol > 0
+		case interface {
 			SparkFeatures(string) (int, string, []string)
-		}); ok {
+		}:
 			spark.Protocol, spark.AgentVersion, spark.Capabilities = features.SparkFeatures(spark.ID)
+			spark.Connected = spark.Protocol > 0
+			advertised = spark.Capabilities
+		default:
+			spark.Connected = s.connectivity.Connected(spark.ID)
 		}
+	}
+
+	spark.RemoteUpdateSupported = slices.Contains(spark.Capabilities, protocol.CapabilitySelfUpdate)
+	spark.RestartPolicySupported = slices.Contains(spark.Capabilities, protocol.CapabilityRestartPolicy)
+
+	if includeReport {
+		spark.CapabilityReport = protocol.CapabilityReport(spark.Connected, spark.Capabilities, advertised)
 	}
 
 	if s.Updates != nil {

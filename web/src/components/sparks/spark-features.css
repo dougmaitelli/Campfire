@@ -21,12 +21,13 @@
     color: var(--muted);
   }
 }
-.spark-feature-available svg {
+.spark-feature-available svg,
+.spark-feature-available .spark-feature-state {
   color: var(--success);
 }
-.spark-feature-partial svg,
-.spark-feature-partial .spark-feature-state {
-  color: var(--warning);
+.spark-feature-outdated svg,
+.spark-feature-outdated .spark-feature-state {
+  color: var(--warning-accent);
 }
 .spark-feature-state {
   margin-left: auto;

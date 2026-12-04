@@ -42,10 +42,11 @@ type EnrollmentToken struct {
 
 // AgentInfo describes a currently connected agent.
 type AgentInfo struct {
-	Hostname     string
-	Version      string
-	Protocol     int
-	Capabilities []string
+	Hostname               string
+	Version                string
+	Protocol               int
+	Capabilities           []string
+	AdvertisedCapabilities []string
 }
 type peer struct {
 	conn     *websocket.Conn
@@ -235,7 +236,7 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	current := &peer{conn: conn, info: AgentInfo{Hostname: hello.Hostname, Version: hello.Version, Protocol: version, Capabilities: capabilities}, pending: make(map[string]chan protocol.CommandResponse), outbound: make(chan protocol.Message, 64), done: make(chan struct{})}
+	current := &peer{conn: conn, info: AgentInfo{Hostname: hello.Hostname, Version: hello.Version, Protocol: version, Capabilities: capabilities, AdvertisedCapabilities: hello.Capabilities}, pending: make(map[string]chan protocol.CommandResponse), outbound: make(chan protocol.Message, 64), done: make(chan struct{})}
 	defer close(current.done)
 
 	h.mu.Lock()
@@ -358,6 +359,7 @@ func (h *Hub) Info(id string) AgentInfo {
 	if current := h.peers[id]; current != nil {
 		info := current.info
 		info.Capabilities = slices.Clone(info.Capabilities)
+		info.AdvertisedCapabilities = slices.Clone(info.AdvertisedCapabilities)
 
 		return info
 	}
@@ -365,10 +367,10 @@ func (h *Hub) Info(id string) AgentInfo {
 	return AgentInfo{}
 }
 
-// SparkFeatures returns a snapshot of the current session's negotiated features.
-func (h *Hub) SparkFeatures(id string) (int, string, []string) {
+// SparkFeatureReport distinguishes negotiated features from versions offered by the agent.
+func (h *Hub) SparkFeatureReport(id string) (int, string, []string, []string) {
 	info := h.Info(id)
-	return info.Protocol, info.Version, info.Capabilities
+	return info.Protocol, info.Version, info.Capabilities, info.AdvertisedCapabilities
 }
 
 // CheckCapabilities checks live support before workflows reserve or mutate state.

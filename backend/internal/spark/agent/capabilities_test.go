@@ -179,7 +179,7 @@ func testWireCapabilities(t *testing.T, hub *agents.Hub, id string, config *tls.
 
 		return conn
 	}
-	hello := protocol.Message{Type: "hello", SparkID: id, Protocol: protocol.ProtocolVersion + 1, MinimumProtocol: protocol.MinimumProtocolVersion, Capabilities: []string{protocol.CapabilityLifecycle, "future.feature.v1"}}
+	hello := protocol.Message{Type: "hello", SparkID: id, Protocol: protocol.ProtocolVersion + 1, MinimumProtocol: protocol.MinimumProtocolVersion, Capabilities: []string{protocol.CapabilityLifecycle, "server.configure.v2", "future.feature.v1"}}
 	conn := connect(hello)
 
 	var welcome protocol.Message
@@ -192,6 +192,11 @@ func testWireCapabilities(t *testing.T, hub *agents.Hub, id string, config *tls.
 	}
 
 	waitCondition(t, func() bool { return hub.Connected(id) })
+
+	_, _, negotiated, advertised := hub.SparkFeatureReport(id)
+	if !slices.Equal(negotiated, welcome.Capabilities) || !slices.Equal(advertised, hello.Capabilities) {
+		t.Fatal("feature report lost advertised or negotiated versions", advertised, negotiated)
+	}
 
 	_, err := hub.Action(ctx, id, model.RuntimeRequest{ServerID: "game", Action: "metrics"})
 
