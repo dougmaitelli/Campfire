@@ -34,7 +34,7 @@ func fixture(t *testing.T) (*Runtime, *database.Database, *service.AuthService, 
 	}
 
 	servers, err := repository.NewServerRepository(db.ORM()).List(t.Context())
-	if err != nil || len(servers) != 8 {
+	if err != nil || len(servers) != 10 {
 		t.Fatal("expected a seeded fleet", servers, err)
 	}
 
@@ -122,8 +122,8 @@ func TestSeedAuthenticationAndPersistence(t *testing.T) {
 		model any
 		count int64
 	}{
-		{&database.User{}, 9}, {&database.Server{}, 8}, {&database.Spark{}, 4},
-		{&database.Ember{}, 4}, {&database.Schedule{}, 2}, {&database.Notification{}, 3},
+		{&database.User{}, 9}, {&database.Server{}, 10}, {&database.Spark{}, 4},
+		{&database.Ember{}, 5}, {&database.Schedule{}, 2}, {&database.Notification{}, 3},
 	} {
 		var count int64
 		if err := db.ORM().Model(record.model).Count(&count).Error; err != nil || count != record.count {
@@ -156,7 +156,7 @@ func TestLifecycleMetricsAndOffline(t *testing.T) {
 	runtime, _, _, servers := fixture(t)
 	server := onlineServer(t, runtime, servers)
 
-	for _, action := range []string{"metrics", "stop", "metrics", "install", "start", "restart", "command", "logs"} {
+	for _, action := range []string{"metrics", "stop", "metrics", "reinstall", "start", "restart", "command", "logs"} {
 		status, err := runtime.Action(t.Context(), server.SparkID, model.RuntimeRequest{ServerID: server.ID, Action: model.ServerAction(action), Content: "say hello", OperationID: "operation-" + action})
 		if err != nil {
 			t.Fatal(action, err)

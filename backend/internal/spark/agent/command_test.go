@@ -168,7 +168,7 @@ func TestConfigurationIdempotencyAndValidation(t *testing.T) {
 		t.Fatal("path traversal accepted")
 	}
 
-	result := store.execute(context.Background(), "node", protocol.Command{ID: "expired", Name: protocol.ConfigureServer, Deadline: time.Now().Add(-time.Second), Deployment: &deployment})
+	result := store.execute(context.Background(), "node", protocol.Command{ID: "expired", Name: protocol.ConfigureServer, Deadline: time.Now().Add(-time.Second), Deployment: &deployment}, nil)
 	if result.Error == nil || result.Error.Code != "invalid_deadline" {
 		t.Fatal("expired command accepted")
 	}

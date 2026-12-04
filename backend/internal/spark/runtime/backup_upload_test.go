@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,31 @@ import (
 	"campfire/internal/shared/backuparchive"
 	"campfire/internal/shared/model"
 )
+
+type installerMarkerProbe struct {
+	*fakeDocker
+	statePath  string
+	sawRestore bool
+}
+
+func (p *installerMarkerProbe) Run(ctx context.Context, input io.Reader, args ...string) (string, error) {
+	if args[0] == "run" {
+		var state entry
+
+		data, err := os.ReadFile(p.statePath)
+		if err != nil {
+			return "", err
+		}
+
+		if err = json.Unmarshal(data, &state); err != nil {
+			return "", err
+		}
+
+		p.sawRestore = state.InstallerCleanupPending && state.Status.Operation == model.ServerActionRestore
+	}
+
+	return p.fakeDocker.Run(ctx, input, args...)
+}
 
 func TestImportedPortableBackupRestoresUninstalledServer(t *testing.T) {
 	for _, mode := range []model.BackupMode{model.BackupModeFull, model.BackupModeSavedata} {
@@ -61,7 +88,39 @@ func TestImportedPortableBackupRestoresUninstalledServer(t *testing.T) {
 				t.Fatal("import missing from portable catalog", listed)
 			}
 
+			e, err := m.load(d.ServerID)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			e.mu.Lock()
+			e.UpdateIncomplete = true
+			e.mu.Unlock()
+
+			transport, ok := m.Docker.(*fakeDocker)
+			if !ok {
+				t.Fatal("expected fake Docker transport")
+			}
+
+			probe := &installerMarkerProbe{fakeDocker: transport, statePath: filepath.Join(m.root(d.ServerID), "state.json")}
+
+			m.Docker = probe
+			if mode == model.BackupModeSavedata {
+				denied := awaitBackup(t, m, d, model.RuntimeRequest{Action: model.ServerActionRestore, OperationID: "partial", Content: name})
+				if !denied.UpdateIncomplete || denied.Error == "" || probe.sawRestore {
+					t.Fatal("save-data restore repaired partial installation", denied)
+				}
+
+				e.mu.Lock()
+				e.UpdateIncomplete = false
+				e.mu.Unlock()
+			}
+
 			status := awaitBackup(t, m, d, model.RuntimeRequest{Action: model.ServerActionRestore, OperationID: "restore", Content: name})
+			if status.UpdateIncomplete || probe.sawRestore != (mode == model.BackupModeSavedata) {
+				t.Fatal("wrong recovery state", status, probe.sawRestore)
+			}
+
 			if status.Error != "" || status.State != model.RuntimeStateStopped {
 				t.Fatal("fresh restore failed", status)
 			}
@@ -71,10 +130,7 @@ func TestImportedPortableBackupRestoresUninstalledServer(t *testing.T) {
 				t.Fatal("world not restored", err)
 			}
 
-			docker, ok := m.Docker.(*fakeDocker)
-			if !ok {
-				t.Fatal("expected fake Docker transport")
-			}
+			docker := probe.fakeDocker
 
 			docker.mu.Lock()
 
@@ -88,17 +144,18 @@ func TestImportedPortableBackupRestoresUninstalledServer(t *testing.T) {
 				t.Fatal("wrong installer behavior", mode, installed)
 			}
 
-			e, err := m.load(d.ServerID)
-			if err != nil {
-				t.Fatal(err)
-			}
-
 			e.mu.Lock()
 			installed = e.Installed
 			e.mu.Unlock()
 
 			if !installed {
 				t.Fatal("restored server not marked installed")
+			}
+
+			if mode == model.BackupModeFull {
+				if s := awaitOperation(t, m, d, "start", "after-rollback"); s.Error != "" || s.State != model.RuntimeStateRunning {
+					t.Fatal("restored installation cannot start", s)
+				}
 			}
 
 			if _, err := os.Stat(filepath.Join(m.root(d.ServerID), "data", model.BackupMetadataName)); !os.IsNotExist(err) {

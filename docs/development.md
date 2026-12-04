@@ -50,6 +50,8 @@ operation and read-only schedules on Survival, `viewer` for an account with no
 assigned servers, and `casey` for status-only access to the sync/restart examples.
 `sam` can operate and synchronize the sync example without editing its settings.
 
+For SteamCMD updates, **Valheim Meadows** starts running one build behind and **Valheim Plains** starts running on the current build. In **Servers**, look for **Game update available** on Meadows only. Choose **Update game files**, confirm, then start Meadows again: the badge stays cleared. To repeat without resetting mock data, send `mock-steam outdated` in either running Valheim server’s console. The mock never contacts Steam or Docker.
+
 For configuration-delivery recovery, send `mock-config resume` in the
 **Deployment sync · Mock** console, then wait for the retry or choose **Sync
 deployment**. Use `mock-config pause` to block delivery again. This affects both
@@ -202,6 +204,12 @@ CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go test -race ./internal/spark/r
 
 Run `make build` to produce `bin/campfire` and `bin/spark`, including the embedded
 UI and installer bundles. Production hosts do not need Node.js or pnpm.
+
+### Managed SteamCMD installer
+
+`deploy/steamcmd/Dockerfile` builds the Linux/amd64 installer. Release packaging publishes `ghcr.io/dougmaitelli/campfire-steamcmd:<version>` first, then embeds its immutable `@sha256:…` reference into the standalone and bundled Spark binaries. Make the GHCR package public on first publication so Sparks can pull it anonymously. Release CI does not run SteamCMD or install game files. There is no installer service in Compose.
+
+Source builds deliberately omit the capability unless built with a pin, e.g. `make build-spark STEAMCMD_IMAGE=registry.example/campfire-steamcmd@sha256:<digest>`. Use the digest from pushing the image to your registry, not a local Docker image ID. A local installer smoke test uses `docker build --platform linux/amd64 -t campfire-steamcmd:test deploy/steamcmd`, then runs `docker run --rm -v valheim-test:/mnt/server campfire-steamcmd:test 896660` twice. The second, fresh container should report the app already up to date, retaining `steamapps/appmanifest_896660.acf` on the volume. Real installation requires Valve network access and several GB of free space.
 
 ## Documentation site
 

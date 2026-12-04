@@ -102,7 +102,7 @@ func TestMockPendingUpdatesDownloadAndImportWithoutNetwork(t *testing.T) {
 	}
 
 	items, err := embers.List(t.Context())
-	if err != nil || len(items) != 4 {
+	if err != nil || len(items) != 5 {
 		t.Fatal("mock restart changed imported revisions", items, err)
 	}
 }

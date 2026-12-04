@@ -71,6 +71,24 @@ func (m *Manager) recoverCommittedRestore(id string, e *entry) error {
 		return errors.New("could not read restoration commit marker")
 	}
 
+	// Empty markers from older versions carry no proof of a full restore.
+	if info.Size() > 32 {
+		return errors.New("invalid restoration commit marker")
+	}
+
+	mode, err := os.ReadFile(marker)
+	if err != nil {
+		return err
+	}
+
+	switch model.BackupMode(mode) {
+	case model.BackupModeFull:
+		e.UpdateIncomplete = false
+	case "", model.BackupModeSavedata:
+	default:
+		return errors.New("invalid restoration commit mode")
+	}
+
 	e.Installed = true
 	if err := m.persist(id, e); err != nil {
 		return err
@@ -643,6 +661,27 @@ func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name st
 		return errors.New("invalid backup file")
 	}
 
+	manifest, err := readBackupManifest(file)
+	if err != nil {
+		return errors.New("backup validation failed; original game data was preserved")
+	}
+
+	e.mu.Lock()
+	installed, partial := e.Installed, e.UpdateIncomplete
+	e.mu.Unlock()
+
+	if partial && manifest.Mode != model.BackupModeFull {
+		return errors.New("game update incomplete; retry update before restoring save data, or restore a full backup")
+	}
+
+	if !installed && manifest.Format != backuparchive.Format {
+		return errors.New("an uninstalled server requires a portable backup")
+	}
+
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+
 	stage, err := os.MkdirTemp(m.root(d.ServerID), ".restore-")
 	if err != nil {
 		return errors.New("could not prepare restoration")
@@ -663,20 +702,7 @@ func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name st
 		return errors.New("backup validation failed; original game data was preserved")
 	}
 
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-
 	workprogress.New(ctx, workprogress.Validating, 0)
-
-	manifest, err := readBackupManifest(file)
-	if err != nil {
-		return err
-	}
-
-	e.mu.Lock()
-	installed := e.Installed
-	e.mu.Unlock()
 
 	if !installed && manifest.Format == backuparchive.Format && manifest.Mode == model.BackupModeFull {
 		m.progress(d.ServerID, e, "Preparing runtime image")
@@ -684,10 +710,6 @@ func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name st
 		if err := m.pullImage(ctx, e, d.Configuration.Image); err != nil {
 			return err
 		}
-	}
-
-	if !installed && manifest.Format != backuparchive.Format {
-		return errors.New("an uninstalled server requires a portable backup")
 	}
 
 	if !installed && manifest.Mode == model.BackupModeSavedata {
@@ -794,7 +816,7 @@ func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name st
 		return errors.New("restored data synchronization failed; original data remains in restore-previous for operator recovery")
 	}
 
-	if err := writeAtomic(filepath.Join(m.root(d.ServerID), restoreCommitMarker), nil, 0600); err != nil {
+	if err := writeAtomic(filepath.Join(m.root(d.ServerID), restoreCommitMarker), []byte(manifest.Mode), 0600); err != nil {
 		return errors.New("could not record restoration commit; original data remains in restore-previous")
 	}
 

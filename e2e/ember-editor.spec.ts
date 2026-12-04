@@ -92,6 +92,35 @@ test("Ember wizard screenshots cover whole steps and representative mobile layou
   }
 });
 
+test("the SteamCMD installer needs only a dedicated server App ID", async ({
+  page,
+}) => {
+  await login(page);
+  await openScreen(page, "embers", "Embers");
+  await page
+    .getByRole("button", { name: "+ Create Ember", exact: true })
+    .click();
+  const drawer = page.getByRole("dialog", { name: "Create Ember" });
+  await drawer.getByRole("tab", { name: "JSON / YAML" }).click();
+  await drawer
+    .getByLabel("Definition", { exact: true })
+    .fill(JSON.stringify(completeEmber()));
+  await drawer.getByRole("tab", { name: "Visual editor" }).click();
+  await drawer.getByRole("button", { name: "Next: Installation" }).click();
+  await drawer.getByRole("combobox", { name: "Installer type" }).click();
+  await page.getByRole("option", { name: "SteamCMD", exact: true }).click();
+  await drawer.getByLabel("Dedicated server Steam App ID").fill("896660");
+  await expect(
+    drawer.getByLabel("Installation script", { exact: true }),
+  ).toHaveCount(0);
+  await drawer.getByRole("tab", { name: "JSON / YAML" }).click();
+  expect(
+    JSON.parse(
+      await drawer.getByLabel("Definition", { exact: true }).inputValue(),
+    ).installer,
+  ).toEqual({ type: "steamcmd", app_id: 896660 });
+});
+
 test("a new Ember can be built and saved through visual fields on desktop and mobile", async ({
   page,
 }) => {
@@ -117,9 +146,10 @@ test("a new Ember can be built and saved through visual fields on desktop and mo
   await expect(
     drawer.getByRole("heading", { name: "Installation", exact: true }),
   ).toHaveCount(1);
-  await drawer
-    .getByRole("checkbox", { name: "Run an installation script", exact: true })
-    .check();
+  await drawer.getByRole("combobox", { name: "Installer type" }).click();
+  await page
+    .getByRole("option", { name: "Run an installation script" })
+    .click();
   await drawer
     .getByLabel("Installer image", { exact: true })
     .fill("alpine:3.22");

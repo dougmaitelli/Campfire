@@ -63,12 +63,8 @@ func (e RuntimeDefinition) validate(known map[string]string) error {
 	}
 
 	if e.Installer != nil {
-		if err := Image(e.Installer.Image); err != nil {
+		if err := e.Installer.validate(); err != nil {
 			return err
-		}
-
-		if e.Installer.Entrypoint != "bash" && e.Installer.Entrypoint != "sh" && e.Installer.Entrypoint != "ash" && e.Installer.Entrypoint != "/bin/bash" && e.Installer.Entrypoint != "/bin/sh" && e.Installer.Entrypoint != "/bin/ash" {
-			return validation.New("installer entrypoint must be sh, bash, or ash")
 		}
 	}
 

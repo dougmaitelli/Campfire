@@ -35,10 +35,15 @@ type Variable struct {
 
 // Installer describes how to install game server files.
 type Installer struct {
-	Image      string `json:"image"`
-	Entrypoint string `json:"entrypoint"`
-	Script     string `json:"script"`
+	Type       string `json:"type,omitempty"`
+	AppID      uint32 `json:"app_id,omitempty"`
+	Image      string `json:"image,omitempty"`
+	Entrypoint string `json:"entrypoint,omitempty"`
+	Script     string `json:"script,omitempty"`
 }
+
+// IsSteamCMD distinguishes a native installer from legacy shell installers.
+func (i *Installer) IsSteamCMD() bool { return i != nil && i.Type == "steamcmd" }
 
 // ConfigFile describes configuration file replacements.
 type ConfigFile struct {

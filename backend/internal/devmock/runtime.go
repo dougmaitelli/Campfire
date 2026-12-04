@@ -42,6 +42,7 @@ type runtimeRecord struct {
 	ServerID       string `gorm:"primaryKey"`
 	SparkID        string
 	Deployment     model.Deployment `gorm:"serializer:json"`
+	SteamBuild     uint64           `gorm:"not null;default:0"`
 	ActiveRevision string           `gorm:"not null;default:''"`
 	State          model.RuntimeState
 	StartedAt      int64 `gorm:"not null;default:0"`
@@ -57,7 +58,19 @@ type runtimeRecord struct {
 }
 
 func newRecord(spark string, deployment model.Deployment) runtimeRecord {
-	return runtimeRecord{ServerID: deployment.ServerID, SparkID: spark, Deployment: deployment, State: model.RuntimeStateNotInstalled, Logs: timestampLog("[Mock Spark] Configuration received. No Docker containers are used.\n"), Files: mockFiles()}
+	return runtimeRecord{ServerID: deployment.ServerID, SparkID: spark, Deployment: deployment, State: model.RuntimeStateNotInstalled, Logs: timestampLog("[Mock Spark] Configuration received. No Docker containers are used.\n"), Files: mockDeploymentFiles(deployment)}
+}
+
+func mockDeploymentFiles(deployment model.Deployment) map[string]string {
+	if deployment.Ember.Installer.IsSteamCMD() {
+		if deployment.Ember.Installer.AppID == 896660 {
+			return map[string]string{"saves/worlds_local/Campfire.db": "Simulated Valheim world"}
+		}
+
+		return map[string]string{}
+	}
+
+	return mockFiles()
 }
 
 func timestampLog(content string) string {
@@ -103,7 +116,7 @@ func (r *Runtime) SparkFeatures(id string) (int, string, []string) {
 		version = client.Version
 	}
 
-	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilitySelfReinstall, protocol.CapabilityPrune}
+	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilitySteamCMD, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilitySelfReinstall, protocol.CapabilityPrune}
 
 	features = append(features, protocol.CapabilityRestartPolicy, protocol.CapabilityDiagnostics, protocol.CapabilityDiskUsage, protocol.CapabilityTypedDelete, protocol.CapabilityFileChecksum, protocol.CapabilityFileCopy, protocol.CapabilityArchiveBrowse, protocol.CapabilityFileSearch, protocol.CapabilityFileContentSearch, protocol.CapabilityFilePermissions, protocol.CapabilityRecursivePermissions, protocol.CapabilityJobs)
 	if r.games != nil {
@@ -263,8 +276,18 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 	switch request.Action {
 	case model.ServerActionStatus, model.ServerActionLogs, model.ServerActionMetrics:
 	case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall:
+		if request.Action == model.ServerActionInstall && record.State != model.RuntimeStateNotInstalled && record.State != model.RuntimeStateDeleted {
+			return model.RuntimeStatus{}, errors.New("server is already installed")
+		}
+
 		if request.Action == model.ServerActionReinstall && request.Content == "clean" {
-			record.Files = mockFiles()
+			record.Files = mockDeploymentFiles(record.Deployment)
+		}
+
+		if record.Deployment.Ember.Installer.IsSteamCMD() {
+			record.SteamBuild = mockSteamPublicBuild
+			record.StoppedAt = r.now().Unix()
+			record.Logs += timestampLog("[Mock SteamCMD] Game files are at the simulated public build. No download performed.")
 		}
 
 		record.State = model.RuntimeStateStopped
@@ -307,6 +330,11 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 		}
 
 		record.Logs += timestampLog(fmt.Sprintf("[Console] > %s\n[Mock server] Command received.\n", request.Content))
+		if record.Deployment.Ember.Installer.IsSteamCMD() && strings.TrimSpace(request.Content) == "mock-steam outdated" {
+			record.SteamBuild = mockSteamPublicBuild - 1
+			record.Logs += timestampLog("[Mock SteamCMD] Simulated an older installed build on this server.")
+		}
+
 		if err := r.configurationCommand(ctx, record.SparkID, request.Content); err != nil {
 			return model.RuntimeStatus{}, err
 		}
@@ -350,6 +378,8 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 	}
 
 	status := model.RuntimeStatus{ServerID: record.ServerID, State: record.State, Ready: record.State == model.RuntimeStateRunning, Busy: record.TransitionAt != 0, FileSystemBusy: record.TransitionAt != 0 && record.Operation.LocksFileSystem(), OperationID: record.OperationID, Operation: record.Operation, DiskQuotaEnforced: quotaEnforced(record)}
+	status.SteamCMD = record.Deployment.Ember.Installer.IsSteamCMD()
+	status.GameUpdateAvailable = status.SteamCMD && record.State == model.RuntimeStateRunning && record.SteamBuild != 0 && record.SteamBuild != mockSteamPublicBuild
 	status.RestartRequired = record.State == model.RuntimeStateRunning && record.ActiveRevision != model.ContainerRevision(record.Deployment)
 
 	status.LogObservation = record.LogObservation

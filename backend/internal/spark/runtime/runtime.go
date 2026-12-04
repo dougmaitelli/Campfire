@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 	"campfire/internal/spark/runtime/fileops"
@@ -22,6 +21,7 @@ import (
 
 // Manager shares lifecycle behavior between the panel and remote Spark processes.
 type Manager struct {
+	steam            steamMonitor
 	folderSizes      diskusage.Cache
 	measurementSlots chan struct{}
 	Directory        string
@@ -53,20 +53,22 @@ type Manager struct {
 }
 
 type entry struct {
-	measurement   *folderWalk // protected by mu
-	searching     bool        // protected by mu; the filesystem walk itself does not hold mu
-	hostConsole   *hostConsoleLog
-	mu            sync.Mutex
-	recovered     atomic.Bool
-	cancel        context.CancelFunc
-	interrupted   bool
-	files         *fileops.State
-	uploadQuotaMB *int64
-	backupUploads map[string]*backupUpload
-	Installed     bool                `json:"installed"`
-	Images        []string            `json:"images,omitempty"`
-	Revision      string              `json:"revision"`
-	Status        model.RuntimeStatus `json:"status"`
+	measurement             *folderWalk // protected by mu
+	searching               bool        // protected by mu; the filesystem walk itself does not hold mu
+	hostConsole             *hostConsoleLog
+	mu                      sync.Mutex
+	recovered               atomic.Bool
+	cancel                  context.CancelFunc
+	interrupted             bool
+	files                   *fileops.State
+	uploadQuotaMB           *int64
+	backupUploads           map[string]*backupUpload
+	UpdateIncomplete        bool                `json:"update_incomplete,omitempty"`
+	InstallerCleanupPending bool                `json:"installer_cleanup_pending,omitempty"`
+	Installed               bool                `json:"installed"`
+	Images                  []string            `json:"images,omitempty"`
+	Revision                string              `json:"revision"`
+	Status                  model.RuntimeStatus `json:"status"`
 }
 
 // New constructs a manager whose background operations follow the process lifetime.
@@ -83,6 +85,7 @@ func New(ctx context.Context, directory string) *Manager {
 	m.FileOwner = m.assignFileOwner
 	m.fileOperations = m.newFileOperations()
 	m.wg.Go(m.watchIdleUploads)
+	m.wg.Go(m.watchSteamBuilds)
 
 	return m
 }
@@ -151,6 +154,12 @@ func (m *Manager) loadState(id string) (*entry, error) {
 		}
 
 		if e.Status.Busy {
+			switch e.Status.Operation {
+			case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionRestore:
+				// Older states did not mark the installer spawned by a save-data restore.
+				e.InstallerCleanupPending = true
+			}
+
 			e.Status.Busy = false
 			e.Status.Error = "operation interrupted by Spark restart"
 			e.Status.ErrorCode = model.RuntimeOperationInterrupted
@@ -162,7 +171,7 @@ func (m *Manager) loadState(id string) (*entry, error) {
 	}
 
 	m.entries[id] = e
-	e.Status.FileSystemBusy = false
+	e.Status.Busy, e.Status.FileSystemBusy = e.InstallerCleanupPending, e.InstallerCleanupPending
 	e.Status.DiskQuotaEnforced = false
 
 	return e, nil
@@ -185,6 +194,12 @@ func (m *Manager) load(id string) (*entry, error) {
 
 	if e.recovered.Load() {
 		return e, nil
+	}
+
+	if e.InstallerCleanupPending {
+		if err := m.recoverInstaller(id, e); err != nil {
+			return nil, fmt.Errorf("%w: %w", errInstallerRecovery, err)
+		}
 	}
 
 	if err := m.recoverCommittedRestore(id, e); err != nil {
@@ -233,8 +248,23 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	defer func() {
 		if resultErr == nil && q.Action == model.ServerActionStatus {
 			result.Crashes, result.CrashMonitorError = m.crashSnapshot(q.ServerID)
+
+			var app uint32
+			if d.Ember.Installer.IsSteamCMD() {
+				app = d.Ember.Installer.AppID
+			}
+
+			result.GameUpdateAvailable = m.steam.observe(q.ServerID, app, app != 0 && result.State == model.RuntimeStateRunning && !result.Busy && m.SupportsSteamCMD(), time.Now())
 		}
 	}()
+
+	if d.Ember.Installer.IsSteamCMD() {
+		defer func() { result.SteamCMD = true }()
+
+		if (q.Action == model.ServerActionInstall || q.Action == model.ServerActionUpdate || q.Action == model.ServerActionReinstall) && !m.SupportsSteamCMD() {
+			return model.RuntimeStatus{}, errors.New("SteamCMD installer unavailable on this Spark")
+		}
+	}
 
 	if q.Action == model.ServerActionReinstall && q.Content != "" && q.Content != "keep" && q.Content != "clean" {
 		return model.RuntimeStatus{}, errors.New("invalid reinstall mode")
@@ -254,6 +284,10 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 
 	e, err := m.load(q.ServerID)
 	if err != nil {
+		if q.Action == model.ServerActionStatus && errors.Is(err, errInstallerRecovery) {
+			return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateUnknown, Busy: true, FileSystemBusy: true, Error: err.Error(), ErrorCode: runtimeErrorCode(err)}, nil
+		}
+
 		if q.Action == model.ServerActionStatus && errors.Is(err, errRestoreRecovery) {
 			return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateUnknown, Error: err.Error(), ErrorCode: runtimeErrorCode(err)}, nil
 		}
@@ -263,6 +297,19 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
+
+	// Older state files only recorded the failed operation and installation flag.
+	if !e.Installed && d.Ember.Installer.IsSteamCMD() && e.Status.Operation == model.ServerActionUpdate && !e.Status.Busy && e.Status.OperationState != model.OperationSucceeded && !e.UpdateIncomplete {
+		e.UpdateIncomplete = true
+		if err := m.persist(q.ServerID, e); err != nil {
+			return model.RuntimeStatus{}, err
+		}
+	}
+	defer func() { result.UpdateIncomplete = e.UpdateIncomplete }()
+
+	if e.UpdateIncomplete && (q.Action == model.ServerActionInstall || q.Action == model.ServerActionStart || q.Action == model.ServerActionRestart) {
+		return model.RuntimeStatus{}, errors.New("game update incomplete; retry update or reinstall")
+	}
 
 	if transfer, err := m.localTransfer(q.ServerID); err != nil {
 		return model.RuntimeStatus{}, err
@@ -309,9 +356,9 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		if !e.Installed {
 			result := e.Status
 
-			data, err := os.ReadFile(filepath.Join(m.root(d.ServerID), "installer.log"))
+			data, err := readInstallerTail(m.root(d.ServerID))
 			if err == nil {
-				result.Logs = string(data[:min(len(data), limits.LogCaptureBytes)])
+				result.Logs = string(data)
 				return result, nil
 			}
 
@@ -420,8 +467,10 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 			return model.RuntimeStatus{}, errors.New("select a valid backup")
 		}
 
-		if err := m.backupStopped(ctx, d.ServerID); err != nil {
-			return model.RuntimeStatus{}, err
+		if q.Action != model.ServerActionUpdate || !d.Ember.Installer.IsSteamCMD() {
+			if err := m.backupStopped(ctx, d.ServerID); err != nil {
+				return model.RuntimeStatus{}, err
+			}
 		}
 	}
 
@@ -495,8 +544,8 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 	var err error
 
 	switch q.Action {
-	case model.ServerActionReinstall:
-		err = m.reinstallMode(ctx, d, e, true, q.Content == "clean")
+	case model.ServerActionUpdate, model.ServerActionReinstall:
+		err = m.reinstallMode(ctx, d, e, q.Action, q.Action == model.ServerActionReinstall && q.Content == "clean")
 	case model.ServerActionBackup:
 		archiveID := q.OperationID
 		if q.ArchiveID != "" {
@@ -524,7 +573,10 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	e.Status.Busy, e.Status.FileSystemBusy = false, false
+	e.Status.Busy, e.Status.FileSystemBusy = e.InstallerCleanupPending, e.InstallerCleanupPending
+	if e.InstallerCleanupPending {
+		e.recovered.Store(false)
+	}
 
 	e.Status.Progress = "Complete"
 	e.Status.OperationState = model.OperationSucceeded
@@ -709,8 +761,6 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 	switch action {
 	case model.ServerActionInstall:
 		return m.install(ctx, d, e)
-	case model.ServerActionUpdate, model.ServerActionReinstall:
-		return m.reinstall(ctx, d, e, action == model.ServerActionUpdate)
 	case model.ServerActionStart:
 		return m.start(ctx, d, e)
 	case model.ServerActionRestart:
@@ -768,7 +818,7 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 		}
 
 		e.files.Close()
-		e.Installed = false
+		e.Installed, e.UpdateIncomplete = false, false
 		e.Revision = ""
 		e.mu.Unlock()
 
@@ -853,6 +903,10 @@ func (m *Manager) install(ctx context.Context, d model.Deployment, e *entry) err
 			}
 		}
 
+		if err := m.markInstallerContainer(d.ServerID, e, true); err != nil {
+			return err
+		}
+
 		output, cleanupErr := m.Docker.Run(ctx, nil, "rm", "--force", container(d.ServerID)+"-install")
 		if cleanupErr != nil && !strings.Contains(strings.ToLower(output), "no such container") && !strings.Contains(strings.ToLower(output), "no such object") {
 			return cleanupErr
@@ -860,15 +914,10 @@ func (m *Manager) install(ctx context.Context, d model.Deployment, e *entry) err
 
 		m.progress(d.ServerID, e, "Running Ember installer")
 		args := make([]string, 0, 40+2*len(d.Configuration.Variables))
-		args = append(args, "run", "--name", container(d.ServerID)+"-install", "--label", "campfire.server="+d.ServerID, "--memory", strconv.FormatInt(d.Configuration.MemoryMB, 10)+"m", "--cpus", strconv.FormatFloat(d.Configuration.CPULimit, 'f', -1, 64), "--pids-limit", "128", "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER", "--mount", "type=bind,source="+volume+",target=/mnt/server", "--workdir", "/mnt/server", "--entrypoint", installer.Entrypoint, "-i")
-		args = append(args, environmentArgs(environment(d))...)
-		// Package managers drop privileges and may chroot while configuring packages.
-		args = append(args, "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SYS_CHROOT")
-		args = append(args, "--security-opt", "seccomp="+seccomp)
-		args = append(args, installer.Image, "-e", "-s")
-		script := strings.ReplaceAll(installer.Script, "\r\n", "\n")
-		output, runErr := m.Docker.Run(ctx, strings.NewReader(script), args...)
-		m.rememberImage(d.ServerID, installer.Image, e)
+		args = append(args, "run", "--name", container(d.ServerID)+"-install", "--label", "campfire.server="+d.ServerID, "--memory", strconv.FormatInt(d.Configuration.MemoryMB, 10)+"m", "--cpus", strconv.FormatFloat(d.Configuration.CPULimit, 'f', -1, 64), "--pids-limit", "128", "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER", "--mount", "type=bind,source="+volume+",target=/mnt/server", "--workdir", "/mnt/server", "--security-opt", "seccomp="+seccomp)
+		args, input := installerCommand(d, args)
+		output, runErr := m.Docker.Run(ctx, input, args...)
+		m.rememberImage(d.ServerID, installerImage(installer), e)
 
 		err = runErr
 		if runErr != nil {
@@ -890,16 +939,20 @@ func (m *Manager) install(ctx context.Context, d model.Deployment, e *entry) err
 		m.drainInstallerLogs(d.ServerID)
 
 		cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
-		_, cleanupErr = m.Docker.Run(cleanup, nil, "rm", "--force", container(d.ServerID)+"-install")
+		cleanupOutput, cleanupErr := m.Docker.Run(cleanup, nil, "rm", "--force", container(d.ServerID)+"-install")
 
 		stop()
 
-		if err != nil {
-			return err
+		if cleanupErr != nil && !installerMissing(cleanupOutput) {
+			return errors.Join(err, cleanupErr)
 		}
 
-		if cleanupErr != nil {
-			return cleanupErr
+		if persistErr := m.markInstallerContainer(d.ServerID, e, false); persistErr != nil {
+			return errors.Join(err, persistErr)
+		}
+
+		if err != nil {
+			return err
 		}
 
 		if logErr != nil {
@@ -931,7 +984,11 @@ func (m *Manager) install(ctx context.Context, d model.Deployment, e *entry) err
 		return context.Canceled
 	}
 
-	e.Installed = true
+	e.Installed, e.UpdateIncomplete = true, false
+
+	if d.Ember.Installer.IsSteamCMD() {
+		m.steam.invalidate(d.Ember.Installer.AppID)
+	}
 	e.mu.Unlock()
 
 	return nil

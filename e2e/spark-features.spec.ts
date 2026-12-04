@@ -70,9 +70,12 @@ test("Spark features report negotiated, outdated and missing capabilities separa
     exact: true,
   });
   await expect(
-    features.getByRole("heading", { name: "Features (36/36)", exact: true }),
+    features.getByRole("heading", {
+      name: `Features (${ids.length}/${ids.length})`,
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(features.getByRole("listitem")).toHaveCount(36);
+  await expect(features.getByRole("listitem")).toHaveCount(ids.length);
   await page.setViewportSize({ width: 390, height: 1800 });
   await prepareScreenshot(page);
   await expect(features).toHaveScreenshot([
@@ -89,7 +92,10 @@ test("Spark features report negotiated, outdated and missing capabilities separa
   await page.reload();
   await details.click();
   await expect(
-    features.getByRole("heading", { name: "Features (34/36)", exact: true }),
+    features.getByRole("heading", {
+      name: `Features (${ids.length - 2}/${ids.length})`,
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(features.getByTitle(Capability.Configure)).toContainText(
     "v2 → v3",
