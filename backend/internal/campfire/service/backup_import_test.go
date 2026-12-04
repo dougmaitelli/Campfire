@@ -1,11 +1,17 @@
 package service
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/devfixture"
+	"campfire/internal/shared/backuparchive"
 	"campfire/internal/shared/model"
 )
 
@@ -59,6 +65,68 @@ func TestBackupUploadUsesStateStorageAndReservesAggregateCapacity(t *testing.T) 
 	if err != nil || len(entries) != 0 {
 		t.Fatal("staging retained credential-bearing archives", err)
 	}
+}
+
+func TestPublishedBackupReleasesCapacityAndRechecksAccess(t *testing.T) {
+	f := newTransferFixture(t)
+	deployment := f.service.Deployment
+	ctx := t.Context()
+
+	ember, err := deployment.Embers.Get(ctx, f.server.EmberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	manifest := backuparchive.Manifest{Format: backuparchive.Format, BackupOptions: model.BackupOptions{Mode: model.BackupModeFull, Definition: model.NewBackupDefinition(f.server, ember)}}
+
+	metadata, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	archive, err := devfixture.Archive(map[string]string{model.BackupMetadataName: string(metadata)}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	size := int64(len(archive))
+	imports := NewBackupImports(t.TempDir(), size)
+	owner, id := f.server.OwnerUserID, f.server.ID
+
+	token, err := imports.Begin(owner, id, size, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer imports.Cancel(owner, token)
+
+	err = imports.With(owner, token, func(u *BackupUpload) error {
+		if err := u.Chunk(0, archive); err != nil {
+			return err
+		}
+
+		if err := u.Inspect(ctx); err != nil {
+			return err
+		}
+
+		return u.Publish(ctx, deployment, id, func() error { return nil })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = imports.With(owner, token, func(u *BackupUpload) error {
+		return u.Publish(ctx, deployment, id, func() error { return repository.ErrAccessDenied })
+	})
+	if !errors.Is(err, repository.ErrAccessDenied) {
+		t.Fatal("publication receipt bypassed current access", err)
+	}
+
+	next, err := imports.Begin(owner, id, size, size)
+	if err != nil {
+		t.Fatal("published receipt still consumes staging capacity", err)
+	}
+
+	imports.Cancel(owner, next)
 }
 
 func TestBackupUploadsAreOwnerBoundCompleteAndCleaned(t *testing.T) {

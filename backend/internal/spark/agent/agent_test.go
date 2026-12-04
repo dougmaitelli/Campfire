@@ -275,7 +275,7 @@ func TestAgentEnrollmentConnectionAndRestart(t *testing.T) {
 
 	info := hub.Info(node.ID)
 	expected := slices.DeleteFunc(protocol.SupportedCapabilities(), func(capability string) bool {
-		return capability == protocol.CapabilityLogAlerts || capability == protocol.CapabilityCrashRecords
+		return capability == protocol.CapabilitySteamCMD || capability == protocol.CapabilityLogAlerts || capability == protocol.CapabilityCrashRecords
 	})
 	slices.Sort(expected)
 

@@ -10,7 +10,6 @@ import {
   RestartPolicy,
   VariableType,
 } from "../contracts/domains";
-import { Capability } from "../contracts/capabilities";
 import { ResourceLimits } from "../config/policies";
 import i18n from "../i18n";
 import { BackupRetentionFields } from "../components/servers/BackupRetentionFields";
@@ -310,9 +309,7 @@ export function ServerDrawer({
   );
   const spark = sparkChoices.find((item) => item.id === value.spark_id);
   const defaultRestartOnly =
-    spark?.connected &&
-    !!spark.protocol &&
-    !spark.capabilities?.includes(Capability.RestartPolicy);
+    spark?.connected && !!spark.protocol && !spark.restart_policy_supported;
   const incompatiblePolicy =
     defaultRestartOnly &&
     value.restart_policy &&

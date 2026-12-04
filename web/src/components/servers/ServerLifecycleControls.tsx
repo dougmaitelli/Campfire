@@ -40,6 +40,21 @@ export function ServerLifecycleControls({
       disabled: !canInterrupt && (blocked || !running),
       onSelect: () => onAction(ServerAction.Kill),
     });
+  if (
+    status?.steamcmd &&
+    canReinstall &&
+    (!install ||
+      status.update_incomplete ||
+      status.operation === ServerAction.Update)
+  ) {
+    items.push({
+      label: t("serverOperationsPage.updateGameFiles"),
+      icon: "download",
+      tone: "warning",
+      disabled: blocked || status.state === RuntimeState.Restarting,
+      onSelect: () => onAction(ServerAction.Update),
+    });
+  }
   if (canOperate && canReinstall) {
     items.push({
       label: t("common.reinstall"),

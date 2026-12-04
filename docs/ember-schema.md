@@ -53,7 +53,7 @@ relevant fields into one Ember; do not combine mutually exclusive alternatives.
 | `work_dir`         | string  | Required absolute container working directory                             |
 | `user`             | string  | Required numeric non-root `UID` or `UID:GID`                              |
 | `variables`        | array   | Variable definitions; empty if omitted                                    |
-| `installer`        | object  | Optional installation image, entrypoint, and script                       |
+| `installer`        | object  | Optional script installer or managed SteamCMD installer                   |
 | `console_commands` | boolean | Whether the game accepts interactive console commands; defaults to `true` |
 | `stop`             | string  | Console command or signal notation; image default if omitted              |
 | `ready`            | string  | Simple readiness marker; alternative to `readiness`                       |
@@ -173,6 +173,14 @@ For example, `-Xmx{{SERVER_MEMORY}}M` appends the unit expected by Java. Resourc
 values describe configuration, not live CPU or memory usage.
 
 ## Installer
+
+**SteamCMD:** For an anonymous Linux dedicated server, set `"installer": { "type": "steamcmd", "app_id": 896660 }`. Use the dedicated server tool's Steam App ID (a positive 32-bit unsigned integer), not the retail game ID. Do not specify `image`, `entrypoint` or `script` in this installer. The Ember still needs a **runtime** image and startup command. See the [vanilla Valheim example](https://github.com/dougmaitelli/Campfire/blob/master/config/embers/valheim-steamcmd.json).
+
+A Linux x86-64 Spark must advertise `server.install.steamcmd.v1`. It runs Campfire's digest-pinned installer in a disposable container; only game data (including the Steam app manifest) persists. The game container doesn't need SteamCMD. Use direct startup or explicitly disable the runtime image's own updater. Campfire does not convert imported Eggs or run SteamCMD on start/restart. Private branches, credentials, mods and Windows depots are not supported by this installer.
+
+While the server is running, Spark compares the installed game build with the build on Steam’s public branch. If they differ, Campfire shows **Game update available**. The check does not stop the server or download game files. Choosing **Update game files** updates the game installation, not the Ember definition, and leaves the server stopped. See [updating game files](/Campfire/servers/#console).
+
+**Custom script:** Existing script definitions keep their original form:
 
 ```json
 {

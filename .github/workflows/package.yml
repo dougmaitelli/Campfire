@@ -69,8 +69,36 @@ jobs:
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-  package:
+  steamcmd:
     needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish managed SteamCMD installer
+        id: image
+        uses: docker/build-push-action@v7
+        with:
+          context: deploy/steamcmd
+          platforms: linux/amd64
+          push: true
+          tags: ${{ needs.prepare.outputs.image }}-steamcmd:${{ needs.prepare.outputs.version }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=steamcmd
+          cache-to: type=gha,mode=max,scope=steamcmd
+
+  package:
+    needs: [prepare, steamcmd]
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +131,7 @@ jobs:
           target: runtime
           platforms: linux/${{ matrix.arch }}
           build-args: |
+            STEAMCMD_IMAGE=${{ needs.prepare.outputs.image }}-steamcmd@${{ needs.steamcmd.outputs.digest }}
             VERSION=${{ needs.prepare.outputs.version }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ needs.prepare.outputs.build_date }}
@@ -135,6 +164,7 @@ jobs:
           target: binaries
           platforms: linux/${{ matrix.arch }}
           build-args: |
+            STEAMCMD_IMAGE=${{ needs.prepare.outputs.image }}-steamcmd@${{ needs.steamcmd.outputs.digest }}
             VERSION=${{ needs.prepare.outputs.version }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ needs.prepare.outputs.build_date }}

@@ -1,249 +1,84 @@
 ---
 title: Local development
-description: Run Campfire locally, exercise mock scenarios, and run the test suites.
+description: Set up Campfire locally, choose between mock and real Sparks, and run the checks for your change.
 ---
 
-Use Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and
-Make. Docker is needed for real game execution and the canonical browser tests.
-
 ## Start the application
+
+Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make. From the repository root:
 
 ```sh
 make dependencies
 make dev-mock
 ```
 
-Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!`.
-Mock mode runs the real panel against simulated Sparks, with sample servers,
-users, files, backups, and notifications. No Docker or production credentials
-are needed. Each new session resets its isolated data; backend rebuilds within
-a session preserve panel changes. Starter files are not migrated on rebuild.
-After changing their layout or the mock fixture schema, stop and rerun `make dev-mock`
-to test with freshly seeded data.
+Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!`. This runs the real panel against simulated Sparks. You can change the UI or backend without Docker, a game download, or production credentials. Changes to mock data survive automatic backend rebuilds within the session. Stop and rerun `make dev-mock` for a fresh database, including after changing seed data.
 
-Use `make dev` instead to work with real Spark connections.
-
-The `campfire-mock` entry point composes the panel with
-`backend/internal/devmock`. Reusable development and test fixtures live in
-`backend/internal/devfixture`; both packages are excluded by the `production`
-build tag. The simulator can call panel and Spark implementations directly without
-making them shared production packages. Neither regular executable imports the
-simulator, even in an untagged development build. The browser harness uses the
-same fixtures but keeps its deterministic runtime separate from interactive mock
-scenarios.
-
-## Mock scenarios
-
-| Server                    | Useful for testing                                                                 |
-| ------------------------- | ---------------------------------------------------------------------------------- |
-| Survival                  | Running-server controls, files, schedules, game events/media, and Discord delivery |
-| Creative                  | Stopped-server controls, EULA alerts, and full/save-data backups                   |
-| Modded                    | First installation and differences between operator and editor access              |
-| Unavailable               | Offline-host behavior and queued operations                                        |
-| Ember update ready · Mock | Reviewing an updated game definition                                               |
-| Restart required · Mock   | Saved configuration that needs a restart                                           |
-| Deployment sync · Mock    | Recovering failed configuration delivery                                           |
-| First sync · Mock         | A server awaiting its first configuration delivery                                 |
-
-All sample accounts use the shared mock password. Use `observer` for basic
-operation and read-only schedules on Survival, `viewer` for an account with no
-assigned servers, and `casey` for status-only access to the sync/restart examples.
-`sam` can operate and synchronize the sync example without editing its settings.
-
-For configuration-delivery recovery, send `mock-config resume` in the
-**Deployment sync · Mock** console, then wait for the retry or choose **Sync
-deployment**. Use `mock-config pause` to block delivery again. This affects both
-servers on the **Configuration recovery** Spark without blocking other operations.
-
-### Public availability history
-
-Open **http://127.0.0.1:8081/status/mock-status** without signing in to inspect
-seeded 24-hour availability graphs:
-
-- **Survival:** mostly online, with a short outage and an unknown period.
-- **Creative:** recurring offline periods and mixed transition intervals.
-- **Modded:** online earlier, then offline for the latter half of the day.
-- **Unavailable:** online earlier, then unknown for the last six hours.
-
-The page and history are seeded once, including when upgrading an existing mock
-database. Backend rebuilds do not move the timestamps forward, overwrite known
-coverage, or recreate deleted examples. Live collection continues from startup;
-a new mock session creates fresh examples. These historical scenarios do not
-change the servers' current simulated states.
-
-### History pagination
-
-Interactive dev-mock adds older history to exercise numbered pages without
-changing the shared browser-test and screenshot fixtures:
-
-| History             | Additional examples                                                                   | Useful checks                                                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Jobs                | 125 completed/cancelled copy and transfer jobs                                        | Three pages; **Copy + Completed** also spans multiple pages. Existing pending, running, and failed examples remain available. |
-| Notifications       | 125 read/unread account and Survival messages with varied severities                  | Page replacement, unread counts, and **Mark all read** from page two.                                                         |
-| Schedule executions | 125 runs across existing and retired schedules/servers                                | Global filters and retained-history access. **Nightly restart** alone has over 50 runs for its details drawer.                |
-| Survival Activity   | 125 historical game events, plus the jobs, executions, and server notifications above | Mixed-source pages; **Game + player.joined** also spans multiple pages.                                                       |
-| Audit               | 125 entries with different actions, targets, and outcomes                             | **server.start + server:survival** spans multiple pages; test filter resets and browser Back/Forward.                         |
-
-Administrators can see **Retired realm · Pagination** in execution history even
-though it has no current server record. Other accounts remain limited to servers
-they can currently access. Some Survival runs reference a retired schedule so
-schedule deletion can be tested independently of server deletion.
-
-Bulk jobs are terminal and never reserve servers or run background work. Historical
-records do not queue external notifications or game publications. New examples
-are seeded once per mock database: backend rebuilds preserve read state, edits,
-and deleted examples rather than adding duplicates or recreating servers. A new
-mock session starts with fresh fixtures.
-
-### Game publications and alerts
-
-Running, online mock servers publish game state and a repeating cycle of player
-and announcement events, including a sample screenshot and video clip. Use the
-server console to control the publisher:
-
-| Command            | Behavior                                                        |
-| ------------------ | --------------------------------------------------------------- |
-| `mock-game pause`  | Stop publishing; state becomes stale after 60 seconds.          |
-| `mock-game resume` | Resume publishing.                                              |
-| `mock-game next`   | Advance to the next event on the next heartbeat, unless paused. |
-| `mock-game replay` | Resend the last event with the same ID to test deduplication.   |
-
-Stopping the server stops its publisher; starting or restarting begins a new
-session. Creative includes a sample EULA issue under **Needs attention**. To
-trigger it in a new run, send `You need to agree to the EULA` in its mock console.
-
-The simulator is useful for panel development but does not exercise the real
-Spark socket. Mod and adapter authors should use the
-[game integration guide](/Campfire/game-integrations/) and test against a real Spark.
-
-### Discord
-
-Mock mode uses a local fake Discord API and never sends integration requests to
-real Discord. Startup prints the viewer URL and test token:
-
-```text
-Mock Discord: http://127.0.0.1:8080/mock/discord
-Bot token:    campfire-test-discord-token
-```
-
-Survival starts with notifications and a live card in **server-updates**. Use
-`mock-game next`, power actions, or backups to generate messages. The viewer shows
-embeds, images, and playable clips. **Delete message** can test recreation of a
-missing live card; ordinary notifications are not recreated.
-
-Use **Channel behavior** to simulate missing permissions, rate limits, or an
-unavailable provider. Return the channel to **Normal** before retrying failed
-work. The **read-only** channel always lacks Send Messages.
-
-The simulated inbox and failure settings reset on backend rebuilds; saved panel
-integration settings survive. A new mock session resets both. Use `make dev`
-with a real bot in a private Discord server for a live integration check.
-
-## Panel translations
-
-Keep `web/src/i18n/locales/en.json` and `pt.json` in sync. Translate the surrounding sentence, not interpolation names, component tags, command examples, or API identifiers. The catalog test checks nested keys and placeholders; `e2e/language.spec.ts` exercises language negotiation at sign-in and saved account preferences using labels from an installed catalog. Test the selection, formatting, and fallback behavior rather than hardcoding translated wording.
-
-For a backend validation message, use a literal template with `internal/shared/validation` and add its Portuguese counterpart to `internal/campfire/locale/validation_pt.go`. Pass names, paths, numbers and nested diagnostics as arguments rather than concatenating them into the template. Use `Detail` or `Failure` to retain a domain error for `errors.Is`. Format for the recipient only at the user-facing boundary; logs and stored definitions keep their original text. The Go catalog test catches missing translations and changed format arguments.
-
-## Panel themes
-
-Built-in themes live in `web/src/themes/builtins/`. They use the same version 1 manifest format and validator as operator-installed themes (`backend/internal/campfire/themes`). Campfire supplies the default palette. The panel bundles the built-ins in `web/src/themes/builtins.css`, so they work without a catalog request. Installed themes are loaded at startup and served through the public theme catalog.
-
-See [installed panel themes](/Campfire/configuration/#installed-panel-themes) for the manifest fields, examples, and installation instructions.
-
-## Adding a server file operation
-
-Declare the wire operation in `backend/internal/shared/model` and classify its request in `file_execution.go`. Unknown operations fail closed on Spark; the architecture test checks every declared operation. Keep authorization and capability checks at their existing API and protocol boundaries.
-
-- Use **inline** for short requests such as a no-replace rename. For recursive or potentially long synchronous mutations, use an **exclusive worker**. Spark’s `agent/file_coordinator.go` bounds workers and rejects conflicting commands before they can block the command reader. Read scans and folder measurements have separate budgets.
-- For a **new result that must appear all at once**, use **staged build**. Add the builder to `runtime/fileops/staged_build.go`; write the payload inside the supplied private stage and return an error on failure. The coordinator pins the destination parent, checks cancellation, publishes without replacement and cleans up. Copy and compression (including progress sessions) use this path. Do not implement publication in the builder.
-- Use **session** for commands that observe, resolve or cancel an existing progress workflow. Archive startup, backup listing and requests that may reconcile disk quota use the shared **exclusive worker** so they cannot block the command reader. A session that builds an atomic result calls the same staged-build entry point. Do not stage in-place operations as a side effect of making them asynchronous: moves are atomic renames, deletion is in-place, and extraction currently promises to retain completed and partial writes even for a new folder. Fresh extraction publishes an empty directory and writes through its pinned handle, not through the public name. Revision-checked edits and resumable uploads retain their own replacement and custody rules.
-
-Test the handler’s own semantics. Worker isolation and atomic publication also have shared contract tests: `agent/search_dispatch_test.go` and `runtime/fileops/staged_build_test.go`.
+Use `make dev` instead when your change depends on real Spark behavior: installing a game, enforcing quotas, running containers, or communicating over the game socket. Follow the [Spark enrollment guide](/Campfire/spark-agent/#install-and-enroll) to connect a node with Docker. A successful mock run is not a live integration check.
 
 ## Tests and checks
 
-| Suite                     | Location                            | What to cover                                                                            |
-| ------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------- |
-| Go tests                  | `*_test.go` beside backend packages | Backend behavior, authorization, and persistence                                         |
-| Frontend unit tests       | `web/tests/unit/`                   | Isolated TypeScript logic                                                                |
-| Frontend functional tests | `web/tests/functional/`             | Component behavior and interactions with Testing Library and jsdom                       |
-| Browser tests             | `e2e/`                              | Playwright flows against the built application, native browser behavior, and screenshots |
+Start with the smallest test that covers the change. Put regression tests beside the production behavior they protect; use `dev-mock` for manual validation rather than testing its seed data or simulated transitions.
 
-```sh
-pnpm --dir web run test:unit
-pnpm --dir web run test:functional
-make test                 # Go race tests, frontend type checks, and behavior tests
-make test-e2e-docker       # Browser flows and strict screenshot comparisons
-make lint                 # Go and frontend lint
-make format-check         # Go and frontend formatting checks
-make check                # Full formatting, vet, lint, test, and build checks
-```
+| Change                                       | What to run                                                                                                                                                                                               |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Go package                                   | Run the affected package, e.g. `go -C backend test -race ./internal/spark/runtime`.                                                                                                                       |
+| Repository queries or migrations             | Also run `make test-postgres` with `CAMPFIRE_TEST_POSTGRES` set to a **disposable** database URL with `CREATE SCHEMA` access.                                                                             |
+| Frontend logic or components                 | `pnpm --dir web run test:unit` or `pnpm --dir web run test:functional`.                                                                                                                                   |
+| Browser interactions, layout, or screenshots | `make test-e2e-docker`. Use the [browser testing guide](https://github.com/dougmaitelli/Campfire/blob/master/e2e/README.md) to run a single flow or update baselines in the canonical Docker environment. |
+| Before submitting                            | `make check` runs formatting checks, vet, lint, Go race tests, frontend checks, and the build. Browser, PostgreSQL, and documentation checks are separate.                                                |
 
-Add coverage to the suite that matches the behavior being changed. See the
-[browser testing guide](https://github.com/dougmaitelli/Campfire/blob/master/e2e/README.md)
-for running targeted browser tests and maintaining screenshot baselines.
+## Mock scenarios
 
-### Live Docker crash diagnostics
+Pick a scenario that makes the result of your change visible:
 
-The opt-in runtime test verifies nonzero exits, Docker automatic restarts, console
-capture, a real OOM kill, and a survived child OOM followed by a clean stop. It requires a local Docker daemon and an already
-available Node image; it does not pull images. It creates temporary containers
-with no host mounts or network, a 64–128 MiB memory limit, and a process limit, and
-removes them afterward.
+| To validate                     | Try this                                                                                                                                                                                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server lifecycle                | **Survival** is running, **Creative** is stopped, **Modded** needs its first install, and **Unavailable** is on an offline Spark.                                                                                                                          |
+| Configuration and Ember changes | **Ember update ready · Mock** needs a definition review. **Restart required · Mock** has unapplied runtime settings. In **Deployment sync · Mock**, send `mock-config resume`, then choose **Sync deployment**; `mock-config pause` blocks delivery again. |
+| Steam game updates              | Only **Valheim Meadows** starts with **Game update available**; **Valheim Plains** is current. Update Meadows, confirm it stays stopped, then start it and check the badge is gone. Send `mock-steam outdated` in its running console to repeat.           |
+| Access boundaries               | Sign in as `observer` for basic operation and read-only schedules on Survival, `viewer` for no assigned servers, or `sam` to sync a deployment without editing its settings. Use the shared mock password.                                                 |
+| History and public status       | Use page two of Jobs, Notifications, or Survival Activity to check filters and pagination. Open [the local public status page](http://127.0.0.1:8081/status/mock-status) signed out to compare online, offline, and unknown intervals.                     |
 
-```sh
-cd backend
-CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go test -race ./internal/spark/runtime \
-  -run TestLiveDockerCrashEvidenceAcrossAutomaticRestarts -count=1
-```
+### Game publications and alerts
+
+In Survival’s console, send `mock-game next` to advance the event stream or `mock-game replay` to test deduplication. Use `mock-game pause` and wait 60 seconds to see stale state; `mock-game resume` resumes publishing. To trigger an actionable log alert, start Creative and send `You need to agree to the EULA`. For a real publisher, see the [game integration guide](/Campfire/game-integrations/).
+
+For Discord delivery, open the local viewer URL printed at startup. Survival sends to **server-updates**. Trigger an event, then use **Channel behavior** to simulate rate limits or missing permissions. Switch back to **Normal** before retrying. Mock mode never sends to real Discord.
+
+### Testing two-factor authentication
+
+Sign in as `mfa-demo` with the shared mock password. Use the development-only TOTP key `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` (six digits, 30 seconds), or the single-use recovery code `11111111-22222222-33333333-44444444`. As `admin`, use **Users → mfa-demo → Reset user’s 2FA** to test recovery, or open **Active sessions** to test revocation. Restart the mock session to reset these examples. Never use mock credentials outside mock mode.
+
+## Campfire-specific checks
+
+- **Translations:** Update both `web/src/i18n/locales/en.json` and `pt.json`; preserve interpolation names and API identifiers. For backend validation messages, use literal templates with arguments and add the Portuguese entry to `backend/internal/campfire/locale/validation_pt.go`. Run `make test` to catch missing keys and mismatched placeholders.
+- **Spark file operations:** Classify new requests in `backend/internal/shared/model/file_execution.go` and check authorization and negotiated capabilities. Test cancellation and conflicts for long operations, and verify whether a failed operation should leave partial files or publish nothing.
+- **Crash diagnostics:** To exercise real Docker restart and OOM behavior, have `node:26-bookworm-slim` available locally and run `CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go -C backend test -race ./internal/spark/runtime -run TestLiveDockerCrashEvidenceAcrossAutomaticRestarts -count=1`. This opt-in test does not pull the image.
 
 ## Build
 
-Run `make build` to produce `bin/campfire` and `bin/spark`, including the embedded
-UI and installer bundles. Production hosts do not need Node.js or pnpm.
+`make build` produces `bin/campfire` and `bin/spark` with the panel UI and Spark installer bundles embedded in Campfire. Production hosts do not need Node.js or pnpm.
+
+For a source-built Linux/amd64 Spark to advertise SteamCMD support, supply a **registry digest**, not a local image ID: `make build-spark STEAMCMD_IMAGE=registry.example/campfire-steamcmd@sha256:<digest>`. Release CI builds and publishes the installer and pins its digest automatically; it does not run SteamCMD or download games. The GHCR package must be public for anonymous pulls.
+
+To validate changes to `deploy/steamcmd/` itself, run this optional local check. It needs Steam access and several GB of disk space:
+
+```sh
+docker build --platform linux/amd64 -t campfire-steamcmd:test deploy/steamcmd
+volume=$(docker volume create)
+docker run --rm -v "$volume:/mnt/server" campfire-steamcmd:test 896660
+docker run --rm -v "$volume:/mnt/server" campfire-steamcmd:test 896660
+docker volume rm "$volume"
+```
+
+The second container should reuse the Valheim installation; if Steam hasn’t released a newer build, it should report that the game is already up to date.
 
 ## Documentation site
-
-The Astro and Starlight site is a separate package in `docs/`:
 
 ```sh
 make dependencies-docs
 make docs-dev
 ```
 
-Open the `/Campfire/` URL printed by Astro. Changes reload automatically.
-
-```sh
-make docs-check           # Formatting, ESLint, and Astro diagnostics
-make docs-build           # Production site and search index
-make docs-preview         # Preview the production build
-```
-
-Use `pnpm --dir docs run format` to format documentation sources. Screenshots come
-from the root `screenshots/` directory.
-
-Pull requests validate the site. Pushes to `master` deploy it through GitHub
-Actions; the repository's Pages source must be **GitHub Actions**. Version tags
-validate the docs without replacing the live site.
-
-Mock mode seeds three example login sessions for `admin` (Chrome on Windows,
-Firefox on macOS, and Safari on iPhone). Open **Active sessions** in the account
-menu to try individual and bulk sign-out. These examples are seeded once, including
-when upgrading an existing mock database; revocations persist across restarts.
-They expire normally and are recreated when starting with a fresh mock database.
-
-### Testing two-factor authentication
-
-Mock mode also seeds `mfa-demo` with the standard mock password
-`Campfire-Dev-Password1!`. Add the deliberately public development-only setup key
-`GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` to an authenticator using six digits and a
-30-second period. A second device, **Backup tablet**, uses
-`JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP` with the same settings. You can also use its single recovery code
-`11111111-22222222-33333333-44444444` once. Never use these fixture credentials
-outside mock mode.
-
-Use `admin` to test **Users → mfa-demo → Reset user’s 2FA**. The reset persists
-across mock restarts, and `mfa-demo` can then sign in with its password alone.
-Open **My profile → Two-factor authentication** to test fresh enrollment. A fresh
-mock database restores the original fixture.
+Open the `/Campfire/` URL printed by Astro. Run `make docs-check` for formatting, lint, and diagnostics, and `make docs-build` to validate the production site and search index. Use `make docs-preview` to inspect the build locally.

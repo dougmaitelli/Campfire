@@ -15,8 +15,21 @@ type connectivity map[string]bool
 
 func (c connectivity) Connected(id string) bool { return c[id] }
 
-func (c connectivity) SparkFeatures(string) (int, string, []string) {
+func (c connectivity) SparkFeatures(id string) (int, string, []string) {
+	if !c[id] {
+		return 0, "", nil
+	}
+
 	return protocol.ProtocolVersion, "test", []string{"server.lifecycle.v1"}
+}
+
+// A prior connectivity check could have seen a live peer, but the current
+// session snapshot is empty. The report must use the snapshot alone.
+type disconnectedSession struct{}
+
+func (disconnectedSession) Connected(string) bool { return true }
+func (disconnectedSession) SparkFeatureReport(string) (int, string, []string, []string) {
+	return 0, "", nil, nil
 }
 
 func TestCalculatedConnectivity(t *testing.T) {
@@ -42,6 +55,17 @@ func TestCalculatedConnectivity(t *testing.T) {
 		t.Fatal("unconnected node reported connected")
 	}
 
+	disconnected, err := service.NewSparkService(store, disconnectedSession{}).Details(ctx, spark.ID)
+	if err != nil || disconnected.Connected || len(disconnected.CapabilityReport) != len(protocol.SupportedCapabilities()) {
+		t.Fatalf("missing session reported incorrectly: %+v %v", disconnected, err)
+	}
+
+	for _, row := range disconnected.CapabilityReport {
+		if row.State != "unknown" {
+			t.Fatalf("missing session reported %+v", row)
+		}
+	}
+
 	connections[spark.ID] = true
 
 	spark, err = sparks.Get(ctx, spark.ID)
@@ -55,7 +79,7 @@ func TestCalculatedConnectivity(t *testing.T) {
 	}
 
 	list, err := sparks.List(ctx)
-	if err != nil || len(list) != 1 || !list[0].Connected {
+	if err != nil || len(list) != 1 || !list[0].Connected || list[0].CapabilityReport != nil || spark.CapabilityReport != nil {
 		t.Fatalf("list must calculate connectivity: %+v %v", list, err)
 	}
 

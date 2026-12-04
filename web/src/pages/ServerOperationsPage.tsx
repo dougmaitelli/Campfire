@@ -52,6 +52,14 @@ import "../components/navigation/tabs.css";
 import { canPerformServer } from "../permissions";
 
 const confirmations = {
+  [ServerAction.Update]: {
+    get label() {
+      return i18n.t("serverOperationsPage.updateGameFiles");
+    },
+    get description() {
+      return i18n.t("serverOperationsPage.updateSteamDescription");
+    },
+  },
   [ServerAction.Kill]: {
     get label() {
       return i18n.t("serverOperationsPage.killServer");
@@ -148,10 +156,15 @@ export function ServerOperationsPage({
     .filter(([, permission]) => canPerformServer(server, permission))
     .map(([item]) => item);
   const activeTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
+  const retryUpdate =
+    controls.install &&
+    status?.steamcmd &&
+    (status.update_incomplete ?? status.operation === ServerAction.Update);
   const showInstallEmpty =
     controls.install &&
     !status?.busy &&
     !installAttempted &&
+    !retryUpdate &&
     activeTab !== "activity";
   useEffect(() => {
     const controller = new AbortController();
@@ -244,17 +257,28 @@ export function ServerOperationsPage({
       setActing(false);
     }
   }
-  const installAction = canPerformServer(server, "operate") ? (
+  const installAction = canPerformServer(
+    server,
+    retryUpdate ? "reinstall" : "operate",
+  ) ? (
     <Button
       variant="primary"
       disabled={controls.blocked || controls.running}
-      onClick={() => void act(ServerAction.Install)}
+      onClick={() => {
+        if (retryUpdate) {
+          setError(null);
+          setReinstallMode(ReinstallMode.Keep);
+          setConfirmation(ServerAction.Update);
+        } else void act(ServerAction.Install);
+      }}
     >
       <NavigationIcon name="download" />
       {t(
-        installAttempted
-          ? "serverOperationsPage.retryInstallation"
-          : "common.install",
+        retryUpdate
+          ? "serverOperationsPage.retrySteamUpdate"
+          : installAttempted
+            ? "serverOperationsPage.retryInstallation"
+            : "common.install",
       )}
     </Button>
   ) : undefined;
@@ -322,6 +346,7 @@ export function ServerOperationsPage({
               onAction={(action) => {
                 if (
                   action === ServerAction.Kill ||
+                  action === ServerAction.Update ||
                   action === ServerAction.Reinstall
                 ) {
                   setError(null);
@@ -408,6 +433,11 @@ export function ServerOperationsPage({
       )}
       {management.error && (
         <InlineMessage role="alert">{management.error}</InlineMessage>
+      )}
+      {status?.game_update_available && (
+        <InlineMessage tone="warning" className="ember-update-notice">
+          <strong>{t("serverOperationsPage.gameUpdateAvailable")}</strong>
+        </InlineMessage>
       )}
       {status?.restart_required && (
         <InlineMessage tone="warning" className="ember-update-notice">
@@ -556,14 +586,22 @@ export function ServerOperationsPage({
             confirmation === ServerAction.Kill ||
             reinstallMode === ReinstallMode.Clean
           }
-          warning={confirmation === ServerAction.Reinstall}
+          warning={
+            confirmation === ServerAction.Reinstall ||
+            confirmation === ServerAction.Update
+          }
           busy={acting}
           disabled={
             !status ||
             status.busy ||
             (confirmation === ServerAction.Kill
               ? status.state !== RuntimeState.Running
-              : ![
+              : !(
+                  confirmation === ServerAction.Update &&
+                  status.steamcmd &&
+                  status.state === RuntimeState.Running
+                ) &&
+                ![
                   RuntimeState.Stopped,
                   RuntimeState.NotInstalled,
                   RuntimeState.Deleted,

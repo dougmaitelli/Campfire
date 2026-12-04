@@ -30,9 +30,58 @@ export interface Spark extends SparkSettings {
   agent_version?: string;
   latest_agent_version?: string;
   agent_update_available?: boolean;
+  remote_update_supported?: boolean;
+  restart_policy_supported?: boolean;
   protocol?: number;
-  capabilities?: string[];
+  capabilities?: SparkCapability[];
   created_at: string;
+}
+
+export interface SparkCapability {
+  id: string;
+  state: "available" | "outdated" | "unavailable" | "unknown";
+  supported_version?: number;
+  latest_version?: number;
+}
+
+export function supportsCapability(spark: Spark, id: string) {
+  return (
+    spark.capabilities?.some(
+      (entry) => entry.id === id && entry.state === "available",
+    ) ?? false
+  );
+}
+
+function isSparkCapability(value: unknown): value is SparkCapability {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("id" in value) ||
+    typeof value.id !== "string" ||
+    !("state" in value)
+  )
+    return false;
+  const supported =
+    "supported_version" in value &&
+    typeof value.supported_version === "number" &&
+    Number.isSafeInteger(value.supported_version) &&
+    value.supported_version > 0;
+  const latest =
+    "latest_version" in value &&
+    typeof value.latest_version === "number" &&
+    Number.isSafeInteger(value.latest_version) &&
+    value.latest_version > 0;
+  switch (value.state) {
+    case "available":
+      return supported;
+    case "outdated":
+      return supported && latest;
+    case "unknown":
+    case "unavailable":
+      return latest;
+    default:
+      return false;
+  }
 }
 
 export interface CreateSparkInput extends SparkSettings {
@@ -72,15 +121,17 @@ export function isSpark(value: unknown): value is Spark {
       typeof value.latest_agent_version === "string") &&
     (!("agent_update_available" in value) ||
       typeof value.agent_update_available === "boolean") &&
+    (!("remote_update_supported" in value) ||
+      typeof value.remote_update_supported === "boolean") &&
+    (!("restart_policy_supported" in value) ||
+      typeof value.restart_policy_supported === "boolean") &&
     (!("protocol" in value) ||
       (typeof value.protocol === "number" &&
         Number.isSafeInteger(value.protocol) &&
         value.protocol > 0)) &&
     (!("capabilities" in value) ||
       (Array.isArray(value.capabilities) &&
-        value.capabilities.every(
-          (entry: unknown) => typeof entry === "string",
-        ))) &&
+        value.capabilities.every(isSparkCapability))) &&
     "created_at" in value &&
     typeof value.created_at === "string" &&
     Number.isFinite(Date.parse(value.created_at))

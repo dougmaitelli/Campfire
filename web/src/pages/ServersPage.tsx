@@ -315,6 +315,9 @@ export function ServersPage() {
                     <span className="row-id">{server.id}</span>
                     <ServerConfigurationNotices
                       server={server}
+                      gameUpdateAvailable={
+                        runtime.statuses[server.id]?.game_update_available
+                      }
                       restartRequired={
                         runtime.statuses[server.id]?.restart_required
                       }

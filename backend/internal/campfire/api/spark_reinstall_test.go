@@ -21,6 +21,10 @@ type reinstallConnection struct {
 
 func (c *reinstallConnection) Connected(string) bool { return c.connected }
 func (c *reinstallConnection) SparkFeatures(string) (int, string, []string) {
+	if !c.connected {
+		return 0, "", nil
+	}
+
 	features := []string{protocol.CapabilitySelfUpdate}
 	if c.capable {
 		features = append(features, protocol.CapabilitySelfReinstall)

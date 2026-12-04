@@ -138,6 +138,10 @@ func (m *Manager) Job(ctx context.Context, d model.Deployment, q model.JobReques
 		t = &localTransfer{JobResult: model.JobResult{ID: q.ID, ServerID: q.ServerID}}
 		switch q.Operation {
 		case model.JobOperationExport:
+			if e.UpdateIncomplete {
+				return model.JobResult{}, errors.New("complete the interrupted update before transferring game files")
+			}
+
 			if err := m.backupStopped(ctx, q.ServerID); err != nil {
 				return model.JobResult{}, err
 			}

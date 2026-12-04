@@ -127,6 +127,10 @@ func New(ctx context.Context, db *gorm.DB, auth *service.AuthService) (*Runtime,
 		return nil, err
 	}
 
+	if err := seedSteamFixtures(ctx, db); err != nil {
+		return nil, err
+	}
+
 	if err := seedAvailabilityFixtures(ctx, db); err != nil {
 		return nil, err
 	}

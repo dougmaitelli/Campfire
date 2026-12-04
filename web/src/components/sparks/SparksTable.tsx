@@ -1,4 +1,3 @@
-import { Capability } from "../../contracts/capabilities";
 import i18n from "../../i18n";
 import { useTranslation } from "react-i18next";
 import { Button } from "../forms/Button";
@@ -133,15 +132,10 @@ export function SparksTable({
               {spark.agent_update_available && (
                 <Button
                   variant="primary"
-                  disabled={
-                    updating !== null ||
-                    !spark.capabilities?.includes(Capability.SelfUpdate)
-                  }
+                  disabled={updating !== null || !spark.remote_update_supported}
                   onClick={() => onUpdate(spark)}
                   title={
-                    spark.capabilities?.includes(
-                      i18n.t("sparksTable.sparkSelfUpdateV1"),
-                    )
+                    spark.remote_update_supported
                       ? i18n.t("sparksTable.updateTo", {
                           sparkLatestAgent:
                             spark.latest_agent_version ??

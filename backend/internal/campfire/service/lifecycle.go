@@ -108,13 +108,22 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 		}
 	}
 
+	// First installation may precede configuration delivery. Spark repeats this
+	// guard under its entry lock; a missing status is not permission to retry.
+	if action == model.ServerActionInstall {
+		if status, err := s.dispatchAction(ctx, id, model.ServerActionStatus, "", ""); err == nil && status.UpdateIncomplete {
+			return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "game update incomplete; retry update or reinstall")
+		}
+	}
+
 	if action == model.ServerActionUpdate || action == model.ServerActionReinstall {
 		status, err := s.dispatchAction(ctx, id, model.ServerActionStatus, "", "")
 		if err != nil {
 			return model.RuntimeStatus{}, err
 		}
 
-		if status.Busy || (status.State != model.RuntimeStateStopped && status.State != model.RuntimeStateNotInstalled && status.State != model.RuntimeStateDeleted) {
+		steamUpdate := action == model.ServerActionUpdate && status.SteamCMD && status.State == model.RuntimeStateRunning
+		if status.Busy || (!steamUpdate && status.State != model.RuntimeStateStopped && status.State != model.RuntimeStateNotInstalled && status.State != model.RuntimeStateDeleted) {
 			return model.RuntimeStatus{}, ErrServerActive
 		}
 	}

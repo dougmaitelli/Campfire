@@ -446,6 +446,9 @@ export function DashboardPage() {
                         </ResourceLink>
                       </span>
                       <ServerConfigurationNotices
+                        gameUpdateAvailable={
+                          runtime.statuses[server.id]?.game_update_available
+                        }
                         restartRequired={
                           runtime.statuses[server.id]?.restart_required
                         }

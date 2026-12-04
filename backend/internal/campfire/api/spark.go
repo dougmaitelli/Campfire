@@ -192,7 +192,7 @@ func (a *API) listSparks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) getSpark(w http.ResponseWriter, r *http.Request) {
-	spark, err := a.sparks.Get(r.Context(), r.PathValue("id"))
+	spark, err := a.sparks.Details(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, err)
 		return

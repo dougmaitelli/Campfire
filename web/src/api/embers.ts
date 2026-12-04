@@ -66,11 +66,7 @@ export function isEmber(value: unknown): value is Ember {
     typeof value.work_dir === "string" &&
     "user" in value &&
     typeof value.user === "string" &&
-    (!("installer" in value) ||
-      (isRecord(value.installer) &&
-        typeof value.installer.image === "string" &&
-        typeof value.installer.entrypoint === "string" &&
-        typeof value.installer.script === "string")) &&
+    (!("installer" in value) || isInstaller(value.installer)) &&
     (!("console_commands" in value) ||
       typeof value.console_commands === "boolean") &&
     (!("stop" in value) || typeof value.stop === "string") &&
@@ -109,6 +105,25 @@ export function isEmber(value: unknown): value is Ember {
       value.required_ports === null ||
       (Array.isArray(value.required_ports) &&
         value.required_ports.every(isRequiredPort)))
+  );
+}
+
+function isInstaller(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.type === "steamcmd")
+    return (
+      typeof value.app_id === "number" &&
+      Number.isInteger(value.app_id) &&
+      value.app_id > 0 &&
+      value.app_id <= 0xffffffff &&
+      !["image", "entrypoint", "script"].some((key) => key in value)
+    );
+  return (
+    value.type === undefined &&
+    value.app_id === undefined &&
+    typeof value.image === "string" &&
+    typeof value.entrypoint === "string" &&
+    typeof value.script === "string"
   );
 }
 

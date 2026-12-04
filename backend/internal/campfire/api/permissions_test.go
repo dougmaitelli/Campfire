@@ -118,6 +118,13 @@ func TestInstallationAndDeletionUseDedicatedGrants(t *testing.T) {
 	_, configurer := createTestAPIToken(t, f.admin, fmt.Sprintf(`[%q,%q]`, accessperm.ServerView, accessperm.ServerConfigure))
 	expectAccess(t, bearerAPI(f.panel, configurer), "POST", endpoint+"/actions", `{"action":"reinstall","mode":"clean"}`, http.StatusForbidden)
 
+	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateNotInstalled, SteamCMD: true, UpdateIncomplete: true}, nil
+	}
+	_, operator := createTestAPIToken(t, f.admin, fmt.Sprintf(`[%q,%q]`, accessperm.ServerView, accessperm.ServerOperate))
+	power := bearerAPI(f.panel, operator)
+	expectAccess(t, power, "POST", endpoint+"/actions", `{"action":"install"}`, http.StatusBadRequest)
+	expectAccess(t, power, "POST", endpoint+"/actions", `{"action":"update"}`, http.StatusForbidden)
 	_, installer := createTestAPIToken(t, f.admin, fmt.Sprintf(`[%q,%q]`, accessperm.ServerView, accessperm.ServerReinstall))
 	handler := bearerAPI(f.panel, installer)
 

@@ -105,6 +105,57 @@ test("first installation starts from an empty state and keeps failed installer o
   expect(attempts).toBe(2);
 });
 
+test("SteamCMD updates require confirmation and can retry a failed download", async ({
+  page,
+}) => {
+  await login(page);
+  let status = {
+    server_id: "survival",
+    steamcmd: true,
+    state: RuntimeState.Running,
+    ready: true,
+    busy: false,
+    file_system_busy: false,
+    disk_quota_enforced: false,
+    operation: ServerAction.Start,
+    operation_state: OperationState.Succeeded,
+  };
+  await mockServerStatus(page, "survival", () => status);
+  let attempts = 0;
+  await page.route("**/api/v1/servers/survival/actions", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ action: "update" });
+    attempts++;
+    status = {
+      ...status,
+      state: attempts === 1 ? RuntimeState.NotInstalled : RuntimeState.Stopped,
+      ready: false,
+      operation: ServerAction.Update,
+      operation_state:
+        attempts === 1 ? OperationState.Failed : OperationState.Succeeded,
+    };
+    await route.fulfill({ json: status });
+  });
+  await page.goto("/#servers/survival/console");
+  await page
+    .getByRole("button", { name: "More server actions", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Update game files" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("server will remain stopped");
+  expect(attempts).toBe(0);
+  await dialog
+    .getByRole("button", { name: "Update game files", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Retry update", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Update game files", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Start", exact: true }),
+  ).toBeEnabled();
+  expect(attempts).toBe(2);
+});
+
 test("view-only users can read Activity before installation without an install action", async ({
   page,
 }) => {

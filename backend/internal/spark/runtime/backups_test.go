@@ -480,6 +480,8 @@ func TestCommittedRestoreRecoversInstalledStateAfterRestart(t *testing.T) {
 
 			e.mu.Lock()
 			e.Installed = false
+			e.UpdateIncomplete = true
+			e.Status.Operation = model.ServerActionRestore
 			e.Status.Busy = true
 			err = m.persist(d.ServerID, e)
 			e.mu.Unlock()
@@ -495,7 +497,7 @@ func TestCommittedRestoreRecoversInstalledStateAfterRestart(t *testing.T) {
 				}
 			}
 
-			if err := writeAtomic(filepath.Join(root, restoreCommitMarker), nil, 0600); err != nil {
+			if err := writeAtomic(filepath.Join(root, restoreCommitMarker), []byte(model.BackupModeFull), 0600); err != nil {
 				t.Fatal(err)
 			}
 
@@ -518,7 +520,7 @@ func TestCommittedRestoreRecoversInstalledStateAfterRestart(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join(root, "state.json"))
 
 			var persisted entry
-			if err != nil || json.Unmarshal(data, &persisted) != nil || !persisted.Installed {
+			if err != nil || json.Unmarshal(data, &persisted) != nil || !persisted.Installed || persisted.UpdateIncomplete {
 				t.Fatal("recovered installed state was not persisted", err)
 			}
 		})
