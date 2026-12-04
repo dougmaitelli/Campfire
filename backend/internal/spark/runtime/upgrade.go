@@ -11,20 +11,33 @@ import (
 	"campfire/internal/shared/model"
 )
 
-// reinstall keeps existing files for the update operation.
-func (m *Manager) reinstall(ctx context.Context, d model.Deployment, e *entry, pull bool) error {
-	return m.reinstallMode(ctx, d, e, pull, false)
-}
-
 // A failed installer leaves the server uninstalled until a successful retry.
 // Clean installs clear only game files; local backups remain available.
-func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entry, pull, clean bool) error {
-	if err := m.backupStopped(ctx, d.ServerID); err != nil {
-		return err
-	}
-
+func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entry, action model.ServerAction, clean bool) error {
 	if _, err := os.Lstat(filepath.Join(m.root(d.ServerID), "restore-previous")); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("previous restore data requires operator recovery before reinstalling")
+	}
+
+	steamUpdate := action == model.ServerActionUpdate && d.Ember.Installer.IsSteamCMD()
+	if steamUpdate {
+		image := installerImage(d.Ember.Installer)
+		if _, err := m.Docker.Run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image); err != nil {
+			m.progress(d.ServerID, e, "Fetching SteamCMD installer before stopping game")
+
+			if err := m.pullImage(ctx, e, image); err != nil {
+				return fmt.Errorf("prepare SteamCMD installer: %w", err)
+			}
+		}
+
+		m.progress(d.ServerID, e, "Stopping game for SteamCMD update")
+
+		if err := m.stop(ctx, d); err != nil {
+			return err
+		}
+	}
+
+	if err := m.backupStopped(ctx, d.ServerID); err != nil {
+		return err
 	}
 
 	output, err := m.Docker.Run(ctx, nil, "rm", container(d.ServerID))
@@ -33,7 +46,12 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 	}
 
 	e.mu.Lock()
+
 	e.Installed, e.Revision = false, ""
+	if steamUpdate {
+		e.UpdateIncomplete = true
+	}
+
 	err = m.persist(d.ServerID, e)
 	e.mu.Unlock()
 
@@ -41,12 +59,12 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 		return err
 	}
 
-	if pull {
+	if !steamUpdate {
 		m.progress(d.ServerID, e, "Pulling current images")
 
 		images := []string{d.Configuration.Image}
-		if d.Ember.Installer != nil && d.Ember.Installer.Image != d.Configuration.Image {
-			images = append(images, d.Ember.Installer.Image)
+		if d.Ember.Installer != nil && installerImage(d.Ember.Installer) != d.Configuration.Image {
+			images = append(images, installerImage(d.Ember.Installer))
 		}
 
 		for _, image := range images {

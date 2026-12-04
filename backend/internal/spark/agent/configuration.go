@@ -57,6 +57,10 @@ type ConfigurationStore struct {
 
 func (s *ConfigurationStore) capabilities() []string {
 	offered := protocol.SupportedCapabilities()
+	if rt, ok := s.Runtime.(interface{ SupportsSteamCMD() bool }); !ok || !rt.SupportsSteamCMD() {
+		offered = slices.DeleteFunc(offered, func(c string) bool { return c == protocol.CapabilitySteamCMD })
+	}
+
 	if rt, ok := s.Runtime.(interface{ SupportsRecursivePermissions() bool }); !ok || !rt.SupportsRecursivePermissions() {
 		offered = slices.DeleteFunc(offered, func(c string) bool {
 			return c == protocol.CapabilityFileCopy || c == protocol.CapabilityRecursivePermissions || c == protocol.CapabilityDiskUsage
@@ -131,6 +135,10 @@ func (s *ConfigurationStore) Files(ctx context.Context, id string, request model
 
 // Action loads the locally saved definition and invokes the shared runtime.
 func (s *ConfigurationStore) Action(ctx context.Context, id string, request model.RuntimeRequest) (model.RuntimeStatus, error) {
+	return s.action(ctx, id, request, s.capabilities())
+}
+
+func (s *ConfigurationStore) action(ctx context.Context, id string, request model.RuntimeRequest, capabilities []string) (model.RuntimeStatus, error) {
 	if !utils.IsValidResourceID(id) || !utils.IsValidResourceID(request.ServerID) {
 		return model.RuntimeStatus{}, errors.New("invalid server identity")
 	}
@@ -170,6 +178,12 @@ func (s *ConfigurationStore) Action(ctx context.Context, id string, request mode
 
 	if deployment.ServerID != request.ServerID || deployment.Configuration.SparkID != id {
 		return model.RuntimeStatus{}, errors.New("configuration placement mismatch")
+	}
+
+	if deployment.Ember.Installer.IsSteamCMD() && (request.Action == model.ServerActionInstall || request.Action == model.ServerActionUpdate || request.Action == model.ServerActionReinstall) {
+		if err := protocol.Require(capabilities, protocol.CapabilitySteamCMD); err != nil {
+			return model.RuntimeStatus{}, err
+		}
 	}
 
 	if s.Runtime == nil {
@@ -282,10 +296,10 @@ func (s *ConfigurationStore) executeNegotiated(ctx context.Context, id string, c
 		}
 	}
 
-	return s.execute(ctx, id, command)
+	return s.execute(ctx, id, command, capabilities)
 }
 
-func (s *ConfigurationStore) execute(ctx context.Context, id string, command protocol.Command) protocol.CommandResponse {
+func (s *ConfigurationStore) execute(ctx context.Context, id string, command protocol.Command, capabilities []string) protocol.CommandResponse {
 	result := protocol.CommandResponse{ID: command.ID}
 	// This fixed, read-only probe also diagnoses clocks too far apart to validate
 	// ordinary command deadlines. It does not run any caller-supplied operation.
@@ -405,7 +419,7 @@ func (s *ConfigurationStore) execute(ctx context.Context, id string, command pro
 		ctx, timeout := context.WithTimeout(ctx, 5*time.Second)
 		defer timeout()
 
-		status, err := s.Action(ctx, id, *command.Runtime)
+		status, err := s.action(ctx, id, *command.Runtime, capabilities)
 		if err != nil {
 			result.Error = &protocol.CommandError{Code: protocol.ErrorRuntimeRejected, Message: err.Error()}
 			return result

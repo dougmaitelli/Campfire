@@ -74,7 +74,9 @@ export interface Ember {
   startup_shell?: StartupShell;
   work_dir: string;
   user: string;
-  installer?: { image: string; entrypoint: string; script: string };
+  installer?:
+    | { type?: never; image: string; entrypoint: string; script: string }
+    | { type: "steamcmd"; app_id: number };
   console_commands?: boolean;
   stop?: string;
   ready?: string;

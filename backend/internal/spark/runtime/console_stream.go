@@ -6,12 +6,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 )
@@ -164,15 +162,8 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 				name += "-install"
 
 				if !busy {
-					file, err := os.Open(filepath.Join(m.root(d.ServerID), "installer.log"))
+					data, err := readInstallerTail(m.root(d.ServerID))
 					if err == nil {
-						defer func() { _ = file.Close() }()
-
-						data, err := io.ReadAll(io.LimitReader(file, limits.LogCaptureBytes))
-						if err != nil {
-							return errors.New("installer output unavailable")
-						}
-
 						return emit(string(data))
 					}
 

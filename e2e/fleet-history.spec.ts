@@ -29,28 +29,23 @@ test("Spark diagnostics streams logs and refreshes host readings only on its tab
   page,
 }) => {
   await login(page);
-  await page.route("**/api/v1/sparks", async (route) => {
+  await page.route("**/api/v1/sparks/mock-europe", async (route) => {
     const response = await route.fetch();
-    const nodes = (await response.json()) as {
-      name: string;
-      capabilities?: string[];
-    }[];
+    const spark = await response.json();
     await route.fulfill({
       response,
-      json: nodes.map((n) =>
-        n.name === "Europe"
-          ? {
-              ...n,
-              connected: true,
-              disabled: false,
-              capabilities: [
-                ...(n.capabilities ?? []),
-                "spark.diagnostics.v1",
-                "server.console.stream.v1",
-              ],
-            }
-          : n,
-      ),
+      json: {
+        ...spark,
+        connected: true,
+        disabled: false,
+        capabilities: spark.capabilities.map((entry: { id: string }) =>
+          ["spark.diagnostics.v1", "server.console.stream.v1"].includes(
+            entry.id,
+          )
+            ? { id: entry.id, state: "available", supported_version: 1 }
+            : entry,
+        ),
+      },
     });
   });
   await openScreen(page, "sparks", "Sparks");

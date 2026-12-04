@@ -8,10 +8,9 @@ import { PageHeader } from "../components/layout/PageHeader";
 import { ConfirmDialog } from "../components/layout/ConfirmDialog";
 import { useEffect, useState } from "react";
 import { SparksTable } from "../components/sparks/SparksTable";
-import { SparkConnectionState } from "../components/sparks/SparkConnectionState";
 import { SparkDrawer } from "../drawers/SparkDrawer";
 import { EnrollSparkDrawer } from "../drawers/EnrollSparkDrawer";
-import type { Spark } from "../api/sparks";
+import { supportsCapability, type Spark } from "../api/sparks";
 import {
   deleteSpark,
   listSparks,
@@ -201,7 +200,7 @@ export function SparksPage() {
           pruning ||
           deleting !== null ||
           updating !== null ||
-          !spark.capabilities?.includes(Capability.Prune),
+          !supportsCapability(spark, Capability.Prune),
         onSelect: () => {
           setPruneError(null);
           setPruneResult(null);
@@ -215,7 +214,7 @@ export function SparksPage() {
         icon: "download",
         disabled:
           updating !== null ||
-          !spark.capabilities?.includes(Capability.SelfUpdate),
+          !supportsCapability(spark, Capability.SelfUpdate),
         loading: updating === spark.id,
         loadingLabel: t("sparksPage.updating"),
         onSelect: () => setConfirmUpdate(spark),
@@ -230,7 +229,7 @@ export function SparksPage() {
           !spark.connected ||
           spark.disabled ||
           !spark.latest_agent_version ||
-          !spark.capabilities?.includes(Capability.SelfReinstall) ||
+          !supportsCapability(spark, Capability.SelfReinstall) ||
           pruning ||
           deleting !== null ||
           updating !== null,
@@ -313,24 +312,15 @@ export function SparksPage() {
         <SparkDetailsDrawer
           key={details.id}
           id={details.id}
-          spark={details}
-          title={
-            <>
-              <span>{details.name}</span>
-              <SparkConnectionState
-                connected={details.connected}
-                version={details.agent_version}
-                updating={updating === details.id}
-              />
-            </>
-          }
+          title={details.name}
+          updating={updating === details.id}
           onDelete={() => {
             void remove(details);
           }}
           deleting={deleting === details.id}
           deleteDisabled={deleting !== null || updating !== null}
           actionError={updateError ?? deleteError}
-          actions={detailActions(details)}
+          detailActions={detailActions}
           onClose={() => setDetails(null)}
           onEdit={() => {
             setDetails(null);

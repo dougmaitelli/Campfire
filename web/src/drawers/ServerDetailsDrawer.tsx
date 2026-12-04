@@ -6,22 +6,20 @@ import { NavigationIcon } from "../components/navigation/NavigationIcon";
 import { useResourceLinks } from "../routing/useResourceLinks";
 import { useCallback } from "react";
 import { apiFetch, readJSON } from "../api/client";
-import { isServer, type Server } from "../api/servers";
+import { isServer } from "../api/servers";
 import { ServerReview } from "../components/servers/ServerReview";
-import { serverStatus, type RuntimeStatus } from "../api/runtime";
+import { serverStatus } from "../api/runtime";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { formatErrorMessage } from "../utils/errors";
 import { canPerformServer } from "../permissions";
 import {
   ResourceDetailsDrawer,
-  type ResourceDetailsDrawerProps,
+  type DetailViewProps,
 } from "./ResourceDetailsDrawer";
 
-type Details = Server & { runtime: RuntimeStatus | undefined };
-type Props = Omit<
-  ResourceDetailsDrawerProps<Details>,
-  "loadDetails" | "children" | "description" | "editLabel" | "headingActions"
-> & { id: string };
+import { useResourceDetails } from "../hooks/useResourceDetails";
+
+type Props = DetailViewProps & { id: string };
 
 export function ServerDetailsDrawer({ id, ...props }: Props) {
   const { t } = useTranslation();
@@ -40,13 +38,20 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
     },
     [id],
   );
+  const { data: server, error } = useResourceDetails(loadDetails, {
+    onMissing: props.onClose,
+  });
   return (
     <ResourceDetailsDrawer
       {...props}
       description={t("serverDetailsDrawer.serverDetailsAndConfiguration")}
       editLabel={t("serverDetailsDrawer.editServer")}
-      loadDetails={loadDetails}
-      headingActions={(server) =>
+      loading={!server && !error}
+      error={error}
+      editDisabled={!server || !!props.editDisabled}
+      deleteDisabled={!server || !!props.deleteDisabled}
+      headingActions={
+        server &&
         canPerformServer(server, "readConsole") && (
           <ButtonLink
             variant="primary"
@@ -72,7 +77,7 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
         )
       }
     >
-      {(server) => (
+      {server && (
         <>
           <ServerReview
             value={server}

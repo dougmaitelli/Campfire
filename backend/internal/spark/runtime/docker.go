@@ -63,7 +63,12 @@ func dockerCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	return exec.CommandContext(ctx, "docker", append([]string{"--host", "unix://" + socket}, args...)...), nil
 }
 
-type boundedOutput struct{ bytes.Buffer }
+// Do not embed bytes.Buffer: its promoted ReadFrom bypasses the tail limit in io.Copy.
+type boundedOutput struct{ data bytes.Buffer }
+
+func (b *boundedOutput) String() string { return b.data.String() }
+func (b *boundedOutput) Len() int       { return b.data.Len() }
+func (b *boundedOutput) Bytes() []byte  { return b.data.Bytes() }
 
 func (b *boundedOutput) Write(value []byte) (int, error) {
 	n := len(value)
@@ -71,14 +76,14 @@ func (b *boundedOutput) Write(value []byte) (int, error) {
 	const limit = limits.LogCaptureBytes
 
 	if n >= limit {
-		b.Reset()
+		b.data.Reset()
 
 		value = value[n-limit:]
 	} else if excess := b.Len() + n - limit; excess > 0 {
-		b.Next(excess)
+		b.data.Next(excess)
 	}
 
-	_, _ = b.Buffer.Write(value)
+	_, _ = b.data.Write(value)
 
 	return n, nil
 }
