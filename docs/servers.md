@@ -13,6 +13,13 @@ Power controls require `server.operate`. Updating or reinstalling game files
 requires `server.reinstall`, not `server.configure`. A running process does not
 necessarily mean the game is ready for players; check its output during startup.
 
+Install and reinstall always pull the configured runtime image and, if present,
+its installer image, even when cached. Tags resolve to their current registry
+version; a pinned digest stays pinned. Start and restart use the local runtime
+image without contacting the registry. If that image was removed, pull it back
+onto the Spark before starting. SteamCMD game updates refresh only the managed
+SteamCMD installer, not the runtime image.
+
 ## Console
 
 For running native SteamCMD servers, Spark automatically compares the installed build with Steam’s public branch. Each Spark shares an hourly Steam lookup across running servers with the same App ID. It refreshes that lookup after a successful install or update and retries failed lookups after five minutes. A known mismatch shows **Game update available** in the Servers list and server page. No warning is shown for an unknown build. Checks do not download game files or stop the server.
@@ -21,7 +28,7 @@ For a native SteamCMD Ember, choose **Update game files** to check Steam and app
 
 The console shows installer output during installation and the game's standard
 output and error streams while running. When Spark explicitly pulls an image
-for an update, reinstall, or restore, the console shows Docker's own pull output.
+for an install, update, reinstall, or restore, the console shows Docker's own pull output.
 Reading output requires
 `server.console.read`; sending commands requires `server.console.write`. A Log
 viewer can follow output without power controls or command access. See the
