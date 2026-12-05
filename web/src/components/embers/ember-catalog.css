@@ -1,0 +1,82 @@
+.ember-catalog-dialog[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 20px;
+  width: min(760px, calc(100% - 32px));
+  height: min(600px, calc(100dvh - 32px));
+  padding: clamp(16px, 4vw, 28px);
+  overflow: hidden;
+}
+.ember-catalog-results {
+  overflow: auto;
+  min-height: 0;
+}
+.ember-catalog-results > p {
+  color: var(--muted);
+  text-align: center;
+}
+.ember-catalog-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.ember-catalog-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  cursor: pointer;
+}
+.ember-catalog-row:hover {
+  background: var(--surface-hover);
+}
+.ember-catalog-row:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.ember-catalog-row:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.ember-catalog-row input {
+  accent-color: var(--accent);
+  flex: none;
+}
+.ember-catalog-art {
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  height: 48px;
+  border-radius: var(--radius-track);
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-weight: 600;
+}
+.ember-catalog-art:has(img) > span {
+  display: none;
+}
+.ember-catalog-art .game-art {
+  object-fit: contain;
+}
+.ember-catalog-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ember-catalog-name small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.ember-catalog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}

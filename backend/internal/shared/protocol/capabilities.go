@@ -38,6 +38,7 @@ func CommandTimeout(command Command) time.Duration {
 // version; only explicitly negotiated names are supported.
 const (
 	CapabilitySteamCMD             = "server.install.steamcmd.v1"
+	CapabilitySteamCMDWindows      = "server.install.steamcmd.windows.v1"
 	CapabilityConfigure            = "server.configure.v3"
 	CapabilityLifecycle            = "server.lifecycle.v1"
 	CapabilityFiles                = "server.files.v1"
@@ -78,7 +79,7 @@ const (
 
 // SupportedCapabilities returns a fresh catalog of features implemented here.
 func SupportedCapabilities() []string {
-	return []string{CapabilityConfigure, CapabilitySteamCMD, CapabilityLifecycle, CapabilityRestartPolicy, CapabilityFiles, CapabilityFileTransfer, CapabilityTypedDelete, CapabilityDiskUsage, CapabilityFileCopy, CapabilityFileChecksum, CapabilityArchiveBrowse, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFileContentSearch, CapabilityFilePermissions, CapabilityRecursivePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
+	return []string{CapabilityConfigure, CapabilitySteamCMD, CapabilitySteamCMDWindows, CapabilityLifecycle, CapabilityRestartPolicy, CapabilityFiles, CapabilityFileTransfer, CapabilityTypedDelete, CapabilityDiskUsage, CapabilityFileCopy, CapabilityFileChecksum, CapabilityArchiveBrowse, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFileContentSearch, CapabilityFilePermissions, CapabilityRecursivePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
 }
 
 // ValidCapabilities bounds handshake input while allowing unknown future names.
@@ -206,11 +207,24 @@ func requiresArchiveFormats(files model.FileRequest) bool {
 	}
 }
 
+// InstallerCapabilities keeps Linux SteamCMD compatible with existing Sparks.
+func InstallerCapabilities(i *model.Installer) []string {
+	if !i.IsSteamCMD() {
+		return nil
+	}
+
+	if i.Platform == "windows" {
+		return []string{CapabilitySteamCMD, CapabilitySteamCMDWindows}
+	}
+
+	return []string{CapabilitySteamCMD}
+}
+
 // RequiredCapabilities covers every command extension at both dispatch boundaries.
 func RequiredCapabilities(command Command) []string {
 	required := slices.Clone(commandCapabilities[command.Name])
-	if command.Name == ConfigureServer && command.Deployment != nil && command.Deployment.Ember.Installer.IsSteamCMD() {
-		required = append(required, CapabilitySteamCMD)
+	if command.Name == ConfigureServer && command.Deployment != nil {
+		required = append(required, InstallerCapabilities(command.Deployment.Ember.Installer)...)
 	}
 
 	if command.Name == ConfigureServer && command.Deployment != nil && len(command.Deployment.Ember.LogAlerts) > 0 {

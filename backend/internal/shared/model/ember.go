@@ -37,6 +37,7 @@ type Variable struct {
 type Installer struct {
 	Type       string `json:"type,omitempty"`
 	AppID      uint32 `json:"app_id,omitempty"`
+	Platform   string `json:"platform,omitempty"`
 	Image      string `json:"image,omitempty"`
 	Entrypoint string `json:"entrypoint,omitempty"`
 	Script     string `json:"script,omitempty"`

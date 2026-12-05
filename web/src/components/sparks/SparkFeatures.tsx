@@ -6,6 +6,7 @@ import "./spark-features.css";
 
 const featureTranslationKeys = {
   [Capability.SteamCMD]: "sparkFeatures.steamInstaller",
+  [Capability.SteamCMDWindows]: "sparkFeatures.steamWindowsInstaller",
   [Capability.FileContentSearch]: "sparkFeatures.fileContentSearch",
   [Capability.FileSearch]: "sparkFeatures.fileSearch",
   [Capability.RecursivePermissions]: "sparkFeatures.recursivePermissions",

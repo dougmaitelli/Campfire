@@ -60,18 +60,19 @@ Only `GET /sparks/{id}` includes the read-only `capabilities` array with one ent
 
 All routes in this group require `embers.manage`. Preview and import accept a definition object or a wrapper containing a `definition` string, optional `source_url`, and `acknowledge_warnings`. See the [Ember schema](/Campfire/ember-schema/) for the game definition itself.
 
-| Method and path                     | Request and result                                                                                              |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `GET /embers`                       | List imported Ember definitions.                                                                                |
-| `GET /embers/{id}`                  | Fetch a single Ember.                                                                                           |
-| `POST /embers/preview`              | Preview the submitted definition and inspect import warnings.                                                   |
-| `POST /embers/preview-url`          | Send `{"url":"…"}` to fetch and preview an upstream definition.                                                 |
-| `POST /embers`                      | Import a definition. Returns `201`, the Ember, and its `Location`.                                              |
-| `PUT /embers/{id}`                  | Replace the named Ember with the submitted definition. Returns `201` and the Ember.                             |
-| `DELETE /embers/{id}`               | Remove the imported definition when eligible.                                                                   |
-| `GET /embers/updates`               | List stored upstream update-check results.                                                                      |
-| `POST /embers/{id}/check-update`    | Send `{}` to check the source and return update information.                                                    |
-| `POST /embers/{id}/download-update` | Send `{}` to download a candidate and return its preview for review. Apply it through the replacement endpoint. |
+| Method and path                     | Request and result                                                                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /embers`                       | List imported Ember definitions.                                                                                                                   |
+| `GET /embers/catalog`               | Browse the official catalog. Returns `commit` and `entries` with `slug`, optional `art_url`, commit-pinned `preview_url`, and branch `update_url`. |
+| `GET /embers/{id}`                  | Fetch a single Ember.                                                                                                                              |
+| `POST /embers/preview`              | Preview the submitted definition and inspect import warnings.                                                                                      |
+| `POST /embers/preview-url`          | Send `{"url":"…"}` to fetch and preview an upstream definition.                                                                                    |
+| `POST /embers`                      | Import a definition. Returns `201`, the Ember, and its `Location`.                                                                                 |
+| `PUT /embers/{id}`                  | Replace the named Ember with the submitted definition. Returns `201` and the Ember.                                                                |
+| `DELETE /embers/{id}`               | Remove the imported definition when eligible.                                                                                                      |
+| `GET /embers/updates`               | List stored upstream update-check results.                                                                                                         |
+| `POST /embers/{id}/check-update`    | Send `{}` to check the source and return update information.                                                                                       |
+| `POST /embers/{id}/download-update` | Send `{}` to download a candidate and return its preview for review. Apply it through the replacement endpoint.                                    |
 
 ## Users and roles
 

@@ -115,6 +115,7 @@ var portugueseValidation = map[string]string{
 	"hidden variables cannot be supplied when copying":                                                               "Não é possível fornecer variáveis ocultas ao copiar.",
 	"image is not allowed by this Ember":                                                                             "A imagem não é permitida por este Ember.",
 	"SteamCMD requires a positive app_id and no custom image, entrypoint, or script":                                 "SteamCMD requer um app_id positivo e não permite imagem, ponto de entrada ou script personalizado",
+	"platform must be linux or windows and is only supported for SteamCMD":                                           "platform deve ser linux ou windows e só é permitido para SteamCMD",
 	"unsupported installer type or unexpected app_id":                                                                "tipo de instalador não suportado ou app_id inesperado",
 	"installer entrypoint must be sh, bash, or ash":                                                                  "O ponto de entrada do instalador deve ser sh, bash ou ash.",
 	"invalid Ember required port":                                                                                    "Porta obrigatória do Ember inválida.",

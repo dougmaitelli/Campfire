@@ -1,5 +1,6 @@
 export enum Capability {
   SteamCMD = "server.install.steamcmd.v1",
+  SteamCMDWindows = "server.install.steamcmd.windows.v1",
   FileContentSearch = "server.files.content-search.v1",
   FileSearch = "server.files.search.v1",
   RecursivePermissions = "server.files.recursive-permissions.v1",

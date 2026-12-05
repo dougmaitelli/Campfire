@@ -58,7 +58,9 @@ type ConfigurationStore struct {
 func (s *ConfigurationStore) capabilities() []string {
 	offered := protocol.SupportedCapabilities()
 	if rt, ok := s.Runtime.(interface{ SupportsSteamCMD() bool }); !ok || !rt.SupportsSteamCMD() {
-		offered = slices.DeleteFunc(offered, func(c string) bool { return c == protocol.CapabilitySteamCMD })
+		offered = slices.DeleteFunc(offered, func(c string) bool {
+			return c == protocol.CapabilitySteamCMD || c == protocol.CapabilitySteamCMDWindows
+		})
 	}
 
 	if rt, ok := s.Runtime.(interface{ SupportsRecursivePermissions() bool }); !ok || !rt.SupportsRecursivePermissions() {
@@ -181,7 +183,7 @@ func (s *ConfigurationStore) action(ctx context.Context, id string, request mode
 	}
 
 	if deployment.Ember.Installer.IsSteamCMD() && (request.Action == model.ServerActionInstall || request.Action == model.ServerActionUpdate || request.Action == model.ServerActionReinstall) {
-		if err := protocol.Require(capabilities, protocol.CapabilitySteamCMD); err != nil {
+		if err := protocol.Require(capabilities, protocol.InstallerCapabilities(deployment.Ember.Installer)...); err != nil {
 			return model.RuntimeStatus{}, err
 		}
 	}

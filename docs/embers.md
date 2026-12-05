@@ -22,6 +22,12 @@ choice. Review the selection before saving and synchronizing servers.
 
 In **Ports**, optionally designate one **Primary game port**. If its number and protocol are mapped, it supplies `SERVER_PORT` and its host mapping supplies the inherited player connection port. Otherwise, `SERVER_PORT` uses the first mapped container port without inferring a public address. With no mappings it uses the primary, then the first declared port, and is empty if neither exists.
 
+## Browse the official catalog
+
+On **Embers**, open the page actions and choose **Browse official catalog**. Search for a game, select its row, and choose **Review definition**. Campfire lists files in the [official repository](https://github.com/dougmaitelli/campfire-embers) without cloning it or downloading every definition. The preview reads `embers/<slug>/ember.json` at the commit used to list the catalog; importing saves the reviewed definition, not a fresh download from `main`.
+
+Campfire tracks the corresponding file on `main` for normal Ember update checks. Browsing does not install game files, replace an Ember, or change a server. If GitHub is unavailable or rate-limits the listing, existing local definitions remain usable.
+
 ## Import a definition
 
 | Source       | Supported versions              |

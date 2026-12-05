@@ -45,17 +45,35 @@ export function EmberInstallationFields({
         </Select>
       </FormField>
       {installer?.type === "steamcmd" && (
-        <EditorText
-          label={t("emberEditor.steamAppID")}
-          required
-          pattern="[1-9][0-9]{0,9}"
-          maxLength={10}
-          value={installer.app_id ? String(installer.app_id) : ""}
-          onChange={(text) => {
-            if (/^\d{0,10}$/.test(text))
-              patch({ installer: { type: "steamcmd", app_id: Number(text) } });
-          }}
-        />
+        <>
+          <FormField label={t("emberEditor.depotPlatform")}>
+            <Select<"linux" | "windows">
+              value={installer.platform ?? "linux"}
+              onValueChange={(platform) =>
+                patch({
+                  installer:
+                    platform === "linux"
+                      ? { type: "steamcmd", app_id: installer.app_id }
+                      : { ...installer, platform },
+                })
+              }
+            >
+              <option value="linux">{t("emberEditor.depotLinux")}</option>
+              <option value="windows">{t("emberEditor.depotWindows")}</option>
+            </Select>
+          </FormField>
+          <EditorText
+            label={t("emberEditor.steamAppID")}
+            required
+            pattern="[1-9][0-9]{0,9}"
+            maxLength={10}
+            value={installer.app_id ? String(installer.app_id) : ""}
+            onChange={(text) => {
+              if (/^\d{0,10}$/.test(text))
+                patch({ installer: { ...installer, app_id: Number(text) } });
+            }}
+          />
+        </>
       )}
       {installer && !installer.type && (
         <>

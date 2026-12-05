@@ -64,7 +64,7 @@ func newRecord(spark string, deployment model.Deployment) runtimeRecord {
 func mockDeploymentFiles(deployment model.Deployment) map[string]string {
 	if deployment.Ember.Installer.IsSteamCMD() {
 		if deployment.Ember.Installer.AppID == 896660 {
-			return map[string]string{"saves/worlds_local/Campfire.db": "Simulated Valheim world"}
+			return map[string]string{".config/unity3d/IronGate/Valheim/worlds_local/Campfire.db": "Simulated Valheim world"}
 		}
 
 		return map[string]string{}
@@ -116,7 +116,7 @@ func (r *Runtime) SparkFeatures(id string) (int, string, []string) {
 		version = client.Version
 	}
 
-	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilitySteamCMD, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilitySelfReinstall, protocol.CapabilityPrune}
+	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilitySteamCMD, protocol.CapabilitySteamCMDWindows, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilitySelfReinstall, protocol.CapabilityPrune}
 
 	features = append(features, protocol.CapabilityRestartPolicy, protocol.CapabilityDiagnostics, protocol.CapabilityDiskUsage, protocol.CapabilityTypedDelete, protocol.CapabilityFileChecksum, protocol.CapabilityFileCopy, protocol.CapabilityArchiveBrowse, protocol.CapabilityFileSearch, protocol.CapabilityFileContentSearch, protocol.CapabilityFilePermissions, protocol.CapabilityRecursivePermissions, protocol.CapabilityJobs)
 	if r.games != nil {

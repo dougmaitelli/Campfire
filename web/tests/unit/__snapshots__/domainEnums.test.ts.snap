@@ -80,6 +80,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "SelfReinstall": "spark.self-reinstall.v1",
     "SelfUpdate": "spark.self-update.v1",
     "SteamCMD": "server.install.steamcmd.v1",
+    "SteamCMDWindows": "server.install.steamcmd.windows.v1",
     "TypedDelete": "server.files.typed-delete.v1",
   },
   "CompressionState": {

@@ -333,16 +333,16 @@ export function ImportEmberDrawer({
     return (
       <Drawer
         title={
-          ember
-            ? t("importEmberDrawer.editEmber")
-            : initialPreview
-              ? t("importEmberDrawer.reviewEmberUpdate")
+          ember && initialPreview
+            ? t("importEmberDrawer.reviewEmberUpdate")
+            : ember
+              ? t("importEmberDrawer.editEmber")
               : creating
                 ? t("emberEditor.create")
                 : t("importEmberDrawer.importEmber")
         }
         description={
-          ember || initialPreview
+          ember
             ? t(
                 "importEmberDrawer.reviewTheDefinitionBeforeReplacingThisEmberExistingServersShow",
               )
@@ -375,6 +375,12 @@ export function ImportEmberDrawer({
           </>
         }
       >
+        {ember && initialPreview && (
+          <details>
+            <summary>{t("emberCatalog.compareInstalled")}</summary>
+            <pre>{JSON.stringify(ember, null, 2)}</pre>
+          </details>
+        )}
         <div className="ember-editor-mode">
           <Tabs
             label={t("emberEditor.editorMode")}

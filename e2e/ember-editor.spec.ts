@@ -119,6 +119,19 @@ test("the SteamCMD installer needs only a dedicated server App ID", async ({
       await drawer.getByLabel("Definition", { exact: true }).inputValue(),
     ).installer,
   ).toEqual({ type: "steamcmd", app_id: 896660 });
+  await drawer.getByRole("tab", { name: "Visual editor" }).click();
+  const platform = drawer.getByRole("combobox", { name: "Game file platform" });
+  if (!(await platform.isVisible()))
+    await drawer.getByRole("button", { name: "Next: Installation" }).click();
+  await platform.click();
+  await page.getByRole("option", { name: "Windows", exact: true }).click();
+  await drawer.getByLabel("Dedicated server Steam App ID").fill("1829350");
+  await drawer.getByRole("tab", { name: "JSON / YAML" }).click();
+  expect(
+    JSON.parse(
+      await drawer.getByLabel("Definition", { exact: true }).inputValue(),
+    ).installer,
+  ).toEqual({ type: "steamcmd", app_id: 1829350, platform: "windows" });
 });
 
 test("a new Ember can be built and saved through visual fields on desktop and mobile", async ({

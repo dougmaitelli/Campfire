@@ -33,7 +33,12 @@ func installerImage(i *model.Installer) string {
 func installerCommand(d model.Deployment, args []string) ([]string, io.Reader) {
 	i := d.Ember.Installer
 	if i.IsSteamCMD() {
-		return append(args, steamCMDImage, strconv.FormatUint(uint64(i.AppID), 10)), nil
+		args = append(args, steamCMDImage, strconv.FormatUint(uint64(i.AppID), 10))
+		if i.Platform == "windows" {
+			args = append(args, "windows")
+		}
+
+		return args, nil
 	}
 
 	args = append(args, "--entrypoint", i.Entrypoint, "-i", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SYS_CHROOT")

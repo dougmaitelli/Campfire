@@ -15,6 +15,7 @@ import {
   type EmberPreview,
 } from "../api/embers";
 import { useCollection } from "../hooks/useCollection";
+import { EmberCatalogDialog } from "../components/embers/EmberCatalogDialog";
 import { ImportEmberDrawer } from "../drawers/ImportEmberDrawer";
 
 import { Table, TableRow } from "../components/table/Table";
@@ -29,6 +30,7 @@ export function EmbersPage() {
   const { items, loading, error, refresh, upsert } = useCollection(listEmbers);
   const hasGameArt = items.some((ember) => ember.artUrl);
   const [importing, setImporting] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const { selected: editing, select: setEditing } = useResourceSelection(
     items,
@@ -105,6 +107,12 @@ export function EmbersPage() {
           },
         }}
         secondaryActions={[
+          {
+            label: t("emberCatalog.title"),
+            icon: "search",
+            disabled: loading || !!error,
+            onSelect: () => setCatalogOpen(true),
+          },
           {
             label: t("embersPage.importEmber"),
             icon: "upload",
@@ -298,6 +306,20 @@ export function EmbersPage() {
           ? t("common.loading")
           : t("embersPage.count", { count: items.length })}
       </p>
+      {catalogOpen && (
+        <EmberCatalogDialog
+          installed={items}
+          updates={checks.items}
+          onClose={() => setCatalogOpen(false)}
+          onPreview={(entry, preview, local) => {
+            setCatalogOpen(false);
+            setCreating(false);
+            setEditing(local);
+            setUpdate({ preview, url: entry.update_url });
+            setImporting(true);
+          }}
+        />
+      )}
       {(importing || editing) && (
         <ImportEmberDrawer
           key={editing?.id ?? "new"}

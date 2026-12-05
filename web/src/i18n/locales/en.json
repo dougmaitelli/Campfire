@@ -690,6 +690,18 @@
     "unexpectedEmberUpdateResponse": "Unexpected Ember update response.",
     "unexpectedEmberUpdatesResponse": "Unexpected Ember updates response."
   },
+  "emberCatalog": {
+    "title": "Browse official catalog",
+    "description": "Choose a definition to review. Nothing is imported until you confirm.",
+    "invalid": "Unable to read the official Ember catalog.",
+    "nativeOnly": "Catalog entries must be native Ember definitions.",
+    "search": "Search games",
+    "empty": "No matching definitions.",
+    "compareInstalled": "Compare with the installed definition",
+    "reviewUpdate": "Review update for {{name}}",
+    "reviewInstalled": "Already imported: review {{name}}",
+    "preview": "Review definition"
+  },
   "embersPage": {
     "createEmber": "+ Create Ember",
     "checkFailed": "Check failed",
@@ -799,6 +811,9 @@
     "installerType": "Installer type",
     "noInstaller": "No installer",
     "steamcmd": "SteamCMD",
+    "depotPlatform": "Game file platform",
+    "depotLinux": "Linux",
+    "depotWindows": "Windows",
     "steamAppID": "Dedicated server Steam App ID",
     "installerHelp": "An optional installer prepares server files before the first start. It runs with /mnt/server mounted as the game directory.",
     "useInstaller": "Run an installation script",
@@ -1828,6 +1843,7 @@
     "recursivePermissions": "Recursive file permissions",
     "typedDelete": "Type-checked deletion",
     "steamInstaller": "SteamCMD game installation and updates",
+    "steamWindowsInstaller": "SteamCMD Windows game files",
     "diskUsage": "Folder size measurement",
     "fileCopy": "File and folder copying",
     "fileChecksum": "File checksums",
