@@ -599,6 +599,34 @@ test("user editing hides passwords when local login is disabled and still saves 
   ).toBeVisible();
 });
 
+test("nested drawers hand off the backdrop without fading it in again", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await login(page);
+  await inspectServer(page);
+  const dialogs = page.locator("dialog:modal");
+  const backdrops = () =>
+    dialogs.evaluateAll((elements) =>
+      elements.map((element) => {
+        const style = getComputedStyle(element, "::backdrop");
+        return [style.backgroundColor, style.backdropFilter];
+      }),
+    );
+  const clear = ["rgba(0, 0, 0, 0)", "none"];
+  await expect(dialogs).toHaveCount(1);
+  const [scrim] = await backdrops();
+  expect(scrim).not.toEqual(clear);
+  await dialogs.getByRole("link", { name: "Europe", exact: true }).click();
+  await expect.poll(backdrops).toEqual([clear, scrim]);
+  // Checking animation-name catches a flash even if the entrance has already finished.
+  const incoming = await dialogs.last().evaluate((element) => {
+    const style = getComputedStyle(element, "::backdrop");
+    return { animation: style.animationName, opacity: style.opacity };
+  });
+  expect(incoming).toEqual({ animation: "none", opacity: "1" });
+  await page.keyboard.press("Escape");
+  await expect.poll(backdrops).toEqual([scrim]);
+});
+
 test("resource inspection keeps the current page and supports nested drawers", async ({
   page,
 }) => {

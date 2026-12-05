@@ -1,3 +1,9 @@
+/* Keep native modality and hit testing; only the top modal paints its scrim. */
+dialog[data-covered-modal]::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+
 .confirm-dialog {
   margin: auto;
   width: min(520px, calc(100% - 32px));

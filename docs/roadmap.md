@@ -23,16 +23,15 @@ scope and order may change.
       Preserve existing local and S3 backup and restore workflows. Same-host snapshots
       are not a substitute for off-host backups.
 
-## Ember definitions
-
-- [x] **Official Git-backed Ember catalog** — [Browse and review definitions](/Campfire/embers/#browse-the-official-catalog) before importing them. Browsing does not install definitions or restart games.
-
 ## Extensibility
 
 - [ ] **Plugin support** — Define how operators can install, enable, disable, and
       remove Campfire extensions, including what each plugin is allowed to access.
 
 ## Automation
+
+- [ ] **Model Context Protocol (MCP) server** — Let LLM clients inspect and control
+      Campfire through tools that respect the connected user’s permissions.
 
 - [ ] **Event triggers and workflows** — Trigger existing actions from events and
       link steps with waits, timeouts, conditions, and failure handling. Keep simple
