@@ -116,11 +116,15 @@ function isInstaller(value: unknown): boolean {
       Number.isInteger(value.app_id) &&
       value.app_id > 0 &&
       value.app_id <= 0xffffffff &&
+      (value.platform === undefined ||
+        value.platform === "linux" ||
+        value.platform === "windows") &&
       !["image", "entrypoint", "script"].some((key) => key in value)
     );
   return (
     value.type === undefined &&
     value.app_id === undefined &&
+    value.platform === undefined &&
     typeof value.image === "string" &&
     typeof value.entrypoint === "string" &&
     typeof value.script === "string"
@@ -231,6 +235,35 @@ export async function importEmber(
   if (!isEmber(body))
     throw new Error(i18n.t("embers.unexpectedEmberImportResponse"));
   return body;
+}
+
+export interface CatalogEntry {
+  slug: string;
+  art_url?: string;
+  preview_url: string;
+  update_url: string;
+}
+export async function listOfficialCatalog(
+  signal: AbortSignal,
+): Promise<{ commit: string; entries: CatalogEntry[] }> {
+  const body = await readJSON(
+    await apiFetch("/api/v1/embers/catalog", { signal }),
+  );
+  if (
+    !isRecord(body) ||
+    typeof body.commit !== "string" ||
+    !Array.isArray(body.entries) ||
+    !body.entries.every(
+      (e): e is CatalogEntry =>
+        isRecord(e) &&
+        typeof e.slug === "string" &&
+        (e.art_url === undefined || typeof e.art_url === "string") &&
+        typeof e.preview_url === "string" &&
+        typeof e.update_url === "string",
+    )
+  )
+    throw new Error(i18n.t("emberCatalog.invalid"));
+  return { commit: body.commit, entries: body.entries };
 }
 
 export interface ImportIssue {

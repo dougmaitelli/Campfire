@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"io"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -10,14 +9,11 @@ import (
 	"campfire/internal/shared/model"
 )
 
-// Release packaging sets this to the digest emitted by the installer image build.
-// An unpackaged Spark never silently falls back to a mutable tag.
-var steamCMDImage string
-var pinnedInstaller = regexp.MustCompile(`^[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}$`)
+var steamCMDImage = "ghcr.io/dougmaitelli/campfire-images/steamcmd:latest"
 
-// SupportsSteamCMD reports whether this Spark has a compatible pinned installer.
+// SupportsSteamCMD reports whether the managed installer supports this platform.
 func (*Manager) SupportsSteamCMD() bool {
-	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" && pinnedInstaller.MatchString(steamCMDImage)
+	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" && steamCMDImage != ""
 }
 
 func installerImage(i *model.Installer) string {
@@ -33,7 +29,12 @@ func installerImage(i *model.Installer) string {
 func installerCommand(d model.Deployment, args []string) ([]string, io.Reader) {
 	i := d.Ember.Installer
 	if i.IsSteamCMD() {
-		return append(args, steamCMDImage, strconv.FormatUint(uint64(i.AppID), 10)), nil
+		args = append(args, steamCMDImage, strconv.FormatUint(uint64(i.AppID), 10))
+		if i.Platform == "windows" {
+			args = append(args, "windows")
+		}
+
+		return args, nil
 	}
 
 	args = append(args, "--entrypoint", i.Entrypoint, "-i", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "SYS_CHROOT")

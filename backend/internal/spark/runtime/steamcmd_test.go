@@ -6,13 +6,20 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 
 	"campfire/internal/shared/model"
 )
 
 func TestSteamCMDManualUpdate(t *testing.T) {
+	for _, platform := range []string{"", "windows"} {
+		t.Run("platform="+platform, func(t *testing.T) { testSteamCMDManualUpdate(t, platform) })
+	}
+}
+
+func testSteamCMDManualUpdate(t *testing.T, platform string) {
+	t.Helper()
+
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 installer")
 	}
@@ -20,9 +27,9 @@ func TestSteamCMDManualUpdate(t *testing.T) {
 	prior := steamCMDImage
 	defer func() { steamCMDImage = prior }()
 
-	steamCMDImage = "ghcr.io/dougmaitelli/campfire-steamcmd@sha256:" + strings.Repeat("a", 64)
+	steamCMDImage = "ghcr.io/dougmaitelli/campfire-images/steamcmd:latest"
 	d := runtimeFixture()
-	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 896660}
+	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 896660, Platform: platform}
 
 	m := newTestManager(context.Background(), t.TempDir())
 	defer m.Close()
@@ -53,13 +60,18 @@ func TestSteamCMDManualUpdate(t *testing.T) {
 		t.Fatal(s)
 	}
 
+	tail := []string{steamCMDImage, "896660"}
+	if platform != "" {
+		tail = append(tail, platform)
+	}
+
 	runs := 0
 
 	for _, args := range docker.calls {
 		if args[0] == "run" {
 			runs++
 
-			if !slices.Equal(args[len(args)-2:], []string{steamCMDImage, "896660"}) || slices.Contains(args, "--env") || slices.Contains(args, "--entrypoint") {
+			if !slices.Equal(args[len(args)-len(tail):], tail) || slices.Contains(args, "--env") || slices.Contains(args, "--entrypoint") {
 				t.Fatal(args)
 			}
 		}

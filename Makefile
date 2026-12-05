@@ -6,9 +6,7 @@ export GOLANGCI_LINT_CACHE
 VERSION ?= dev
 COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= unknown
-STEAMCMD_IMAGE ?=
-export STEAMCMD_IMAGE
-BUILD_LDFLAGS := -X campfire/internal/shared/buildinfo.Version=$(VERSION) -X campfire/internal/shared/buildinfo.Commit=$(COMMIT) -X campfire/internal/shared/buildinfo.Date=$(BUILD_DATE) -X campfire/internal/spark/runtime.steamCMDImage=$(STEAMCMD_IMAGE)
+BUILD_LDFLAGS := -X campfire/internal/shared/buildinfo.Version=$(VERSION) -X campfire/internal/shared/buildinfo.Commit=$(COMMIT) -X campfire/internal/shared/buildinfo.Date=$(BUILD_DATE)
 
 .PHONY: dependencies dependencies-backend dependencies-frontend \
 	build build-ui build-campfire build-spark test test-backend test-frontend test-postgres \

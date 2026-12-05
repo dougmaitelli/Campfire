@@ -26,10 +26,26 @@ func TestSteamCMDInstallerDefinition(t *testing.T) {
 		t.Fatal(string(encoded), err)
 	}
 
-	for _, raw := range []string{`{"type":"steamcmd"}`, `{"type":"steamcmd","app_id":-1}`, `{"type":"steamcmd","app_id":4294967296}`, `{"type":"steamcmd","app_id":"896660"}`, `{"type":"steamcmd","app_id":1,"script":""}`, `{"type":"steamcmd","app_id":1,"image":"custom"}`, `{"type":"other","app_id":1}`} {
+	for _, raw := range []string{`{"type":"steamcmd"}`, `{"type":"steamcmd","app_id":-1}`, `{"type":"steamcmd","app_id":4294967296}`, `{"type":"steamcmd","app_id":"896660"}`, `{"type":"steamcmd","app_id":1,"script":""}`, `{"type":"steamcmd","app_id":1,"image":"custom"}`, `{"type":"other","app_id":1}`, `{"type":"steamcmd","app_id":1,"platform":"macos"}`, `{"type":"steamcmd","app_id":1,"platform":null}`, `{"image":"alpine","entrypoint":"sh","platform":"linux"}`} {
 		var i Installer
 		if err := json.Unmarshal([]byte(raw), &i); err == nil && i.validate() == nil {
 			t.Error("accepted", raw)
+		}
+	}
+
+	for _, platform := range []string{"linux", "windows"} {
+		b, err := json.Marshal(Installer{Type: "steamcmd", AppID: 896660, Platform: platform})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var i Installer
+		if err := json.Unmarshal([]byte(`{"type":"steamcmd","app_id":896660,"platform":"`+platform+`"}`), &i); err != nil || i.validate() != nil {
+			t.Fatal(i, err)
+		}
+
+		if platform == "linux" && (string(b) != string(encoded) || i.Platform != "") || platform == "windows" && (i.Platform != "windows" || string(b) != `{"type":"steamcmd","app_id":896660,"platform":"windows"}`) {
+			t.Fatal(string(b), i)
 		}
 	}
 

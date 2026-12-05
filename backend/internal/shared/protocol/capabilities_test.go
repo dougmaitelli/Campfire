@@ -151,6 +151,7 @@ func TestRequiredCapabilitiesKeepOperationSpecificRules(t *testing.T) {
 		{Command{Name: ServerJob}, []string{CapabilityJobs}},
 		{Command{Name: ConfigureServer}, []string{CapabilityConfigure}},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Installer: &model.Installer{Type: "steamcmd", AppID: 896660}}}}, []string{CapabilityConfigure, CapabilitySteamCMD}},
+		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Installer: &model.Installer{Type: "steamcmd", AppID: 1829350, Platform: "windows"}}}}, []string{CapabilityConfigure, CapabilitySteamCMD, CapabilitySteamCMDWindows}},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Configuration: model.RuntimeConfiguration{GameIntegration: true}}}, []string{CapabilityConfigure, CapabilityGameIntegration}},
 		{Command{Name: ServerFiles}, []string{CapabilityFiles}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "unknown"}}, []string{CapabilityFiles}},

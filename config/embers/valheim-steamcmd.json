@@ -1,11 +1,13 @@
 {
   "schema": 2,
+  "updateUrl": "https://raw.githubusercontent.com/dougmaitelli/campfire-embers/main/embers/valheim/ember.json",
   "name": "Valheim Dedicated Server (SteamCMD)",
+  "artUrl": "https://raw.githubusercontent.com/dougmaitelli/campfire-embers/main/embers/valheim/art.webp",
   "description": "Vanilla Linux dedicated server. Install and update manually with SteamCMD.",
-  "images": { "Valheim": "ghcr.io/parkervcp/games:valheim" },
+  "images": { "Ubuntu": "ghcr.io/dougmaitelli/campfire-images/runtime:latest" },
   "installer": { "type": "steamcmd", "app_id": 896660 },
   "startup_mode": "direct",
-  "startup": "export SteamAppId=892970 LD_LIBRARY_PATH=./linux64; exec ./valheim_server.x86_64 -nographics -batchmode -name \"{{SERVER_NAME}}\" -port \"{{SERVER_PORT}}\" -world \"{{WORLD}}\" -password \"{{PASSWORD}}\" -savedir ./saves -public 0",
+  "startup": "set --; if [ \"{{ENABLE_CROSSPLAY}}\" = 1 ]; then set -- -crossplay; fi; if [ \"{{DIFFICULTY}}\" != world ]; then set -- \"$@\" -preset \"{{DIFFICULTY}}\"; fi; LD_LIBRARY_PATH=./linux64 exec ./valheim_server.x86_64 -nographics -batchmode -name \"{{SERVER_NAME}}\" -port \"{{SERVER_PORT}}\" -world \"{{WORLD}}\" -password \"{{PASSWORD}}\" -savedir /home/container/.config/unity3d/IronGate/Valheim -public \"{{PUBLIC_SERVER}}\" \"$@\"",
   "work_dir": "/home/container",
   "user": "1000:1000",
   "stop": "^C",
@@ -32,7 +34,30 @@
       "editable": true,
       "hidden": true
     },
-    { "name": "AUTO_UPDATE", "default": "0", "editable": false }
+    {
+      "name": "ENABLE_CROSSPLAY",
+      "default": "0",
+      "required": true,
+      "editable": true,
+      "validation": { "type": "boolean" }
+    },
+    {
+      "name": "DIFFICULTY",
+      "default": "world",
+      "required": true,
+      "editable": true,
+      "validation": {
+        "type": "string",
+        "choices": ["world", "normal", "casual", "easy", "hard", "hardcore", "immersive", "hammer"]
+      }
+    },
+    {
+      "name": "PUBLIC_SERVER",
+      "default": "0",
+      "required": true,
+      "editable": true,
+      "validation": { "type": "boolean" }
+    }
   ],
   "required_ports": [
     {
@@ -43,5 +68,5 @@
     },
     { "container": 2457, "protocol": "udp", "description": "Query" }
   ],
-  "savedata_paths": [{ "path": "saves", "required": true }]
+  "savedata_paths": [{ "path": ".config/unity3d/IronGate/Valheim", "required": true }]
 }

@@ -60,12 +60,12 @@ Sign in as `mfa-demo` with the shared mock password. Use the development-only TO
 
 `make build` produces `bin/campfire` and `bin/spark` with the panel UI and Spark installer bundles embedded in Campfire. Production hosts do not need Node.js or pnpm.
 
-For a source-built Linux/amd64 Spark to advertise SteamCMD support, supply a **registry digest**, not a local image ID: `make build-spark STEAMCMD_IMAGE=registry.example/campfire-steamcmd@sha256:<digest>`. Release CI builds and publishes the installer and pins its digest automatically; it does not run SteamCMD or download games. The GHCR package must be public for anonymous pulls.
+Linux/amd64 Sparks use `ghcr.io/dougmaitelli/campfire-images/steamcmd:latest` for managed SteamCMD installations. Reinstall/update operations pull the current image; ordinary game starts do not run the installer. There is no installer build argument or digest-resolution step in Campfire release CI. The GHCR package must be published with public visibility before using SteamCMD installations, but is not needed to build Campfire.
 
-To validate changes to `deploy/steamcmd/` itself, run this optional local check. It needs Steam access and several GB of disk space:
+Runtime images and the managed installer live in [campfire-images](https://github.com/dougmaitelli/campfire-images). To validate installer changes from a sibling checkout, run this optional local check. It needs Steam access and several GB of disk space:
 
 ```sh
-docker build --platform linux/amd64 -t campfire-steamcmd:test deploy/steamcmd
+docker build --platform linux/amd64 --target steamcmd -t campfire-steamcmd:test ../campfire-images
 volume=$(docker volume create)
 docker run --rm -v "$volume:/mnt/server" campfire-steamcmd:test 896660
 docker run --rm -v "$volume:/mnt/server" campfire-steamcmd:test 896660

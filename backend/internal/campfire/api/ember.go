@@ -9,6 +9,16 @@ import (
 	"campfire/internal/shared/validation"
 )
 
+func (a *API) officialEmberCatalog(w http.ResponseWriter, r *http.Request) {
+	catalog, err := service.OfficialEmberCatalog(r.Context())
+	if err != nil {
+		writeMessage(w, http.StatusBadGateway, errorText{"ember.catalog", "Unable to load the official Ember catalog. Try again later.", "Não foi possível carregar o catálogo oficial de Embers. Tente novamente mais tarde."}, nil)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, catalog)
+}
+
 func (a *API) previewEmberURL(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		URL string `json:"url"`

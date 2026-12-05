@@ -1,0 +1,63 @@
+.ember-catalog-dialog[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 16px;
+  width: min(760px, calc(100% - 32px));
+  height: min(640px, calc(100dvh - 32px));
+  padding: clamp(16px, 4vw, 28px);
+  overflow: hidden;
+}
+.ember-catalog-results {
+  overflow: auto;
+  min-height: 0;
+}
+.ember-catalog-results > p {
+  color: var(--muted);
+  text-align: center;
+}
+.ember-catalog-table {
+  --table-row-padding-block: 8px;
+}
+.ember-catalog-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: 8px;
+}
+.ember-catalog-table tr:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.ember-catalog-table input {
+  accent-color: var(--accent);
+}
+.ember-catalog-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ember-catalog-art {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-track);
+  background: var(--surface-hover);
+  color: var(--muted);
+}
+.ember-catalog-art:has(img) > span {
+  display: none;
+}
+.ember-catalog-art .game-art {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.ember-catalog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}

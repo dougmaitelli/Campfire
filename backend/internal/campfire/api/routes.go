@@ -105,6 +105,7 @@ func (a *API) Handler() http.Handler {
 	platform("POST /api/v1/sparks/{id}/access/grants", accessperm.SparksManage, a.grantSparkAccess)
 	platform("DELETE /api/v1/sparks/{id}/access/grants/{grantID}", accessperm.SparksManage, a.removeSparkAccess)
 	platform("GET /api/v1/embers", accessperm.EmbersManage, a.listEmbers)
+	platform("GET /api/v1/embers/catalog", accessperm.EmbersManage, a.officialEmberCatalog)
 	platform("GET /api/v1/embers/updates", accessperm.EmbersManage, a.listEmberUpdates)
 	platform("POST /api/v1/embers/{id}/check-update", accessperm.EmbersManage, a.checkEmberUpdate)
 	platform("POST /api/v1/embers/{id}/download-update", accessperm.EmbersManage, a.downloadEmberUpdate)

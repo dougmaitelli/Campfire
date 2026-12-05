@@ -690,6 +690,18 @@
     "unexpectedEmberUpdateResponse": "Resposta de atualização de Ember inesperada.",
     "unexpectedEmberUpdatesResponse": "Resposta de atualizações de Embers inesperada."
   },
+  "emberCatalog": {
+    "game": "Jogo",
+    "title": "Explorar catálogo oficial",
+    "description": "Escolha uma definição para revisar. Nada é importado até você confirmar.",
+    "invalid": "Não foi possível ler o catálogo oficial de Embers.",
+    "nativeOnly": "As entradas do catálogo devem ser definições nativas de Ember.",
+    "search": "Pesquisar jogos",
+    "allImported": "Todas as definições do catálogo já foram importadas.",
+    "empty": "Nenhuma definição encontrada.",
+    "compareInstalled": "Comparar com a definição instalada",
+    "preview": "Revisar definição"
+  },
   "embersPage": {
     "createEmber": "+ Criar Ember",
     "checkFailed": "Falha na verificação",
@@ -799,6 +811,9 @@
     "installerType": "Tipo de instalador",
     "noInstaller": "Sem instalador",
     "steamcmd": "SteamCMD",
+    "depotPlatform": "Plataforma dos arquivos do jogo",
+    "depotLinux": "Linux",
+    "depotWindows": "Windows",
     "steamAppID": "App ID Steam do servidor dedicado",
     "installerHelp": "Um instalador opcional prepara os arquivos do servidor antes da primeira inicialização. Ele é executado com /mnt/server montado como diretório do jogo.",
     "useInstaller": "Executar um script de instalação",
@@ -1828,6 +1843,7 @@
     "recursivePermissions": "Permissões de arquivos recursivas",
     "typedDelete": "Exclusão com verificação de tipo",
     "steamInstaller": "Instalação e atualização de jogos com SteamCMD",
+    "steamWindowsInstaller": "Arquivos de jogos Windows via SteamCMD",
     "diskUsage": "Medição do tamanho de pastas",
     "fileCopy": "Cópia de arquivos e pastas",
     "fileChecksum": "Somas de verificação de arquivos",

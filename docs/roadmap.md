@@ -25,9 +25,7 @@ scope and order may change.
 
 ## Ember definitions
 
-- [ ] **Git-backed Ember repositories** — Browse available definitions, see which are
-      installed or have updates, and review changes before importing them. Syncing a
-      repository should not install definitions or restart games.
+- [x] **Official Git-backed Ember catalog** — [Browse and review definitions](/Campfire/embers/#browse-the-official-catalog) before importing them. Browsing does not install definitions or restart games.
 
 ## Extensibility
 

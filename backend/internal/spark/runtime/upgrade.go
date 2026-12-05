@@ -21,12 +21,10 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 	steamUpdate := action == model.ServerActionUpdate && d.Ember.Installer.IsSteamCMD()
 	if steamUpdate {
 		image := installerImage(d.Ember.Installer)
-		if _, err := m.Docker.Run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image); err != nil {
-			m.progress(d.ServerID, e, "Fetching SteamCMD installer before stopping game")
+		m.progress(d.ServerID, e, "Fetching current SteamCMD installer before stopping game")
 
-			if err := m.pullImage(ctx, e, image); err != nil {
-				return fmt.Errorf("prepare SteamCMD installer: %w", err)
-			}
+		if err := m.pullImage(ctx, e, image); err != nil {
+			return fmt.Errorf("prepare SteamCMD installer: %w", err)
 		}
 
 		m.progress(d.ServerID, e, "Stopping game for SteamCMD update")

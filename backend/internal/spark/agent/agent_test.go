@@ -274,8 +274,16 @@ func TestAgentEnrollmentConnectionAndRestart(t *testing.T) {
 	}
 
 	info := hub.Info(node.ID)
+	hostRuntime := &runtime.Manager{}
 	expected := slices.DeleteFunc(protocol.SupportedCapabilities(), func(capability string) bool {
-		return capability == protocol.CapabilitySteamCMD || capability == protocol.CapabilityLogAlerts || capability == protocol.CapabilityCrashRecords
+		switch capability {
+		case protocol.CapabilitySteamCMD, protocol.CapabilitySteamCMDWindows:
+			return !hostRuntime.SupportsSteamCMD()
+		case protocol.CapabilityFileCopy, protocol.CapabilityRecursivePermissions, protocol.CapabilityDiskUsage:
+			return !hostRuntime.SupportsRecursivePermissions()
+		default:
+			return capability == protocol.CapabilityLogAlerts || capability == protocol.CapabilityCrashRecords
+		}
 	})
 	slices.Sort(expected)
 
