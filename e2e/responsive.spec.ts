@@ -226,6 +226,7 @@ test("long console output remains readable after resizing to mobile", async ({
     page.getByRole("region", { name: "Console output", exact: true }),
   ).toContainText("END");
   await expect(page.locator(".xterm-accessibility-tree")).toContainText("END");
+  await expect(page.locator(".xterm-rows")).toContainText("END");
   await prepareScreenshot(page);
   await expect(page.locator(".server-terminal-window")).toHaveScreenshot([
     "crops",
@@ -233,6 +234,7 @@ test("long console output remains readable after resizing to mobile", async ({
   ]);
   await page.setViewportSize({ width: 1400, height: 1100 });
   await expect(page.locator(".xterm-accessibility-tree")).toContainText("END");
+  await expect(page.locator(".xterm-rows")).toContainText("END");
   await prepareScreenshot(page);
   await expect(page.locator(".server-terminal-window")).toHaveScreenshot([
     "crops",

@@ -90,8 +90,10 @@ for (const screen of ["overview", "server"] as const) {
     await start.click();
     await expect(start).toBeDisabled();
     await expect(stateLabel).toContainText("Starting");
-    if (screen === "server")
+    if (screen === "server") {
+      await expect(page.locator(".xterm-rows")).toContainText("Saved the game");
       await expect(page).toHaveScreenshot(["pages", "server-starting.png"]);
+    }
     state = "running";
     await expect(stateLabel).toContainText("Running");
     await expect(
