@@ -18,8 +18,10 @@ import (
 
 // Console uses the real SSE endpoint and delivers new output after commands.
 func (r *runtime) Console(ctx context.Context, _ string, id string, emit func(model.ConsoleEvent) error) error {
+	if err := emit(model.ConsoleEvent{Ready: true}); err != nil {
+		return err
+	}
 	offset := 0
-	ready := false
 	for {
 		r.mu.Lock()
 		logs, updates := r.statuses[id].Logs, r.updates
@@ -29,12 +31,6 @@ func (r *runtime) Console(ctx context.Context, _ string, id string, emit func(mo
 				return err
 			}
 			offset = len(logs)
-		}
-		if !ready {
-			if err := emit(model.ConsoleEvent{Ready: true}); err != nil {
-				return err
-			}
-			ready = true
 		}
 		select {
 		case <-ctx.Done():

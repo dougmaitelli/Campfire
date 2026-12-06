@@ -136,6 +136,12 @@ for (const [tab, label] of serverTabs) {
   test(`server ${label.toLowerCase()} screen`, async ({ page }) => {
     await login(page);
     await openServerTab(page, tab, label);
+    if (tab === "console") {
+      // Wait for the rendered rows, not just the screen-reader buffer.
+      const rows = page.locator(".xterm-rows");
+      await expect(rows).toContainText("Saved the game");
+      await expect(rows).toBeInViewport();
+    }
     await screenshot(page, `server-${tab}.png`);
   });
 }

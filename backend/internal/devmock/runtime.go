@@ -449,6 +449,14 @@ func (r *Runtime) Console(ctx context.Context, spark, id string, emit func(model
 			return err
 		}
 
+		if !connected {
+			if err := emit(model.ConsoleEvent{Ready: true}); err != nil {
+				return err
+			}
+
+			connected = true
+		}
+
 		if status.Logs != previous {
 			content := status.Logs
 			if len(previous) <= len(content) && content[:len(previous)] == previous {
@@ -460,14 +468,6 @@ func (r *Runtime) Console(ctx context.Context, spark, id string, emit func(model
 			}
 
 			previous = status.Logs
-		}
-
-		if !connected {
-			if err := emit(model.ConsoleEvent{Ready: true}); err != nil {
-				return err
-			}
-
-			connected = true
 		}
 
 		select {
