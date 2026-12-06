@@ -853,6 +853,26 @@ export function ServerDrawer({
                   </p>
                 </div>
               )}
+              <FormField
+                label={t("serverDrawer.image")}
+                change={changes?.fields.image}
+              >
+                <Select
+                  id="server-image"
+                  disabled={runtimeRestricted}
+                  required
+                  value={value.image}
+                  onValueChange={(selectedValue) =>
+                    setValue({ ...value, image: selectedValue })
+                  }
+                >
+                  {Object.entries(ember?.images ?? {}).map(([label, image]) => (
+                    <option key={label} value={image}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
               {Object.keys(ember?.startup_commands ?? {}).length > 0 && (
                 <FormField
                   label={t("serverDrawer.startupCommand")}
@@ -930,26 +950,6 @@ export function ServerDrawer({
                     setValue({ ...value, startup_override: event.target.value })
                   }
                 />
-              </FormField>
-              <FormField
-                label={t("serverDrawer.image")}
-                change={changes?.fields.image}
-              >
-                <Select
-                  id="server-image"
-                  disabled={runtimeRestricted}
-                  required
-                  value={value.image}
-                  onValueChange={(selectedValue) =>
-                    setValue({ ...value, image: selectedValue })
-                  }
-                >
-                  {Object.entries(ember?.images ?? {}).map(([label, image]) => (
-                    <option key={label} value={image}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
               </FormField>
               <FormField
                 label={t("restartPolicy.label")}
