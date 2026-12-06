@@ -100,7 +100,10 @@ func mockFiles() map[string]string {
 // Connected makes the dedicated offline fixture unavailable; newly created Sparks are simulated online.
 func (r *Runtime) Connected(id string) bool { return id != "mock-offline" }
 
-// SparkFeatures advertises only the transports this simulator actually implements.
+// Simulated identifies development nodes so their file-management limits are visible.
+func (*Runtime) Simulated() bool { return true }
+
+// SparkFeatures advertises the feature groups available in the simulator.
 func (r *Runtime) SparkFeatures(id string) (int, string, []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -116,14 +119,11 @@ func (r *Runtime) SparkFeatures(id string) (int, string, []string) {
 		version = client.Version
 	}
 
-	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilitySteamCMD, protocol.CapabilitySteamCMDWindows, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilitySelfReinstall, protocol.CapabilityPrune}
+	features := []string{protocol.CapabilityConfigure, protocol.CapabilityLifecycle, protocol.CapabilityMetrics, protocol.CapabilityConsole, protocol.CapabilityLogAlerts, protocol.CapabilityFiles, protocol.CapabilityReinstall, protocol.CapabilitySteamCMD, protocol.CapabilityDiskQuota, protocol.CapabilityBackups, protocol.CapabilitySelfUpdate, protocol.CapabilityPrune}
 
-	features = append(features, protocol.CapabilityRestartPolicy, protocol.CapabilityDiagnostics, protocol.CapabilityDiskUsage, protocol.CapabilityTypedDelete, protocol.CapabilityFileChecksum, protocol.CapabilityFileCopy, protocol.CapabilityArchiveBrowse, protocol.CapabilityFileSearch, protocol.CapabilityFileContentSearch, protocol.CapabilityFilePermissions, protocol.CapabilityRecursivePermissions, protocol.CapabilityJobs)
-	if r.games != nil {
-		features = append(features, protocol.CapabilityGameIntegration, protocol.CapabilityGameEvents, protocol.CapabilityGameRegistration)
-		if r.games.Media != nil {
-			features = append(features, protocol.CapabilityGameMedia)
-		}
+	features = append(features, protocol.CapabilityRestartPolicy, protocol.CapabilityDiagnostics, protocol.CapabilityJobs)
+	if r.games != nil && r.games.Media != nil {
+		features = append(features, protocol.CapabilityGameIntegration)
 	}
 
 	if id == "mock-america" {

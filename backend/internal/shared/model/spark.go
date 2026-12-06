@@ -19,6 +19,7 @@ type Spark struct {
 	Capabilities           []string          `json:"-"` // Negotiated IDs used for backend operation checks.
 	RemoteUpdateSupported  bool              `json:"remote_update_supported,omitempty"`
 	RestartPolicySupported bool              `json:"restart_policy_supported,omitempty"`
+	Simulated              bool              `json:"simulated,omitempty"`
 	CapabilityReport       []SparkCapability `json:"capabilities,omitempty"`
 	CreatedAt              time.Time         `json:"created_at"`
 }

@@ -19,7 +19,7 @@ func TestCapabilityReport(t *testing.T) {
 	for _, want := range []model.SparkCapability{
 		{ID: CapabilityConfigure, State: "outdated", SupportedVersion: 2, LatestVersion: 3},
 		{ID: CapabilityBackups, State: "available", SupportedVersion: 4},
-		{ID: CapabilityFiles, State: "unavailable", LatestVersion: 1},
+		{ID: CapabilityFiles, State: "unavailable", LatestVersion: 2},
 	} {
 		if got := byID[want.ID]; got != want {
 			t.Errorf("got %+v, want %+v", got, want)

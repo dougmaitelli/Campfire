@@ -32,7 +32,7 @@ func (h *Hub) gameMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.receiveMedia == nil || h.CheckCapabilities(sparkID, protocol.CapabilityGameMedia) != nil {
+	if h.receiveMedia == nil || h.CheckCapabilities(sparkID, protocol.CapabilityGameIntegration) != nil {
 		http.Error(w, "media ingestion unavailable or not negotiated", http.StatusServiceUnavailable)
 		return
 	}

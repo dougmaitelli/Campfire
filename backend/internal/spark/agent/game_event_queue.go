@@ -104,10 +104,6 @@ func (g *gameIntegrations) enqueueEvent(serverID string, publication model.GameP
 		return errors.New("game event queue unavailable")
 	}
 
-	if g.session != nil && g.session.ctx.Err() == nil && !g.session.events {
-		return errors.New("durable game events require an updated Campfire")
-	}
-
 	key := gameEventKey(serverID, publication.Event.ID)
 	if existing := g.events[key]; existing != nil {
 		previous, _ := json.Marshal(existing.Publication)
@@ -118,6 +114,10 @@ func (g *gameIntegrations) enqueueEvent(serverID string, publication model.GameP
 		}
 
 		return nil
+	}
+
+	if g.incompatiblePanel != nil && g.incompatiblePanel.Err() == nil {
+		return errors.New("connected panel does not support game publishing")
 	}
 
 	count := 0
@@ -202,7 +202,7 @@ func (g *gameIntegrations) deliverEvents() {
 		g.mu.Lock()
 		item := g.events[key]
 		session := g.session
-		connected := session != nil && session.ctx.Err() == nil && session.events
+		connected := session != nil && session.ctx.Err() == nil
 
 		next := time.Time{}
 		if item != nil {

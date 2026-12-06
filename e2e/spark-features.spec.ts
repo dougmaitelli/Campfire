@@ -41,7 +41,7 @@ test("Spark features report negotiated, outdated and missing capabilities separa
                     supported_version: 2,
                     latest_version: 3,
                   };
-                if (partial && id === Capability.FilePermissions)
+                if (partial && id === Capability.DiskQuota)
                   return { id, state: "unavailable", latest_version: 1 };
                 return {
                   id,
@@ -100,7 +100,7 @@ test("Spark features report negotiated, outdated and missing capabilities separa
   await expect(features.getByTitle(Capability.Configure)).toContainText(
     "v2 → v3",
   );
-  await expect(features.getByTitle(Capability.FilePermissions)).toContainText(
+  await expect(features.getByTitle(Capability.DiskQuota)).toContainText(
     "Unavailable",
   );
   await features.scrollIntoViewIfNeeded();

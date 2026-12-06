@@ -277,10 +277,8 @@ func TestAgentEnrollmentConnectionAndRestart(t *testing.T) {
 	hostRuntime := &runtime.Manager{}
 	expected := slices.DeleteFunc(protocol.SupportedCapabilities(), func(capability string) bool {
 		switch capability {
-		case protocol.CapabilitySteamCMD, protocol.CapabilitySteamCMDWindows:
+		case protocol.CapabilitySteamCMD:
 			return !hostRuntime.SupportsSteamCMD()
-		case protocol.CapabilityFileCopy, protocol.CapabilityRecursivePermissions, protocol.CapabilityDiskUsage:
-			return !hostRuntime.SupportsRecursivePermissions()
 		default:
 			return capability == protocol.CapabilityLogAlerts || capability == protocol.CapabilityCrashRecords
 		}

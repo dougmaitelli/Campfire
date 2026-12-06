@@ -59,7 +59,7 @@ func TestGameEventQueueSurvivesRestartAndRetriesLostAcknowledgements(t *testing.
 	var deliveries atomic.Int32
 
 	old, cancel := context.WithCancel(t.Context())
-	g.attach(old, func(_ protocol.Message) error { deliveries.Add(1); cancel(); return nil }, true)
+	g.attach(old, func(_ protocol.Message) error { deliveries.Add(1); cancel(); return nil }, nil)
 	waitCondition(t, func() bool { return deliveries.Load() == 1 })
 	g.mu.Lock()
 	if len(g.events) != 1 {
@@ -74,7 +74,7 @@ func TestGameEventQueueSurvivesRestartAndRetriesLostAcknowledgements(t *testing.
 		deliveries.Add(1)
 
 		return g.acknowledge(&protocol.GameAck{ID: message.Game.ID})
-	}, true)
+	}, nil)
 	waitCondition(t, func() bool { g.mu.Lock(); defer g.mu.Unlock(); return len(g.events) == 0 })
 
 	if deliveries.Load() != 2 {
@@ -108,12 +108,6 @@ func TestGameEventQueueBackpressureAndCapability(t *testing.T) {
 		t.Fatal("one server exhausted another's queue", err)
 	}
 
-	g.attach(t.Context(), func(protocol.Message) error { return errors.New("must not send to older panel") })
-
-	if g.enqueueEvent("other", queuedPublication("unsupported")) == nil {
-		t.Fatal("older panel accepted durable event")
-	}
-
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/events/queue", nil)
 	response := httptest.NewRecorder()
 	g.queueStatus(response, request, "other")
@@ -134,7 +128,16 @@ func TestGameEventQueueHTTPAcceptanceAndPermanentRejection(t *testing.T) {
 	defer g.close()
 
 	data, _ := json.Marshal(queuedPublication("pending"))
+	connection, disconnect := context.WithCancel(t.Context())
+	g.markIncompatible(connection)
 	response := httptest.NewRecorder()
+	g.publish(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/publish", strings.NewReader(string(data))), "game")
+	disconnect()
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("incompatible panel: got %d, want 503", response.Code)
+	}
+
+	response = httptest.NewRecorder()
 	g.publish(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/publish", strings.NewReader(string(data))), "game")
 
 	if response.Code != http.StatusAccepted {
@@ -143,7 +146,7 @@ func TestGameEventQueueHTTPAcceptanceAndPermanentRejection(t *testing.T) {
 
 	g.attach(t.Context(), func(message protocol.Message) error {
 		return g.acknowledge(&protocol.GameAck{ID: message.Game.ID, Error: &protocol.CommandError{Code: "publication_rejected", Message: "Server moved"}})
-	}, true)
+	}, nil)
 	waitCondition(t, func() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.dropped["game"] == 1 && len(g.events) == 0 })
 
 	if _, err := os.Stat(filepath.Join(g.directory, "queue")); err != nil {

@@ -212,9 +212,7 @@ export function SparksPage() {
       items.push({
         label: t("sparksPage.updateSpark"),
         icon: "download",
-        disabled:
-          updating !== null ||
-          !supportsCapability(spark, Capability.SelfUpdate),
+        disabled: updating !== null || !spark.remote_update_supported,
         loading: updating === spark.id,
         loadingLabel: t("sparksPage.updating"),
         onSelect: () => setConfirmUpdate(spark),
@@ -229,7 +227,7 @@ export function SparksPage() {
           !spark.connected ||
           spark.disabled ||
           !spark.latest_agent_version ||
-          !supportsCapability(spark, Capability.SelfReinstall) ||
+          !supportsCapability(spark, Capability.SelfUpdate) ||
           pruning ||
           deleting !== null ||
           updating !== null,

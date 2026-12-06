@@ -43,11 +43,53 @@ test("one localized row for every current protocol capability", () => {
   }
 });
 
+test("only simulated Sparks disclose unsupported archive extraction", () => {
+  const view = render(<SparkFeatures spark={{ ...spark, simulated: true }} />);
+  const warning =
+    /archive extraction and conflict resolution require a real Spark/i;
+  expect(screen.queryByText(warning)).not.toBeNull();
+  view.rerender(<SparkFeatures spark={spark} />);
+  expect(screen.queryByText(warning)).toBeNull();
+});
+
+test("orders prerequisites before extensions and unknown capabilities last", () => {
+  const ordered = [
+    Capability.SelfUpdate,
+    Capability.Diagnostics,
+    Capability.Configure,
+    Capability.SteamCMD,
+    Capability.Reinstall,
+    Capability.Lifecycle,
+    Capability.RestartPolicy,
+    Capability.Jobs,
+    Capability.Console,
+    Capability.Files,
+    Capability.DiskQuota,
+    Capability.Backups,
+    Capability.RemoteBackups,
+    Capability.Metrics,
+    Capability.LogAlerts,
+    Capability.CrashRecords,
+    Capability.GameIntegration,
+    Capability.Prune,
+    "future.a.v1",
+    "future.b.v1",
+  ];
+  const capabilities = [...ordered].reverse().map((id) => ({
+    id,
+    state: "unknown" as const,
+  }));
+  render(<SparkFeatures spark={{ ...spark, capabilities }} />);
+  expect(screen.getAllByRole("listitem").map((row) => row.title)).toEqual(
+    ordered,
+  );
+});
+
 test("only negotiated versions count; old versions get one upgrade indicator", () => {
   const report: Spark = {
     ...spark,
     capabilities: [
-      { id: Capability.Files, state: "available", supported_version: 1 },
+      { id: Capability.Files, state: "available", supported_version: 2 },
       {
         id: Capability.Configure,
         state: "outdated",
@@ -55,7 +97,7 @@ test("only negotiated versions count; old versions get one upgrade indicator", (
         latest_version: 3,
       },
       {
-        id: Capability.FilePermissions,
+        id: Capability.DiskQuota,
         state: "unavailable",
         latest_version: 1,
       },
@@ -68,7 +110,7 @@ test("only negotiated versions count; old versions get one upgrade indicator", (
   expect(screen.getByTitle(Capability.Files).textContent).toContain(
     "Available",
   );
-  expect(screen.getByTitle(Capability.FilePermissions).textContent).toContain(
+  expect(screen.getByTitle(Capability.DiskQuota).textContent).toContain(
     "Unavailable",
   );
   expect(screen.getByRole("heading").textContent).toBe("Features (1/3)");

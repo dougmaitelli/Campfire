@@ -9,19 +9,15 @@ import (
 )
 
 func TestRegistrationRequiresNegotiationAndCommit(t *testing.T) {
-	current := &peer{info: AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{protocol.CapabilityGameIntegration}}, outbound: make(chan protocol.Message, 1), done: make(chan struct{})}
+	current := &peer{info: AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{"server.game-integration.v1"}}, outbound: make(chan protocol.Message, 1), done: make(chan struct{})}
 	hub := &Hub{}
 
 	frame := &protocol.GameFrame{ID: "registration", ServerID: "game", Publication: model.GamePublication{Version: 1, Registration: &model.GameRegistration{Revision: 1}}}
-	if err := hub.gameFrame(t.Context(), "node", current, frame); err != nil {
-		t.Fatal(err)
+	if err := hub.gameFrame(t.Context(), "node", current, frame); err == nil {
+		t.Fatal("registration accepted without the integration bundle")
 	}
 
-	if ack := <-current.outbound; ack.GameAck.Error == nil || ack.GameAck.Error.Code != protocol.ErrorUnsupportedCapability {
-		t.Fatal("registration accepted without negotiation", ack)
-	}
-
-	current.info.Capabilities = append(current.info.Capabilities, protocol.CapabilityGameRegistration)
+	current.info.Capabilities = []string{protocol.CapabilityGameIntegration}
 
 	frame.Publication.Registration.SecondaryFields = []string{"field.mods"}
 

@@ -61,7 +61,7 @@ func TestSelfUpdateRequiresCapabilityAndAcknowledgesBeforeRestart(t *testing.T) 
 	}
 }
 
-func TestSelfReinstallRequiresItsOwnCapability(t *testing.T) {
+func TestSelfReinstallRequiresBundledCapability(t *testing.T) {
 	calls := 0
 	store := &ConfigurationStore{Update: func(_ context.Context, version string, reinstall bool) (string, error) {
 		if version != "v0.3.0" || !reinstall {
@@ -74,12 +74,12 @@ func TestSelfReinstallRequiresItsOwnCapability(t *testing.T) {
 	}}
 	command := protocol.Command{ID: "reinstall", Name: protocol.ReinstallSpark, SparkVersion: "v0.3.0", Deadline: time.Now().Add(time.Minute)}
 
-	denied := store.executeNegotiated(t.Context(), "node", command, []string{protocol.CapabilitySelfUpdate})
+	denied := store.executeNegotiated(t.Context(), "node", command, []string{"spark.self-update.v1"})
 	if denied.Error == nil || calls != 0 || store.RestartExecutable != "" {
-		t.Fatal("update capability allowed forced replacement", denied)
+		t.Fatal("legacy update capability allowed forced replacement", denied)
 	}
 
-	accepted := store.executeNegotiated(t.Context(), "node", command, []string{protocol.CapabilitySelfReinstall})
+	accepted := store.executeNegotiated(t.Context(), "node", command, []string{protocol.CapabilitySelfUpdate})
 	if accepted.Error != nil || accepted.SparkVersion != "v0.3.0" || calls != 1 || store.RestartExecutable == "" {
 		t.Fatal("reinstall not acknowledged before restart", accepted)
 	}

@@ -25,9 +25,9 @@ func (c *reinstallConnection) SparkFeatures(string) (int, string, []string) {
 		return 0, "", nil
 	}
 
-	features := []string{protocol.CapabilitySelfUpdate}
+	var features []string
 	if c.capable {
-		features = append(features, protocol.CapabilitySelfReinstall)
+		features = append(features, protocol.CapabilitySelfUpdate)
 	}
 
 	return protocol.ProtocolVersion, "v0.3.0", features

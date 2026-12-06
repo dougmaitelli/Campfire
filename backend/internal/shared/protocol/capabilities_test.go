@@ -50,6 +50,17 @@ func TestNegotiationUsesVersionOverlapAndExplicitFeatures(t *testing.T) {
 	}
 }
 
+func TestPreviousReleaseCanBootstrapOrdinaryUpdateOnly(t *testing.T) {
+	old := []string{LegacySelfUpdate, "spark.self-reinstall.v1"}
+	_, negotiated, err := Negotiate(Message{Protocol: ProtocolVersion, Capabilities: old})
+	if err != nil || !slices.Equal(negotiated, []string{LegacySelfUpdate}) {
+		t.Fatalf("legacy negotiation: %v, %v", negotiated, err)
+	}
+	if RequireCommand(negotiated, Command{Name: UpdateSpark}) != nil || RequireCommand(negotiated, Command{Name: ReinstallSpark}) == nil {
+		t.Fatal("legacy capability must authorize ordinary update only")
+	}
+}
+
 func TestWelcomeCannotExpandAnOffer(t *testing.T) {
 	offered := []string{CapabilityLifecycle}
 	for _, welcome := range []Message{
@@ -95,21 +106,21 @@ func TestCommandRequirementsPreventOptionalFeatureFallback(t *testing.T) {
 	}{
 		{Command{Name: ConfigureServer}, CapabilityConfigure},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Configuration: model.RuntimeConfiguration{RestartPolicy: model.RestartNever}}}, CapabilityRestartPolicy},
-		{Command{Name: ReinstallSpark}, CapabilitySelfReinstall},
+		{Command{Name: ReinstallSpark}, CapabilitySelfUpdate},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Configuration: model.RuntimeConfiguration{GameIntegration: true}}}, CapabilityGameIntegration},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Readiness: &model.Readiness{Any: []model.ReadinessMatch{{Value: "Ready"}}}}}}, CapabilityConfigure},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Configs: []model.ConfigFile{{Parser: "json", Create: true}}}}}, CapabilityConfigure},
 		{Command{Name: ServerFiles}, CapabilityFiles},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "search"}}, CapabilityFileSearch},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod"}}, CapabilityFilePermissions},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "upload.begin"}}, CapabilityFileTransfer},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "read.chunk"}}, CapabilityFileTransfer},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract"}}, CapabilityFileArchive},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "compress"}}, CapabilityFileArchive},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.start"}}, CapabilityExtractConflicts},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.status"}}, CapabilityExtractConflicts},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.resolve"}}, CapabilityExtractConflicts},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.cancel"}}, CapabilityExtractConflicts},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "search"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "upload.begin"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "read.chunk"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "compress"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.start"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.status"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.resolve"}}, CapabilityFiles},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.cancel"}}, CapabilityFiles},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "backup.read"}}, CapabilityBackups},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "backup.delete"}}, CapabilityBackups},
 		{Command{Name: ServerJob}, CapabilityJobs},
@@ -147,28 +158,29 @@ func TestRequiredCapabilitiesKeepOperationSpecificRules(t *testing.T) {
 		{Command{Name: "unknown", Files: &model.FileRequest{Operation: "chmod"}}, nil},
 		{Command{Name: PruneSpark}, []string{CapabilityPrune}},
 		{Command{Name: UpdateSpark}, []string{CapabilitySelfUpdate}},
-		{Command{Name: ReinstallSpark}, []string{CapabilitySelfReinstall}},
+		{Command{Name: ReinstallSpark}, []string{CapabilitySelfUpdate}},
 		{Command{Name: ServerJob}, []string{CapabilityJobs}},
 		{Command{Name: ConfigureServer}, []string{CapabilityConfigure}},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Installer: &model.Installer{Type: "steamcmd", AppID: 896660}}}}, []string{CapabilityConfigure, CapabilitySteamCMD}},
-		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Installer: &model.Installer{Type: "steamcmd", AppID: 1829350, Platform: "windows"}}}}, []string{CapabilityConfigure, CapabilitySteamCMD, CapabilitySteamCMDWindows}},
+		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Ember: model.RuntimeDefinition{Installer: &model.Installer{Type: "steamcmd", AppID: 1829350, Platform: "windows"}}}}, []string{CapabilityConfigure, CapabilitySteamCMD}},
 		{Command{Name: ConfigureServer, Deployment: &model.Deployment{Configuration: model.RuntimeConfiguration{GameIntegration: true}}}, []string{CapabilityConfigure, CapabilityGameIntegration}},
 		{Command{Name: ServerFiles}, []string{CapabilityFiles}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "unknown"}}, []string{CapabilityFiles}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationSearch, SearchContents: true}}, []string{CapabilityFiles, CapabilityFileContentSearch, CapabilityFileSearch}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationDelete, ExpectedKind: model.FileKindFile}}, []string{CapabilityFiles, CapabilityTypedDelete}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationSearch, SearchContents: true}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationDelete, ExpectedKind: model.FileKindFile}}, []string{CapabilityFiles}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationDelete}}, []string{CapabilityFiles}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationDiskUsage}}, []string{CapabilityFiles, CapabilityDiskUsage}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationChecksum}}, []string{CapabilityFiles, CapabilityFileChecksum}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationArchiveBrowse}}, []string{CapabilityFiles, CapabilityArchiveBrowse}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod"}}, []string{CapabilityFiles, CapabilityFilePermissions}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod", Recursive: true}}, []string{CapabilityFiles, CapabilityRecursivePermissions, CapabilityFilePermissions}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "upload.chunk"}}, []string{CapabilityFiles, CapabilityFileTransfer}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract"}}, []string{CapabilityFiles, CapabilityFileArchive}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.start"}}, []string{CapabilityFiles, CapabilityExtractConflicts}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.status"}}, []string{CapabilityFiles, CapabilityExtractConflicts}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.resolve"}}, []string{CapabilityFiles, CapabilityExtractConflicts}},
-		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.cancel"}}, []string{CapabilityFiles, CapabilityExtractConflicts}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationDiskUsage}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationChecksum}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationArchiveBrowse}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod"}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "chmod", Recursive: true}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationCopy}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "upload.chunk"}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract"}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.start"}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.status"}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.resolve"}}, []string{CapabilityFiles}},
+		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "extract.cancel"}}, []string{CapabilityFiles}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "backup.list"}}, []string{CapabilityBackups}},
 		{Command{Name: ServerFiles, Files: &model.FileRequest{Operation: "backup.unknown"}}, []string{CapabilityBackups}},
 		{Command{Name: ServerAction}, []string{CapabilityLifecycle}},

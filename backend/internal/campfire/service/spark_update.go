@@ -132,11 +132,15 @@ func (s *SparkUpdateService) replace(ctx context.Context, id, version string, re
 		return failure
 	}
 
+	action := protocol.UpdateSpark
 	if reinstall {
-		if err := protocol.Require(spark.Capabilities, protocol.CapabilitySelfReinstall); err != nil {
-			return err
-		}
+		action = protocol.ReinstallSpark
+	}
+	if err := protocol.RequireCommand(spark.Capabilities, protocol.Command{Name: action}); err != nil {
+		return err
+	}
 
+	if reinstall {
 		remote, ok := s.updater.(interface {
 			ReinstallSpark(context.Context, string, string) error
 		})
@@ -145,10 +149,6 @@ func (s *SparkUpdateService) replace(ctx context.Context, id, version string, re
 		}
 
 		return remote.ReinstallSpark(ctx, id, version)
-	}
-
-	if err := protocol.Require(spark.Capabilities, protocol.CapabilitySelfUpdate); err != nil {
-		return err
 	}
 
 	return s.updater.UpdateSpark(ctx, id, version)

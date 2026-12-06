@@ -139,6 +139,10 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 		return model.FileResult{}, err
 	}
 
+	if request.Operation == model.FileOperationExtract || request.Operation.IsExtraction() {
+		return model.FileResult{}, fileError(model.FileUnsupportedCapability, "Archive extraction and conflict resolution are not simulated. Use a real Spark for these operations.")
+	}
+
 	if request.Operation.IsCompression() {
 		return r.compression(ctx, &record, request)
 	}

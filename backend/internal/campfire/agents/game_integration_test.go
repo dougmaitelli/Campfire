@@ -46,19 +46,15 @@ func TestGameFrameCapabilityAndAcknowledgement(t *testing.T) {
 }
 
 func TestGameEventAcknowledgementWaitsForCommitAndClassifiesFailures(t *testing.T) {
-	current := &peer{info: AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{protocol.CapabilityGameIntegration}}, outbound: make(chan protocol.Message, 1), done: make(chan struct{})}
+	current := &peer{info: AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{"server.game-integration.v1"}}, outbound: make(chan protocol.Message, 1), done: make(chan struct{})}
 	hub := &Hub{}
 
 	frame := &protocol.GameFrame{ID: "request", ServerID: "game", Publication: model.GamePublication{Version: 1, Event: &model.GameEvent{ID: "event", Type: "game.test", Title: "Hello", OccurredAt: time.Now()}}}
-	if err := hub.gameFrame(t.Context(), "node", current, frame); err != nil {
-		t.Fatal(err)
+	if err := hub.gameFrame(t.Context(), "node", current, frame); err == nil {
+		t.Fatal("accepted a frame without the publishing bundle")
 	}
 
-	if ack := <-current.outbound; ack.GameAck.Error == nil || ack.GameAck.Error.Code != "unsupported_capability" {
-		t.Fatal("older contract acknowledged event durability", ack)
-	}
-
-	current.info.Capabilities = append(current.info.Capabilities, protocol.CapabilityGameEvents)
+	current.info.Capabilities = append(current.info.Capabilities, protocol.CapabilityGameIntegration)
 	entered := make(chan struct{})
 	commit := make(chan struct{})
 

@@ -292,7 +292,7 @@ func TestGameSocketIsolationAndRateLimit(t *testing.T) {
 	g.attach(ctx, func(message protocol.Message) error {
 		source = message.Game.ServerID
 		return g.acknowledge(&protocol.GameAck{ID: message.Game.ID})
-	})
+	}, nil)
 
 	client := gameClient(filepath.Join(one, "publish.sock"))
 	defer client.CloseIdleConnections()

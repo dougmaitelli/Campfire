@@ -3,7 +3,6 @@ package protocol
 import (
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"campfire/internal/shared/model"
@@ -37,49 +36,33 @@ func CommandTimeout(command Command) time.Duration {
 // of the wire protocol. Incompatible feature changes require a new capability
 // version; only explicitly negotiated names are supported.
 const (
-	CapabilitySteamCMD             = "server.install.steamcmd.v1"
-	CapabilitySteamCMDWindows      = "server.install.steamcmd.windows.v1"
-	CapabilityConfigure            = "server.configure.v3"
-	CapabilityLifecycle            = "server.lifecycle.v1"
-	CapabilityFiles                = "server.files.v1"
-	CapabilityFileContentSearch    = "server.files.content-search.v1"
-	CapabilityFileSearch           = "server.files.search.v1"
-	CapabilityRecursivePermissions = "server.files.recursive-permissions.v1"
-	CapabilityFilePermissions      = "server.files.permissions.v1"
-	CapabilityFileTransfer         = "server.files.transfer.v1"
-	CapabilityTypedDelete          = "server.files.typed-delete.v1"
-	CapabilityDiskUsage            = "server.files.disk-usage.v1"
-	CapabilityFileCopy             = "server.files.copy.v1"
-	CapabilityFileChecksum         = "server.files.checksum.v1"
-	CapabilityArchiveBrowse        = "server.files.archive-browse.v1"
-	CapabilityFileArchive          = "server.files.archive.v1"
-	CapabilityArchiveProgress      = "server.files.archive-progress.v1"
-	CapabilityArchiveFormats       = "server.files.archive-formats.v1"
-	CapabilityExtractConflicts     = "server.files.extract-conflicts.v1"
-	CapabilityBackups              = "server.backups.v4"
-	CapabilityBackupRemote         = "server.backups.remote.v1"
-	CapabilityMetrics              = "server.metrics.v1"
-	CapabilityConsole              = "server.console.stream.v1"
-	CapabilityLogAlerts            = "server.log-alerts.v1"
-	CapabilityCrashRecords         = "server.crash-records.v1"
-	CapabilityDiskQuota            = "server.disk-quota.v1"
-	CapabilityJobs                 = "server.jobs.v1"
-	CapabilityReinstall            = "server.reinstall.v1"
-	CapabilitySelfUpdate           = "spark.self-update.v1"
-	CapabilitySelfReinstall        = "spark.self-reinstall.v1"
-	CapabilityDiagnostics          = "spark.diagnostics.v1"
-	CapabilityPrune                = "spark.prune.v1"
-	CapabilityRestartPolicy        = "server.restart-policy.v1"
-	CapabilityGameIntegration      = "server.game-integration.v1"
-	CapabilityGameEvents           = "server.game-events.v1"
-	CapabilityGameMedia            = "server.game-media.v1"
-	CapabilityGameRegistration     = "server.game-registration.v1"
-	CapabilityGameStateLists       = "server.game-state-lists.v1"
+	CapabilitySteamCMD = "server.install.steamcmd.v2"
+
+	CapabilityConfigure = "server.configure.v3"
+	CapabilityLifecycle = "server.lifecycle.v1"
+	CapabilityFiles     = "server.files.v2"
+
+	CapabilityBackups      = "server.backups.v4"
+	CapabilityBackupRemote = "server.backups.remote.v1"
+	CapabilityMetrics      = "server.metrics.v1"
+	CapabilityConsole      = "server.console.stream.v1"
+	CapabilityLogAlerts    = "server.log-alerts.v1"
+	CapabilityCrashRecords = "server.crash-records.v1"
+	CapabilityDiskQuota    = "server.disk-quota.v1"
+	CapabilityJobs         = "server.jobs.v1"
+	CapabilityReinstall    = "server.reinstall.v1"
+	CapabilitySelfUpdate   = "spark.self-update.v2"
+	// LegacySelfUpdate is negotiated only to bootstrap upgrades from old Sparks.
+	LegacySelfUpdate          = "spark.self-update.v1"
+	CapabilityDiagnostics     = "spark.diagnostics.v1"
+	CapabilityPrune           = "spark.prune.v1"
+	CapabilityRestartPolicy   = "server.restart-policy.v1"
+	CapabilityGameIntegration = "server.game-integration.v2"
 )
 
 // SupportedCapabilities returns a fresh catalog of features implemented here.
 func SupportedCapabilities() []string {
-	return []string{CapabilityConfigure, CapabilitySteamCMD, CapabilitySteamCMDWindows, CapabilityLifecycle, CapabilityRestartPolicy, CapabilityFiles, CapabilityFileTransfer, CapabilityTypedDelete, CapabilityDiskUsage, CapabilityFileCopy, CapabilityFileChecksum, CapabilityArchiveBrowse, CapabilityFileArchive, CapabilityArchiveProgress, CapabilityArchiveFormats, CapabilityExtractConflicts, CapabilityFileSearch, CapabilityFileContentSearch, CapabilityFilePermissions, CapabilityRecursivePermissions, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilitySelfReinstall, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration, CapabilityGameEvents, CapabilityGameMedia, CapabilityGameRegistration, CapabilityGameStateLists}
+	return []string{CapabilityConfigure, CapabilitySteamCMD, CapabilityLifecycle, CapabilityRestartPolicy, CapabilityFiles, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration}
 }
 
 // ValidCapabilities bounds handshake input while allowing unknown future names.
@@ -120,6 +103,10 @@ func Negotiate(hello Message) (int, []string, error) {
 		}
 	}
 
+	if !slices.Contains(selected, CapabilitySelfUpdate) && slices.Contains(hello.Capabilities, LegacySelfUpdate) {
+		selected = append(selected, LegacySelfUpdate)
+	}
+
 	slices.Sort(selected)
 
 	return min(hello.Protocol, ProtocolVersion), selected, nil
@@ -151,39 +138,23 @@ func Require(negotiated []string, required ...string) error {
 	return nil
 }
 
+// RequireCommand permits the v1 updater only for ordinary, version-increasing updates.
+func RequireCommand(negotiated []string, command Command) error {
+	if command.Name == UpdateSpark && slices.Contains(negotiated, LegacySelfUpdate) {
+		return nil
+	}
+	return Require(negotiated, RequiredCapabilities(command)...)
+}
+
 var commandCapabilities = map[CommandName][]string{
 	DiagnoseSpark:   {CapabilityDiagnostics},
 	PruneSpark:      {CapabilityPrune},
 	UpdateSpark:     {CapabilitySelfUpdate},
-	ReinstallSpark:  {CapabilitySelfReinstall},
+	ReinstallSpark:  {CapabilitySelfUpdate},
 	ConfigureServer: {CapabilityConfigure},
 	ServerJob:       {CapabilityJobs},
 	ServerFiles:     {CapabilityFiles},
 	ServerAction:    {CapabilityLifecycle},
-}
-
-var fileOperationCapabilities = map[model.FileOperation]string{
-	model.FileOperationCompressStart:  CapabilityArchiveProgress,
-	model.FileOperationCompressStatus: CapabilityArchiveProgress,
-	model.FileOperationCompressCancel: CapabilityArchiveProgress,
-	model.FileOperationDiskUsage:      CapabilityDiskUsage,
-	model.FileOperationCopy:           CapabilityFileCopy,
-	model.FileOperationChecksum:       CapabilityFileChecksum,
-	model.FileOperationArchiveBrowse:  CapabilityArchiveBrowse,
-	model.FileOperationSearch:         CapabilityFileSearch,
-	model.FileOperationChmod:          CapabilityFilePermissions,
-	model.FileOperationStat:           CapabilityFileTransfer,
-	model.FileOperationReadChunk:      CapabilityFileTransfer,
-	model.FileOperationUploadBegin:    CapabilityFileTransfer,
-	model.FileOperationUploadChunk:    CapabilityFileTransfer,
-	model.FileOperationUploadCommit:   CapabilityFileTransfer,
-	model.FileOperationUploadCancel:   CapabilityFileTransfer,
-	model.FileOperationCompress:       CapabilityFileArchive,
-	model.FileOperationExtract:        CapabilityFileArchive,
-	model.FileOperationExtractStart:   CapabilityExtractConflicts,
-	model.FileOperationExtractStatus:  CapabilityExtractConflicts,
-	model.FileOperationExtractResolve: CapabilityExtractConflicts,
-	model.FileOperationExtractCancel:  CapabilityExtractConflicts,
 }
 
 var runtimeActionCapabilities = map[model.ServerAction][]string{
@@ -194,27 +165,10 @@ var runtimeActionCapabilities = map[model.ServerAction][]string{
 	model.ServerActionReinstall: {CapabilityLifecycle, CapabilityReinstall},
 }
 
-func requiresArchiveFormats(files model.FileRequest) bool {
-	switch files.Operation {
-	case model.FileOperationExtract, model.FileOperationExtractStart:
-		format := model.ArchiveFormatForName(files.Path)
-		return format.IsTar() && format != model.ArchiveTarGzip
-	case model.FileOperationCompress, model.FileOperationCompressStart:
-		format := model.ArchiveFormatForName(files.Destination)
-		return format == model.ArchiveZIP || (format == model.ArchiveTarGzip && !strings.HasSuffix(files.Destination, ".tar.gz"))
-	default:
-		return false
-	}
-}
-
-// InstallerCapabilities keeps Linux SteamCMD compatible with existing Sparks.
+// InstallerCapabilities covers Linux and Windows depots with one installer contract.
 func InstallerCapabilities(i *model.Installer) []string {
 	if !i.IsSteamCMD() {
 		return nil
-	}
-
-	if i.Platform == "windows" {
-		return []string{CapabilitySteamCMD, CapabilitySteamCMDWindows}
 	}
 
 	return []string{CapabilitySteamCMD}
@@ -240,32 +194,8 @@ func RequiredCapabilities(command Command) []string {
 	}
 
 	if command.Name == ServerFiles && command.Files != nil {
-		if command.Files.Operation == model.FileOperationDelete && command.Files.ExpectedKind != "" {
-			required = append(required, CapabilityTypedDelete)
-		}
-
-		if command.Files.Operation == model.FileOperationChmod && command.Files.Recursive {
-			required = append(required, CapabilityRecursivePermissions)
-		}
-
-		if command.Files.Operation == model.FileOperationSearch && command.Files.SearchContents {
-			required = append(required, CapabilityFileContentSearch)
-		}
-
-		if requiresArchiveFormats(*command.Files) {
-			required = append(required, CapabilityArchiveFormats)
-		}
-
-		if command.Files.Operation.IsExtraction() && command.Files.Extraction != nil && command.Files.Extraction.Fresh {
-			required = append(required, CapabilityArchiveProgress)
-		}
-
 		if command.Files.Operation.IsBackup() {
 			return []string{CapabilityBackups}
-		}
-
-		if capability, ok := fileOperationCapabilities[command.Files.Operation]; ok {
-			required = append(required, capability)
 		}
 	}
 

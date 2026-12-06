@@ -4,50 +4,46 @@ import { useTranslation, Trans } from "react-i18next";
 import type { Spark } from "../../api/sparks";
 import "./spark-features.css";
 
+// Display order follows the operator's workflow, with extensions after their base feature.
 const featureTranslationKeys = {
-  [Capability.SteamCMD]: "sparkFeatures.steamInstaller",
-  [Capability.SteamCMDWindows]: "sparkFeatures.steamWindowsInstaller",
-  [Capability.FileContentSearch]: "sparkFeatures.fileContentSearch",
-  [Capability.FileSearch]: "sparkFeatures.fileSearch",
-  [Capability.RecursivePermissions]: "sparkFeatures.recursivePermissions",
-  [Capability.TypedDelete]: "sparkFeatures.typedDelete",
-  [Capability.DiskUsage]: "sparkFeatures.diskUsage",
-  [Capability.FileCopy]: "sparkFeatures.fileCopy",
-  [Capability.FileChecksum]: "sparkFeatures.fileChecksum",
-  [Capability.ArchiveBrowse]: "sparkFeatures.archiveBrowse",
-  [Capability.ArchiveProgress]: "sparkFeatures.archiveProgress",
-  [Capability.ExtractConflicts]: "sparkFeatures.extractConflicts",
-  [Capability.GameRegistration]: "sparkFeatures.gameRegistration",
-  [Capability.GameStateLists]: "sparkFeatures.gameStateLists",
+  // Update and diagnose the Spark before configuring the servers it runs.
+  [Capability.SelfUpdate]: "sparkFeatures.sparkUpdateAndReinstall",
   [Capability.Diagnostics]: "sparkFeatures.diagnostics",
-  [Capability.GameEvents]: "sparkFeatures.gameEvents",
-  [Capability.FilePermissions]: "sparkFeatures.filePermissions",
-  [Capability.SelfReinstall]: "sparkFeatures.selfReinstall",
-  [Capability.GameMedia]: "sparkFeatures.gameMedia",
-  [Capability.GameIntegration]: "sparkFeatures.gameIntegration",
-  [Capability.Prune]: "sparkFeatures.resourceCleanup",
+  // Configure and run a server.
   [Capability.Configure]: "sparkFeatures.serverConfiguration",
+  [Capability.SteamCMD]: "sparkFeatures.steamInstaller",
+  [Capability.Reinstall]: "sparkFeatures.serverUpdateAndReinstall",
   [Capability.Lifecycle]: "sparkFeatures.serverControls",
   [Capability.RestartPolicy]: "sparkFeatures.restartPolicies",
+  [Capability.Jobs]: "sparkFeatures.serverJobs",
+  [Capability.Console]: "sparkFeatures.liveConsole",
+  // Manage data and recover it.
   [Capability.Files]: "sparkFeatures.fileManagement",
-  [Capability.FileTransfer]: "sparkFeatures.fileUploadsAndDownloads",
-  [Capability.FileArchive]: "sparkFeatures.archiveCreationAndExtraction",
-  [Capability.ArchiveFormats]: "sparkFeatures.additionalArchiveFormats",
+  [Capability.DiskQuota]: "sparkFeatures.diskQuotas",
   [Capability.Backups]: "sparkFeatures.localBackups",
   [Capability.RemoteBackups]: "sparkFeatures.remoteBackupRestore",
+  // Observe the server and game.
   [Capability.Metrics]: "sparkFeatures.resourceMonitoring",
-  [Capability.Console]: "sparkFeatures.liveConsole",
   [Capability.LogAlerts]: "sparkFeatures.logAlerts",
   [Capability.CrashRecords]: "sparkFeatures.crashRecords",
-  [Capability.DiskQuota]: "sparkFeatures.diskQuotas",
-  [Capability.Jobs]: "sparkFeatures.serverJobs",
-  [Capability.Reinstall]: "sparkFeatures.serverUpdateAndReinstall",
-  [Capability.SelfUpdate]: "sparkFeatures.remoteSparkUpdates",
+  [Capability.GameIntegration]: "sparkFeatures.gameIntegration",
+  // Clean up unused host resources.
+  [Capability.Prune]: "sparkFeatures.resourceCleanup",
 } as const satisfies Record<Capability, string>;
+
+const featureRank = new Map<string, number>(
+  Object.keys(featureTranslationKeys).map((id, index) => [id, index]),
+);
 
 export function SparkFeatures({ spark }: { spark: Spark }) {
   const { t } = useTranslation();
-  const features = spark.capabilities ?? [];
+  const features = [...(spark.capabilities ?? [])].sort((a, b) => {
+    const last = featureRank.size;
+    return (
+      (featureRank.get(a.id) ?? last) - (featureRank.get(b.id) ?? last) ||
+      a.id.localeCompare(b.id)
+    );
+  });
   const supportedCount = features.filter(
     (feature) => feature.state === "available",
   ).length;
@@ -80,6 +76,9 @@ export function SparkFeatures({ spark }: { spark: Spark }) {
             })
           : t("sparkFeatures.connectThisSparkToCheckFeatureAvailability")}
       </p>
+      {spark.simulated && (
+        <p className="field-help">{t("sparkFeatures.simulatedExtraction")}</p>
+      )}
       <ul className="spark-feature-checklist">
         {features.map(({ id, state, supported_version, latest_version }) => {
           const label = Object.hasOwn(featureTranslationKeys, id)

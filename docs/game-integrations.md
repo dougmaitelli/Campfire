@@ -167,20 +167,9 @@ Campfire's authoritative server placement.
 The local API version is separate from capabilities negotiated between Spark and
 Campfire. A socket connection alone does not guarantee every operation is supported.
 
-| Capability                    | Required for                                              |
-| ----------------------------- | --------------------------------------------------------- |
-| `server.game-integration.v1`  | Base state and event transport                            |
-| `server.game-registration.v1` | Revision-checked labels and optional secondary field IDs  |
-| `server.game-state-lists.v1`  | Flat-list state fields                                    |
-| `server.game-events.v1`       | Durable event queues and committed panel acknowledgements |
-| `server.game-media.v1`        | Media uploads                                             |
+`server.game-integration.v2` covers scalar and list-valued state, durable events with commit acknowledgements, media uploads (screenshots and clips), and publisher registration with revision-checked labels and optional secondary field IDs.
 
-Keep both Spark and Campfire compatible with the features your publisher uses.
-Unsupported registration, durable events, or media return `503`. A Spark that
-supports lists returns `503` if Campfire does not; a Spark without list support
-rejects them with `400`. Publishers without these features can continue using
-supported scalar state and inline labels. Spark versions that do not recognize
-inline-label properties reject them.
+Upgrade Spark and Campfire together to negotiate the combined publishing capability. Publishers do not need registration to publish state, events, or media.
 
 ## Publish data
 
@@ -345,6 +334,8 @@ attachments, subject to [Discord delivery limits](/Campfire/discord/#game-screen
 ## Delivery and error handling
 
 ### Event queue and retention
+
+While disconnected, Spark can still queue events. If it is connected to a panel that did not negotiate game publishing, it returns `503` for new events rather than accepting work it cannot deliver on that connection. Already queued events retain their normal retry and expiry rules.
 
 `202` means Spark persisted the event locally, not that Campfire received it.
 The queue survives Spark restarts; entries are removed after a committed panel

@@ -30,6 +30,7 @@ export interface Spark extends SparkSettings {
   agent_version?: string;
   latest_agent_version?: string;
   agent_update_available?: boolean;
+  simulated?: boolean;
   remote_update_supported?: boolean;
   restart_policy_supported?: boolean;
   protocol?: number;
@@ -121,6 +122,7 @@ export function isSpark(value: unknown): value is Spark {
       typeof value.latest_agent_version === "string") &&
     (!("agent_update_available" in value) ||
       typeof value.agent_update_available === "boolean") &&
+    (!("simulated" in value) || typeof value.simulated === "boolean") &&
     (!("remote_update_supported" in value) ||
       typeof value.remote_update_supported === "boolean") &&
     (!("restart_policy_supported" in value) ||

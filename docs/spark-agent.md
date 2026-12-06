@@ -236,6 +236,8 @@ retention limits, and OOM interpretation.
 | **Force update** | Reinstall the panel's bundled Spark build even when versions match. |
 | **Re-enroll**    | Replace the Spark's credentials and restart its service.            |
 
+A Spark that advertises only the legacy updater (`spark.self-update.v1`) can still use **Update** to move to a newer panel build. **Force update** requires the combined `spark.self-update.v2` capability.
+
 Remote updates require a connected Spark supporting the selected action and use
 the current panel's bundled package, not an independently selected release.
 Updating preserves credentials, configuration, game files, and backups; game

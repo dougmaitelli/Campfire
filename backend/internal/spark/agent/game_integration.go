@@ -24,31 +24,29 @@ import (
 // Each read-only directory mount exposes exactly one server's endpoint. No game
 // chooses its source identity and no host TCP listener is required.
 type gameIntegrations struct {
-	ctx        context.Context
-	directory  string
-	authorize  func(string) bool
-	mu         sync.Mutex
-	endpoints  map[string]*http.Server
-	closed     bool
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	events     map[string]*queuedGameEvent
-	wake       chan struct{}
-	dropped    map[string]int
-	failures   map[string]string
-	session    *gameSession
-	slots      chan struct{}
-	mediaSlots chan struct{}
+	ctx               context.Context
+	directory         string
+	authorize         func(string) bool
+	mu                sync.Mutex
+	endpoints         map[string]*http.Server
+	closed            bool
+	cancel            context.CancelFunc
+	wg                sync.WaitGroup
+	events            map[string]*queuedGameEvent
+	wake              chan struct{}
+	dropped           map[string]int
+	failures          map[string]string
+	session           *gameSession
+	incompatiblePanel context.Context // live connection that did not negotiate game publishing
+	slots             chan struct{}
+	mediaSlots        chan struct{}
 }
 
 type gameSession struct {
-	events       bool
-	registration bool
-	stateLists   bool
-	ctx          context.Context
-	send         func(protocol.Message) error
-	pending      map[string]chan *protocol.CommandError
-	upload       gameMediaSender
+	ctx     context.Context
+	send    func(protocol.Message) error
+	pending map[string]chan *protocol.CommandError
+	upload  gameMediaSender
 }
 
 func newGameIntegrations(ctx context.Context, directory string, authorize func(string) bool) (*gameIntegrations, error) {
@@ -300,21 +298,6 @@ func (g *gameIntegrations) forward(ctx context.Context, serverID string, publica
 		return errors.New("game integration disconnected or unsupported")
 	}
 
-	if publication.Event != nil && !session.events {
-		g.mu.Unlock()
-		return errors.New("durable game events require an updated Campfire")
-	}
-
-	if publication.Registration != nil && !session.registration {
-		g.mu.Unlock()
-		return errors.New("game registration requires an updated Campfire")
-	}
-
-	if publication.State.HasListFields() && !session.stateLists {
-		g.mu.Unlock()
-		return errors.New("list-valued game state requires an updated Campfire")
-	}
-
 	session.pending[requestID] = ack
 
 	g.mu.Unlock()
@@ -342,11 +325,19 @@ func (g *gameIntegrations) forward(ctx context.Context, serverID string, publica
 	}
 }
 
-func (g *gameIntegrations) attach(ctx context.Context, send func(protocol.Message) error, features ...bool) {
+func (g *gameIntegrations) markIncompatible(ctx context.Context) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.session = nil
+	g.incompatiblePanel = ctx
+}
+
+func (g *gameIntegrations) attach(ctx context.Context, send func(protocol.Message) error, upload gameMediaSender) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	g.session = &gameSession{ctx: ctx, send: send, pending: make(map[string]chan *protocol.CommandError), events: len(features) > 0 && features[0], registration: len(features) > 1 && features[1], stateLists: len(features) > 2 && features[2]}
+	g.incompatiblePanel = nil
+	g.session = &gameSession{ctx: ctx, send: send, pending: make(map[string]chan *protocol.CommandError), upload: upload}
 	for _, item := range g.events {
 		item.next = time.Time{}
 	}

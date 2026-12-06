@@ -59,13 +59,13 @@ func (s *ConfigurationStore) capabilities() []string {
 	offered := protocol.SupportedCapabilities()
 	if rt, ok := s.Runtime.(interface{ SupportsSteamCMD() bool }); !ok || !rt.SupportsSteamCMD() {
 		offered = slices.DeleteFunc(offered, func(c string) bool {
-			return c == protocol.CapabilitySteamCMD || c == protocol.CapabilitySteamCMDWindows
+			return c == protocol.CapabilitySteamCMD
 		})
 	}
 
-	if rt, ok := s.Runtime.(interface{ SupportsRecursivePermissions() bool }); !ok || !rt.SupportsRecursivePermissions() {
+	if s.Runtime == nil {
 		offered = slices.DeleteFunc(offered, func(c string) bool {
-			return c == protocol.CapabilityFileCopy || c == protocol.CapabilityRecursivePermissions || c == protocol.CapabilityDiskUsage
+			return c == protocol.CapabilityFiles
 		})
 	}
 
@@ -79,7 +79,7 @@ func (s *ConfigurationStore) capabilities() []string {
 
 	if s.games == nil {
 		offered = slices.DeleteFunc(offered, func(capability string) bool {
-			return capability == protocol.CapabilityGameIntegration || capability == protocol.CapabilityGameEvents || capability == protocol.CapabilityGameMedia || capability == protocol.CapabilityGameRegistration || capability == protocol.CapabilityGameStateLists
+			return capability == protocol.CapabilityGameIntegration
 		})
 	}
 
@@ -89,7 +89,7 @@ func (s *ConfigurationStore) capabilities() []string {
 
 	if s.Update == nil {
 		offered = slices.DeleteFunc(offered, func(capability string) bool {
-			return capability == protocol.CapabilitySelfUpdate || capability == protocol.CapabilitySelfReinstall
+			return capability == protocol.CapabilitySelfUpdate
 		})
 	}
 
@@ -130,6 +130,13 @@ func (s *ConfigurationStore) Files(ctx context.Context, id string, request model
 
 	if s.Runtime == nil {
 		return model.FileResult{}, errors.New("file runtime unavailable")
+	}
+
+	if request.Operation == model.FileOperationCopy || request.Operation == model.FileOperationDiskUsage || (request.Operation == model.FileOperationChmod && request.Recursive) {
+		probe, ok := s.Runtime.(interface{ SupportsRecursivePermissions() bool })
+		if !ok || !probe.SupportsRecursivePermissions() {
+			return model.FileResult{}, &model.FileError{Code: model.FileUnsupportedCapability, Message: "Safe directory traversal is unavailable on this Spark."}
+		}
 	}
 
 	return s.Runtime.Files(ctx, deployment, request)
@@ -291,7 +298,7 @@ func (s *ConfigurationStore) RestoreRuntimeMonitors(id string) error {
 }
 
 func (s *ConfigurationStore) executeNegotiated(ctx context.Context, id string, command protocol.Command, capabilities []string) protocol.CommandResponse {
-	if err := protocol.Require(capabilities, protocol.RequiredCapabilities(command)...); err != nil {
+	if err := protocol.RequireCommand(capabilities, command); err != nil {
 		var failure *protocol.CommandError
 		if errors.As(err, &failure) {
 			return protocol.CommandResponse{ID: command.ID, Error: failure}

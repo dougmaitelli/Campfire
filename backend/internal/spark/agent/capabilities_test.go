@@ -65,10 +65,8 @@ func TestSteamCMDCapabilitiesReflectRuntimeSupport(t *testing.T) {
 		store := &ConfigurationStore{Runtime: &steamCMDProbeRuntime{supported: supported}}
 
 		offered := store.capabilities()
-		for _, capability := range []string{protocol.CapabilitySteamCMD, protocol.CapabilitySteamCMDWindows} {
-			if slices.Contains(offered, capability) != supported {
-				t.Errorf("%s: expected advertised=%t", capability, supported)
-			}
+		if slices.Contains(offered, protocol.CapabilitySteamCMD) != supported {
+			t.Errorf("%s: expected advertised=%t", protocol.CapabilitySteamCMD, supported)
 		}
 	}
 }
@@ -79,21 +77,30 @@ type permissionProbeRuntime struct {
 }
 
 func (r *permissionProbeRuntime) SupportsRecursivePermissions() bool { return r.supported }
-func TestPermissionCapabilityReflectsRuntimeSupport(t *testing.T) {
+func (*permissionProbeRuntime) Files(_ context.Context, _ model.Deployment, q model.FileRequest) (model.FileResult, error) {
+	return model.FileResult{ServerID: q.ServerID}, nil
+}
+
+func TestTraversalProbeOnlyRestrictsDependentFileOperations(t *testing.T) {
 	rt := &permissionProbeRuntime{}
-	store := &ConfigurationStore{Runtime: rt}
-	cmd := protocol.Command{Name: protocol.ServerFiles, Files: &model.FileRequest{Operation: model.FileOperationChmod, Recursive: true}}
-	offered := store.capabilities()
-
-	res := store.executeNegotiated(t.Context(), "node", cmd, offered)
-	if res.Error == nil || res.Error.Code != protocol.ErrorUnsupportedCapability || !slices.Contains(offered, protocol.CapabilityFilePermissions) {
-		t.Fatal("unsupported traversal must not disable ordinary chmod", res)
+	store := &ConfigurationStore{Directory: t.TempDir(), Runtime: rt}
+	if _, err := store.Deploy(t.Context(), "node", deploymentFixture("node", "game")); err != nil {
+		t.Fatal(err)
 	}
-
-	rt.supported = true
-
-	if !slices.Contains(store.capabilities(), protocol.CapabilityRecursivePermissions) {
-		t.Fatal("missing recursive chmod capability")
+	offered := store.capabilities()
+	for _, op := range []model.FileOperation{model.FileOperationList, model.FileOperationChmod, model.FileOperationCopy, model.FileOperationDiskUsage} {
+		cmd := protocol.Command{ID: "cmd", Deadline: time.Now().Add(time.Second), Name: protocol.ServerFiles, Files: &model.FileRequest{ServerID: "game", Operation: op, Recursive: op == model.FileOperationChmod}}
+		for _, supported := range []bool{false, true} {
+			rt.supported = supported
+			res := store.executeNegotiated(t.Context(), "node", cmd, offered)
+			if !supported && op != model.FileOperationList {
+				if res.Error == nil || res.Error.Code != protocol.ErrorUnsupportedCapability {
+					t.Fatalf("%s without traversal: %+v", op, res)
+				}
+			} else if res.Error != nil {
+				t.Fatalf("%s: %v", op, res.Error)
+			}
+		}
 	}
 }
 

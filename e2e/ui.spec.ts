@@ -937,9 +937,9 @@ test("Spark can force update the current panel build remotely without an update"
       capabilities: capable
         ? [
             {
-              id: "spark.self-reinstall.v1",
+              id: "spark.self-update.v2",
               state: "available",
-              supported_version: 1,
+              supported_version: 2,
             },
           ]
         : [],

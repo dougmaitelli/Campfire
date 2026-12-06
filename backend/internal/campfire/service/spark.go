@@ -223,10 +223,13 @@ func (s *SparkService) withConnectivity(spark model.Spark, includeReport bool) m
 		}
 	}
 
-	spark.RemoteUpdateSupported = slices.Contains(spark.Capabilities, protocol.CapabilitySelfUpdate)
+	spark.RemoteUpdateSupported = protocol.RequireCommand(spark.Capabilities, protocol.Command{Name: protocol.UpdateSpark}) == nil
 	spark.RestartPolicySupported = slices.Contains(spark.Capabilities, protocol.CapabilityRestartPolicy)
 
 	if includeReport {
+		if simulator, ok := s.connectivity.(interface{ Simulated() bool }); ok {
+			spark.Simulated = simulator.Simulated()
+		}
 		spark.CapabilityReport = protocol.CapabilityReport(spark.Connected, spark.Capabilities, advertised)
 	}
 

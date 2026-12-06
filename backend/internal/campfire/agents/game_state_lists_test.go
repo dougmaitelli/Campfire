@@ -10,7 +10,7 @@ import (
 )
 
 func TestGameStateListsRequireNegotiation(t *testing.T) {
-	current := &peer{info: AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{protocol.CapabilityGameIntegration}}, outbound: make(chan protocol.Message, 1), done: make(chan struct{})}
+	current := &peer{info: AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{"server.game-integration.v1"}}, outbound: make(chan protocol.Message, 1), done: make(chan struct{})}
 	calls := 0
 	hub := (&Hub{}).WithGameIntegrations(func(_ context.Context, _ string, frame protocol.GameFrame) error {
 		calls++
@@ -23,15 +23,11 @@ func TestGameStateListsRequireNegotiation(t *testing.T) {
 	})
 
 	frame := &protocol.GameFrame{ID: "request", ServerID: "game", Publication: model.GamePublication{Version: 1, State: &model.GameState{Fields: map[string]any{"player_names": []any{"Alex"}}}}}
-	if err := hub.gameFrame(t.Context(), "spark", current, frame); err != nil {
-		t.Fatal(err)
+	if err := hub.gameFrame(t.Context(), "spark", current, frame); err == nil {
+		t.Fatal("accepted a frame without the publishing bundle")
 	}
 
-	if ack := <-current.outbound; calls != 0 || ack.GameAck.Error == nil || ack.GameAck.Error.Code != protocol.ErrorUnsupportedCapability {
-		t.Fatal("unnegotiated list accepted", ack)
-	}
-
-	current.info.Capabilities = append(current.info.Capabilities, protocol.CapabilityGameStateLists)
+	current.info.Capabilities = append(current.info.Capabilities, protocol.CapabilityGameIntegration)
 	if err := hub.gameFrame(t.Context(), "spark", current, frame); err != nil {
 		t.Fatal(err)
 	}

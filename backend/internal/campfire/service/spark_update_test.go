@@ -24,6 +24,7 @@ func (s *updateTestStore) Delete(context.Context, string) error { return nil }
 type updateTestPeer struct {
 	version            string
 	connected, capable bool
+	legacy             bool
 	calls              int
 }
 
@@ -36,7 +37,8 @@ func (p *updateTestPeer) SparkFeatures(string) (int, string, []string) {
 	features := []string{}
 	if p.capable {
 		features = append(features, protocol.CapabilitySelfUpdate)
-		features = append(features, protocol.CapabilitySelfReinstall)
+	} else if p.legacy {
+		features = append(features, protocol.LegacySelfUpdate)
 	}
 
 	return protocol.ProtocolVersion, p.version, features
@@ -143,6 +145,24 @@ func TestSparkUpdatesUseCachedVersionsAndRejectUnsupportedRequests(t *testing.T)
 
 	if status := updates.Status(); status.LatestVersion != "v1.1.0" || status.Error == "" {
 		t.Fatal("failed check discarded last good release", status)
+	}
+}
+
+func TestLegacySparkCanUpdateButCannotForceReinstall(t *testing.T) {
+	peer := &updateTestPeer{version: "v1.0.0", connected: true, legacy: true}
+	sparks := NewSparkService(&updateTestStore{spark: model.Spark{ID: "node"}}, peer)
+	updates := NewSparkUpdateService(sparks, peer).WithFetcher(func(context.Context) (string, error) { return "v1.1.0", nil })
+	sparks.Updates = updates
+	updates.check(t.Context())
+	spark, err := sparks.Get(t.Context(), "node")
+	if err != nil || !spark.RemoteUpdateSupported {
+		t.Fatalf("ordinary update unavailable: %+v, %v", spark, err)
+	}
+	if err := updates.Reinstall(t.Context(), "node", "v1.1.0"); err == nil {
+		t.Fatal("allowed force reinstall")
+	}
+	if err := updates.Update(t.Context(), "node", "v1.1.0"); err != nil || peer.calls != 1 {
+		t.Fatalf("bootstrap update: calls=%d, err=%v", peer.calls, err)
 	}
 }
 

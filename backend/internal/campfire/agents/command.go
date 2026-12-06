@@ -175,7 +175,7 @@ func (h *Hub) execute(ctx context.Context, id string, command protocol.Command, 
 		return protocol.CommandResponse{}, ErrDisconnected
 	}
 
-	if err := protocol.Require(current.info.Capabilities, protocol.RequiredCapabilities(command)...); err != nil {
+	if err := protocol.RequireCommand(current.info.Capabilities, command); err != nil {
 		return protocol.CommandResponse{}, err
 	}
 

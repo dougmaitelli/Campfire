@@ -503,16 +503,12 @@ func connectAgent(ctx context.Context, address, id string, config *tls.Config, n
 
 	configurations.NegotiatedProtocol = wireVersion
 	if configurations.games != nil && protocol.Require(welcome.Capabilities, protocol.CapabilityGameIntegration) == nil {
-		configurations.games.attach(ctx, send, protocol.Require(welcome.Capabilities, protocol.CapabilityGameEvents) == nil, protocol.Require(welcome.Capabilities, protocol.CapabilityGameRegistration) == nil, protocol.Require(welcome.Capabilities, protocol.CapabilityGameStateLists) == nil)
+		upload, closeMedia := mediaSender(address, config, netDial)
+		defer closeMedia()
 
-		if protocol.Require(welcome.Capabilities, protocol.CapabilityGameMedia) == nil {
-			upload, closeMedia := mediaSender(address, config, netDial)
-			defer closeMedia()
-
-			configurations.games.mu.Lock()
-			configurations.games.session.upload = upload
-			configurations.games.mu.Unlock()
-		}
+		configurations.games.attach(ctx, send, upload)
+	} else if configurations.games != nil {
+		configurations.games.markIncompatible(ctx)
 	}
 
 	commands := commandDispatch{store: configurations, send: send, execute: func(cmd protocol.Command) protocol.CommandResponse {

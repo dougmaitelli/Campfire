@@ -54,15 +54,13 @@ func TestGameRegistrationEndpointNegotiationAndAcknowledgement(t *testing.T) {
 		}
 	}
 	request("PUT", "/v1/registration", body, http.StatusServiceUnavailable)
-	g.attach(t.Context(), func(protocol.Message) error { t.Fatal("unnegotiated registration forwarded"); return nil }, true)
-	request("PUT", "/v1/registration", body, http.StatusServiceUnavailable)
 
 	received := make(chan protocol.GameFrame, 1)
 
 	g.attach(t.Context(), func(message protocol.Message) error {
 		received <- *message.Game
 		return g.acknowledge(&protocol.GameAck{ID: message.Game.ID})
-	}, true, true)
+	}, nil)
 	request("PUT", "/v1/registration", body, http.StatusNoContent)
 
 	frame := <-received
@@ -82,6 +80,6 @@ func TestGameRegistrationEndpointNegotiationAndAcknowledgement(t *testing.T) {
 	request("PUT", "/v1/registration", `{"version":1,"state":{}}`, http.StatusBadRequest)
 	g.attach(t.Context(), func(message protocol.Message) error {
 		return g.acknowledge(&protocol.GameAck{ID: message.Game.ID, Error: &protocol.CommandError{Code: protocol.ErrorPublicationRejected, Message: "Stale revision"}})
-	}, true, true)
+	}, nil)
 	request("PUT", "/v1/registration", body, http.StatusConflict)
 }

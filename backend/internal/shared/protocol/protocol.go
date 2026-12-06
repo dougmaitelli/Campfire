@@ -130,7 +130,7 @@ type GameFrame struct {
 	Publication model.GamePublication `json:"publication"`
 }
 
-// GameAck confirms ingestion. With CapabilityGameEvents an event acknowledgement
+// GameAck confirms ingestion. With CapabilityGameIntegration an event acknowledgement
 // follows the database commit; external delivery is a separate concern.
 type GameAck struct {
 	ID    string        `json:"id"`

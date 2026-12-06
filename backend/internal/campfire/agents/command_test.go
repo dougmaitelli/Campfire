@@ -48,7 +48,7 @@ func TestCommandTimeoutAndDisconnect(t *testing.T) {
 
 func TestReinstallWaitsForAcknowledgedConnectionToClose(t *testing.T) {
 	current := &peer{
-		info:    AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{protocol.CapabilitySelfReinstall}},
+		info:    AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{protocol.CapabilitySelfUpdate}},
 		pending: make(map[string]chan protocol.CommandResponse), outbound: make(chan protocol.Message, 1), done: make(chan struct{}),
 	}
 	hub := &Hub{peers: map[string]*peer{"node": current}}
@@ -92,7 +92,7 @@ func TestReinstallWaitsForAcknowledgedConnectionToClose(t *testing.T) {
 func TestReinstallAcknowledgementSurvivesImmediateDisconnect(t *testing.T) {
 	for range 100 {
 		current := &peer{
-			info:    AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{protocol.CapabilitySelfReinstall}},
+			info:    AgentInfo{Protocol: protocol.ProtocolVersion, Capabilities: []string{protocol.CapabilitySelfUpdate}},
 			pending: make(map[string]chan protocol.CommandResponse), outbound: make(chan protocol.Message, 1), done: make(chan struct{}),
 		}
 		hub := &Hub{peers: map[string]*peer{"node": current}}
