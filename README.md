@@ -25,31 +25,28 @@ for an example.
 ## Documentation
 
 - [Documentation website](https://dougmaitelli.github.io/Campfire/)
-- [Getting started and core concepts](https://dougmaitelli.github.io/Campfire/concepts/)
-- [Configuration reference](https://dougmaitelli.github.io/Campfire/configuration/)
 - [Panel API reference and integration guide](https://dougmaitelli.github.io/Campfire/api/)
-- [Embers](https://dougmaitelli.github.io/Campfire/embers/)
-- [Development](https://dougmaitelli.github.io/Campfire/development/)
 
 ## Features
 
 - **Multiple game hosts** — enroll Sparks, track their connection status, update agents remotely, clean up unused Docker resources, and allocate CPU, memory, disk, and game ports to servers
-- **Game server controls** — install, start, stop, restart, and inspect background operations from the browser
-- **Server copies and transfers** — copy settings or game files, quickly duplicate servers, and move servers between Sparks with durable jobs, progress tracking, retry, and cancellation
-- **Console and resource history** — stream game and installer output, send commands, and follow CPU and memory graphs
+- **Game server controls** — install, start, stop, and restart servers, set automatic restart policies, and check for and apply SteamCMD game updates
+- **[Server copies and transfers](https://dougmaitelli.github.io/Campfire/server-transfers/)** — copy or move servers between Sparks with progress tracking
+- **Console and resource history** — stream game and installer output, reuse commands from shared snippets or recent command history, and follow CPU and memory graphs
 - **Actionable console alerts** — detect Ember-defined errors, retain guidance under Needs attention, and open the relevant file or server settings
 - **File management** — browse game files, edit text, upload and download files, and compress or extract archives
-- **Optional SFTP gateway** — access game files through the panel using a personal API token and the same server permissions
-- **Backups and restoration** — full-server or Ember-defined save-data backups, named and pinned snapshots, portable backup uploads and server recreation, live creation, optional stop/backup/start for schedules, S3-compatible off-host storage, and per-server retention
-- **Scheduled actions** — configure one-time or recurring cron schedules with time zones and execution history separate from direct operations
-- **Ember imports and updates** — preview native definitions or supported Egg conversions, review warnings, and explicitly apply definition updates
-- **Users and roles** — combine platform roles, server ownership, and server memberships to control access; inspect linked resources in drawers without leaving the current page
+- **[Optional SFTP gateway](https://dougmaitelli.github.io/Campfire/server-files/#sftp)** — access game files with a personal API token or SSH key, using the same permissions as in the panel
+- **[Backups and restoration](https://dougmaitelli.github.io/Campfire/server-backups/)** — back up a whole server or just its save data, restore from portable backups, and configure S3-compatible storage and per-server retention
+- **[Scheduled actions](https://dougmaitelli.github.io/Campfire/schedules/)** — configure one-time or recurring cron schedules with time zones and execution history separate from direct operations
+- **[Ember catalog and imports](https://dougmaitelli.github.io/Campfire/embers/)** — browse the official game catalog or import your own Ember or supported Egg. Preview definitions, review warnings, and choose when to apply updates.
+- **User accounts and roles** — control access through platform roles, server ownership, and memberships. Each user can choose a panel language or follow their browser preference.
 - **Permission preview** — Admin-only, read-only “View as…” to inspect another user's access
-- **Authentication and API tokens** — local password accounts, optional OpenID Connect, and scoped, expiring personal tokens
-- **Monitoring and notifications** — view live resource usage, receive sustained resource and health alerts, and optionally deliver notifications through Apprise
-- **Game integrations** — display player counts, custom game state including player-name lists, and retained events with screenshots and clips published by game mods or adapters
-- **Discord integration** — send filtered event notifications and game media to multiple channel destinations, and publish live server cards with selected game fields
-- **Server activity** — follow operations, jobs, game events, and alerts alongside their notification delivery outcomes
+- **[Authentication and API tokens](https://dougmaitelli.github.io/Campfire/authentication/)** — local password accounts with optional two-factor authentication, OpenID Connect for single sign-on, and scoped, expiring personal tokens
+- **[Monitoring and notifications](https://dougmaitelli.github.io/Campfire/notifications/)** — view live resource usage, receive sustained resource and health alerts, and optionally deliver notifications through Apprise
+- **[Game integrations](https://dougmaitelli.github.io/Campfire/game-integrations/)** — display player counts, custom game state including player-name lists, and retained events with screenshots and clips published by game mods or adapters
+- **[Discord integration](https://dougmaitelli.github.io/Campfire/discord/)** — send filtered event notifications and game media to multiple channel destinations, and publish live server cards with selected game fields
+- **[Public status pages](https://dougmaitelli.github.io/Campfire/status-pages/#what-visitors-can-see)** — share availability, uptime history, and connection addresses for selected servers without requiring a panel account
+- **Server activity** — follow jobs, game events, and alerts. Inspect crashes for exit codes, recent console output when available, and evidence of out-of-memory kills.
 - **Audit history** — record administrative changes, authentication events, and operation outcomes with configurable retention
 - **SQLite or PostgreSQL** — use an embedded database or an existing PostgreSQL service
 - **Two deployment options** — run the panel in Docker or as a Linux binary; the production binary includes the web UI
@@ -82,8 +79,7 @@ for an example.
 ## Quick start with Docker Compose
 
 You need Docker Engine with Compose for the panel, and a Linux game host with
-local Docker Engine (rootful or rootless) and the Docker CLI for Spark. The guided Spark installer
-also uses systemd, curl, base64, and sudo. See
+local Docker Engine (rootful or rootless) and the Docker CLI for Spark. See
 [game host requirements](https://dougmaitelli.github.io/Campfire/spark-agent/)
 for details.
 
@@ -103,7 +99,7 @@ docker compose up -d
 docker compose logs campfire
 ```
 
-Open your HTTPS URL and create the first administrator using the one-time setup token in the startup logs. Then add a Spark using its generated installation command, import a native Ember or supported Pterodactyl/Pelican Egg, and create, install, and start your first game server.
+Open your HTTPS URL and create the first administrator using the one-time setup token in the startup logs. Then add a Spark using its generated installation command. On **Embers**, choose **Browse official catalog** from the page actions to review and import a game definition. Use the imported definition to create, install, and start your first server.
 
 See [Docker setup](https://dougmaitelli.github.io/Campfire/getting-started/), [binary installation](https://dougmaitelli.github.io/Campfire/binary-installation/), and [your first server](https://dougmaitelli.github.io/Campfire/first-server/) for the full steps.
 
@@ -122,12 +118,6 @@ Spark's state and game data before upgrades. Game snapshots protect individual
 games; they do not replace an installation backup. Follow the
 [upgrade and recovery guide](https://dougmaitelli.github.io/Campfire/operations/)
 for backup, upgrade, and administrator recovery procedures.
-
-## Authentication
-
-Administrators create password accounts and manage built-in or custom roles. Server ownership and memberships control access to individual servers. Optional OpenID Connect supports SSO, and scoped personal API tokens support API and SFTP access.
-
-See [accounts and access](https://dougmaitelli.github.io/Campfire/authentication/) for OIDC setup and permissions, and [operations](https://dougmaitelli.github.io/Campfire/operations/) for password recovery and upgrades.
 
 ## Development
 
