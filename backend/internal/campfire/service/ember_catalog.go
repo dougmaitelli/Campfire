@@ -64,12 +64,15 @@ func (c *catalogCache) get(ctx context.Context) (EmberCatalog, error) {
 	if err := ctx.Err(); err != nil {
 		return EmberCatalog{}, err
 	}
+
 	c.mu.Lock()
 	if time.Now().Before(c.expires) {
 		catalog := c.catalog
 		c.mu.Unlock()
+
 		return catalog, nil
 	}
+
 	r := c.refresh
 	if r == nil {
 		r = &catalogRefresh{done: make(chan struct{})}
@@ -90,14 +93,18 @@ func (c *catalogCache) get(ctx context.Context) (EmberCatalog, error) {
 func (c *catalogCache) reload(ctx context.Context, r *catalogRefresh) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+
 	r.catalog, r.err = c.load(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if r.err == nil {
 		c.catalog = r.catalog
 		c.expires = time.Now().Add(catalogTTL)
 	}
+
 	c.refresh = nil
+
 	close(r.done)
 }
 

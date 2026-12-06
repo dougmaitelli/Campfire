@@ -48,7 +48,10 @@ export function EmberCatalogDialog({
     return () => controller.abort();
   }, [attempt, t]);
   const imported = new Set(
-    installed.map((e) => e.updateUrl || e.origin?.update_url),
+    installed.map((e) => {
+      if (e.updateUrl) return e.updateUrl;
+      return e.origin?.update_url;
+    }),
   );
   const available = (catalog?.entries ?? []).filter(
     (entry) => !imported.has(entry.update_url),

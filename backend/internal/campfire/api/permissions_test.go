@@ -61,10 +61,12 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 			expectAccess(t, handler, "GET", endpoint+"/console", "", check.console)
 			expectAccess(t, handler, "GET", endpoint+"/console/history", "", check.console)
 			expectAccess(t, handler, "GET", endpoint+"/console/snippets", "", check.writeConsole)
+
 			createSnippet := check.writeConsole
 			if createSnippet == http.StatusOK {
 				createSnippet = http.StatusCreated
 			}
+
 			expectAccess(t, handler, "POST", endpoint+"/console/snippets", `{"name":"Players","command":"list"}`, createSnippet)
 			expectAccess(t, handler, "DELETE", endpoint+"/console/snippets/1", "", check.writeConsole)
 			expectAccess(t, handler, "POST", endpoint+"/console", `{"command":"status"}`, check.writeConsole)

@@ -2,6 +2,7 @@ package database
 
 import "time"
 
+// ConsoleSnippet is a named command shared by one server's console writers.
 type ConsoleSnippet struct {
 	ID       int64  `json:"id" gorm:"primaryKey"`
 	ServerID string `json:"-" gorm:"uniqueIndex:server_snippet_name"`
@@ -10,6 +11,7 @@ type ConsoleSnippet struct {
 	Command  string `json:"command"`
 }
 
+// ConsoleHistory records a console submission and its operator.
 type ConsoleHistory struct {
 	ID        int64     `json:"id" gorm:"primaryKey;index:server_console_history,priority:2"`
 	ServerID  string    `json:"-" gorm:"index:server_console_history,priority:1"`

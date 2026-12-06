@@ -17,6 +17,7 @@ func TestCatalogCacheSharesRefresh(t *testing.T) {
 		release := make(chan struct{})
 		cache := catalogCache{load: func(ctx context.Context) (EmberCatalog, error) {
 			calls++
+
 			select {
 			case <-ctx.Done():
 				return EmberCatalog{}, ctx.Err()
@@ -26,24 +27,34 @@ func TestCatalogCacheSharesRefresh(t *testing.T) {
 		}}
 		ctx, cancel := context.WithCancel(t.Context())
 		first := make(chan error, 1)
+
 		go func() { _, err := cache.get(ctx); first <- err }()
+
 		synctest.Wait()
+
 		second := make(chan EmberCatalog, 1)
+
 		go func() { catalog, _ := cache.get(t.Context()); second <- catalog }()
+
 		synctest.Wait()
 		cancel()
+
 		if err := <-first; !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled caller: %v", err)
 		}
+
 		close(release)
+
 		if got := <-second; got.Commit != "snapshot" {
 			t.Fatalf("other caller lost refresh: %+v", got)
 		}
+
 		for _, want := range []int{1, 2} {
 			got, err := cache.get(t.Context())
 			if err != nil || calls != want || got.Commit != "snapshot" {
 				t.Fatalf("calls=%d catalog=%+v err=%v", calls, got, err)
 			}
+
 			time.Sleep(catalogTTL)
 		}
 	})
@@ -51,16 +62,19 @@ func TestCatalogCacheSharesRefresh(t *testing.T) {
 
 func TestCatalogCacheRetriesAfterError(t *testing.T) {
 	calls := 0
+
 	cache := catalogCache{load: func(context.Context) (EmberCatalog, error) {
 		calls++
 		if calls == 1 {
 			return EmberCatalog{}, errors.New("unavailable")
 		}
+
 		return EmberCatalog{Commit: "new"}, nil
 	}}
 	if _, err := cache.get(t.Context()); err == nil {
 		t.Fatal("expected upstream error")
 	}
+
 	if got, err := cache.get(t.Context()); err != nil || got.Commit != "new" {
 		t.Fatalf("retry: %+v %v", got, err)
 	}

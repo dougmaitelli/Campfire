@@ -63,6 +63,7 @@ func (r *steamCMDProbeRuntime) SupportsSteamCMD() bool { return r.supported }
 func TestSteamCMDCapabilitiesReflectRuntimeSupport(t *testing.T) {
 	for _, supported := range []bool{false, true} {
 		store := &ConfigurationStore{Runtime: &steamCMDProbeRuntime{supported: supported}}
+
 		offered := store.capabilities()
 		for _, capability := range []string{protocol.CapabilitySteamCMD, protocol.CapabilitySteamCMDWindows} {
 			if slices.Contains(offered, capability) != supported {

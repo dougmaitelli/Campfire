@@ -51,6 +51,7 @@ func TestSteamInstallerPreflightPreservesRunningServer(t *testing.T) {
 	awaitOperation(t, m, d, "start", "start")
 
 	docker.reject = "pull"
+
 	s := awaitOperation(t, m, d, "update", "download")
 	if s.OperationState != model.OperationFailed || s.State != model.RuntimeStateRunning || s.UpdateIncomplete {
 		t.Fatalf("lost running installation: %+v", s)

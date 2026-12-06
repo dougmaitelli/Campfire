@@ -53,11 +53,15 @@ A runtime status can include `operation_id`, `operation`, `operation_state`, `pr
 
 ## Console
 
-| Method and path                    | Scope                  | Request and result                                                                         |
-| ---------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /servers/{id}/console`        | `server.console.read`  | Runtime status with recent console output in `logs` when available.                        |
-| `GET /servers/{id}/console/stream` | `server.console.read`  | Long-lived `text/event-stream` with named events and JSON in the SSE `data` field.         |
-| `POST /servers/{id}/console`       | `server.console.write` | Send `{"command":"…"}` to a server that supports console commands. Returns runtime status. |
+| Method and path                                   | Scope                  | Request and result                                                                         |
+| ------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /servers/{id}/console/history`               | `server.console.read`  | List up to 100 recently recorded submissions, newest first.                                |
+| `GET /servers/{id}/console/snippets`              | `server.console.write` | List this server's named snippets.                                                         |
+| `POST /servers/{id}/console/snippets`             | `server.console.write` | Save a snippet with `name` and `command`; returns the created snippet.                     |
+| `DELETE /servers/{id}/console/snippets/{snippet}` | `server.console.write` | Remove the snippet by its numeric ID.                                                      |
+| `GET /servers/{id}/console`                       | `server.console.read`  | Runtime status with recent console output in `logs` when available.                        |
+| `GET /servers/{id}/console/stream`                | `server.console.read`  | Long-lived `text/event-stream` with named events and JSON in the SSE `data` field.         |
+| `POST /servers/{id}/console`                      | `server.console.write` | Send `{"command":"…"}` to a server that supports console commands. Returns runtime status. |
 
 Stream events are `connecting`, `ready`, `output` (`content`), `heartbeat`, `ended`, and `denied`. Heartbeats are sent every five seconds. Stop on `denied`. On an interrupted connection, back off before reconnecting. Read the recent snapshot if needed. The stream does not supply replay IDs. See the [console request and sample event](/Campfire/api/guide/#follow-live-console-output).
 
