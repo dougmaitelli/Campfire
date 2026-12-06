@@ -3,6 +3,9 @@ package locale
 // Portuguese templates for validation.Message. Only authored format strings, never
 // rendered messages or user arguments, are used as catalog keys.
 var portugueseValidation = map[string]string{
+	"provide a snippet name (up to 128 bytes) and a single-line command (up to 4096 bytes)":                                "Informe um nome para o atalho (até 128 bytes) e um comando de uma única linha (até 4096 bytes).",
+	"a server can have at most %d snippets; delete an existing snippet first":                                              "Um servidor pode ter no máximo %d atalhos; exclua um atalho existente primeiro.",
+	"a snippet with that name already exists":                                                                              "Já existe um atalho com esse nome.",
 	"Enter an SSH key name of at most 100 characters.":                                                                     "Informe um nome de até 100 caracteres para a chave SSH.",
 	"A profile can have at most 32 SSH keys.":                                                                              "Um perfil pode ter no máximo 32 chaves SSH.",
 	"This SSH key is already registered on your profile.":                                                                  "Esta chave SSH já está cadastrada no seu perfil.",
