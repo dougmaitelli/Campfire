@@ -44,11 +44,13 @@ func TestSteamInstallerPreflightPreservesRunningServer(t *testing.T) {
 		t.Skip("requires linux/amd64")
 	}
 
-	docker := &unavailableInstaller{&fakeDocker{states: map[string]string{}}, "pull"}
+	docker := &unavailableInstaller{&fakeDocker{states: map[string]string{}}, ""}
 	m.Docker = docker
 	m.Ownership = func(string, string) error { return nil }
 	awaitOperation(t, m, d, "install", "first")
 	awaitOperation(t, m, d, "start", "start")
+
+	docker.reject = "pull"
 
 	s := awaitOperation(t, m, d, "update", "download")
 	if s.OperationState != model.OperationFailed || s.State != model.RuntimeStateRunning || s.UpdateIncomplete {

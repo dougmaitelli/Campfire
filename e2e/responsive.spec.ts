@@ -216,11 +216,11 @@ test("long console output remains readable after resizing to mobile", async ({
   await openServerTab(page, "console", "Console");
   await page.setViewportSize({ width: 390, height: 844 });
   await page
-    .getByRole("textbox", { name: "Command", exact: true })
+    .getByRole("combobox", { name: "Command", exact: true })
     .fill(`say ${"console-output-".repeat(20)}END`);
   await page.getByRole("button", { name: "Send command", exact: true }).click();
   await expect(
-    page.getByRole("textbox", { name: "Command", exact: true }),
+    page.getByRole("combobox", { name: "Command", exact: true }),
   ).toHaveValue("");
   await expect(
     page.getByRole("region", { name: "Console output", exact: true }),

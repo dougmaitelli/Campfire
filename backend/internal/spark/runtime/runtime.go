@@ -868,6 +868,14 @@ func (m *Manager) volume(id string) (string, error) {
 }
 
 func (m *Manager) install(ctx context.Context, d model.Deployment, e *entry) error {
+	if err := m.pullInstallImages(ctx, d, e); err != nil {
+		return err
+	}
+
+	return m.installWithPreparedImages(ctx, d, e)
+}
+
+func (m *Manager) installWithPreparedImages(ctx context.Context, d model.Deployment, e *entry) error {
 	defer m.folderSizes.Invalidate(d.ServerID, ".")
 
 	volume, err := m.volume(d.ServerID)
@@ -1069,7 +1077,7 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	// Images may launch their own Tini beneath Docker's PID 1 init process.
 	env["TINI_SUBREAPER"] = "1"
 
-	args := []string{"create", "--name", container(d.ServerID), "--label", "campfire.server=" + d.ServerID, "--interactive", "--init", "--user", d.Ember.User, "--memory", strconv.FormatInt(d.Configuration.MemoryMB, 10) + "m", "--memory-swap", strconv.FormatInt(d.Configuration.MemoryMB, 10) + "m", "--cpus", strconv.FormatFloat(d.Configuration.CPULimit, 'f', -1, 64), "--pids-limit", "512", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--restart", string(d.Configuration.RestartPolicy.Effective()), "--log-driver", "local", "--log-opt", "max-size=10m", "--log-opt", "max-file=3", "--mount", "type=bind,source=" + volume + ",target=" + d.Ember.WorkDir, "--workdir", d.Ember.WorkDir}
+	args := []string{"create", "--pull=never", "--name", container(d.ServerID), "--label", "campfire.server=" + d.ServerID, "--interactive", "--init", "--user", d.Ember.User, "--memory", strconv.FormatInt(d.Configuration.MemoryMB, 10) + "m", "--memory-swap", strconv.FormatInt(d.Configuration.MemoryMB, 10) + "m", "--cpus", strconv.FormatFloat(d.Configuration.CPULimit, 'f', -1, 64), "--pids-limit", "512", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--restart", string(d.Configuration.RestartPolicy.Effective()), "--log-driver", "local", "--log-opt", "max-size=10m", "--log-opt", "max-file=3", "--mount", "type=bind,source=" + volume + ",target=" + d.Ember.WorkDir, "--workdir", d.Ember.WorkDir}
 	if d.Configuration.GameIntegration && m.GameIntegrationMount != nil {
 		directory, err := m.GameIntegrationMount(d.ServerID)
 		if err != nil {

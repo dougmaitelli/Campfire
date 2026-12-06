@@ -358,7 +358,7 @@ test("file access hides unauthorized writing and deletion while preserving readi
   ).toBe(200);
   await page.goto("/#servers/survival/console");
   await expect(
-    page.getByRole("textbox", { name: "Command", exact: true }),
+    page.getByRole("combobox", { name: "Command", exact: true }),
   ).toHaveCount(0);
   expect(
     (

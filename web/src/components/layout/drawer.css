@@ -31,7 +31,7 @@
   .drawer[open] {
     animation: drawer-arrive var(--motion-enter) var(--ease-settle);
 
-    &::backdrop {
+    &:not([data-nested-modal])::backdrop {
       animation: backdrop-arrive var(--motion-enter) ease;
     }
   }

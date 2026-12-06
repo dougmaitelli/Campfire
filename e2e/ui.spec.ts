@@ -248,7 +248,7 @@ test("console history handles missing samples and failed requests", async ({
     page.getByRole("status").filter({ hasText: "History request timed out." }),
   ).toBeVisible();
   await expect(
-    page.getByRole("textbox", { name: "Command", exact: true }),
+    page.getByRole("combobox", { name: "Command", exact: true }),
   ).toBeVisible();
 });
 
@@ -267,14 +267,166 @@ test("Spark resource readings remain available across navigation", async ({
   ).toBeVisible();
 });
 
+test("console snippet selection and history never send implicitly", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "console", "Console");
+  const command = page.getByRole("combobox", { name: "Command", exact: true });
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname.endsWith("/console"))
+      sent.push(r.postDataJSON().command);
+  });
+  await command.fill("say hello");
+  await expect(page.getByRole("option").last()).toHaveText(
+    "Save command as snippet",
+  );
+  const field = await page.locator(".server-terminal-input").boundingBox();
+  const menu = await page
+    .getByRole("listbox", { name: "Saved snippets" })
+    .boundingBox();
+  expect(menu?.x).toBeCloseTo(field!.x, 0);
+  expect(menu?.width).toBeCloseTo(field!.width, 0);
+  await page.getByRole("option", { name: "Save command as snippet" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Snippet name").fill("Greeting");
+  await dialog.getByRole("button", { name: "Save command as snippet" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Saved snippets" }).click();
+  await expect(page.getByRole("option", { name: /Greeting/ })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Save command as snippet" }),
+  ).toHaveCount(0);
+  await command.fill("   ");
+  await page.getByRole("button", { name: "Saved snippets" }).click();
+  await expect(page.getByRole("option", { name: /Greeting/ })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Save command as snippet" }),
+  ).toHaveCount(0);
+  await command.fill("gree");
+  await command.press("ArrowDown");
+  await command.press("Tab");
+  await expect(command).toHaveValue("say hello");
+  expect(sent).toEqual([]);
+  await command.press("Enter");
+  await expect(command).toHaveValue("");
+  await command.press("ArrowUp");
+  await expect(command).toHaveValue("say hello");
+  await command.fill("");
+  await page.getByRole("button", { name: "Command history" }).click();
+  const row = dialog.getByRole("row").filter({ hasText: "say hello" }).first();
+  await expect(row).toContainText("admin");
+  await expect(dialog.getByRole("columnheader")).toHaveCount(3);
+  await row.click();
+  await expect(command).toHaveValue("say hello");
+  expect(sent).toEqual(["say hello"]);
+  await command.fill("gree");
+  await expect(page.getByRole("option", { name: /Greeting/ })).toBeVisible();
+  await command.press("Enter");
+  await expect(command).toHaveValue("");
+  expect(sent).toEqual(["say hello", "gree"]);
+});
+
+test("shared snippets refresh on reopen and deleting an alias preserves the other name", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "console", "Console");
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const command = (p: typeof page) =>
+    p.getByRole("combobox", { name: "Command", exact: true });
+  const browse = (p: typeof page) =>
+    p.getByRole("button", { name: "Saved snippets" }).click();
+  const save = async (p: typeof page, name: string) => {
+    await p.getByRole("option", { name: "Save command as snippet" }).click();
+    const dlg = p.getByRole("dialog");
+    await dlg.getByLabel("Snippet name").fill(name);
+    await dlg.getByRole("button", { name: "Save command as snippet" }).click();
+    await expect(dlg).toHaveCount(0);
+  };
+  // Hold the initial, empty list until after the write and its refresh.
+  let release!: () => void;
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  let captured!: () => void;
+  const snapshot = new Promise<void>((r) => {
+    captured = r;
+  });
+  await page.route(
+    "**/console/snippets",
+    async (route) => {
+      const response = await route.fetch();
+      captured();
+      await gate;
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), "x-test-snapshot": "old" },
+      });
+    },
+    { times: 1 },
+  );
+  const oldResponse = page.waitForResponse(
+    (r) => r.headers()["x-test-snapshot"] === "old",
+  );
+  await command(page).fill("list");
+  await snapshot;
+  try {
+    await save(page, "Alias A");
+    await browse(page);
+    await expect(
+      page.getByRole("option", { name: /Alias A/ }).first(),
+    ).toBeVisible();
+  } finally {
+    release();
+  }
+  await (await oldResponse).finished();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect(
+    page.getByRole("option", { name: "list · Alias A", exact: true }),
+  ).toBeVisible();
+  await command(page).press("Escape");
+  await command(other).fill("list");
+  await save(other, "Alias B");
+  await command(page).fill("");
+  await browse(page);
+  await page
+    .getByRole("option", { name: "list · Alias B", exact: true })
+    .hover();
+  await page
+    .getByRole("button", { name: "Delete snippet: Alias B", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(command(page)).toHaveValue("");
+  await browse(other);
+  await expect(
+    other.getByRole("option", { name: "list · Alias B", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    other.getByRole("option", { name: "list · Alias A", exact: true }),
+  ).toBeVisible();
+});
+
 test("console commands arrive in the live log stream", async ({ page }) => {
   await login(page);
   await openServerTab(page, "console", "Console");
   await page
-    .getByRole("textbox", { name: "Command", exact: true })
+    .getByRole("combobox", { name: "Command", exact: true })
     .fill("list");
   await expect(
-    page.getByRole("textbox", { name: "Command", exact: true }),
+    page.getByRole("combobox", { name: "Command", exact: true }),
   ).toBeFocused();
   await page.getByRole("button", { name: "Send command", exact: true }).click();
   await expect(
@@ -287,7 +439,7 @@ test("console search supports toolbar controls and keyboard navigation", async (
 }) => {
   await login(page);
   await openServerTab(page, "console", "Console");
-  const command = page.getByRole("textbox", { name: "Command", exact: true });
+  const command = page.getByRole("combobox", { name: "Command", exact: true });
   await command.fill("list");
   await page.getByRole("button", { name: "Send command", exact: true }).click();
   await expect(
@@ -597,6 +749,36 @@ test("user editing hides passwords when local login is disabled and still saves 
       exact: true,
     }),
   ).toBeVisible();
+});
+
+test("nested drawers hand off the backdrop without fading it in again", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await login(page);
+  await inspectServer(page);
+  const dialogs = page.locator("dialog:modal");
+  const backdrops = () =>
+    dialogs.evaluateAll((elements) =>
+      elements.map((element) => {
+        const style = getComputedStyle(element, "::backdrop");
+        return [style.backgroundColor, style.backdropFilter];
+      }),
+    );
+  const clear = ["rgba(0, 0, 0, 0)", "none"];
+  await expect(dialogs).toHaveCount(1);
+  const [scrim] = await backdrops();
+  expect(scrim).not.toEqual(clear);
+  await dialogs.getByRole("link", { name: "Europe", exact: true }).click();
+  await expect.poll(backdrops).toEqual([clear, scrim]);
+  // Checking animation-name catches a flash even if the entrance has already finished.
+  const incoming = await dialogs.last().evaluate((element) => {
+    const style = getComputedStyle(element, "::backdrop");
+    return { animation: style.animationName, opacity: style.opacity };
+  });
+  expect(incoming).toEqual({ animation: "none", opacity: "1" });
+  await page.keyboard.press("Escape");
+  await expect.poll(backdrops).toEqual([scrim]);
 });
 
 test("resource inspection keeps the current page and supports nested drawers", async ({

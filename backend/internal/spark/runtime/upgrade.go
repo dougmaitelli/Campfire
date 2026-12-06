@@ -11,6 +11,24 @@ import (
 	"campfire/internal/shared/model"
 )
 
+// Pull each configured reference once, including when it is already cached.
+func (m *Manager) pullInstallImages(ctx context.Context, d model.Deployment, e *entry) error {
+	m.progress(d.ServerID, e, "Pulling current images")
+
+	images := []string{d.Configuration.Image}
+	if i := d.Ember.Installer; i != nil && installerImage(i) != d.Configuration.Image {
+		images = append(images, installerImage(i))
+	}
+
+	for _, image := range images {
+		if err := m.pullImage(ctx, e, image); err != nil {
+			return fmt.Errorf("pull image %s: %w", image, err)
+		}
+	}
+
+	return nil
+}
+
 // A failed installer leaves the server uninstalled until a successful retry.
 // Clean installs clear only game files; local backups remain available.
 func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entry, action model.ServerAction, clean bool) error {
@@ -58,17 +76,8 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 	}
 
 	if !steamUpdate {
-		m.progress(d.ServerID, e, "Pulling current images")
-
-		images := []string{d.Configuration.Image}
-		if d.Ember.Installer != nil && installerImage(d.Ember.Installer) != d.Configuration.Image {
-			images = append(images, installerImage(d.Ember.Installer))
-		}
-
-		for _, image := range images {
-			if err := m.pullImage(ctx, e, image); err != nil {
-				return fmt.Errorf("pull server image: %w", err)
-			}
+		if err := m.pullInstallImages(ctx, d, e); err != nil {
+			return err
 		}
 	}
 
@@ -113,5 +122,5 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 		}
 	}
 
-	return m.install(ctx, d, e)
+	return m.installWithPreparedImages(ctx, d, e)
 }

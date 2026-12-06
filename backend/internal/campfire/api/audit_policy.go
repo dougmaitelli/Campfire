@@ -59,6 +59,10 @@ func auditPolicy(pattern string) requestAuditPolicy {
 		return requestAuditPolicy{action: "backup.prepare"}
 	case "POST /api/v1/embers/preview-url":
 		return requestAuditPolicy{action: "ember.preview-url"}
+	case "POST /api/v1/servers/{id}/console/snippets":
+		return requestAuditPolicy{action: "server.console.snippet.create"}
+	case "DELETE /api/v1/servers/{id}/console/snippets/{snippet}":
+		return requestAuditPolicy{action: "server.console.snippet.delete"}
 	case "POST /api/v1/servers/{id}/console":
 		return requestAuditPolicy{action: "server.command"}
 	case "POST /api/v1/servers/{id}/access/grants":

@@ -30,6 +30,7 @@ var (
 
 // ServerStore persists server configurations and their reservations.
 type ServerStore interface {
+	ConsoleStore
 	AvailablePorts(context.Context, model.Spark, string) ([]model.PortAllocation, error)
 	Save(context.Context, model.Server, bool) error
 	List(context.Context) ([]model.Server, error)

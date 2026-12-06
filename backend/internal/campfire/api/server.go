@@ -1,8 +1,12 @@
 package api
 
 import (
+	"campfire/internal/campfire/database"
+	"context"
+	"log/slog"
 	"net/http"
 	"slices"
+	"time"
 
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
@@ -310,6 +314,17 @@ func (a *API) serverConsole(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+
+	if r.Method == http.MethodPost {
+		// Dispatch succeeded: a disconnected client must not cancel the history write,
+		// and a storage error must not prompt a retry of an already executed command.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+
+		if err := a.servers.ConsoleLibrary().RecordConsole(ctx, &database.ConsoleHistory{ServerID: r.PathValue("id"), Username: currentUser(r).Username, Command: input.Command}); err != nil {
+			slog.Warn("could not record sent console command", "server", r.PathValue("id"))
+		}
 	}
 
 	w.Header().Set("Cache-Control", "no-store")

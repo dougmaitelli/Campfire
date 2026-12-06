@@ -18,6 +18,38 @@
   color: var(--muted);
   cursor: pointer;
 }
+.editable-combo-row {
+  display: flex;
+  align-items: center;
+}
+.editable-combo-row > .select-option {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.editable-combo-remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .editable-combo-row:not(:hover):not(:has([data-highlighted]))
+    .editable-combo-remove {
+    visibility: hidden;
+  }
+}
+.editable-combo-footer {
+  position: sticky;
+  bottom: 0;
+  border-top: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
 .editable-combo-menu {
   inset: auto;
   position-area: bottom span-right;

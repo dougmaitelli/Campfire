@@ -1696,6 +1696,19 @@
     "updating": "Atualizando"
   },
   "serverTerminal": {
+    "snippets": "Comandos salvos",
+    "invalidLibrary": "Dados de comandos do console inválidos.",
+    "emptySnippets": "Nenhum comando correspondente",
+    "saveSnippet": "Salvar comando como atalho",
+    "deleteSnippet": "Excluir atalho: {{name}}",
+    "snippetName": "Nome do atalho",
+    "history": "Histórico de comandos",
+    "historySearch": "Buscar comandos ou operadores",
+    "sentBy": "Enviado por",
+    "sentAt": "Enviado em",
+    "use": "Usar comando",
+    "replaceDraft": "Substituir o comando não enviado?",
+
     "search": "Buscar no console",
     "noResults": "Nenhuma correspondência",
     "matchCount": "{{current}} / {{total}}",

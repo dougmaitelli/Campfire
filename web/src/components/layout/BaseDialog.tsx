@@ -20,6 +20,16 @@ export interface BaseDialogProps extends Omit<
   dismissOnBackdrop?: boolean;
 }
 
+// Portaled dialogs can be DOM siblings, so use showModal order, not ancestry.
+const modalStack = new Set<HTMLDialogElement>();
+
+function syncBackdrops() {
+  const top = Array.from(modalStack).at(-1);
+  for (const dialog of modalStack) {
+    dialog.toggleAttribute("data-covered-modal", dialog !== top);
+  }
+}
+
 // Specialized dialogs share native modality, focus, and dismissal behavior.
 export function BaseDialog({
   onClose,
@@ -39,7 +49,11 @@ export function BaseDialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog || !open) return;
+    // Keep the existing dimming level when this dialog takes over the backdrop.
+    dialog.toggleAttribute("data-nested-modal", modalStack.size > 0);
     dialog.showModal();
+    modalStack.add(dialog);
+    syncBackdrops();
     const target = dialog.querySelector<HTMLElement>(initialFocus);
     target?.focus();
     if (
@@ -48,7 +62,13 @@ export function BaseDialog({
         target instanceof HTMLTextAreaElement)
     )
       target.select();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      modalStack.delete(dialog);
+      dialog.removeAttribute("data-covered-modal");
+      dialog.removeAttribute("data-nested-modal");
+      syncBackdrops();
+    };
   }, [open, initialFocus, selectInitialText]);
   const dialog = (
     <dialog

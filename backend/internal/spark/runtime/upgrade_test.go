@@ -4,10 +4,82 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"campfire/internal/shared/model"
 )
+
+func TestLifecycleImagePullPolicy(t *testing.T) {
+	for _, kind := range []string{"script", "shared", "none", "steamcmd"} {
+		t.Run(kind, func(t *testing.T) {
+			d := runtimeFixture()
+			m := newTestManager(t.Context(), t.TempDir())
+			t.Cleanup(m.Close)
+
+			docker := &fakeDocker{states: map[string]string{}}
+			m.Docker = docker
+			m.Ownership = func(string, string) error { return nil }
+			images := []string{d.Configuration.Image}
+
+			switch kind {
+			case "script":
+				d.Ember.Installer.Image = "installer:test"
+				images = append(images, d.Ember.Installer.Image)
+			case "none":
+				d.Ember.Installer = nil
+			case "steamcmd":
+				if !m.SupportsSteamCMD() {
+					t.Skip("linux/amd64 installer")
+				}
+
+				d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 896660}
+
+				images = append(images, steamCMDImage)
+			}
+
+			check := func(action string, want []string) {
+				t.Helper()
+				docker.mu.Lock()
+				docker.calls = nil
+				docker.mu.Unlock()
+
+				if s := awaitOperation(t, m, d, action, action); s.Error != "" {
+					t.Fatal(s.Error)
+				}
+
+				docker.mu.Lock()
+				defer docker.mu.Unlock()
+
+				var got []string
+
+				for _, call := range docker.calls {
+					switch call[0] {
+					case "pull":
+						got = append(got, call[1])
+					case "create":
+						if !slices.Contains(call, "--pull=never") {
+							t.Fatalf("%s: implicit runtime pull allowed", action)
+						}
+					}
+				}
+
+				if !slices.Equal(got, want) {
+					t.Fatalf("%s: pulled %v, want %v", action, got, want)
+				}
+			}
+			check("install", images)
+			check("start", nil)
+			check("restart", nil)
+			check("stop", nil)
+			check("reinstall", images)
+
+			if kind == "steamcmd" {
+				check("update", []string{steamCMDImage})
+			}
+		})
+	}
+}
 
 func TestCleanReinstallDeletesGameFilesAndKeepsBackups(t *testing.T) {
 	d := runtimeFixture()

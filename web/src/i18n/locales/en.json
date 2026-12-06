@@ -1696,6 +1696,18 @@
     "updating": "Updating"
   },
   "serverTerminal": {
+    "snippets": "Saved snippets",
+    "invalidLibrary": "Invalid console command data.",
+    "emptySnippets": "No matching snippets",
+    "saveSnippet": "Save command as snippet",
+    "deleteSnippet": "Delete snippet: {{name}}",
+    "snippetName": "Snippet name",
+    "history": "Command history",
+    "historySearch": "Search commands or operators",
+    "sentBy": "Sent by",
+    "sentAt": "Sent at",
+    "use": "Use command",
+    "replaceDraft": "Replace your unsent command?",
     "search": "Search console",
     "noResults": "No matches",
     "matchCount": "{{current}} / {{total}}",
