@@ -30,6 +30,7 @@ export function ServerConsole({
       }
     >
       <ServerTerminal
+        key={server.id}
         serverID={server.id}
         streamKey={`${status?.operation_id ?? ""}:${status?.busy ?? false}`}
         streamMode={

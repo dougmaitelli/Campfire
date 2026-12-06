@@ -1,8 +1,11 @@
-import { useCallback, useState, useRef } from "react";
+import { useCallback, useState, useRef, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { sendConsole } from "../../api/runtime";
 import { Button } from "../forms/Button";
-import { TextInput } from "../forms/TextInput";
+import { History } from "lucide-react";
+import { CommandHistory } from "./CommandHistory";
+import { CommandSnippetInput } from "./CommandSnippetInput";
+import { ConfirmDialog } from "../layout/ConfirmDialog";
 import { NavigationIcon } from "../navigation/NavigationIcon";
 import { InlineMessage } from "../status/InlineMessage";
 import { StatusPill, type StatusTone } from "../status/StatusPill";
@@ -49,6 +52,20 @@ export function ServerTerminal({
   const history = useRef<string[]>([]);
   const historyIndex = useRef(0);
   const draft = useRef("");
+  const inputID = useId();
+  const [showHistory, setShowHistory] = useState(false);
+  const [replacement, setReplacement] = useState<string | null>(null);
+  function changeCommand(value: string) {
+    setCommand(value);
+    historyIndex.current = history.current.length;
+    draft.current = value;
+  }
+  function insertHistoryCommand(value: string) {
+    changeCommand(value);
+    setShowHistory(false);
+    setReplacement(null);
+    requestAnimationFrame(() => document.getElementById(inputID)?.focus());
+  }
   async function send() {
     if (pending.current || !canWrite || !command.trim()) return;
     pending.current = true;
@@ -92,48 +109,32 @@ export function ServerTerminal({
       }
       notice={error && <InlineMessage role="alert">{error}</InlineMessage>}
     >
-      {canWrite && (
-        <form
-          className="server-terminal-command"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send();
-          }}
-        >
-          <div className="server-terminal-input">
-            <span aria-hidden="true">{">"}</span>
-            <TextInput
-              aria-label={t("serverTerminal.command")}
-              value={command}
-              readOnly={busy}
-              maxLength={4096}
-              placeholder={t(
-                busy
-                  ? "serverTerminal.sending"
-                  : "serverTerminal.sendCommandPlaceholder",
-              )}
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              onChange={(event) => {
-                setCommand(event.target.value);
-                historyIndex.current = history.current.length;
-                draft.current = event.target.value;
-              }}
-              onKeyDown={(event) => {
-                if (
-                  busy ||
-                  (event.key !== "ArrowUp" && event.key !== "ArrowDown")
-                )
-                  return;
-                event.preventDefault();
+      <div className="server-terminal-controls">
+        {canWrite && (
+          <form
+            id={`${inputID}-form`}
+            className="server-terminal-command"
+            onSubmit={(event) => {
+              event.preventDefault();
+              // Portaled snippet dialogs have their own forms; submitting one must never send.
+              if (event.target === event.currentTarget) void send();
+            }}
+          >
+            <CommandSnippetInput
+              serverID={serverID}
+              inputID={inputID}
+              command={command}
+              busy={busy}
+              onChange={changeCommand}
+              onError={setError}
+              onRecall={(direction) => {
                 if (historyIndex.current === history.current.length)
                   draft.current = command;
                 historyIndex.current = Math.max(
                   0,
                   Math.min(
                     history.current.length,
-                    historyIndex.current + (event.key === "ArrowUp" ? -1 : 1),
+                    historyIndex.current + direction,
                   ),
                 );
                 setCommand(
@@ -141,9 +142,22 @@ export function ServerTerminal({
                 );
               }}
             />
-          </div>
+          </form>
+        )}
+        <Button
+          iconOnly
+          type="button"
+          title={t("serverTerminal.history")}
+          aria-label={t("serverTerminal.history")}
+          disabled={busy}
+          onClick={() => setShowHistory(true)}
+        >
+          <History size={18} />
+        </Button>
+        {canWrite && (
           <Button
             type="submit"
+            form={`${inputID}-form`}
             iconOnly
             variant="primary"
             disabled={busy || !command.trim()}
@@ -153,7 +167,32 @@ export function ServerTerminal({
           >
             <NavigationIcon name={busy ? "loading" : "send"} filled={!busy} />
           </Button>
-        </form>
+        )}
+      </div>
+      {showHistory && (
+        <CommandHistory
+          serverID={serverID}
+          onClose={() => setShowHistory(false)}
+          onUse={
+            canWrite
+              ? (value) => {
+                  if (command && command !== value) setReplacement(value);
+                  else insertHistoryCommand(value);
+                }
+              : undefined
+          }
+        />
+      )}
+      {replacement !== null && canWrite && (
+        <ConfirmDialog
+          busy={false}
+          title={t("serverTerminal.replaceDraft")}
+          description={command}
+          confirmLabel={t("serverTerminal.use")}
+          error={null}
+          onClose={() => setReplacement(null)}
+          onConfirm={() => insertHistoryCommand(replacement)}
+        />
       )}
     </LogTerminal>
   );

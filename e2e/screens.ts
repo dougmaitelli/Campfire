@@ -226,7 +226,7 @@ export async function openServerTab(
     ).toContainText("Saved the game");
     await expect(page.getByText("Live", { exact: true })).toBeVisible();
     await expect(
-      page.getByRole("textbox", { name: "Command", exact: true }),
+      page.getByRole("combobox", { name: "Command", exact: true }),
     ).toBeVisible();
   } else if (tab === "files") {
     await expect(

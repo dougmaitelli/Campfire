@@ -27,7 +27,7 @@ type Database struct {
 // Marker 2 is reserved for an equivalent schema accepted by the adoption path.
 // Future schema changes must use a marker above 2 to avoid treating a different
 // schema as a metadata-only adoption.
-const schemaVersion = 18
+const schemaVersion = 19
 
 // Open accepts a SQLite file path or a postgres:// / postgresql:// URL.
 // It initializes the same transactional baseline schema on either backend.
@@ -138,7 +138,7 @@ func baselineModels() []any {
 		&ServerResourceSample{}, &SparkResourceSample{}, &ServerResourceBucket{}, &SparkResourceBucket{},
 		&GameEvent{}, &GameEventFieldLabel{}, &GameIntegrationRegistration{}, &GameMedia{},
 		&LogAlertIssue{}, &Integration{}, &ServerIntegration{}, &IntegrationMessage{}, &ServerCrash{},
-		&StatusPage{}, &StatusPageEntry{},
+		&StatusPage{}, &StatusPageEntry{}, &ConsoleSnippet{}, &ConsoleHistory{},
 	}
 }
 
@@ -343,6 +343,16 @@ func migrate(db *gorm.DB) error {
 		if versions[0] < 18 && !tx.Migrator().HasColumn(&Server{}, "RestartPolicy") {
 			if err := tx.Migrator().AddColumn(&Server{}, "RestartPolicy"); err != nil {
 				return err
+			}
+		}
+
+		if versions[0] < 19 {
+			for _, row := range []any{&ConsoleSnippet{}, &ConsoleHistory{}} {
+				if !tx.Migrator().HasTable(row) {
+					if err := tx.Migrator().CreateTable(row); err != nil {
+						return err
+					}
+				}
 			}
 		}
 

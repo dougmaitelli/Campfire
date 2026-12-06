@@ -22,6 +22,22 @@ SteamCMD installer, not the runtime image.
 
 ## Console
 
+Operators with console write permission can save a typed command by choosing
+**Save command as snippet** at the bottom of the command dropdown. Each server can have up to 100 shared snippets. Reopening the dropdown refreshes the list.
+Type a name or part of a command to filter, or use the chevron to browse all
+snippets. Click to insert, or highlight with ↑/↓ and accept with Tab or Enter.
+Selecting never sends: edit the text, then press Enter or **Send**. With the
+list closed, ↑/↓ recalls commands from your current console session.
+To remove a snippet, hover over its suggestion and click the trash icon, or
+highlight it with the arrow keys and press Shift+Delete. Confirm to delete it.
+On touchscreens the icon is visible without hovering.
+
+The clock opens **Command history**, separate from snippets. It shows up to 100 recently recorded console submissions for that server, with the operator and time.
+This is a convenience history, not a complete audit trail: a command may succeed even if its history entry cannot be saved. A history failure never resends a command.
+Anyone with console read permission can search it. Text is stored as entered;
+operators with write permission can click a row (or focus it and press Enter)
+to copy the command into the terminal input without executing it.
+
 For running native SteamCMD servers, Spark automatically compares the installed build with Steam’s public branch. Each Spark shares an hourly Steam lookup across running servers with the same App ID. It refreshes that lookup after a successful install or update and retries failed lookups after five minutes. A known mismatch shows **Game update available** in the Servers list and server page. No warning is shown for an unknown build. Checks do not download game files or stop the server.
 
 For a native SteamCMD Ember, choose **Update game files** to check Steam and apply updates. Spark pulls the current managed installer image (`steamcmd:latest`) before stopping a running game. If the image cannot be fetched, the game stays running. Watch the installer in the console, then start the game yourself. An update does not clear the directory, but Steam can replace modified game files; back up important saves first. If a game download fails or is interrupted, retry the update in place with `server.reinstall` permission; a first-time Install or Start cannot resume it. A full portable backup can roll the game back without running SteamCMD. A save-data-only backup cannot repair an incomplete update: finish the update first, then restore the saves. On a new, never-installed server, a save-data restore still installs the game first. After a Spark crash, game files stay locked until Spark has removed any surviving installer container, including one started by a restore. Do not use clean reinstall for a routine update. Normal starts and restarts of the vanilla example do not invoke SteamCMD.

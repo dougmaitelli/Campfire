@@ -75,11 +75,21 @@
   border-radius: var(--radius-panel);
   background: var(--console-bg);
 }
+.server-terminal-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.server-terminal-input .editable-combo {
+  flex: 1;
+}
 .server-terminal-command {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 16px 16px;
   color: var(--text);
   font-family: var(--font-terminal);
 

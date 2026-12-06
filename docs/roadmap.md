@@ -11,11 +11,6 @@ scope and order may change.
 - [ ] **PWA push notifications** — Receive server alerts through browser push
       notifications, including in the installed app, without keeping the panel open.
 
-## Game console
-
-- [ ] **Command snippets and history** — Save named commands and review an auditable
-      history filtered by permission. Redact sensitive values and confirm before resending.
-
 ## Server runtime
 
 - [ ] **Update runtime image** — Let operators refresh a server’s runtime without

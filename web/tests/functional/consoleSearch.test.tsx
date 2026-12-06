@@ -40,6 +40,7 @@ vi.mock("@xterm/addon-search", () => ({
     }
   },
 }));
+vi.mock("../../src/api/consoleLibrary", () => ({ snippets: async () => [] }));
 vi.mock("../../src/components/servers/consoleStream", () => ({
   connectConsole: vi.fn(),
 }));
@@ -61,7 +62,7 @@ test("console search supports shortcuts, navigation, empty results, and closing"
       onBusyChange={() => {}}
     />,
   );
-  const command = screen.getByRole("textbox", { name: "Command" });
+  const command = screen.getByRole("combobox", { name: "Command" });
   const shortcut = new KeyboardEvent("keydown", {
     key: "f",
     ctrlKey: true,

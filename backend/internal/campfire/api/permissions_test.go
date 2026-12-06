@@ -59,6 +59,14 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 
 			expectAccess(t, f.admin, "POST", endpoint+"/access/grants", fmt.Sprintf(`{"username":%q,"access_role_id":%d}`, user.Username, role.ID), http.StatusNoContent)
 			expectAccess(t, handler, "GET", endpoint+"/console", "", check.console)
+			expectAccess(t, handler, "GET", endpoint+"/console/history", "", check.console)
+			expectAccess(t, handler, "GET", endpoint+"/console/snippets", "", check.writeConsole)
+			createSnippet := check.writeConsole
+			if createSnippet == http.StatusOK {
+				createSnippet = http.StatusCreated
+			}
+			expectAccess(t, handler, "POST", endpoint+"/console/snippets", `{"name":"Players","command":"list"}`, createSnippet)
+			expectAccess(t, handler, "DELETE", endpoint+"/console/snippets/1", "", check.writeConsole)
 			expectAccess(t, handler, "POST", endpoint+"/console", `{"command":"status"}`, check.writeConsole)
 			expectAccess(t, handler, "GET", endpoint+"/files", "", check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"search","path":"/","query":"config"}`, check.readFiles)
