@@ -56,7 +56,7 @@ export function CommandSnippetInput({
   return (
     <>
       <div className="server-terminal-input" style={{ anchorName: menuAnchor }}>
-        <span aria-hidden="true">&gt;</span>
+        <span aria-hidden="true">{">"}</span>
         <EditableCombobox
           id={inputID}
           menuAnchor={menuAnchor}
