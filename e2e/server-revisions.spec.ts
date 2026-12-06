@@ -138,6 +138,9 @@ test("reviewing an Ember can publish one or both newly declared UDP ports", asyn
     await page
       .getByRole("option", { name: new RegExp(`${host} / UDP$`) })
       .click();
+    // Wait for the host selector to restore focus before typing in another field.
+    // Otherwise its deferred focus restoration can dismiss the container-port popup.
+    await expect(allocation).toBeFocused();
   }
   await addPort(0, 2456, 25565);
   const review = editor.getByRole("button", { name: "Review", exact: true });
