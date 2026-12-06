@@ -37,6 +37,7 @@ scope and order may change.
 - [ ] **Model Context Protocol (MCP) server** — Let LLM clients inspect and control
       Campfire through tools that respect the connected user’s permissions.
 
-- [ ] **Event triggers and workflows** — Trigger existing actions from events and
-      link steps with waits, timeouts, conditions, and failure handling. Keep simple
-      schedules available and check permissions when each action runs.
+- [ ] **Event-triggered actions** — Run one action on a server when a matching event
+      occurs. For example, restart the server when a specific error appears in its log.
+      Check permissions when the action runs and use a cooldown so repeated log lines
+      don’t trigger a restart loop.
