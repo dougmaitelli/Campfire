@@ -264,11 +264,11 @@ func (a *API) writeBackupPreview(w http.ResponseWriter, r *http.Request, token s
 		}
 
 		if upload.Target == "" && !upload.LibraryOnly && missing && !currentUser(r).Allows(accessperm.EmbersManage) {
-			return model.FileProblem(model.FileInvalid, validation.New("An administrator must import this backup’s Ember before you can create a server from it."))
+			return model.FileProblem(model.FileInvalid, validation.New("backup.import.ember_required"))
 		}
 
 		if upload.Target == "" && !upload.LibraryOnly && !currentUser(r).Allows(accessperm.EmbersManage) && backupHasHiddenOverrides(ember, definition.Configuration) {
-			return model.FileProblem(model.FileInvalid, validation.New("An administrator must recreate this backup’s hidden variable overrides."))
+			return model.FileProblem(model.FileInvalid, validation.New("backup.import.hidden_overrides"))
 		}
 
 		configuration := definition.Configuration

@@ -31,7 +31,7 @@ func FetchEmberURL(ctx context.Context, address string, options ImportOptions) (
 		Transport: transport, Timeout: 10 * time.Second,
 		CheckRedirect: func(r *http.Request, previous []*http.Request) error {
 			if len(previous) >= 5 {
-				return validation.Detail(ErrInvalidEmber, "too many URL redirects")
+				return validation.Detail(ErrInvalidEmber, "ember.url.redirect_limit")
 			}
 
 			return validateEmberURL(r.URL)
@@ -44,7 +44,7 @@ func FetchEmberURL(ctx context.Context, address string, options ImportOptions) (
 func fetchEmberURL(ctx context.Context, address string, client *http.Client, options ImportOptions) (EmberPreview, error) {
 	target, err := url.Parse(strings.TrimSpace(address))
 	if err != nil {
-		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "invalid definition URL")
+		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "ember.url.invalid")
 	}
 
 	if err := validateEmberURL(target); err != nil {
@@ -53,29 +53,29 @@ func fetchEmberURL(ctx context.Context, address string, client *http.Client, opt
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "invalid definition URL")
+		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "ember.url.invalid")
 	}
 
 	request.Header.Set("Accept", "application/json, application/yaml, text/yaml, text/plain")
 
 	response, err := client.Do(request)
 	if err != nil {
-		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "unable to fetch definition URL")
+		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "ember.url.fetch_failed")
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode != http.StatusOK {
-		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "definition URL returned HTTP %d", response.StatusCode)
+		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "ember.url.http_status", response.StatusCode)
 	}
 
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxEmberBytes+1))
 	if err != nil {
-		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "unable to read definition")
+		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "ember.url.read_failed")
 	}
 
 	if len(data) > maxEmberBytes {
-		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "definitions must be at most 1 MiB")
+		return EmberPreview{}, validation.Detail(ErrInvalidEmber, "ember.url.size_limit")
 	}
 
 	options.SourceURL = target.String()
@@ -85,11 +85,11 @@ func fetchEmberURL(ctx context.Context, address string, client *http.Client, opt
 
 func validateEmberURL(target *url.URL) error {
 	if target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.Fragment != "" {
-		return validation.Detail(ErrInvalidEmber, "use a public HTTPS URL without credentials or a fragment")
+		return validation.Detail(ErrInvalidEmber, "ember.url.https_required")
 	}
 
 	if ip, err := netip.ParseAddr(target.Hostname()); err == nil && !publicAddress(ip) {
-		return validation.Detail(ErrInvalidEmber, "URL must point to a public address")
+		return validation.Detail(ErrInvalidEmber, "ember.url.non_public")
 	}
 
 	return nil

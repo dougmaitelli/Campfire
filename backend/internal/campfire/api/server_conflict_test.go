@@ -14,7 +14,7 @@ func TestServerConflictResponsePreservesAllSpecificCauses(t *testing.T) {
 	expectAccess(t, f.admin, "POST", "/api/v1/servers", configJSON(t, configuration), http.StatusCreated)
 
 	configuration.Ports[0].HostPort++
-	for _, lang := range []string{"en", "pt"} {
+	for _, lang := range []string{"en", "pt-BR"} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/servers", strings.NewReader(configJSON(t, configuration)))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept-Language", lang)
@@ -33,14 +33,25 @@ func TestServerConflictResponsePreservesAllSpecificCauses(t *testing.T) {
 	configuration.MemoryMB = 2048
 	configuration.DiskMB = 20480
 
-	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, configuration))
-	if response.Code != http.StatusConflict {
-		t.Fatal(response.Code, response.Body)
-	}
+	for lang, messages := range map[string][]string{
+		"en":    {"name already exists", "CPU capacity", "memory capacity", "disk capacity"},
+		"pt-BR": {"Já existe um servidor", "capacidade de CPU", "memória suficiente", "espaço em disco"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/servers", strings.NewReader(configJSON(t, configuration)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept-Language", lang)
 
-	for _, message := range []string{`"code":"server.conflict"`, "name already exists", "CPU capacity", "memory capacity", "disk capacity", "25565/tcp"} {
-		if !strings.Contains(response.Body.String(), message) {
-			t.Error("API discarded conflict details", message, response.Body)
+		response := httptest.NewRecorder()
+		f.admin.ServeHTTP(response, req)
+
+		if response.Code != http.StatusConflict || response.Header().Get("Content-Language") != lang {
+			t.Fatal(response.Code, response.Body, response.Header())
+		}
+
+		for _, message := range append(messages, `"code":"server.conflict"`, "25565/tcp") {
+			if !strings.Contains(response.Body.String(), message) {
+				t.Error("API discarded conflict details", lang, message, response.Body)
+			}
 		}
 	}
 }

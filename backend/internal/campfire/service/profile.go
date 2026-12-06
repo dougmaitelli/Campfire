@@ -13,8 +13,13 @@ import (
 // UpdateProfile updates the authenticated account's display details. A password
 // change requires the current password and any enrolled second factor.
 func (s *AuthService) UpdateProfile(ctx context.Context, token string, name, email, language *string, password, currentPassword, code string) (database.User, error) {
-	if language != nil && *language != "" && !locale.Supported(*language) {
-		return database.User{}, repository.ErrAccessInput
+	if language != nil && *language != "" {
+		tag, ok := locale.Preference(*language)
+		if !ok {
+			return database.User{}, repository.ErrAccessInput
+		}
+
+		language = &tag
 	}
 
 	if name != nil {

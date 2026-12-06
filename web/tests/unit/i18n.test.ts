@@ -1,7 +1,22 @@
 import { expect, test } from "vitest";
 import ts from "typescript";
-import i18n, { supportedLanguages } from "../../src/i18n";
+import i18n, { matchCatalog, supportedLanguages } from "../../src/i18n";
 import en from "../../src/i18n/locales/en.json";
+
+test("regional catalogs remain distinct and base preferences retain their default", () => {
+  const variants = ["en", "qaa-US", "qaa-GB", "pt-BR", "pt-PT"];
+  expect(matchCatalog("qaa-gb", variants)).toBe("qaa-GB");
+  expect(matchCatalog("qaa-US", variants)).toBe("qaa-US");
+  expect(matchCatalog("pt-PT", variants)).toBe("pt-PT");
+  expect(matchCatalog("pt", variants)).toBe("pt-BR");
+  expect(matchCatalog("pt-Latn-BR", variants)).toBe("pt-BR");
+  expect(matchCatalog("pt-Latn", variants)).toBe("pt-BR");
+  expect(matchCatalog("pt-Cyrl-BR", variants)).toBeUndefined();
+  expect(matchCatalog("qaa-Latn-GB", [...variants, "qaa-Latn-GB"])).toBe(
+    "qaa-Latn-GB",
+  );
+  expect(matchCatalog("pt")).toBe("pt-BR");
+});
 
 test.each(supportedLanguages.filter((lang) => lang !== "en"))(
   "catalog %s covers every English key and preserves interpolation and markup",

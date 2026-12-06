@@ -144,12 +144,12 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, statuspage.ErrConflict), errors.Is(err, statuspage.ErrLimit):
 		status, message = http.StatusConflict, err.Error()
 	case discord.IsError(err):
-		writeMessage(w, http.StatusBadRequest, errorText{"discord.request", err.Error(), portugueseDetail(err)}, nil)
+		writeMessage(w, http.StatusBadRequest, errorText{code: "discord.request", detail: err, fallback: err.Error()}, nil)
 		return
 	case errors.Is(err, integrationservice.ErrIntegrationInput):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, repository.ErrIntegrationConflict):
-		status, message = http.StatusConflict, "Integration settings changed or have server bindings. Reload before changing the bot or Discord server."
+		status, err = http.StatusConflict, repository.ErrIntegrationConflict
 	case errors.Is(err, repository.ErrIntegrationDisabled):
 		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, integrationservice.ErrSecretUnavailable):
@@ -161,7 +161,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrResourceHistoryInput):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, service.ErrSparkPrune):
-		status, message = http.StatusConflict, "Spark must be connected and enabled before pruning."
+		status, err = http.StatusConflict, service.ErrSparkPrune
 	case errors.As(err, &commandError) && commandError.Code == protocol.ErrorPruneFailed:
 		status, message = http.StatusConflict, commandError.Message
 	case errors.Is(err, service.ErrSparkUpdate):
@@ -187,17 +187,17 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, repository.ErrLogAlertNotFound):
 		status, message = http.StatusNotFound, err.Error()
 	case errors.Is(err, service.ErrServerActive):
-		status, message = http.StatusConflict, service.ErrServerActive.Error()
+		status, err = http.StatusConflict, service.ErrServerActive
 	case errors.Is(err, service.ErrDeploymentUnavailable):
-		status, message = http.StatusServiceUnavailable, service.ErrDeploymentUnavailable.Error()
+		status, err = http.StatusServiceUnavailable, service.ErrDeploymentUnavailable
 	case errors.Is(err, service.ErrInvalidSpark), errors.Is(err, service.ErrInvalidDescription), errors.Is(err, service.ErrEmptySparkUpdate), errors.Is(err, service.ErrInvalidSettings), errors.Is(err, service.ErrInvalidEmber), errors.Is(err, service.ErrInvalidServer):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, repository.ErrServerPlacement), errors.Is(err, repository.ErrServerConflict):
 		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, service.ErrSparkConflict):
-		status, message = http.StatusConflict, service.ErrSparkConflict.Error()
+		status, err = http.StatusConflict, service.ErrSparkConflict
 	case errors.Is(err, service.ErrSparkNotFound):
-		status, message = http.StatusNotFound, service.ErrSparkNotFound.Error()
+		status, err = http.StatusNotFound, service.ErrSparkNotFound
 	case errors.Is(err, service.ErrEmberNotFound), errors.Is(err, service.ErrServerNotFound):
 		status, message = http.StatusNotFound, err.Error()
 	case errors.Is(err, service.ErrServerConflict), errors.Is(err, service.ErrSparkReservations):
@@ -212,10 +212,8 @@ func writeError(w http.ResponseWriter, err error) {
 	}
 
 	if m, ok := catalogError(err); ok {
-		// Keep additional actionable details in English until that variant has a translation.
-		// Its machine-readable code still comes from the domain error, not the prose.
-		if message != m.en {
-			m.en, m.pt = message, portugueseDetail(err)
+		if _, exact := exactCatalogError(err); !exact {
+			m.detail, m.fallback = err, message
 		}
 
 		writeMessage(w, status, m, nil)

@@ -324,7 +324,7 @@ activity is updated periodically, rather than on every request.
 
 ## Language
 
-In **My profile → Language**, choose English, Português, or **Use browser language**, then save your profile. The choice is saved to your account and follows you to other devices. When signed out or using the browser default, the panel checks the browser’s languages in preference order and uses the first supported one. For example, a browser that prefers French, then Brazilian Portuguese, uses Portuguese. If no language matches, the panel uses English. The Portuguese catalog covers the panel, including sign-in, setup, access controls and server management. Campfire’s own validation messages and compatibility guidance follow the request language; quoted parser details, provider output, filenames and other user-supplied values retain their original wording.
+In **My profile → Language**, choose a language or regional variant from the list, or select **Use browser language**. Save your profile to apply the choice across devices. When signed out or using the browser default, the panel uses your browser’s preferred language when available.
 
 Campfire-generated inbox alerts use the recipient’s saved language (English if none is set). Changing your choice also changes how recent alerts are displayed. Older notifications, game output, and operator-written messages keep their original wording. Apprise uses the account language for personally addressed notifications and English for shared monitoring alerts.
 

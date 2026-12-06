@@ -78,11 +78,11 @@ func validateEmber(ember *model.Ember) error {
 	}
 
 	if err := ember.Validate(); err != nil {
-		return validation.Detail(ErrInvalidEmber, "%v", err)
+		return validation.Detail(ErrInvalidEmber, "diagnostic.cause", err)
 	}
 
 	if len(ember.Variables) > 128 || len(ember.Images) > 32 || strings.TrimSpace(ember.Startup) == "" && len(ember.StartupCommands) == 0 {
-		return validation.Detail(ErrInvalidEmber, "definition exceeds limits or has no startup command")
+		return validation.Detail(ErrInvalidEmber, "ember.definition.invalid_limits_or_startup")
 	}
 
 	// Validate the source schema before projecting supported older inputs into

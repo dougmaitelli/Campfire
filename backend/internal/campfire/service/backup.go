@@ -54,7 +54,7 @@ func (s *BackupService) acquire(id string) (func(), error) {
 	defer s.mu.Unlock()
 
 	if s.active[id] {
-		return nil, model.FileProblem(model.FileBusy, validation.New("Wait for backup synchronization or deletion to finish."))
+		return nil, model.FileProblem(model.FileBusy, validation.New("backup.storage.sync_pending"))
 	}
 
 	s.active[id] = true
@@ -147,7 +147,7 @@ func (s *BackupService) validatePolicy(p model.BackupPolicy) error {
 	}
 
 	if p.Storage == model.BackupStorageS3 && s.Remote == nil {
-		return model.FileProblem(model.FileInvalid, validation.New("S3 backup storage is not configured."))
+		return model.FileProblem(model.FileInvalid, validation.New("backup.storage.s3_unconfigured"))
 	}
 
 	return nil
@@ -306,7 +306,7 @@ func (s *BackupService) Catalog(ctx context.Context) ([]model.CatalogBackup, err
 
 func (s *BackupService) storage(row database.Backup) (BackupStorage, error) {
 	if s.Remote == nil || row.StoreID != s.Remote.ID() {
-		return nil, model.FileProblem(model.FileIO, validation.New("This backup's S3 storage configuration is unavailable."))
+		return nil, model.FileProblem(model.FileIO, validation.New("backup.storage.s3_unavailable"))
 	}
 
 	return s.Remote, nil

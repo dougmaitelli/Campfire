@@ -13,7 +13,7 @@ import (
 // protocol's relative paths. Validate before any cleaning can hide traversal.
 func relativeDataPath(value string) (string, error) {
 	if len(value) > 1026 || strings.ContainsAny(value, "\\\x00") || strings.ContainsFunc(value, unicode.IsControl) {
-		return "", model.FileProblem(model.FileInvalid, validation.New("Use a path within the server data directory."))
+		return "", model.FileProblem(model.FileInvalid, validation.New("file.search.path_outside_root"))
 	}
 
 	value = strings.Trim(value, "/")
@@ -22,7 +22,7 @@ func relativeDataPath(value string) (string, error) {
 	}
 
 	if len(value) > 1024 || !fs.ValidPath(value) {
-		return "", model.FileProblem(model.FileInvalid, validation.New("Use a path within the server data directory."))
+		return "", model.FileProblem(model.FileInvalid, validation.New("file.search.path_outside_root"))
 	}
 
 	return value, nil
@@ -31,10 +31,10 @@ func relativeDataPath(value string) (string, error) {
 func normalizeFileRequest(input *model.FileRequest) error {
 	if input.Operation == model.FileOperationSearch && !input.ValidSearchQuery() {
 		if input.SearchContents {
-			return model.FileProblem(model.FileInvalid, validation.New("Enter a single line of search text (up to 255 bytes)."))
+			return model.FileProblem(model.FileInvalid, validation.New("file.search.text_invalid"))
 		}
 
-		return model.FileProblem(model.FileInvalid, validation.New("Enter a filename or part of one (up to 255 bytes), not a path."))
+		return model.FileProblem(model.FileInvalid, validation.New("file.search.filename_invalid"))
 	}
 
 	var err error

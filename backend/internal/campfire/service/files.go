@@ -28,7 +28,7 @@ func (s *DeploymentService) Files(ctx context.Context, id string, request model.
 	// Only panel configuration can set the limit sent to Spark, never API input.
 	request.UploadLimit = s.UploadLimit()
 	if (request.Operation == model.FileOperationUploadBegin || request.Operation == model.FileOperationBackupUploadBegin) && (request.Size < -1 || request.Size > request.UploadLimit) || (request.Operation == model.FileOperationUploadChunk || request.Operation == model.FileOperationBackupUploadChunk) && (request.Offset < 0 || request.Offset > request.UploadLimit-int64(len(request.Data))) {
-		return model.FileResult{}, model.FileProblem(model.FileLimitExceeded, validation.New("Upload exceeds the configured maximum file size."))
+		return model.FileResult{}, model.FileProblem(model.FileLimitExceeded, validation.New("file.upload.limit"))
 	}
 
 	timeout := 10 * time.Second

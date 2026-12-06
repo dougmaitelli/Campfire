@@ -42,7 +42,7 @@ func (s *AuthService) AddSSHKey(ctx context.Context, p Principal, name, input st
 
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) {
-		return database.UserSSHKey{}, validation.Detail(repository.ErrAccessInput, "Enter an SSH key name of at most 100 characters.")
+		return database.UserSSHKey{}, validation.Detail(repository.ErrAccessInput, "account.ssh_keys.name_invalid")
 	}
 
 	fingerprint, err := sshKeyFingerprint(input)
@@ -68,7 +68,7 @@ func (s *AuthService) RevokeSSHKey(ctx context.Context, p Principal, id int64) e
 func sshKeyFingerprint(value string) (string, error) {
 	line := strings.TrimSpace(value)
 
-	invalid := validation.Detail(repository.ErrAccessInput, "Enter one OpenSSH public key: Ed25519, ECDSA, or RSA (at least 2048 bits), without options.")
+	invalid := validation.Detail(repository.ErrAccessInput, "account.ssh_keys.key_invalid")
 	if line == "" || len(line) > 8192 || strings.ContainsAny(line, "\r\n") {
 		return "", invalid
 	}

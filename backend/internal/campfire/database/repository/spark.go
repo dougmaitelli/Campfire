@@ -59,7 +59,7 @@ func (r *SparkRepository) Delete(ctx context.Context, id string) error {
 		if count != 0 {
 			// Identify the storage filter, not archive IDs/names that this
 			// Spark manager might not have backup permission to inspect.
-			return validation.Detail(ErrSparkArchives, "Search the Backups page for spark:%s to find accessible archives; contact a backup administrator if none are visible", id)
+			return validation.Detail(ErrSparkArchives, "spark.archives.search_by_spark", id)
 		}
 
 		result := tx.Where("id = ?", id).Delete(&database.Spark{})

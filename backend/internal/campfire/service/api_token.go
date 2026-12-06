@@ -72,7 +72,7 @@ func (s *AuthService) CreateAPIToken(ctx context.Context, principal Principal, n
 // tokenPrefixes accepts individual IPs or network CIDRs, never hostnames or zones.
 func tokenPrefixes(values []string) ([]netip.Prefix, error) {
 	if len(values) > 64 {
-		return nil, validation.Detail(repository.ErrAccessInput, "Use at most 64 IP addresses or CIDR ranges.")
+		return nil, validation.Detail(repository.ErrAccessInput, "token.allowlist.range_limit")
 	}
 
 	var result []netip.Prefix
@@ -84,14 +84,14 @@ func tokenPrefixes(values []string) ([]netip.Prefix, error) {
 		if err != nil {
 			ip, e := netip.ParseAddr(value)
 			if e != nil || ip.Zone() != "" {
-				return nil, validation.Detail(repository.ErrAccessInput, "IP or range %d: enter a valid IPv4 or IPv6 address or CIDR range.", index+1)
+				return nil, validation.Detail(repository.ErrAccessInput, "token.allowlist.invalid_range", index+1)
 			}
 
 			ip = ip.Unmap()
 			p = netip.PrefixFrom(ip, ip.BitLen())
 		} else if p.Addr().Is4In6() {
 			if p.Bits() < 96 {
-				return nil, validation.Detail(repository.ErrAccessInput, "IP or range %d: use an IPv4 CIDR for an IPv4-mapped address.", index+1)
+				return nil, validation.Detail(repository.ErrAccessInput, "token.allowlist.mapped_ipv4", index+1)
 			}
 
 			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)

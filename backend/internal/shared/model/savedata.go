@@ -52,18 +52,18 @@ const BackupMetadataName = ".campfire-backup.json"
 // ValidateSavedataPaths rejects ambiguous roots and paths that could escape game data.
 func ValidateSavedataPaths(paths []SavedataPath) error {
 	if len(paths) > 64 {
-		return validation.New("savedata_paths supports at most 64 paths")
+		return validation.New("backup.mode.path_limit")
 	}
 
 	for i, item := range paths {
 		p := item.Path
 		if p == "" || p == "." || len(p) > 1024 || path.Clean(p) != p || !SafePath(p) || strings.ContainsAny(p, "\\*?[]{}$") || strings.ContainsFunc(p, unicode.IsControl) || p == BackupMetadataName || strings.HasPrefix(p, BackupMetadataName+"/") {
-			return validation.New("savedata_paths requires literal relative paths below the game-data root")
+			return validation.New("backup.mode.unsafe_path")
 		}
 
 		for _, other := range paths[:i] {
 			if p == other.Path || strings.HasPrefix(p, other.Path+"/") || strings.HasPrefix(other.Path, p+"/") {
-				return validation.New("savedata_paths cannot contain duplicate or overlapping paths")
+				return validation.New("backup.mode.overlapping_paths")
 			}
 		}
 	}
@@ -91,14 +91,14 @@ func (o BackupOptions) Validate() error {
 	switch o.Mode.Normalized() {
 	case BackupModeFull:
 		if len(o.Paths) != 0 {
-			return validation.New("full backups cannot specify selected paths")
+			return validation.New("backup.mode.full_with_paths")
 		}
 	case BackupModeSavedata:
 		if len(o.Paths) == 0 {
-			return validation.New("save-data backups require Ember savedata_paths")
+			return validation.New("backup.mode.missing_paths")
 		}
 	default:
-		return validation.New("invalid backup mode")
+		return validation.New("backup.mode.invalid")
 	}
 
 	return ValidateSavedataPaths(o.Paths)

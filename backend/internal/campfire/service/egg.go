@@ -91,7 +91,7 @@ func convertEgg(data []byte, report *EmberPreview) model.Ember {
 
 	if egg.Meta.Version == "PTDL_v1" {
 		if len(egg.DockerImages) > 0 {
-			report.fail("docker_images", validation.New("PTDL_v1 uses image or images, not docker_images."))
+			report.fail("docker_images", validation.New("egg.image_field"))
 		}
 
 		ember.Images = map[string]string{}
@@ -103,49 +103,49 @@ func convertEgg(data []byte, report *EmberPreview) model.Ember {
 			ember.Images[egg.Image] = egg.Image
 		}
 	} else if len(egg.Images) > 0 {
-		report.fail("images", validation.New("This Egg version requires docker_images."))
+		report.fail("images", validation.New("egg.images_required"))
 	}
 
 	if egg.Meta.Version != "PTDL_v1" && egg.Image != "" {
-		report.warn("image", validation.New("Legacy image/icon metadata is not used; docker_images supplies the runtime images."))
+		report.warn("image", validation.New("egg.legacy_image"))
 	}
 
 	if egg.Meta.Version == "PLCN_v3" {
 		ember.StartupCommands = egg.StartupCommands
 		if len(ember.StartupCommands) == 0 {
-			report.fail("startup_commands", validation.New("Export at least one named startup command."))
+			report.fail("startup_commands", validation.New("egg.startup_required"))
 		}
 
 		if egg.Startup != "" {
-			report.fail("startup", validation.New("PLCN_v3 uses startup_commands, not startup."))
+			report.fail("startup", validation.New("egg.startup_field"))
 		}
 	} else {
 		ember.Startup = egg.Startup
 		if len(egg.StartupCommands) > 0 {
-			report.fail("startup_commands", validation.New("Named startup commands require PLCN_v3."))
+			report.fail("startup_commands", validation.New("egg.named_startup_version"))
 		}
 	}
 
 	if !emptyEggValue(egg.FileDenylist) {
-		report.fail("file_denylist", validation.New("File denylists are not enforced by Campfire; this Egg cannot be imported safely."))
+		report.fail("file_denylist", validation.New("egg.file_denylist"))
 	}
 
 	if !emptyEggValue(egg.Mounts) {
-		report.fail("mounts", validation.New("External mounts are unsupported."))
+		report.fail("mounts", validation.New("egg.external_mounts"))
 	}
 
 	for field, raw := range map[string]json.RawMessage{"config_from": egg.ConfigFrom, "copy_script_from": egg.CopyScriptFrom} {
 		if !emptyEggValue(raw) && string(raw) != "0" {
-			report.fail(field, validation.New("Export inherited settings as a self-contained Egg."))
+			report.fail(field, validation.New("egg.inherited_settings"))
 		}
 	}
 
 	if egg.ScriptIsPrivileged {
-		report.fail("script_is_privileged", validation.New("Privileged installers are unsupported."))
+		report.fail("script_is_privileged", validation.New("egg.privileged_installer"))
 	}
 
 	if egg.ForceOutgoingIP {
-		report.fail("force_outgoing_ip", validation.New("Forced outgoing addresses are unsupported."))
+		report.fail("force_outgoing_ip", validation.New("egg.outgoing_address"))
 	}
 
 	for _, feature := range egg.Features {
@@ -162,15 +162,15 @@ func convertEgg(data []byte, report *EmberPreview) model.Ember {
 
 		switch feature {
 		case "eula":
-			report.warn("features.eula", validation.New("Before starting a Minecraft server, read its EULA and set eula=true in eula.txt if you agree. Campfire does not accept it for you."))
+			report.warn("features.eula", validation.New("egg.minecraft_eula"))
 		case "java_version":
-			report.warn("features.java_version", validation.New("Choose a Java image compatible with your Minecraft version when creating the server. Automatic Java selection is unavailable."))
+			report.warn("features.java_version", validation.New("egg.java_selection"))
 		case "pid_limit":
-			report.note("features.pid_limit", validation.New("Campfire applies its own process limits."))
+			report.note("features.pid_limit", validation.New("egg.process_limits"))
 		case "steam_disk_space":
-			report.warn("features.steam_disk_space", validation.New("Check available disk space before installing; automatic Steam disk-space checks are unavailable."))
+			report.warn("features.steam_disk_space", validation.New("egg.steam_disk_check"))
 		default:
-			report.fail("features", validation.New("Unsupported Egg feature %q.", feature))
+			report.fail("features", validation.New("egg.feature_unknown", feature))
 		}
 	}
 
@@ -179,7 +179,7 @@ func convertEgg(data []byte, report *EmberPreview) model.Ember {
 
 		value, err := eggScalar(variable.Default)
 		if err != nil {
-			report.fail(path+".default_value", validation.New("Variable defaults must be scalar values."))
+			report.fail(path+".default_value", validation.New("egg.variable_default_type"))
 		}
 
 		converted, err := convertEggRules(variable.Rules)
@@ -194,23 +194,23 @@ func convertEgg(data []byte, report *EmberPreview) model.Ember {
 
 		converted.Hidden = variable.Viewable == nil || !*variable.Viewable
 		if !converted.Editable {
-			report.warn(path+".user_editable", validation.New("Non-editable variables are pinned to their defaults for everyone, including administrators."))
+			report.warn(path+".user_editable", validation.New("egg.pinned_variables"))
 		}
 
 		if converted.Pattern != "" {
-			report.note(path+".rules", validation.New("Variable validation was converted to Go RE2. Unicode character and case-folding behavior can differ from PCRE."))
+			report.note(path+".rules", validation.New("egg.regex_engine"))
 		}
 
 		if converted.Validation != nil && converted.Validation.Format == model.VariableFormatURL {
-			report.note(path+".rules", validation.New("URL values are validated as absolute URLs with a host using Go's URL parser."))
+			report.note(path+".rules", validation.New("egg.url_validation"))
 		}
 
 		if converted.Default != "" && converted.ValidateValue(converted.Default) != nil {
-			report.fail(path+".default_value", validation.New("Default value does not satisfy its validation rules."))
+			report.fail(path+".default_value", validation.New("egg.default_invalid"))
 		}
 
 		if converted.Default == "" && converted.Required && !converted.Editable {
-			report.fail(path+".default_value", validation.New("A required non-editable variable needs a default value."))
+			report.fail(path+".default_value", validation.New("egg.variable_default_required"))
 		}
 
 		ember.Variables = append(ember.Variables, converted)
@@ -219,7 +219,7 @@ func convertEgg(data []byte, report *EmberPreview) model.Ember {
 	if install := egg.Scripts.Installation; install != nil && install.Script != nil && strings.TrimSpace(*install.Script) != "" {
 		ember.Installer = &model.Installer{Image: install.Container, Entrypoint: install.Entrypoint, Script: *install.Script}
 		if strings.Contains(*install.Script, "{{") {
-			report.fail("scripts.installation.script", validation.New("Install scripts must use shell environment variables, not panel placeholders."))
+			report.fail("scripts.installation.script", validation.New("egg.install_placeholders"))
 		}
 	}
 
@@ -235,8 +235,8 @@ func convertEgg(data []byte, report *EmberPreview) model.Ember {
 
 	convertEggProcess(egg.Config.Startup, egg.Config.Logs, &ember, report)
 	ember.Configs = convertEggFiles(egg.Config.Files, ember.Variables, report)
-	report.note("runtime", validation.New("Uses /home/container and UID 1000:1000. The image launcher receives the startup template in STARTUP; its ENTRYPOINT and CMD are preserved."))
-	report.warn("ports", validation.New("Configure the game's TCP/UDP ports when creating the server; Egg exports do not include port mappings."))
+	report.note("runtime", validation.New("egg.runtime_contract"))
+	report.warn("ports", validation.New("egg.port_mapping"))
 
 	for _, issue := range report.Warnings {
 		ember.Origin.Warnings = append(ember.Origin.Warnings, issue.Field+": "+issue.Message)
@@ -269,7 +269,7 @@ func eggScalar(raw json.RawMessage) (string, error) {
 		return number.String(), nil
 	}
 
-	return "", validation.New("expected scalar")
+	return "", validation.New("egg.scalar_expected")
 }
 
 func sortedKeys[V any](values map[string]V) []string {
@@ -318,7 +318,7 @@ func convertEggProcess(startup, logs json.RawMessage, ember *model.Ember, report
 		UserInteraction []json.RawMessage `json:"userInteraction"`
 	}
 	if err := eggObject(startup, &process); err != nil {
-		report.fail("config.startup", validation.New("Unsupported startup detection settings."))
+		report.fail("config.startup", validation.New("egg.startup_detection"))
 	} else {
 		var done []string
 
@@ -329,7 +329,7 @@ func convertEggProcess(startup, logs json.RawMessage, ember *model.Ember, report
 					done = []string{literal}
 				}
 			} else if err := json.Unmarshal(process.Done, &done); err != nil {
-				report.fail("config.startup.done", validation.New("Readiness must be a string or array of strings."))
+				report.fail("config.startup.done", validation.New("egg.readiness_type"))
 			}
 		}
 
@@ -337,20 +337,20 @@ func convertEggProcess(startup, logs json.RawMessage, ember *model.Ember, report
 			for _, raw := range process.UserInteraction {
 				var marker string
 				if err := json.Unmarshal(raw, &marker); err != nil {
-					report.fail("config.startup.userInteraction", validation.New("Console prompt markers must be strings."))
+					report.fail("config.startup.userInteraction", validation.New("egg.console_prompt_type"))
 				}
 			}
 
-			report.note("config.startup.userInteraction", validation.New("Console prompt highlighting is not imported. Messages remain visible in the server console; respond there or edit the server files as needed."))
+			report.note("config.startup.userInteraction", validation.New("egg.console_prompt_hint"))
 		}
 
 		if len(done) > 16 {
-			report.fail("config.startup.done", validation.New("At most 16 readiness markers are supported."))
+			report.fail("config.startup.done", validation.New("egg.readiness_limit"))
 		}
 
 		for _, value := range done {
 			if value == "" || len(value) > 512 || strings.Contains(value, "{{") {
-				report.fail("config.startup.done", validation.New("Readiness markers require 1–512 bytes without placeholders."))
+				report.fail("config.startup.done", validation.New("egg.readiness_marker"))
 			}
 		}
 
@@ -381,14 +381,14 @@ func convertEggProcess(startup, logs json.RawMessage, ember *model.Ember, report
 		Location string `json:"location"`
 	}
 	if err := eggObject(logs, &logging); err != nil || logging.Custom {
-		report.fail("config.logs", validation.New("Custom log file tailing is unsupported; use container stdout/stderr."))
+		report.fail("config.logs", validation.New("egg.custom_log"))
 	}
 }
 
 func convertEggFiles(raw json.RawMessage, variables []model.Variable, report *EmberPreview) []model.ConfigFile {
 	var files map[string]json.RawMessage
 	if err := eggObject(raw, &files); err != nil {
-		report.fail("config.files", validation.New("Invalid configuration file definitions."))
+		report.fail("config.files", validation.New("egg.config_files"))
 		return nil
 	}
 
@@ -402,7 +402,7 @@ func convertEggFiles(raw json.RawMessage, variables []model.Variable, report *Em
 			Find   map[string]json.RawMessage `json:"find"`
 		}
 		if err := strictDefinition(files[name], &file); err != nil {
-			report.fail(path, validation.New("Unknown or invalid configuration settings."))
+			report.fail(path, validation.New("egg.config_settings"))
 			continue
 		}
 
@@ -411,7 +411,7 @@ func convertEggFiles(raw json.RawMessage, variables []model.Variable, report *Em
 		}
 
 		if !slices.Contains([]model.ConfigParser{model.ConfigParserProperties, model.ConfigParserJSON, model.ConfigParserYAML, model.ConfigParserINI, model.ConfigParserFile}, file.Parser) {
-			report.fail(path+".parser", validation.New("Supported parsers are properties, JSON, YAML, INI and file."))
+			report.fail(path+".parser", validation.New("egg.config_parsers"))
 			continue
 		}
 
@@ -426,7 +426,7 @@ func convertEggFiles(raw json.RawMessage, variables []model.Variable, report *Em
 
 			text, err := eggScalar(value)
 			if err != nil || bytes.Equal(value, []byte("null")) {
-				report.fail(path+".find."+key, validation.New("Only non-null scalar replacements are supported; conditional replacements are unsupported."))
+				report.fail(path+".find."+key, validation.New("egg.scalar_replacements"))
 				continue
 			}
 
@@ -437,7 +437,7 @@ func convertEggFiles(raw json.RawMessage, variables []model.Variable, report *Em
 	}
 
 	if len(configs) > 0 {
-		report.note("config.files", validation.New("Missing configuration files are created. JSON/YAML rewrites normalize formatting; YAML anchors, aliases, merges and custom tags are rejected. Parser paths and wildcard replacements can differ from Wings."))
+		report.note("config.files", validation.New("egg.config_rewrite"))
 	}
 
 	return configs

@@ -118,7 +118,7 @@ func (c *Client) Preview(ctx context.Context, token string) (Preview, error) {
 	}
 
 	if !result.Bot.Bot || !ValidID(result.Bot.ID) {
-		return result, Problem(validation.New("Discord integration requires a bot account."))
+		return result, Problem(validation.New("discord.bot.bot_required"))
 	}
 
 	result.InviteURL = BotInviteURL(result.Bot.ID, "")
@@ -144,7 +144,7 @@ func (c *Client) Preview(ctx context.Context, token string) (Preview, error) {
 
 		next := page[len(page)-1].ID
 		if !ValidID(next) || next == after || len(result.Guilds) > 10000 {
-			return result, Problem(validation.New("Discord returned an invalid server list."))
+			return result, Problem(validation.New("discord.bot.invalid_guild_list"))
 		}
 
 		after = next
@@ -218,7 +218,7 @@ func (c *Client) Check(ctx context.Context, token, guildID string) (Access, erro
 func (c *Client) check(ctx context.Context, token, guildID string) (Access, error) {
 	result := Access{Channels: []Channel{}}
 	if !ValidID(guildID) {
-		return result, Problem(validation.New("Choose a Discord server accessible to the bot."))
+		return result, Problem(validation.New("discord.bot.guild_required"))
 	}
 
 	preview, err := c.Preview(ctx, token)
@@ -228,7 +228,7 @@ func (c *Client) check(ctx context.Context, token, guildID string) (Access, erro
 
 	index := slices.IndexFunc(preview.Guilds, func(item Guild) bool { return item.ID == guildID })
 	if index < 0 {
-		return result, Problem(validation.New("The bot does not have access to the selected Discord server."))
+		return result, Problem(validation.New("discord.bot.guild_inaccessible"))
 	}
 
 	result.Bot, result.Guild = preview.Bot, preview.Guilds[index]
@@ -288,7 +288,7 @@ func (c *Client) check(ctx context.Context, token, guildID string) (Access, erro
 // TestMessage checks the selected channel again immediately before sending.
 func (c *Client) TestMessage(ctx context.Context, token, guildID, channelID string) error {
 	if !ValidID(channelID) {
-		return Problem(validation.New("Choose a Discord text channel."))
+		return Problem(validation.New("discord.bot.channel_required"))
 	}
 
 	access, err := c.Check(ctx, token, guildID)
@@ -297,7 +297,7 @@ func (c *Client) TestMessage(ctx context.Context, token, guildID, channelID stri
 	}
 
 	if !slices.ContainsFunc(access.Channels, func(item Channel) bool { return item.ID == channelID && item.Available }) {
-		return Problem(validation.New("The selected channel is outside this Discord server or is missing required bot permissions."))
+		return Problem(validation.New("discord.bot.channel_inaccessible"))
 	}
 
 	payload := map[string]any{"content": "Campfire integration is ready. This is a test message.", "allowed_mentions": map[string]any{"parse": []string{}}}
@@ -318,7 +318,7 @@ func (c *Client) request(ctx context.Context, token, method, path string, payloa
 func permissions(value string) (uint64, error) {
 	bits, ok := new(big.Int).SetString(value, 10)
 	if !ok || bits.Sign() < 0 {
-		return 0, Problem(validation.New("Discord returned invalid permissions."))
+		return 0, Problem(validation.New("discord.bot.invalid_permissions"))
 	}
 
 	return bits.Uint64(), nil

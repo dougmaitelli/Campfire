@@ -51,7 +51,7 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if input.Recursive && (input.Operation != model.FileOperationChmod || body.Mode == nil || input.Mode > 0777) {
-			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("Recursive permissions require chmod and an explicit mode between 000 and 777 (octal).")))
+			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("file.operation.recursive_permissions")))
 			return
 		}
 	}
@@ -67,7 +67,7 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 
 	required := accessperm.File(input.Operation)
 	if required == "" {
-		writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("Invalid game file operation.")))
+		writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("file.operation.invalid")))
 		return
 	}
 
@@ -95,7 +95,7 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if !slices.Contains([]model.FileOperation{model.FileOperationList, model.FileOperationSearch, model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationCopy, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract}, input.Operation) && !input.Operation.IsExtraction() && !input.Operation.IsCompression() {
-			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("Invalid game file operation.")))
+			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("file.operation.invalid")))
 			return
 		}
 	}
@@ -136,7 +136,7 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(info.Entries) != 1 || info.Entries[0].Kind != model.FileKindFile || info.Size < 0 || info.Size > model.FileTransferLimit {
-		writeFileError(w, model.FileProblem(model.FileLimitExceeded, validation.New("Select a file of at most 100 GiB.")))
+		writeFileError(w, model.FileProblem(model.FileLimitExceeded, validation.New("file.operation.upload_size")))
 		return
 	}
 
@@ -204,10 +204,5 @@ func writeFileError(w http.ResponseWriter, err error) {
 		status = http.StatusRequestEntityTooLarge
 	}
 
-	if text := portugueseDetail(failure); text != "" {
-		writeMessage(w, status, errorText{string(failure.Code), failure.Message, text}, nil)
-		return
-	}
-
-	writeJSON(w, status, map[string]string{"error": failure.Message, "code": string(failure.Code)})
+	writeMessage(w, status, errorText{code: string(failure.Code), detail: failure, fallback: failure.Message}, nil)
 }

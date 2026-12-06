@@ -14,7 +14,7 @@ import (
 	"campfire/internal/shared/validation"
 )
 
-var errConsoleCommandsUnsupported = validation.Detail(ErrInvalidServer, "this game does not support console commands")
+var errConsoleCommandsUnsupported = validation.Detail(ErrInvalidServer, "lifecycle.console_unsupported")
 
 // RuntimeDispatcher invokes the runtime over a Spark session.
 type RuntimeDispatcher interface {
@@ -58,7 +58,7 @@ func (s *DeploymentService) backupOptions(ctx context.Context, id string, mode m
 	}
 
 	if err := options.Validate(); err != nil {
-		return options, validation.Detail(ErrInvalidServer, "%v", err)
+		return options, validation.Detail(ErrInvalidServer, "diagnostic.cause", err)
 	}
 
 	return options, nil
@@ -112,7 +112,7 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 	// guard under its entry lock; a missing status is not permission to retry.
 	if action == model.ServerActionInstall {
 		if status, err := s.dispatchAction(ctx, id, model.ServerActionStatus, "", ""); err == nil && status.UpdateIncomplete {
-			return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "game update incomplete; retry update or reinstall")
+			return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "lifecycle.update_incomplete")
 		}
 	}
 
@@ -311,7 +311,7 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 	}
 
 	if server.EmberReviewRequired && (action == model.ServerActionInstall || action == model.ServerActionUpdate || action == model.ServerActionReinstall) {
-		return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "review server values before installing game files")
+		return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "lifecycle.install_review_required")
 	}
 
 	// A stop-for-backup operation may recreate the game container. Deliver and

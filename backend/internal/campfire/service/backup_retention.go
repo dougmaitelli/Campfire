@@ -145,7 +145,7 @@ func (s *BackupService) Delete(ctx context.Context, id, name string, location mo
 
 func (s *BackupService) delete(ctx context.Context, id, name string, location model.BackupStorage, expectedID string) error {
 	if !model.BackupName(name) || (location != model.BackupStorageAll && location != model.BackupStorageLocal && location != model.BackupStorageS3) {
-		return model.FileProblem(model.FileInvalid, validation.New("Select a backup and storage location."))
+		return model.FileProblem(model.FileInvalid, validation.New("backup.retention.missing_selection"))
 	}
 
 	release, err := s.acquire(id)
@@ -170,11 +170,11 @@ func (s *BackupService) delete(ctx context.Context, id, name string, location mo
 	}
 
 	if row.Deleting || row.LocalDeleting || row.RemoteDeleting {
-		return model.FileProblem(model.FileBusy, validation.New("Backup deletion is already pending."))
+		return model.FileProblem(model.FileBusy, validation.New("backup.metadata.deletion_pending"))
 	}
 
 	if row.Pinned {
-		return model.FileProblem(model.FileConflict, validation.New("Unpin the backup before deleting it."))
+		return model.FileProblem(model.FileConflict, validation.New("backup.retention.pinned"))
 	}
 
 	row.Deleting = location == model.BackupStorageAll
@@ -188,7 +188,7 @@ func (s *BackupService) delete(ctx context.Context, id, name string, location mo
 	}
 
 	if !claimed {
-		return model.FileProblem(model.FileConflict, validation.New("Backup changed; refresh before deleting it."))
+		return model.FileProblem(model.FileConflict, validation.New("backup.retention.changed"))
 	}
 
 	if err := s.deleteCopies(ctx, row); err != nil {
@@ -211,7 +211,7 @@ func (s *BackupService) deleteCopies(ctx context.Context, row database.Backup) e
 
 	status, statusErr := s.Deployment.runActionUnlocked(ctx, row.ServerID, model.ServerActionStatus, "")
 	if statusErr == nil && status.Busy {
-		return model.FileProblem(model.FileBusy, validation.New("Wait for the current server operation to finish."))
+		return model.FileProblem(model.FileBusy, validation.New("backup.retention.server_busy"))
 	}
 
 	if row.RemoteDeleting {
@@ -271,7 +271,7 @@ func (s *BackupService) BeforeServerDelete(ctx context.Context, id string) (func
 			// detach and clear that uncertainty, or dispatch server deletion and
 			// fence the cleanup needed to settle it. Existing cleanup can retry.
 			if row.RemoteDeleting && row.StoreID != "" {
-				err = model.FileProblem(model.FileBusy, validation.New("Finish pending backup copy deletion before deleting the server."))
+				err = model.FileProblem(model.FileBusy, validation.New("backup.retention.pending_copy_deletion"))
 				break
 			}
 		}

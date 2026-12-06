@@ -1,0 +1,9 @@
+{
+  "messages": {
+    "request.invalid_json": "[TEST:INVALID_JSON]",
+    "notification.alert.title": "[TEST:ALERT %s / %s]",
+    "notification.resource": "[TEST:RESOURCE %s %s%% / %s%%]"
+  },
+  "conditions": {"memory": "TEST_RAM"},
+  "validation": {"definition.duplicate_key": "[TEST:DUPLICATE %q]"}
+}

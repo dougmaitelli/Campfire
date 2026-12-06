@@ -17,7 +17,7 @@ func splitEggRules(text string) ([]string, error) {
 		end := strings.IndexByte(text, '|')
 		if strings.HasPrefix(text, "regex:") {
 			if len(text) < 8 || !strings.ContainsRune("/~#%", rune(text[6])) {
-				return nil, validation.New("use a supported delimited regex")
+				return nil, validation.New("egg.rule.regex_syntax")
 			}
 
 			delimiter := text[6]
@@ -52,7 +52,7 @@ func splitEggRules(text string) ([]string, error) {
 			}
 
 			if closing < 0 {
-				return nil, validation.New("unterminated regex rule")
+				return nil, validation.New("egg.rule.regex_rule_unterminated")
 			}
 
 			end = strings.IndexByte(text[closing+1:], '|')
@@ -67,7 +67,7 @@ func splitEggRules(text string) ([]string, error) {
 		}
 
 		if end == 0 {
-			return nil, validation.New("empty validation rule")
+			return nil, validation.New("egg.rule.empty")
 		}
 
 		rules = append(rules, text[:end])
@@ -79,19 +79,19 @@ func splitEggRules(text string) ([]string, error) {
 
 func eggRegex(value string) (string, error) {
 	if len(value) < 2 || !strings.ContainsRune("/~#%", rune(value[0])) {
-		return "", validation.New("unsupported regex delimiter")
+		return "", validation.New("egg.rule.regex_delimiter")
 	}
 
 	end := strings.LastIndexByte(value, value[0])
 	if end < 1 {
-		return "", validation.New("unterminated regex")
+		return "", validation.New("egg.rule.regex_unterminated")
 	}
 
 	flags := ""
 
 	for _, flag := range value[end+1:] {
 		if !strings.ContainsRune("ims", flag) {
-			return "", validation.New("unsupported PCRE modifier; only i, m and s are supported")
+			return "", validation.New("egg.rule.pcre_modifier")
 		}
 
 		flags += string(flag)
@@ -103,11 +103,11 @@ func eggRegex(value string) (string, error) {
 	}
 
 	if len(pattern) > 512 {
-		return "", validation.New("regex exceeds 512 bytes")
+		return "", validation.New("egg.rule.regex_size")
 	}
 
 	if _, err := regexp.Compile(pattern); err != nil {
-		return "", validation.New("regex is outside the supported RE2 subset (no lookarounds or backreferences)")
+		return "", validation.New("egg.rule.regex_subset")
 	}
 
 	return pattern, nil
@@ -126,7 +126,7 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 
 			rules = parsed
 		} else if err := json.Unmarshal(raw, &rules); err != nil {
-			return model.Variable{}, validation.New("rules must be a string or string array")
+			return model.Variable{}, validation.New("egg.rule.invalid_type")
 		}
 	}
 
@@ -137,7 +137,7 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 		switch rule {
 		case "integer", "numeric", "boolean":
 			if constraints.Type != model.VariableString && constraints.Type != model.VariableType(rule) {
-				return variable, validation.New("conflicting variable types")
+				return variable, validation.New("egg.rule.conflicting_types")
 			}
 
 			constraints.Type = model.VariableType(rule)
@@ -156,7 +156,7 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 			constraints.Format = model.VariableFormatURL
 		case "regex":
 			if !hasArg || variable.Pattern != "" {
-				return variable, validation.New("only one delimited regex rule is supported")
+				return variable, validation.New("egg.rule.regex_count")
 			}
 
 			pattern, err := eggRegex(arg)
@@ -167,24 +167,24 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 			variable.Pattern = pattern
 		case "in":
 			if !hasArg || len(constraints.Choices) > 0 {
-				return variable, validation.New("invalid choice rule")
+				return variable, validation.New("egg.rule.invalid_choice")
 			}
 
 			if strings.ContainsAny(arg, "\"\\") {
-				return variable, validation.New("quoted or escaped choice lists are unsupported")
+				return variable, validation.New("egg.rule.quoted_choices")
 			}
 
 			constraints.Choices = strings.Split(arg, ",")
 		case "min", "max", "between", "size":
 			if !hasArg {
-				return variable, validation.New("validation bound requires a value")
+				return variable, validation.New("egg.rule.missing_bound")
 			}
 
 			bounds := []string{arg}
 			if name == "between" {
 				bounds = strings.Split(arg, ",")
 				if len(bounds) != 2 {
-					return variable, validation.New("between requires two bounds")
+					return variable, validation.New("egg.rule.between_bounds")
 				}
 			}
 
@@ -196,7 +196,7 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 				case model.VariableInteger, model.VariableNumeric:
 					value, err := model.NumericBound(bound)
 					if err != nil {
-						return variable, validation.New("invalid numeric bound")
+						return variable, validation.New("variable.numeric_bound")
 					}
 
 					if minimum && (constraints.Min == nil || value > *constraints.Min) {
@@ -209,7 +209,7 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 				case model.VariableString:
 					value, err := strconv.Atoi(bound)
 					if err != nil {
-						return variable, validation.New("string bounds must be character counts")
+						return variable, validation.New("egg.rule.string_bounds")
 					}
 
 					if minimum && (constraints.MinLength == nil || value > *constraints.MinLength) {
@@ -220,15 +220,15 @@ func convertEggRules(raw json.RawMessage) (model.Variable, error) {
 						constraints.MaxLength = new(value)
 					}
 				default:
-					return variable, validation.New("boolean bounds are unsupported")
+					return variable, validation.New("egg.rule.boolean_bounds")
 				}
 			}
 		default:
-			return variable, validation.New("unsupported validation rule %q", name)
+			return variable, validation.New("egg.rule.unsupported", name)
 		}
 
 		if hasArg && name != "regex" && name != "in" && name != "min" && name != "max" && name != "between" && name != "size" {
-			return variable, validation.New("unexpected validation rule argument")
+			return variable, validation.New("egg.rule.unexpected_argument")
 		}
 	}
 

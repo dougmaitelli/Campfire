@@ -102,7 +102,7 @@ func (s *ServerService) Update(ctx context.Context, id string, input model.Serve
 	}
 
 	if input.SparkID != server.SparkID || input.EmberID != server.EmberID {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "Spark and Ember cannot be changed")
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.immutable_placement")
 	}
 
 	input, err = s.preserveHiddenVariables(ctx, server, input)
@@ -166,11 +166,11 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 	}
 
 	if server.EmberID != expected {
-		return model.Server{}, validation.Detail(ErrServerConflict, "the server's Ember changed; reopen the review")
+		return model.Server{}, validation.Detail(ErrServerConflict, "server.config.ember_changed")
 	}
 
 	if input.SparkID != server.SparkID || input.EmberID != server.EmberID {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "preserve the server's Spark and Ember")
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.placement_mismatch")
 	}
 
 	ctx, releaseDefinition, lockErr := holdDefinition(ctx, server.EmberID)
@@ -185,11 +185,11 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 	}
 
 	if len(expectedRevision) > 0 && expectedRevision[0] != "" && expectedRevision[0] != latest.Revision {
-		return model.Server{}, validation.Detail(ErrServerConflict, "the Ember changed; reopen the server review")
+		return model.Server{}, validation.Detail(ErrServerConflict, "server.config.ember_revision_changed")
 	}
 
 	if !latest.ServerNeedsEmberReview(server) {
-		return model.Server{}, validation.Detail(ErrServerConflict, "server values are current; synchronize the deployment instead")
+		return model.Server{}, validation.Detail(ErrServerConflict, "server.config.already_current")
 	}
 
 	input.Variables = maps.Clone(input.Variables)
@@ -229,7 +229,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 	}
 
 	if !server.RestartPolicy.Valid() {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "invalid server restart policy")
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.restart_policy")
 	}
 
 	server.RestartPolicy = server.RestartPolicy.Effective()
@@ -240,7 +240,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 		}
 
 		if spark.Connected && spark.Protocol > 0 && !slices.Contains(spark.Capabilities, protocol.CapabilityRestartPolicy) {
-			return model.Server{}, validation.Detail(ErrInvalidServer, "this Spark must be updated to support non-default restart policies")
+			return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.spark_policy_unsupported")
 		}
 	}
 
@@ -249,17 +249,17 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 		math.IsNaN(server.CPULimit) || math.IsInf(server.CPULimit, 0) || server.CPULimit < limits.ServerMinCPU || server.CPULimit > limits.MaxCPU ||
 		server.MemoryMB < limits.MinMemoryMiB || server.MemoryMB > limits.MaxMemoryMiB || server.DiskMB < 0 || server.DiskMB > limits.MaxDiskMiB ||
 		len(server.Ports) > limits.MaxServerPorts {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "provide a name, 0.1–1024 CPU cores, at least 64 MiB memory, positive disk capacity, and at most 32 ports")
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.invalid_resources")
 	}
 
 	description, err := validateDescription(server.Description)
 	if err != nil {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "%v", err)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "diagnostic.cause", err)
 	}
 
 	server.Description = description
 	if !utf8.ValidString(server.GameAddress) || utf8.RuneCountInString(server.GameAddress) > limits.GameAddressLength || strings.ContainsFunc(server.GameAddress, unicode.IsControl) {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "public game address must be at most %d characters without control characters", limits.GameAddressLength)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.public_address", limits.GameAddressLength)
 	}
 
 	ember, err := s.embers.Get(ctx, server.EmberID)
@@ -275,7 +275,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 
 		if ember.ServerNeedsEmberReview(current) {
 			if !model.SameRuntimeConfiguration(current.ServerConfiguration, server.ServerConfiguration) {
-				return model.Server{}, validation.Detail(ErrInvalidServer, "review the current Ember before changing game configuration")
+				return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.ember_review")
 			}
 
 			if err := s.store.Save(ctx, server, false); err != nil {
@@ -295,12 +295,12 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 	}
 
 	if !allowed {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "image is not allowed by this Ember")
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.disallowed_image")
 	}
 
 	selection, _, err := ember.ServerStartup(server.ServerConfiguration)
 	if err != nil {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "%v", err)
+		return model.Server{}, validation.Detail(ErrInvalidServer, "diagnostic.cause", err)
 	}
 
 	server.StartupCommand = selection
@@ -311,13 +311,13 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 
 		ip, err := netip.ParseAddr(port.BindIP)
 		if err != nil || ip.Zone() != "" || ip.IsMulticast() || port.HostPort < limits.MinPort || port.HostPort > limits.MaxPort || port.ContainerPort < limits.MinPort || port.ContainerPort > limits.MaxPort || (port.Protocol != model.NetworkTCP && port.Protocol != model.NetworkUDP) {
-			return model.Server{}, validation.Detail(ErrInvalidServer, "invalid port mapping")
+			return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.invalid_port")
 		}
 
 		if validateTargets && slices.ContainsFunc(server.Ports[:i], func(other model.ServerPort) bool {
 			return other.ContainerPort == port.ContainerPort && other.Protocol == port.Protocol
 		}) {
-			return model.Server{}, validation.Detail(ErrInvalidServer, "container port %d/%s is mapped more than once", port.ContainerPort, port.Protocol)
+			return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.duplicate_port", port.ContainerPort, port.Protocol)
 		}
 
 		port.BindIP = ip.Unmap().String()
@@ -337,7 +337,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 		}
 
 		if variable.ValidateValue(value) != nil || (!variable.Editable && value != variable.Default) {
-			return model.Server{}, validation.Detail(ErrInvalidServer, "invalid variable %s", variable.Name)
+			return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.invalid_variable", variable.Name)
 		}
 
 		server.Variables[variable.Name] = value
@@ -345,7 +345,7 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 
 	for key := range server.Variables {
 		if !known[key] {
-			return model.Server{}, validation.Detail(ErrInvalidServer, "unknown variable %s", key)
+			return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.unknown_variable", key)
 		}
 	}
 
@@ -363,7 +363,7 @@ func serverError(err error) error {
 	case errors.Is(err, repository.ErrServerConflict):
 		return err
 	case errors.Is(err, repository.ErrServerPlacement):
-		return validation.Detail(ErrInvalidServer, "%v", err)
+		return validation.Detail(ErrInvalidServer, "diagnostic.cause", err)
 	default:
 		return err
 	}

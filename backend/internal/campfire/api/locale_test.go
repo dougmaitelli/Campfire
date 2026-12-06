@@ -25,7 +25,7 @@ func TestLocalizedValidationPreservesDefinitionData(t *testing.T) {
 
 	for _, path := range []string{"/api/v1/embers/preview", "/api/v1/embers"} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(string(body)))
-		req.Header.Set("Accept-Language", "pt-BR")
+		req.Header.Set("Accept-Language", "pt")
 		req.Header.Set("Content-Type", "application/json")
 
 		w := httptest.NewRecorder()
@@ -40,7 +40,7 @@ func TestLocalizedValidationPreservesDefinitionData(t *testing.T) {
 			message = preview.Errors[0].Message
 		} else {
 			var failure struct{ Code, Error string }
-			if w.Code != http.StatusBadRequest || json.Unmarshal(w.Body.Bytes(), &failure) != nil || failure.Code != "ember.invalid" || failure.Error != "definition: "+message || w.Header().Get("Content-Language") != "pt" {
+			if w.Code != http.StatusBadRequest || json.Unmarshal(w.Body.Bytes(), &failure) != nil || failure.Code != "ember.invalid" || failure.Error != "definition: "+message || w.Header().Get("Content-Language") != "pt-BR" {
 				t.Fatal(w.Code, w.Body)
 			}
 		}
@@ -51,12 +51,12 @@ func TestProfileLanguageNegotiation(t *testing.T) {
 	f := newAccessFixture(t)
 
 	unsigned := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/sparks", nil)
-	unsigned.Header.Set("Accept-Language", "pt-BR")
+	unsigned.Header.Set("Accept-Language", "pt")
 
 	w := httptest.NewRecorder()
 	f.panel.ServeHTTP(w, unsigned)
 
-	if w.Code != http.StatusUnauthorized || w.Header().Get("Content-Language") != "pt" {
+	if w.Code != http.StatusUnauthorized || w.Header().Get("Content-Language") != "pt-BR" {
 		t.Fatal(w.Code, w.Body)
 	}
 
@@ -64,7 +64,7 @@ func TestProfileLanguageNegotiation(t *testing.T) {
 	for _, tc := range []struct {
 		body   string
 		status int
-	}{{`{"language":"de"}`, 400}, {`{"language":"pt"}`, 200}} {
+	}{{`{"language":"x-unknown"}`, 400}, {`{"language":"pt-BR"}`, 200}, {`{"language":"pt"}`, 200}} {
 		res := request(browser, "PUT", "/api/v1/auth/profile", tc.body)
 		if res.Code != tc.status {
 			t.Fatal(res.Code, res.Body)
@@ -73,7 +73,7 @@ func TestProfileLanguageNegotiation(t *testing.T) {
 
 	rendered := map[string]string{}
 
-	for _, tc := range []struct{ header, lang string }{{"", "pt"}, {"de", "pt"}, {"en-US", "en"}} {
+	for _, tc := range []struct{ header, lang string }{{"", "pt-BR"}, {"x-unknown", "pt-BR"}, {"en-US", "en"}} {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/sparks", nil)
 		req.Header.Set("Accept-Language", tc.header)
 
@@ -92,7 +92,7 @@ func TestProfileLanguageNegotiation(t *testing.T) {
 		rendered[tc.lang] = body.Error
 	}
 
-	if rendered["pt"] == rendered["en"] {
+	if rendered["pt-BR"] == rendered["en"] {
 		t.Fatal("different negotiated languages returned the same access-denied message")
 	}
 }

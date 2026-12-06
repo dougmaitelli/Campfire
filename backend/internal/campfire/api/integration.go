@@ -34,8 +34,8 @@ func (a *API) discordIntegration(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeDiscordStatus(w http.ResponseWriter, status integrations.DiscordIntegrationStatus) {
-	if status.Problem != nil && responseLanguage(w) == "pt" {
-		if text := portugueseDetail(status.Problem); text != "" {
+	if status.Problem != nil {
+		if text := localizedDetail(responseLocale(w), status.Problem); text != "" {
 			status.Error = text
 		}
 	}
@@ -59,10 +59,7 @@ func (a *API) previewDiscordIntegration(w http.ResponseWriter, r *http.Request) 
 		}
 
 		// Keep setup possible when identity validation succeeds but guild discovery fails.
-		preview.GuildError = "Discord servers could not be loaded. Add the bot to Discord, then try again."
-		if responseLanguage(w) == "pt" {
-			preview.GuildError = "Não foi possível carregar os servidores do Discord. Adicione o bot ao Discord e tente novamente."
-		}
+		preview.GuildError, _ = localizedError("discord.guild_discovery").presentation(responseLocale(w))
 	}
 
 	writeJSON(w, http.StatusOK, preview)

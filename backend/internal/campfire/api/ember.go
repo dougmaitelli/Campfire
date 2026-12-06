@@ -12,7 +12,7 @@ import (
 func (a *API) officialEmberCatalog(w http.ResponseWriter, r *http.Request) {
 	catalog, err := service.OfficialEmberCatalog(r.Context())
 	if err != nil {
-		writeMessage(w, http.StatusBadGateway, errorText{"ember.catalog", "Unable to load the official Ember catalog. Try again later.", "Não foi possível carregar o catálogo oficial de Embers. Tente novamente mais tarde."}, nil)
+		writeMessage(w, http.StatusBadGateway, localizedError("ember.catalog"), nil)
 		return
 	}
 
@@ -33,7 +33,7 @@ func (a *API) previewEmberURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, ember.Localized(responseLanguage(w)))
+	writeJSON(w, http.StatusOK, ember.Localized(responseLocale(w)))
 }
 
 func (a *API) importEmber(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +61,7 @@ func (a *API) previewEmber(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, service.PreviewEmber(data, options).Localized(responseLanguage(w)))
+	writeJSON(w, http.StatusOK, service.PreviewEmber(data, options).Localized(responseLocale(w)))
 }
 
 func definitionRequest(w http.ResponseWriter, r *http.Request) ([]byte, service.ImportOptions, bool) {
@@ -72,7 +72,7 @@ func definitionRequest(w http.ResponseWriter, r *http.Request) ([]byte, service.
 
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
-		writeError(w, validation.Detail(service.ErrInvalidEmber, "definition request must be an object"))
+		writeError(w, validation.Detail(service.ErrInvalidEmber, "ember.request.definition_object"))
 		return nil, service.ImportOptions{}, false
 	}
 
@@ -90,7 +90,7 @@ func definitionRequest(w http.ResponseWriter, r *http.Request) ([]byte, service.
 	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(&input); err != nil {
-		writeError(w, validation.Detail(service.ErrInvalidEmber, "invalid definition import request"))
+		writeError(w, validation.Detail(service.ErrInvalidEmber, "ember.request.import_invalid"))
 		return nil, service.ImportOptions{}, false
 	}
 

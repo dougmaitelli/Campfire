@@ -63,7 +63,7 @@ func (u *BackupUpload) Store(ctx context.Context, backups *BackupService) (datab
 	}
 
 	if u.file == nil {
-		return database.Backup{}, model.FileProblem(model.FileInvalid, validation.New("Backup upload is unavailable."))
+		return database.Backup{}, model.FileProblem(model.FileInvalid, validation.New("backup.library.upload_unavailable"))
 	}
 
 	directory := backups.LibraryDirectory
@@ -150,7 +150,7 @@ func (s *BackupService) readLibraryFile(row database.Backup, offset int64) (mode
 
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() != row.Size {
-		return result, model.FileProblem(model.FileInvalid, validation.New("Backup storage changed."))
+		return result, model.FileProblem(model.FileInvalid, validation.New("backup.library.storage_changed"))
 	}
 
 	result.Data = make([]byte, min(int64(model.FileLimit), row.Size-offset))
@@ -169,7 +169,7 @@ func (s *BackupService) localArchiveFiles(ctx context.Context, row database.Back
 
 	namespace, name, found := strings.Cut(row.LocalKey, "/")
 	if !ok || !found || !utils.IsValidResourceID(namespace) || !model.BackupName(name) {
-		return model.FileResult{}, model.FileProblem(model.FileIO, validation.New("The local archive's storage locator is unavailable. Its bytes have not been removed."))
+		return model.FileResult{}, model.FileProblem(model.FileIO, validation.New("backup.library.missing_locator"))
 	}
 
 	node, err := s.Deployment.Sparks.Get(ctx, sparkID)

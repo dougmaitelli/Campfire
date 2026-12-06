@@ -73,31 +73,31 @@ func (a LogAlertAction) Validate() error {
 		return nil
 	}
 
-	return validation.New("log alert action must open a relative file or server settings")
+	return validation.New("log_alert.action_target")
 }
 
 // Validate bounds metadata and validates all matching conditions.
 func (a LogAlert) Validate() error {
 	if strings.TrimSpace(a.Title) == "" || len(a.Title) > 120 || strings.ContainsFunc(a.Title, unicode.IsControl) || strings.TrimSpace(a.Message) == "" || len(a.Message) > 2048 || strings.ContainsRune(a.Message, 0) {
-		return validation.New("log alerts require a title of 1–120 bytes and guidance of 1–2048 bytes")
+		return validation.New("log_alert.title_guidance")
 	}
 
 	if a.Severity != LogWarning && a.Severity != LogError || a.Phase != "" && a.Phase != LogRuntime && a.Phase != LogInstallation {
-		return validation.New("invalid log alert severity or phase")
+		return validation.New("log_alert.invalid_phase")
 	}
 
 	if len(a.Any) == 0 || len(a.Any) > 16 {
-		return validation.New("log alerts require 1–16 match conditions")
+		return validation.New("log_alert.condition_count")
 	}
 
 	for _, match := range a.Any {
 		if len(match.Value) == 0 || len(match.Value) > 512 || strings.ContainsAny(match.Value, "\x00\r\n") {
-			return validation.New("log alert match conditions require 1–512 bytes on a single line")
+			return validation.New("log_alert.condition_text")
 		}
 
 		if match.Regex {
 			if _, err := regexp.Compile(match.Value); err != nil {
-				return validation.New("invalid log alert regular expression")
+				return validation.New("log_alert.invalid_regex")
 			}
 		}
 	}
@@ -190,30 +190,30 @@ func RetainLogAlerts(items []DetectedLogAlert) []DetectedLogAlert {
 func (o LogObservation) Validate() error {
 	data, err := json.Marshal(o)
 	if err != nil || len(data) > LogObservationBytes {
-		return validation.New("log observations exceed the byte limit")
+		return validation.New("log_alert.observation_bytes")
 	}
 
 	if len(o.Executions) > 2 || len(o.Alerts) > LogAlertHistoryLimit || len(o.Error) > 512 {
-		return validation.New("log observations exceed supported limits")
+		return validation.New("log_alert.observation_limit")
 	}
 
 	for phase, id := range o.Executions {
 		if (phase != LogRuntime && phase != LogInstallation) || !logDigest(id) {
-			return validation.New("invalid log execution identity")
+			return validation.New("log_alert.execution_id")
 		}
 	}
 
 	seen := make(map[string]bool)
 	for _, alert := range o.Alerts {
 		if !logDigest(alert.ID) || !logDigest(alert.RuleKey) || !logDigest(alert.ExecutionID) || alert.DetectedAt <= 0 || len(alert.Line) > 1024 || seen[alert.ID] {
-			return validation.New("invalid log alert observation")
+			return validation.New("log_alert.invalid_observation")
 		}
 
 		seen[alert.ID] = true
 
 		rule := LogAlert{Title: alert.Title, Message: alert.Message, Severity: alert.Severity, Phase: alert.Phase, Any: []LogMatch{{Value: "observed"}}, Action: alert.Action}
 		if err := rule.Validate(); err != nil || alert.Phase == "" {
-			return validation.New("invalid observed log alert")
+			return validation.New("log_alert.observed_alert")
 		}
 	}
 

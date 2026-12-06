@@ -20,7 +20,7 @@ const (
 // the same container, configuration-file, and command safety constraints.
 func (e RuntimeDefinition) validate(known map[string]string) error {
 	if len(e.LogAlerts) > 32 {
-		return validation.New("at most 32 log alerts are supported")
+		return validation.New("runtime.config.alert_limit")
 	}
 
 	alertKeys := make(map[string]bool)
@@ -32,30 +32,30 @@ func (e RuntimeDefinition) validate(known map[string]string) error {
 
 		key := alert.Key()
 		if alertKeys[key] {
-			return validation.New("log alert matching conditions must be unique")
+			return validation.New("runtime.config.duplicate_condition")
 		}
 
 		alertKeys[key] = true
 	}
 
 	if e.WorkDir == "" || !strings.HasPrefix(e.WorkDir, "/") || strings.ContainsAny(e.WorkDir, ",\x00\n") {
-		return validation.New("work_dir must be an absolute container path")
+		return validation.New("runtime.config.work_dir")
 	}
 
 	if e.StartupMode != "" && e.StartupMode != StartupDirect && e.StartupMode != StartupImage {
-		return validation.New("startup_mode must be direct or image")
+		return validation.New("runtime.config.startup_mode")
 	}
 
 	if e.StartupShell != "" && e.StartupShell != "sh" && e.StartupShell != "bash" && e.StartupShell != "ash" {
-		return validation.New("startup_shell must be sh, bash, or ash")
+		return validation.New("runtime.config.startup_shell")
 	}
 
 	if !userID.MatchString(e.User) {
-		return validation.New("runtime user must be a numeric non-root UID[:GID]")
+		return validation.New("runtime.config.user")
 	}
 
 	if strings.ContainsRune(e.Startup, '\x00') {
-		return validation.New("startup command must not contain null characters")
+		return validation.New("runtime.config.startup_null")
 	}
 
 	if _, err := Startup(e.Startup, known); err != nil {
@@ -74,11 +74,11 @@ func (e RuntimeDefinition) validate(known map[string]string) error {
 
 	for _, c := range e.Configs {
 		if c.Parser != ConfigParserProperties && c.Parser != ConfigParserJSON && c.Parser != ConfigParserYAML && c.Parser != ConfigParserINI && c.Parser != ConfigParserFile {
-			return validation.New("unsupported config parser %q", c.Parser)
+			return validation.New("runtime.config.parser", c.Parser)
 		}
 
 		if !SafePath(c.Path) {
-			return validation.New("config path must be relative and contained")
+			return validation.New("runtime.config.path_scope")
 		}
 
 		for k, v := range c.Values {
@@ -87,11 +87,11 @@ func (e RuntimeDefinition) validate(known map[string]string) error {
 			}
 
 			if c.Parser == ConfigParserProperties && (strings.ContainsAny(k, "=\r\n") || strings.ContainsAny(v, "\r\n")) {
-				return validation.New("invalid properties replacement")
+				return validation.New("runtime.config.properties_replacement")
 			}
 
 			if (c.Parser == ConfigParserINI || c.Parser == ConfigParserFile) && strings.ContainsAny(v, "\r\n\x00") {
-				return validation.New("INI and file replacements must be single lines")
+				return validation.New("runtime.config.multiline_replacement")
 			}
 		}
 	}
@@ -102,26 +102,26 @@ func (e RuntimeDefinition) validate(known map[string]string) error {
 	}
 
 	if strings.Contains(stop, "{{") || strings.Contains(stop, "}}") {
-		return validation.New("malformed stop command placeholder")
+		return validation.New("runtime.config.stop_placeholder")
 	}
 
 	if len(e.Stop) > 1024 || strings.ContainsAny(e.Stop, "\r\n\x00") {
-		return validation.New("stop command must be a single line of at most 1024 bytes")
+		return validation.New("runtime.config.stop_line")
 	}
 
 	if e.Readiness != nil {
 		if e.Ready != "" || len(e.Readiness.Any) == 0 || len(e.Readiness.Any) > 16 {
-			return validation.New("use ready or 1–16 readiness matchers")
+			return validation.New("runtime.config.readiness_count")
 		}
 
 		for _, match := range e.Readiness.Any {
 			if len(match.Value) == 0 || len(match.Value) > 512 || strings.Contains(match.Value, "{{") {
-				return validation.New("readiness matchers require 1–512 bytes without placeholders")
+				return validation.New("runtime.config.readiness_marker")
 			}
 
 			if match.Regex {
 				if _, err := regexp.Compile(match.Value); err != nil {
-					return validation.Failure(err, "invalid readiness regex: %v", err)
+					return validation.Failure(err, "runtime.config.readiness_regex", err)
 				}
 			}
 		}

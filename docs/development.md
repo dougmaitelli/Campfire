@@ -52,7 +52,7 @@ Sign in as `mfa-demo` with the shared mock password. Use the development-only TO
 
 ## Campfire-specific checks
 
-- **Translations:** Update both `web/src/i18n/locales/en.json` and `pt.json`; preserve interpolation names and API identifiers. For backend validation messages, use literal templates with arguments and add the Portuguese entry to `backend/internal/campfire/locale/validation_pt.go`. Run `make test` to catch missing keys and mismatched placeholders.
+- **Translations:** Catalogs live in `web/src/i18n/locales/` and `backend/internal/shared/locales/`. Run `make test` to check keys and placeholders.
 - **Spark file operations:** Classify new requests in `backend/internal/shared/model/file_execution.go` and check authorization and negotiated capabilities. Test cancellation and conflicts for long operations, and verify whether a failed operation should leave partial files or publish nothing.
 - **Crash diagnostics:** To exercise real Docker restart and OOM behavior, have `node:26-bookworm-slim` available locally and run `CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go -C backend test -race ./internal/spark/runtime -run TestLiveDockerCrashEvidenceAcrossAutomaticRestarts -count=1`. This opt-in test does not pull the image.
 

@@ -43,19 +43,19 @@ func Parse(values url.Values) (Request, error) {
 
 	for _, key := range []string{"before", "limit", "cursor"} {
 		if values.Has(key) {
-			return request, validation.Failure(nil, "use page and page_size for pagination")
+			return request, validation.Failure(nil, "pagination.unknown_parameter")
 		}
 	}
 
 	for key, target := range map[string]*int{"page": &request.Page, "page_size": &request.Size} {
 		if raw, ok := values[key]; ok {
 			if len(raw) != 1 {
-				return request, validation.Failure(nil, "use each pagination parameter once")
+				return request, validation.Failure(nil, "pagination.duplicate_parameter")
 			}
 
 			value, err := strconv.Atoi(raw[0])
 			if err != nil || value < 1 {
-				return request, validation.Failure(nil, "page and page_size must be positive integers")
+				return request, validation.Failure(nil, "pagination.positive_bounds")
 			}
 
 			*target = value
@@ -63,7 +63,7 @@ func Parse(values url.Values) (Request, error) {
 	}
 	// Bound the offset to a portable signed SQL integer, without multiplying first.
 	if request.Size > MaxSize || request.Page-1 > 2147483647/request.Size {
-		return request, validation.Failure(nil, "page_size must be at most 100 and page offset at most 2147483647")
+		return request, validation.Failure(nil, "pagination.offset_limit")
 	}
 
 	return request, nil

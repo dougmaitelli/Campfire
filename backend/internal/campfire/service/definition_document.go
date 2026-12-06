@@ -18,7 +18,7 @@ import (
 // definitionDocument normalizes bounded JSON/YAML without accepting ambiguous keys or aliases.
 func definitionDocument(data []byte) ([]byte, error) {
 	if len(data) == 0 || len(data) > maxEmberBytes {
-		return nil, validation.New("definitions must contain 1 byte to 1 MiB")
+		return nil, validation.New("definition.size_limit")
 	}
 
 	data = bytes.TrimSpace(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}))
@@ -39,19 +39,19 @@ func definitionDocument(data []byte) ([]byte, error) {
 		}
 
 		if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-			return nil, validation.New("use exactly one JSON definition")
+			return nil, validation.New("definition.json_multiple")
 		}
 	} else {
 		decoder := yaml.NewDecoder(bytes.NewReader(data))
 
 		var node yaml.Node
 		if err := decoder.Decode(&node); err != nil {
-			return nil, validation.New("invalid JSON or YAML definition")
+			return nil, validation.New("definition.format_invalid")
 		}
 
 		var extra yaml.Node
 		if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-			return nil, validation.New("use exactly one YAML document")
+			return nil, validation.New("definition.yaml_multiple")
 		}
 
 		remaining := limits.DocumentNodes
@@ -63,7 +63,7 @@ func definitionDocument(data []byte) ([]byte, error) {
 	}
 
 	if _, ok := value.(map[string]any); !ok {
-		return nil, validation.New("definition must be an object")
+		return nil, validation.New("definition.object_required")
 	}
 
 	return json.Marshal(value)
@@ -72,12 +72,12 @@ func definitionDocument(data []byte) ([]byte, error) {
 func jsonDocumentValue(d *json.Decoder, depth int, remaining *int) (any, error) {
 	*remaining--
 	if depth > 64 || *remaining < 0 {
-		return nil, validation.New("definition structure exceeds limits")
+		return nil, validation.New("definition.structure_limit")
 	}
 
 	token, err := d.Token()
 	if err != nil {
-		return nil, validation.New("invalid JSON definition")
+		return nil, validation.New("definition.json_invalid")
 	}
 
 	delim, ok := token.(json.Delim)
@@ -92,16 +92,16 @@ func jsonDocumentValue(d *json.Decoder, depth int, remaining *int) (any, error) 
 		for d.More() {
 			raw, err := d.Token()
 			if err != nil {
-				return nil, validation.New("invalid JSON object")
+				return nil, validation.New("definition.json_object")
 			}
 
 			key, ok := raw.(string)
 			if !ok {
-				return nil, validation.New("invalid JSON key")
+				return nil, validation.New("definition.json_key")
 			}
 
 			if _, exists := object[key]; exists {
-				return nil, validation.New("duplicate definition key %q", key)
+				return nil, validation.New("definition.duplicate_key", key)
 			}
 
 			child, err := jsonDocumentValue(d, depth+1, remaining)
@@ -114,7 +114,7 @@ func jsonDocumentValue(d *json.Decoder, depth int, remaining *int) (any, error) 
 
 		end, err := d.Token()
 		if err != nil || end != json.Delim('}') {
-			return nil, validation.New("invalid JSON object")
+			return nil, validation.New("definition.json_object")
 		}
 
 		return object, nil
@@ -132,31 +132,31 @@ func jsonDocumentValue(d *json.Decoder, depth int, remaining *int) (any, error) 
 
 		end, err := d.Token()
 		if err != nil || end != json.Delim(']') {
-			return nil, validation.New("invalid JSON array")
+			return nil, validation.New("definition.json_array")
 		}
 
 		return array, nil
 	default:
-		return nil, validation.New("invalid JSON definition")
+		return nil, validation.New("definition.json_invalid")
 	}
 }
 
 func yamlDocumentValue(n *yaml.Node, depth int, remaining *int) (any, error) {
 	*remaining--
 	if depth > 64 || *remaining < 0 {
-		return nil, validation.New("definition structure exceeds limits")
+		return nil, validation.New("definition.structure_limit")
 	}
 
 	switch n.Kind {
 	case yaml.DocumentNode:
 		if len(n.Content) != 1 {
-			return nil, validation.New("empty YAML document")
+			return nil, validation.New("definition.yaml_empty")
 		}
 
 		return yamlDocumentValue(n.Content[0], depth+1, remaining)
 	case yaml.MappingNode:
 		if n.Tag != "!!map" {
-			return nil, validation.New("custom YAML tags are unsupported")
+			return nil, validation.New("definition.yaml_custom_tag")
 		}
 
 		object := map[string]any{}
@@ -164,11 +164,11 @@ func yamlDocumentValue(n *yaml.Node, depth int, remaining *int) (any, error) {
 		for i := 0; i < len(n.Content); i += 2 {
 			key := n.Content[i]
 			if key.Kind != yaml.ScalarNode || key.Tag != "!!str" || key.Value == "<<" {
-				return nil, validation.New("YAML keys must be strings; merge keys are unsupported")
+				return nil, validation.New("definition.yaml_key")
 			}
 
 			if _, ok := object[key.Value]; ok {
-				return nil, validation.New("duplicate definition key %q", key.Value)
+				return nil, validation.New("definition.duplicate_key", key.Value)
 			}
 
 			child, err := yamlDocumentValue(n.Content[i+1], depth+1, remaining)
@@ -182,7 +182,7 @@ func yamlDocumentValue(n *yaml.Node, depth int, remaining *int) (any, error) {
 		return object, nil
 	case yaml.SequenceNode:
 		if n.Tag != "!!seq" {
-			return nil, validation.New("custom YAML tags are unsupported")
+			return nil, validation.New("definition.yaml_custom_tag")
 		}
 
 		values := []any{}
@@ -209,19 +209,19 @@ func yamlDocumentValue(n *yaml.Node, depth int, remaining *int) (any, error) {
 		case "!!int", "!!float":
 			var value any
 			if err := n.Decode(&value); err != nil {
-				return nil, validation.New("invalid YAML number")
+				return nil, validation.New("definition.yaml_number")
 			}
 
 			if number, ok := value.(float64); ok && (math.IsNaN(number) || math.IsInf(number, 0)) {
-				return nil, validation.New("YAML numbers must be finite")
+				return nil, validation.New("definition.yaml_nonfinite")
 			}
 
 			return value, nil
 		default:
-			return nil, validation.New("unsupported YAML scalar tag")
+			return nil, validation.New("definition.yaml_scalar")
 		}
 	default:
-		return nil, validation.New("YAML aliases are unsupported; expand them before importing")
+		return nil, validation.New("definition.yaml_alias")
 	}
 }
 

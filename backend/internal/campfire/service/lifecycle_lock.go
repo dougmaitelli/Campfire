@@ -76,7 +76,7 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 
 		if !node.Connected || configureUpgradeRequired(node) {
 			release()
-			return nil, validation.Detail(ErrServerActive, "connect and update the Spark before releasing server reservations")
+			return nil, validation.Detail(ErrServerActive, "lifecycle.reservation.spark_unavailable")
 		}
 	}
 
@@ -85,7 +85,7 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 
 func checkRetainedReservations(server model.Server, input model.ServerConfiguration) error {
 	if input.CPULimit < server.CPULimit || input.MemoryMB < server.MemoryMB || input.DiskMB < server.DiskMB {
-		return validation.Detail(ErrServerActive, "stop the server before reducing resource reservations")
+		return validation.Detail(ErrServerActive, "lifecycle.reservation.reduce_while_running")
 	}
 
 	for _, used := range server.Ports {
@@ -102,7 +102,7 @@ func checkRetainedReservations(server model.Server, input model.ServerConfigurat
 		}
 
 		if !found {
-			return validation.Detail(ErrServerActive, "stop the server before removing or replacing reserved host ports")
+			return validation.Detail(ErrServerActive, "lifecycle.reservation.ports_while_running")
 		}
 	}
 

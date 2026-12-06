@@ -64,11 +64,11 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 	}
 
 	if server.SparkID == targetID || targetID == "" {
-		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "choose a different destination Spark")
+		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "server.transfer.same_spark")
 	}
 
 	if server.EmberReviewRequired {
-		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "apply the current Ember before transferring")
+		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "server.transfer.ember_review")
 	}
 
 	ctx, releaseDefinition, lockErr := holdDefinition(ctx, server.EmberID)
@@ -83,7 +83,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 	}
 
 	if ember.ServerNeedsEmberReview(server) {
-		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "apply the current Ember before transferring")
+		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "server.transfer.ember_review")
 	}
 
 	if err := s.Deployment.checkJobSparks(ctx, server.SparkID, targetID); err != nil {
@@ -91,13 +91,13 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 	}
 
 	if len(ports) != len(server.Ports) {
-		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "preserve the game's container port mappings")
+		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "server.transfer.port_mismatch")
 	}
 
 	for i := range ports {
 		ip, err := netip.ParseAddr(ports[i].BindIP)
 		if err != nil || ip.Zone() != "" || ip.IsMulticast() || ports[i].HostPort < 1 || ports[i].HostPort > 65535 || ports[i].ContainerPort != server.Ports[i].ContainerPort || ports[i].Protocol != server.Ports[i].Protocol {
-			return model.TransferWork{}, validation.Detail(ErrInvalidServer, "invalid destination port mapping")
+			return model.TransferWork{}, validation.Detail(ErrInvalidServer, "server.transfer.invalid_port")
 		}
 
 		ports[i].BindIP = ip.Unmap().String()

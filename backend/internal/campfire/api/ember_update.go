@@ -54,17 +54,17 @@ func (a *API) fetchEmberUpdate(w http.ResponseWriter, r *http.Request, download 
 
 	if download {
 		if item.Error != "" {
-			writeError(w, validation.Detail(service.ErrInvalidEmber, "%v", item.Diagnostic))
+			writeError(w, validation.Detail(service.ErrInvalidEmber, "diagnostic.cause", item.Diagnostic))
 			return
 		}
 
-		writeJSON(w, http.StatusOK, preview.Localized(responseLanguage(w)))
+		writeJSON(w, http.StatusOK, preview.Localized(responseLocale(w)))
 
 		return
 	}
 
-	if item.Diagnostic != nil && responseLanguage(w) == "pt" {
-		if text := portugueseDetail(item.Diagnostic); text != "" {
+	if item.Diagnostic != nil {
+		if text := localizedDetail(responseLocale(w), item.Diagnostic); text != "" {
 			item.Error = text
 		}
 	}

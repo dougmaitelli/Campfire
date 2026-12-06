@@ -1,8 +1,8 @@
 package locale
 
 import (
-	"fmt"
-	"strings"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 // Notification carries a presentation key and typed parameters. The original
@@ -15,36 +15,45 @@ type Notification struct {
 	Threshold float64 `json:"threshold,omitempty"`
 }
 
-var portugueseConditions = map[string]string{"health": "disponibilidade", "quota": "cota", "CPU": "CPU", "memory": "memória", "disk": "disco"}
-
-// Render never translates host names, operator guidance, or console output.
+// Render presents a stored notification in the recipient's language.
 func (m *Notification) Render(lang, title, body string) (string, string) {
-	if m == nil || lang != "pt" {
+	return For(lang).Notification(m, title, body)
+}
+
+// Notification translates authored templates, never host names, guidance or console output.
+func (t Translator) Notification(m *Notification, title, body string) (string, string) {
+	if m == nil || t.tag == English {
 		return title, body
 	}
 
-	condition := portugueseConditions[m.Code]
+	condition := t.catalog.Conditions[m.Code]
 	if condition == "" {
 		condition = m.Code
 	}
 
+	heading := t.Text("notification.alert.title", m.Name, condition)
+
+	var description string
+
 	switch m.Key {
 	case "test":
-		return "Notificação de teste", "As notificações do Campfire estão funcionando. Esta mensagem também testa o Apprise quando a entrega externa está configurada."
+		heading = t.Text("notification.test.title")
+		description = t.Text("notification.test.body")
 	case "recovery":
-		return m.Name + " — recuperação: " + condition, "A condição de " + condition + " permaneceu normal durante o período de recuperação configurado."
-	case "spark.health":
-		body = "O Spark está desconectado do Campfire."
-	case "server.health":
-		body = "O estado ou o monitoramento do servidor está indisponível. Verifique o Spark, o Docker e o estado do servidor."
-	case "server.quota":
-		body = "Não foi possível verificar a aplicação da cota do sistema de arquivos do jogo com o servidor em execução."
+		heading = t.Text("notification.recovery.title", m.Name, condition)
+		description = t.Text("notification.recovery.body", condition)
+	case "spark.health", "server.health", "server.quota":
+		description = t.Text("notification." + m.Key)
 	case "resource":
-		body = fmt.Sprintf("Uso de %s: %s%% da alocação do servidor (limite de alerta: %s%%).", condition, decimalPT(m.Value), decimalPT(m.Threshold))
+		p := message.NewPrinter(language.Make(t.tag))
+		description = t.Text("notification.resource", condition, p.Sprintf("%.1f", m.Value), p.Sprintf("%.1f", m.Threshold))
 	default:
 		return title, body
 	}
 
-	return m.Name + " — alerta: " + condition, body
+	if heading == "" || description == "" {
+		return title, body
+	}
+
+	return heading, description
 }
-func decimalPT(n float64) string { return strings.ReplaceAll(fmt.Sprintf("%.1f", n), ".", ",") }

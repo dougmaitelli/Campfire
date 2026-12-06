@@ -18,21 +18,21 @@ func validateSettings(settings *model.SparkSettings) error {
 		if ip, err := netip.ParseAddr(address); err == nil && ip.Zone() == "" {
 			address = ip.Unmap().String()
 		} else if !utils.IsValidHostname(address) {
-			return validation.Detail(ErrInvalidSettings, "game address must be an IP or hostname without a scheme, path, or port")
+			return validation.Detail(ErrInvalidSettings, "spark.config.game_address")
 		} else {
 			address = strings.ToLower(address)
 		}
 	}
 
 	if address != "" && !gameaddress.UsableDefaultHost(address) {
-		return validation.Detail(ErrInvalidSettings, "default public host cannot be an unspecified or multicast address")
+		return validation.Detail(ErrInvalidSettings, "spark.config.public_host")
 	}
 
 	settings.GameAddress = address
 
 	if math.IsNaN(settings.CPULimit) || math.IsInf(settings.CPULimit, 0) || settings.CPULimit < 0 || settings.CPULimit > limits.MaxCPU ||
 		settings.MemoryMB < 0 || settings.MemoryMB > 9007199254740991 || settings.DiskMB < 0 || settings.DiskMB > 9007199254740991 {
-		return validation.Detail(ErrInvalidSettings, "CPU must be 0–1024 cores; memory and disk must be nonnegative whole MiB")
+		return validation.Detail(ErrInvalidSettings, "spark.config.resources")
 	}
 
 	if settings.PortAllocations == nil {
@@ -40,7 +40,7 @@ func validateSettings(settings *model.SparkSettings) error {
 	}
 
 	if len(settings.PortAllocations) > 128 {
-		return validation.Detail(ErrInvalidSettings, "at most 128 port allocation ranges are allowed")
+		return validation.Detail(ErrInvalidSettings, "spark.config.range_limit")
 	}
 
 	for i := range settings.PortAllocations {
@@ -48,7 +48,7 @@ func validateSettings(settings *model.SparkSettings) error {
 
 		ip, err := netip.ParseAddr(strings.TrimSpace(allocation.BindIP))
 		if err != nil || ip.Zone() != "" || ip.IsMulticast() {
-			return validation.Detail(ErrInvalidSettings, "allocation bind address must be an IPv4 or IPv6 address")
+			return validation.Detail(ErrInvalidSettings, "spark.config.bind_address")
 		}
 
 		ip = ip.Unmap()
@@ -56,7 +56,7 @@ func validateSettings(settings *model.SparkSettings) error {
 		allocation.BindIP = ip.String()
 		if allocation.Start < limits.MinPort || allocation.End > limits.MaxPort || allocation.End < allocation.Start ||
 			(allocation.Protocol != model.NetworkTCP && allocation.Protocol != model.NetworkUDP) {
-			return validation.Detail(ErrInvalidSettings, "allocation ports must be 1–65535 with start ≤ end, using TCP or UDP")
+			return validation.Detail(ErrInvalidSettings, "spark.config.port_range")
 		}
 
 		for _, previous := range settings.PortAllocations[:i] {
@@ -64,7 +64,7 @@ func validateSettings(settings *model.SparkSettings) error {
 
 			sameBind := previousIP == ip || (previousIP.BitLen() == ip.BitLen() && (previousIP.IsUnspecified() || ip.IsUnspecified()))
 			if sameBind && previous.Protocol == allocation.Protocol && previous.Start <= allocation.End && allocation.Start <= previous.End {
-				return validation.Detail(ErrInvalidSettings, "allocation ranges overlap on the same interface and protocol")
+				return validation.Detail(ErrInvalidSettings, "spark.config.overlapping_ports")
 			}
 		}
 	}

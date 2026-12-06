@@ -224,7 +224,7 @@ func (r *AccessRepository) checkOIDCLinkEmail(tx *gorm.DB, email string) error {
 	for _, candidate := range candidates {
 		if utils.NormalizeEmail(candidate.Email) == email {
 			if username != "" {
-				return validation.Detail(ErrAccessConflict, "multiple OIDC accounts list this email. Confirm the intended username with your provider before assigning access in Users")
+				return validation.Detail(ErrAccessConflict, "access.oidc.email_ambiguous")
 			}
 
 			username = candidate.Username
@@ -232,7 +232,7 @@ func (r *AccessRepository) checkOIDCLinkEmail(tx *gorm.DB, email string) error {
 	}
 
 	if username != "" {
-		return validation.Detail(ErrAccessConflict, "OIDC account %q already lists this email. Confirm the account with your provider before assigning access in Users", username)
+		return validation.Detail(ErrAccessConflict, "access.oidc.email_in_use", username)
 	}
 
 	return nil

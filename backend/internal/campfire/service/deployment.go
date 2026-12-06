@@ -139,7 +139,7 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	}
 
 	if ember.ServerNeedsEmberReview(server) {
-		return model.ConfigurationReceipt{}, validation.Detail(ErrInvalidServer, "review server values before synchronizing configuration")
+		return model.ConfigurationReceipt{}, validation.Detail(ErrInvalidServer, "deployment.review_required")
 	}
 
 	dispatch := s.Remote
@@ -175,7 +175,7 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	}
 
 	if receipt.ServerID != id || receipt.Revision != revision {
-		return model.ConfigurationReceipt{}, validation.Detail(ErrDeploymentUnavailable, "Spark returned an invalid configuration receipt")
+		return model.ConfigurationReceipt{}, validation.Detail(ErrDeploymentUnavailable, "deployment.invalid_receipt")
 	}
 
 	s.mu.Lock()

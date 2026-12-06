@@ -155,7 +155,7 @@ func discordStatus(connection integrationmodel.Connection, access *discord.Acces
 	result := DiscordIntegrationStatus{Configured: connection.ID != "", Enabled: connection.Enabled, Channels: []discord.Channel{}, RequiredPermissions: discord.RequiredPermissionNames()}
 	if connection.ID != "" {
 		if json.Unmarshal(connection.Config, &result.Configuration) != nil {
-			result.Problem = validation.New("Saved Discord settings are invalid. Save the connection again.")
+			result.Problem = validation.New("discord.config.invalid_settings")
 			result.Error = result.Problem.Error()
 		}
 	}
@@ -166,7 +166,7 @@ func discordStatus(connection integrationmodel.Connection, access *discord.Acces
 
 		result.Healthy = connection.Enabled && slices.ContainsFunc(access.Channels, func(item discord.Channel) bool { return item.Available })
 		if connection.Enabled && !result.Healthy {
-			result.Problem = validation.New("No text channel has all required bot permissions. Update the bot's Discord permissions.")
+			result.Problem = validation.New("discord.config.channel_permissions")
 			result.Error = result.Problem.Error()
 		}
 	}

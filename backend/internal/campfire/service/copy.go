@@ -50,7 +50,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 	}
 
 	if source.EmberReviewRequired {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "apply the current Ember before copying")
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.copy.ember_review")
 	}
 
 	ctx, releaseDefinition, lockErr := holdDefinition(ctx, source.EmberID)
@@ -65,7 +65,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 	}
 
 	if ember.ServerNeedsEmberReview(source) {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "apply the current Ember before copying")
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.copy.ember_review")
 	}
 
 	if quick {
@@ -74,7 +74,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 		input.SparkID = targetSpark
 		files = true
 	} else if input.EmberID != source.EmberID {
-		return model.Server{}, validation.Detail(ErrInvalidServer, "preserve the source Ember when copying")
+		return model.Server{}, validation.Detail(ErrInvalidServer, "server.copy.ember_mismatch")
 	}
 
 	input.Variables = maps.Clone(input.Variables)
@@ -89,7 +89,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 
 		if !quick {
 			if _, supplied := input.Variables[variable.Name]; supplied {
-				return model.Server{}, validation.Detail(ErrInvalidServer, "hidden variables cannot be supplied when copying")
+				return model.Server{}, validation.Detail(ErrInvalidServer, "server.copy.hidden_variables")
 			}
 		}
 
@@ -127,7 +127,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 		}
 
 		if status.Busy || (status.State != model.RuntimeStateRunning && status.State != model.RuntimeStateStopped) {
-			return model.Server{}, validation.Detail(repository.ErrJobState, "wait until the source is installed and no other operation is in progress")
+			return model.Server{}, validation.Detail(repository.ErrJobState, "server.copy.source_busy")
 		}
 
 		if _, ok := s.Deployment.Remote.(JobDispatcher); !ok {

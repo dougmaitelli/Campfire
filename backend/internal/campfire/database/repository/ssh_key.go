@@ -51,12 +51,12 @@ func (r *AuthRepository) AddSSHKey(ctx context.Context, key *database.UserSSHKey
 		}
 
 		if count >= 32 {
-			return validation.Detail(ErrAccessConflict, "A profile can have at most 32 SSH keys.")
+			return validation.Detail(ErrAccessConflict, "account.ssh_keys.limit")
 		}
 
 		err := tx.Omit("User").Create(key).Error
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return validation.Detail(ErrAccessConflict, "This SSH key is already registered on your profile.")
+			return validation.Detail(ErrAccessConflict, "account.ssh_keys.duplicate")
 		}
 
 		return err

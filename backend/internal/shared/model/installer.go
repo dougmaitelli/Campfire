@@ -46,7 +46,7 @@ func (i *Installer) UnmarshalJSON(data []byte) error {
 
 	if _, present := fields["platform"]; present {
 		if value.Type != "steamcmd" || (value.Platform != "linux" && value.Platform != "windows") {
-			return validation.New("platform must be linux or windows and is only supported for SteamCMD")
+			return validation.New("installer.platform")
 		}
 
 		// Preserve the historical Linux revision and wire representation.
@@ -58,7 +58,7 @@ func (i *Installer) UnmarshalJSON(data []byte) error {
 	if value.Type == "steamcmd" {
 		for _, field := range []string{"image", "entrypoint", "script"} {
 			if _, present := fields[field]; present {
-				return validation.New("SteamCMD requires a positive app_id and no custom image, entrypoint, or script")
+				return validation.New("installer.steamcmd_config")
 			}
 		}
 	}
@@ -71,22 +71,22 @@ func (i *Installer) UnmarshalJSON(data []byte) error {
 func (i Installer) validate() error {
 	if i.IsSteamCMD() {
 		if i.Platform != "" && i.Platform != "windows" && i.Platform != "linux" {
-			return validation.New("platform must be linux or windows and is only supported for SteamCMD")
+			return validation.New("installer.platform")
 		}
 
 		if i.AppID == 0 || i.Image != "" || i.Script != "" || i.Entrypoint != "" {
-			return validation.New("SteamCMD requires a positive app_id and no custom image, entrypoint, or script")
+			return validation.New("installer.steamcmd_config")
 		}
 
 		return nil
 	}
 
 	if i.Platform != "" {
-		return validation.New("platform must be linux or windows and is only supported for SteamCMD")
+		return validation.New("installer.platform")
 	}
 
 	if i.Type != "" || i.AppID != 0 {
-		return validation.New("unsupported installer type or unexpected app_id")
+		return validation.New("installer.type")
 	}
 
 	if err := Image(i.Image); err != nil {
@@ -98,5 +98,5 @@ func (i Installer) validate() error {
 		return nil
 	}
 
-	return validation.New("installer entrypoint must be sh, bash, or ash")
+	return validation.New("installer.shell")
 }

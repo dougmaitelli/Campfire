@@ -173,7 +173,7 @@ func copyDefaults(tx *gorm.DB, source model.ServerConfiguration, sparkID string)
 		}
 
 		if !found {
-			return source, validation.Failure(ErrServerConflict, "The destination has insufficient available ports for this copy.")
+			return source, validation.Failure(ErrServerConflict, "server.copy.destination_port_capacity")
 		}
 	}
 

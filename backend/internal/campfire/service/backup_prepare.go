@@ -16,7 +16,7 @@ import (
 // their durable store. Authorization is rechecked by read for every chunk.
 func (s *BackupImports) Prepare(ctx context.Context, owner int64, row database.Backup, read func(context.Context, int64) (model.FileResult, error)) (string, error) {
 	if !row.Portable || row.Size < 1 || row.Size > model.FileTransferLimit {
-		return "", model.FileProblem(model.FileInvalid, validation.New("This archive cannot create a server."))
+		return "", model.FileProblem(model.FileInvalid, validation.New("backup.prepare.not_creatable"))
 	}
 
 	s.mu.Lock()
@@ -30,7 +30,7 @@ func (s *BackupImports) Prepare(ctx context.Context, owner int64, row database.B
 
 	if len(s.uploads) >= backupUploadSessions || count >= backupUploadsPerAccount {
 		s.mu.Unlock()
-		return "", model.FileProblem(model.FileInvalid, validation.New("Too many backup sessions are active."))
+		return "", model.FileProblem(model.FileInvalid, validation.New("backup.prepare.session_limit"))
 	}
 
 	token := rand.Text()

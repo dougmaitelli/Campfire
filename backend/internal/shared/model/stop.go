@@ -40,5 +40,5 @@ func StopSignal(stop string) (string, error) {
 		}
 	}
 
-	return "", validation.New("unsupported stop signal %q", stop)
+	return "", validation.New("runtime.stop.signal", stop)
 }

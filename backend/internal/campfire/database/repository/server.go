@@ -169,7 +169,7 @@ func checkReservations(spark database.Spark, servers []database.Server) error {
 				other, _ := netip.ParseAddr(used.BindIP)
 
 				if bindAddressesOverlap(ip, other) && used.HostPort == port.HostPort && used.Protocol == port.Protocol {
-					conflicts = append(conflicts, validation.Failure(ErrServerConflict, "Port %d/%s on %s is already reserved.", port.HostPort, port.Protocol, port.BindIP))
+					conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.port_in_use", port.HostPort, port.Protocol, port.BindIP))
 					break
 				}
 			}
@@ -179,15 +179,15 @@ func checkReservations(spark database.Spark, servers []database.Server) error {
 	}
 
 	if spark.CPULimit > 0 && cpu > spark.CPULimit+1e-9 {
-		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "The selected Spark has insufficient CPU capacity."))
+		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.cpu_capacity"))
 	}
 
 	if spark.MemoryMB > 0 && memory > spark.MemoryMB {
-		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "The selected Spark has insufficient memory capacity."))
+		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.memory_capacity"))
 	}
 
 	if spark.DiskMB > 0 && disk > spark.DiskMB {
-		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "The selected Spark has insufficient disk capacity."))
+		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.disk_capacity"))
 	}
 
 	return errors.Join(conflicts...)

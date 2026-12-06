@@ -46,7 +46,7 @@ func (r contextReader) Read(data []byte) (int, error) {
 // Validate checks the captured selection and portable authoring inputs.
 func (m Manifest) Validate() error {
 	if (m.Format != 1 && m.Format != Format) || m.Mode == "" {
-		return validation.New("unsupported backup metadata format")
+		return validation.New("backup.archive.unsupported_format")
 	}
 
 	if err := m.BackupOptions.Validate(); err != nil {
@@ -55,20 +55,20 @@ func (m Manifest) Validate() error {
 
 	if m.Format == Format {
 		if m.Definition == nil {
-			return validation.New("portable backup definition is missing")
+			return validation.New("backup.archive.missing_definition")
 		}
 
 		definition := m.Definition
 		if err := definition.Ember.Validate(); err != nil {
-			return validation.New("invalid backup Ember definition")
+			return validation.New("backup.archive.invalid_ember")
 		}
 
 		if definition.Configuration.SparkID != "" || len(definition.Configuration.Ports) != 0 {
-			return validation.New("portable backups cannot specify destination placement")
+			return validation.New("backup.archive.destination_placement")
 		}
 
 		if _, err := model.NewDeployment("backup", definition.Configuration, definition.Ember); err != nil {
-			return validation.New("invalid backup server configuration")
+			return validation.New("backup.archive.invalid_config")
 		}
 	}
 
@@ -81,7 +81,7 @@ func (m Manifest) Validate() error {
 		}
 
 		if !optional || seen[name] {
-			return validation.New("invalid missing save-data path")
+			return validation.New("backup.archive.invalid_missing_path")
 		}
 
 		seen[name] = true
@@ -124,7 +124,7 @@ func Read(input io.Reader) (Manifest, error) {
 func Decode(input io.Reader, header *tar.Header) (Manifest, error) {
 	var manifest Manifest
 	if header.Typeflag != tar.TypeReg || header.Size < 1 || header.Size > MetadataLimit {
-		return manifest, validation.New("invalid backup metadata")
+		return manifest, validation.New("backup.archive.invalid_metadata")
 	}
 
 	data, err := io.ReadAll(io.LimitReader(input, header.Size))
@@ -133,7 +133,7 @@ func Decode(input io.Reader, header *tar.Header) (Manifest, error) {
 	}
 
 	if err := json.Unmarshal(data, &manifest); err != nil {
-		return manifest, validation.New("invalid backup metadata")
+		return manifest, validation.New("backup.archive.invalid_metadata")
 	}
 
 	return manifest, manifest.Validate()
@@ -146,7 +146,7 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 
 	compressed, err := gzip.NewReader(contextReader{ctx: ctx, Reader: input})
 	if err != nil {
-		return manifest, validation.New("select a Campfire portable .tar.gz backup")
+		return manifest, validation.New("backup.archive.file_required")
 	}
 
 	defer func() { _ = compressed.Close() }()
@@ -155,7 +155,7 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 
 	header, err := archive.Next()
 	if err != nil || header.Name != model.BackupMetadataName {
-		return manifest, validation.New("portable backup metadata is missing")
+		return manifest, validation.New("backup.archive.missing_metadata")
 	}
 
 	manifest, err = Decode(archive, header)
@@ -164,7 +164,7 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 	}
 
 	if manifest.Format != Format {
-		return manifest, validation.New("this backup predates portable backup support")
+		return manifest, validation.New("backup.archive.legacy_format")
 	}
 
 	seen := make(map[string]bool)
@@ -182,17 +182,17 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 		}
 
 		if err != nil {
-			return manifest, validation.New("invalid backup archive")
+			return manifest, validation.New("backup.archive.invalid_archive")
 		}
 
 		name := strings.TrimSuffix(header.Name, "/")
 		if count >= EntryLimit || !model.SafePath(name) || path.Clean(name) != name || name == "." || name == model.BackupMetadataName || strings.Contains(name, "\\") || seen[name] || !manifest.Includes(name) || (header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeDir) || header.Size < 0 || header.Size > ExpandedLimit-total {
-			return manifest, validation.New("invalid backup entry or archive limit exceeded")
+			return manifest, validation.New("backup.archive.invalid_entry")
 		}
 
 		for _, missing := range manifest.Missing {
 			if name == missing || strings.HasPrefix(name, missing+"/") {
-				return manifest, validation.New("backup contains a path recorded as missing")
+				return manifest, validation.New("backup.archive.missing_entry")
 			}
 		}
 
@@ -200,7 +200,7 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 
 		total += header.Size
 		if _, err := io.CopyN(io.Discard, archive, header.Size); err != nil {
-			return manifest, validation.New("incomplete backup archive")
+			return manifest, validation.New("backup.archive.incomplete")
 		}
 	}
 
@@ -216,12 +216,12 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 		}
 
 		if found == missing {
-			return manifest, validation.New("backup is missing a captured save-data root")
+			return manifest, validation.New("backup.archive.missing_save_root")
 		}
 	}
 
 	if n, err := io.Copy(io.Discard, io.LimitReader(compressed, model.FileLimit)); err != nil || n == model.FileLimit {
-		return manifest, validation.New("backup checksum or trailing data is invalid")
+		return manifest, validation.New("backup.archive.checksum")
 	}
 
 	return manifest, nil
