@@ -52,10 +52,12 @@ func TestNegotiationUsesVersionOverlapAndExplicitFeatures(t *testing.T) {
 
 func TestPreviousReleaseCanBootstrapOrdinaryUpdateOnly(t *testing.T) {
 	old := []string{LegacySelfUpdate, "spark.self-reinstall.v1"}
+
 	_, negotiated, err := Negotiate(Message{Protocol: ProtocolVersion, Capabilities: old})
 	if err != nil || !slices.Equal(negotiated, []string{LegacySelfUpdate}) {
 		t.Fatalf("legacy negotiation: %v, %v", negotiated, err)
 	}
+
 	if RequireCommand(negotiated, Command{Name: UpdateSpark}) != nil || RequireCommand(negotiated, Command{Name: ReinstallSpark}) == nil {
 		t.Fatal("legacy capability must authorize ordinary update only")
 	}

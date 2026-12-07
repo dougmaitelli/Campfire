@@ -83,15 +83,20 @@ func (*permissionProbeRuntime) Files(_ context.Context, _ model.Deployment, q mo
 
 func TestTraversalProbeOnlyRestrictsDependentFileOperations(t *testing.T) {
 	rt := &permissionProbeRuntime{}
+
 	store := &ConfigurationStore{Directory: t.TempDir(), Runtime: rt}
 	if _, err := store.Deploy(t.Context(), "node", deploymentFixture("node", "game")); err != nil {
 		t.Fatal(err)
 	}
+
 	offered := store.capabilities()
+
 	for _, op := range []model.FileOperation{model.FileOperationList, model.FileOperationChmod, model.FileOperationCopy, model.FileOperationDiskUsage} {
 		cmd := protocol.Command{ID: "cmd", Deadline: time.Now().Add(time.Second), Name: protocol.ServerFiles, Files: &model.FileRequest{ServerID: "game", Operation: op, Recursive: op == model.FileOperationChmod}}
+
 		for _, supported := range []bool{false, true} {
 			rt.supported = supported
+
 			res := store.executeNegotiated(t.Context(), "node", cmd, offered)
 			if !supported && op != model.FileOperationList {
 				if res.Error == nil || res.Error.Code != protocol.ErrorUnsupportedCapability {

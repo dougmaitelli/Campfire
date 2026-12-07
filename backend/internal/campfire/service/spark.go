@@ -230,6 +230,7 @@ func (s *SparkService) withConnectivity(spark model.Spark, includeReport bool) m
 		if simulator, ok := s.connectivity.(interface{ Simulated() bool }); ok {
 			spark.Simulated = simulator.Simulated()
 		}
+
 		spark.CapabilityReport = protocol.CapabilityReport(spark.Connected, spark.Capabilities, advertised)
 	}
 

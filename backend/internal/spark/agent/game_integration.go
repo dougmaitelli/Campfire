@@ -328,6 +328,7 @@ func (g *gameIntegrations) forward(ctx context.Context, serverID string, publica
 func (g *gameIntegrations) markIncompatible(ctx context.Context) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+
 	g.session = nil
 	g.incompatiblePanel = ctx
 }
@@ -337,6 +338,7 @@ func (g *gameIntegrations) attach(ctx context.Context, send func(protocol.Messag
 	defer g.mu.Unlock()
 
 	g.incompatiblePanel = nil
+
 	g.session = &gameSession{ctx: ctx, send: send, pending: make(map[string]chan *protocol.CommandError), upload: upload}
 	for _, item := range g.events {
 		item.next = time.Time{}

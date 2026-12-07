@@ -136,6 +136,7 @@ func (s *SparkUpdateService) replace(ctx context.Context, id, version string, re
 	if reinstall {
 		action = protocol.ReinstallSpark
 	}
+
 	if err := protocol.RequireCommand(spark.Capabilities, protocol.Command{Name: action}); err != nil {
 		return err
 	}

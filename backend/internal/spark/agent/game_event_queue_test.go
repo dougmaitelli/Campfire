@@ -130,9 +130,11 @@ func TestGameEventQueueHTTPAcceptanceAndPermanentRejection(t *testing.T) {
 	data, _ := json.Marshal(queuedPublication("pending"))
 	connection, disconnect := context.WithCancel(t.Context())
 	g.markIncompatible(connection)
+
 	response := httptest.NewRecorder()
 	g.publish(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/publish", strings.NewReader(string(data))), "game")
 	disconnect()
+
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("incompatible panel: got %d, want 503", response.Code)
 	}

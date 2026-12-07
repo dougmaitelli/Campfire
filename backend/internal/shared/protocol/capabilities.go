@@ -143,6 +143,7 @@ func RequireCommand(negotiated []string, command Command) error {
 	if command.Name == UpdateSpark && slices.Contains(negotiated, LegacySelfUpdate) {
 		return nil
 	}
+
 	return Require(negotiated, RequiredCapabilities(command)...)
 }
 

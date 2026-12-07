@@ -154,13 +154,16 @@ func TestLegacySparkCanUpdateButCannotForceReinstall(t *testing.T) {
 	updates := NewSparkUpdateService(sparks, peer).WithFetcher(func(context.Context) (string, error) { return "v1.1.0", nil })
 	sparks.Updates = updates
 	updates.check(t.Context())
+
 	spark, err := sparks.Get(t.Context(), "node")
 	if err != nil || !spark.RemoteUpdateSupported {
 		t.Fatalf("ordinary update unavailable: %+v, %v", spark, err)
 	}
+
 	if err := updates.Reinstall(t.Context(), "node", "v1.1.0"); err == nil {
 		t.Fatal("allowed force reinstall")
 	}
+
 	if err := updates.Update(t.Context(), "node", "v1.1.0"); err != nil || peer.calls != 1 {
 		t.Fatalf("bootstrap update: calls=%d, err=%v", peer.calls, err)
 	}
