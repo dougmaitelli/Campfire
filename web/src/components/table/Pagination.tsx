@@ -1,9 +1,38 @@
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PAGE_SIZES, type PaginationMetadata } from "../../api/pagination";
 import { Button } from "../forms/Button";
 import { TextInput } from "../forms/TextInput";
 import { Select } from "../forms/Select";
 import "./pagination.css";
+
+function PageNumberInput({
+  id,
+  page,
+  total,
+  disabled,
+}: {
+  id: string;
+  page: number;
+  total: number;
+  disabled: boolean;
+}) {
+  const [value, setValue] = useState(String(page));
+  return (
+    <TextInput
+      id={id}
+      name="page"
+      type="number"
+      min={1}
+      max={Math.max(1, total)}
+      step={1}
+      required
+      value={value}
+      disabled={disabled}
+      onChange={(event) => setValue(event.currentTarget.value)}
+    />
+  );
+}
 
 export function Pagination({
   pagination,
@@ -19,6 +48,7 @@ export function Pagination({
   label?: string;
 }) {
   const { t } = useTranslation();
+  const pageInputId = useId();
   if (!pagination) return null;
   const {
     page,
@@ -77,20 +107,16 @@ export function Pagination({
           }
         }}
       >
-        <label>
-          {t("pagination.goTo")}{" "}
-          <TextInput
+        <span className="pagination-page">
+          <label htmlFor={pageInputId}>{t("pagination.goTo")}</label>
+          <PageNumberInput
+            id={pageInputId}
             key={`${page}:${size}`}
-            name="page"
-            type="number"
-            min={1}
-            max={Math.max(1, total)}
-            step={1}
-            required
-            defaultValue={page}
+            page={page}
+            total={total}
             disabled={loading || !total}
           />
-        </label>
+        </span>
         <Button disabled={loading || !total}>{t("pagination.go")}</Button>
       </form>
       <div className="pagination-meta">

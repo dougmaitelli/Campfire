@@ -16,6 +16,12 @@ test("CPU arrows step by one core without invalidating typed fractions", () => {
   expect(input.valueAsNumber).toBe(2);
   fireEvent.keyDown(input, { key: "ArrowDown" });
   expect(input.valueAsNumber).toBe(1);
+  for (const value of ["0.1", "0.2"]) {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input.value).toBe(value);
+  }
   fireEvent.change(input, { target: { value: "0.5" } });
   expect(input.checkValidity()).toBe(true);
   fireEvent.keyDown(input, { key: "ArrowUp" });

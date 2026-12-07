@@ -78,6 +78,33 @@ test("wizard Next disables immediately for missing and invalid required fields",
   await screenshot(page, "spark-review.png", dialog);
 });
 
+test("Spark disk stepping in TiB saves exact whole MiB", async ({ page }) => {
+  await login(page);
+  await openScreen(page, "sparks", "Sparks");
+  await page.getByRole("button", { name: "+ Add Spark", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add Spark", exact: true });
+  await dialog.getByLabel("Name", { exact: true }).fill("Disk conversion");
+  await dialog
+    .getByRole("button", { name: "Next: Resources & networking" })
+    .click();
+  const disk = dialog.getByRole("spinbutton", { name: "Disk", exact: true });
+  await disk.fill("1");
+  await dialog.getByRole("combobox", { name: "Disk unit" }).click();
+  await page.getByRole("option", { name: "TiB" }).click();
+  await disk.press("ArrowUp");
+  await dialog.getByRole("button", { name: "Next: Access" }).click();
+  await dialog.getByRole("button", { name: "Next: Review" }).click();
+  const saving = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/sparks") &&
+      response.request().method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "Add Spark", exact: true }).click();
+  const response = await saving;
+  expect(response.request().postDataJSON()).toMatchObject({ disk_mb: 1048577 });
+  expect(response.ok()).toBe(true);
+});
+
 test("drawer actions support keyboard navigation and dismiss before confirmations", async ({
   page,
 }) => {

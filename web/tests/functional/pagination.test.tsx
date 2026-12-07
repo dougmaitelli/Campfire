@@ -39,6 +39,20 @@ test("pagination supports previous, numbered links, next, and validated direct j
     name: "Go to page",
   });
   expect(input.value).toBe("5");
+  const down = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Decrease value",
+  });
+  const up = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Increase value",
+  });
+  fireEvent.change(input, { target: { value: "1" } });
+  expect(down.disabled).toBe(true);
+  await user.click(up);
+  expect(down.disabled).toBe(false);
+  fireEvent.change(input, { target: { value: "49" } });
+  await user.click(up);
+  expect(input.value).toBe("50");
+  expect(up.disabled).toBe(true);
   await user.clear(input);
   await user.type(input, "12");
   await user.click(screen.getByRole("button", { name: "Go" }));

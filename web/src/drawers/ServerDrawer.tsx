@@ -22,6 +22,7 @@ import { EditableList } from "../components/forms/EditableList";
 import { ServerVariableField } from "../components/servers/ServerVariableField";
 import "./server-drawer.css";
 import { EditableCombobox } from "../components/forms/EditableCombobox";
+import { DataAmountField } from "../components/forms/DataAmountField";
 import { CpuField } from "../components/forms/CpuField";
 import { TextInput } from "../components/forms/TextInput";
 import { RecurringTimingFields } from "../components/schedules/ScheduleTimingFields";
@@ -1063,49 +1064,38 @@ export function ServerDrawer({
               <div className="server-form-grid">
                 <div>
                   <FormField
-                    label={t("serverDrawer.memoryMiB")}
+                    label={t("common.memory")}
                     change={changes?.fields.memory_mb}
                   >
-                    <TextInput
+                    <DataAmountField
                       id="server-memory"
-                      type="number"
+                      allowedUnits={["MiB", "GiB"]}
+                      unitLabel={t("common.memoryUnit")}
                       min={ResourceLimits.MinMemoryMiB}
                       max={ResourceLimits.MaxMemoryMiB}
-                      step={1}
-                      required
-                      value={
-                        Number.isNaN(value.memory_mb) ? "" : value.memory_mb
-                      }
-                      onChange={(event) =>
-                        setValue({
-                          ...value,
-                          memory_mb: event.target.valueAsNumber,
-                        })
+                      value={value.memory_mb}
+                      onValueChange={(memory_mb) =>
+                        setValue({ ...value, memory_mb })
                       }
                     />
                   </FormField>
                 </div>
                 <div>
                   <FormField
-                    label={t("serverDrawer.diskMiB")}
+                    label={t("common.disk")}
                     change={changes?.fields.disk_mb}
                     description={t(
                       "serverDrawer.use0ForUnlimitedHardLimitsRequireDiskQuotaSupport",
                     )}
                   >
-                    <TextInput
+                    <DataAmountField
                       id="server-disk"
-                      type="number"
+                      unitLabel={t("common.diskUnit")}
                       min={0}
                       max={ResourceLimits.MaxDiskMiB}
-                      step={1}
-                      required
-                      value={Number.isNaN(value.disk_mb) ? "" : value.disk_mb}
-                      onChange={(event) =>
-                        setValue({
-                          ...value,
-                          disk_mb: event.target.valueAsNumber,
-                        })
+                      value={value.disk_mb}
+                      onValueChange={(disk_mb) =>
+                        setValue({ ...value, disk_mb })
                       }
                     />
                   </FormField>

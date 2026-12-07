@@ -5,6 +5,7 @@ import { useTranslation, Trans } from "react-i18next";
 import { Fieldset } from "../components/forms/Fieldset";
 import { FormField } from "../components/forms/FormField";
 import { EditableList } from "../components/forms/EditableList";
+import { DataAmountField } from "../components/forms/DataAmountField";
 import { CpuField } from "../components/forms/CpuField";
 import { TextInput } from "../components/forms/TextInput";
 import { Textarea } from "../components/forms/Textarea";
@@ -248,45 +249,30 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
                   </FormField>
                 </div>
                 <div>
-                  <FormField label={t("sparkDrawer.memoryMiB")}>
-                    <TextInput
+                  <FormField label={t("common.memory")}>
+                    <DataAmountField
                       id="spark-memory"
-                      type="number"
+                      allowedUnits={["MiB", "GiB"]}
+                      unitLabel={t("common.memoryUnit")}
                       min={0}
                       max={Number.MAX_SAFE_INTEGER}
-                      step={1}
-                      required
-                      value={
-                        Number.isNaN(settings.memory_mb)
-                          ? ""
-                          : settings.memory_mb
-                      }
-                      onChange={(event) =>
-                        setSettings({
-                          ...settings,
-                          memory_mb: event.target.valueAsNumber,
-                        })
+                      value={settings.memory_mb}
+                      onValueChange={(memory_mb) =>
+                        setSettings({ ...settings, memory_mb })
                       }
                     />
                   </FormField>
                 </div>
                 <div>
-                  <FormField label={t("sparkDrawer.diskMiB")}>
-                    <TextInput
+                  <FormField label={t("common.disk")}>
+                    <DataAmountField
                       id="spark-disk"
-                      type="number"
+                      unitLabel={t("common.diskUnit")}
                       min={0}
                       max={Number.MAX_SAFE_INTEGER}
-                      step={1}
-                      required
-                      value={
-                        Number.isNaN(settings.disk_mb) ? "" : settings.disk_mb
-                      }
-                      onChange={(event) =>
-                        setSettings({
-                          ...settings,
-                          disk_mb: event.target.valueAsNumber,
-                        })
+                      value={settings.disk_mb}
+                      onValueChange={(disk_mb) =>
+                        setSettings({ ...settings, disk_mb })
                       }
                     />
                   </FormField>
