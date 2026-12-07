@@ -6,7 +6,10 @@ import { NetworkProtocol } from "../contracts/domains";
 import { ResourceLimits } from "../config/policies";
 
 // Keep typed (including incomplete) text local to the wizard.
-export type PortRow = ServerPort & { targetText?: string };
+export type PortRow = ServerPort & {
+  targetText?: string;
+  allocateOnCreate?: boolean;
+};
 export function parsePortTarget(text: string) {
   const match = /^(\d{1,5})(?:\/(tcp|udp))?$/i.exec(text.trim());
   if (!match) return;
@@ -33,6 +36,13 @@ export function changePortTarget(row: PortRow, text: string): Partial<PortRow> {
     targetText: text,
     container_port: target?.container ?? 0,
     protocol: target?.protocol ?? row.protocol,
+    ...(row.allocateOnCreate &&
+      (target?.container !== row.container_port ||
+        (target.protocol && target.protocol !== row.protocol)) && {
+        allocateOnCreate: false,
+        host_port: 0,
+        bind_ip: "",
+      }),
     ...(target?.protocol &&
       row.protocol !== target.protocol && { host_port: 0, bind_ip: "" }),
   };
@@ -139,6 +149,37 @@ export function hostAvailable(
           ))),
   );
 }
+// Never offer an occupied configured port as a new allocation. Provisioning's
+// normal port list is filtered to free ranges, so use the manager's full list.
+export function newAllocationBinds(
+  spark: Spark,
+  target: { container: number; protocol: ServerPort["protocol"] },
+  used: PortRow[],
+) {
+  const ranges = spark.configured_port_allocations ?? spark.port_allocations;
+  if (
+    ranges.length + used.filter((p) => p.allocateOnCreate).length >=
+      ResourceLimits.MaxSparkPortRanges ||
+    ranges.some(
+      (r) =>
+        r.protocol === target.protocol &&
+        r.start <= target.container &&
+        r.end >= target.container,
+    )
+  )
+    return [];
+  const binds = ranges.length
+    ? [...new Set(ranges.map((r) => r.bind_ip))]
+    : ["0.0.0.0"];
+  return binds.filter((bind_ip) =>
+    hostAvailable(
+      { bind_ip, protocol: target.protocol },
+      target.container,
+      used,
+    ),
+  );
+}
+
 export function defaultPorts(
   spark: Spark | undefined,
   ember: Ember | undefined,

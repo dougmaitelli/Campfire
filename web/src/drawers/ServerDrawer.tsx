@@ -45,7 +45,7 @@ import {
 import { createServerCopy, type CopyTemplate } from "../api/copies";
 import { canPerformPlatform, canPerformServer } from "../permissions";
 import type { Server, ServerConfiguration, ServerPort } from "../api/servers";
-import type { Spark } from "../api/sparks";
+import type { PortAllocation, Spark } from "../api/sparks";
 import type { Ember } from "../api/embers";
 import { Drawer } from "../components/layout/Drawer";
 import { Wizard } from "../components/wizard/Wizard";
@@ -60,6 +60,7 @@ import {
   parsePortTarget,
   portTargetText,
   hostAvailable,
+  newAllocationBinds,
   occupiedPorts,
   portMappingError,
   serverPorts,
@@ -377,8 +378,19 @@ export function ServerDrawer({
       ),
     });
   }
-  const allocations = spark?.port_allocations ?? [];
-  const occupied = occupiedPorts(spark, servers, server?.id);
+  const [committedAllocations, setCommittedAllocations] = useState<
+    PortAllocation[]
+  >([]);
+  const allocations = [
+    ...(spark?.port_allocations ?? []),
+    ...committedAllocations,
+  ];
+  const pendingPorts = value.ports.filter((port) => port.allocateOnCreate);
+  const occupied = occupiedPorts(
+    spark,
+    servers,
+    server?.id ?? createdServer?.id,
+  );
   const declared = ember?.required_ports ?? [];
   const primary = declared.find((p) => p.primary);
   const mapped = mappings.filter((p) => p.host_port && p.container_port);
@@ -475,9 +487,36 @@ export function ServerDrawer({
                 input,
                 server?.id ?? createdServer?.id,
                 createdServer ? undefined : backup?.token,
+                value.ports.flatMap((port, index) =>
+                  port.allocateOnCreate ? [index] : [],
+                ),
               );
       if (!server) {
         setCreatedServer(saved);
+        if (pendingPorts.length) {
+          // The provisioning snapshot predates this create. Keep the confirmed
+          // bindings selectable if backup or access setup needs a retry.
+          const confirmed = saved.ports.filter(
+            (p) =>
+              !allocations.some(
+                (a) =>
+                  a.protocol === p.protocol &&
+                  a.bind_ip === p.bind_ip &&
+                  a.start <= p.host_port &&
+                  p.host_port <= a.end,
+              ),
+          );
+          setCommittedAllocations((previous) => [
+            ...previous,
+            ...confirmed.map((p) => ({
+              bind_ip: p.bind_ip,
+              protocol: p.protocol,
+              start: p.host_port,
+              end: p.host_port,
+            })),
+          ]);
+          setValue((current) => ({ ...current, ports: saved.ports }));
+        }
       }
       if (!server && !scheduleSaved) {
         try {
@@ -1165,6 +1204,15 @@ export function ServerDrawer({
                     ...occupied,
                     ...value.ports.filter((_, i) => i !== index),
                   ];
+                  const newBinds =
+                    !server &&
+                    !createdServer &&
+                    !copy &&
+                    spark &&
+                    declaration &&
+                    canPerformPlatform(session, "manageSparks")
+                      ? newAllocationBinds(spark, declaration, used)
+                      : [];
                   const selected = allocations.findIndex(
                     (allocation) =>
                       allocation.bind_ip === port.bind_ip &&
@@ -1226,11 +1274,30 @@ export function ServerDrawer({
                           required
                           disabled={!target && !port.host_port}
                           value={
-                            selected >= 0 ? `${selected}:${port.host_port}` : ""
+                            selected >= 0
+                              ? `${selected}:${port.host_port}`
+                              : port.allocateOnCreate
+                                ? `add:${port.bind_ip}`
+                                : ""
                           }
                           onValueChange={(selectedValue) => {
+                            if (selectedValue.startsWith("add:")) {
+                              const bind_ip = selectedValue.slice(4);
+                              if (declaration && newBinds.includes(bind_ip))
+                                changePort(index, {
+                                  bind_ip,
+                                  host_port: declaration.container,
+                                  protocol: declaration.protocol,
+                                  allocateOnCreate: true,
+                                });
+                              return;
+                            }
                             if (!selectedValue) {
-                              changePort(index, { host_port: 0, bind_ip: "" });
+                              changePort(index, {
+                                host_port: 0,
+                                bind_ip: "",
+                                allocateOnCreate: false,
+                              });
                               return;
                             }
                             const [allocationIndex, hostPort] = selectedValue
@@ -1247,12 +1314,22 @@ export function ServerDrawer({
                                 bind_ip: next.bind_ip,
                                 protocol: next.protocol,
                                 host_port: hostPort,
+                                allocateOnCreate: false,
                               });
                           }}
                         >
                           <option value="">
                             {t("serverDrawer.selectHostPort")}
                           </option>
+                          {newBinds.map((ip) => (
+                            <option key={`add:${ip}`} value={`add:${ip}`}>
+                              {t("serverDrawer.addPortToSpark", {
+                                ip,
+                                port: declaration?.container,
+                                protocol: declaration?.protocol.toUpperCase(),
+                              })}
+                            </option>
+                          ))}
                           {allocations.flatMap((entry, i) =>
                             target?.protocol &&
                             entry.protocol !== target.protocol
@@ -1539,6 +1616,7 @@ export function ServerDrawer({
                   gameAddressPort={gameAddressPort}
                   gameAddressSpark={gameAddressSpark}
                   value={{ ...value, ports: mappings }}
+                  pendingSparkPorts={pendingPorts}
                   changes={changes}
                   variableTypes={Object.fromEntries(
                     (ember?.variables ?? []).map((variable) => [

@@ -378,6 +378,10 @@ func (a *API) provisioning(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if ok && !spark.Disabled {
+			if currentUser(r).Allows(accessperm.SparksManage) {
+				spark.ConfiguredPortAllocations = spark.PortAllocations
+			}
+
 			spark, err := a.servers.EditorSpark(r.Context(), spark, "")
 			if err != nil {
 				writeError(w, err)

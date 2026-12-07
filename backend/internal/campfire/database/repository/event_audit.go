@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net"
+	"strconv"
+	"strings"
 	"time"
 
 	"campfire/internal/campfire/database"
@@ -17,6 +20,13 @@ func (*EventPublisher) auditEvent(_ context.Context, tx *gorm.DB, event events.E
 	var row database.AuditEvent
 
 	switch event := event.(type) {
+	case events.SparkPortsAllocated:
+		bindings := make([]string, 0, len(event.Added))
+		for _, a := range event.Added {
+			bindings = append(bindings, net.JoinHostPort(a.BindIP, strconv.Itoa(a.Start))+"/"+string(a.Protocol))
+		}
+
+		row = database.AuditEvent{ID: rand.Text(), UserID: &event.UserID, Username: event.Username, APITokenID: event.APITokenID, Action: model.ResourceAuditAction("spark", "ports.allocate"), Target: "spark:" + event.SparkID + " server:" + event.ServerID + " " + strings.Join(bindings, ", "), Outcome: model.AuditSucceeded, CreatedAt: at.Unix()}
 	case events.OperationFinished:
 		var actorID *int64
 

@@ -22,6 +22,7 @@ export interface SparkSettings {
 }
 
 export interface Spark extends SparkSettings {
+  configured_port_allocations?: PortAllocation[];
   id: string;
   name: string;
   description: string;
@@ -111,6 +112,9 @@ export function isSpark(value: unknown): value is Spark {
     "port_allocations" in value &&
     Array.isArray(value.port_allocations) &&
     value.port_allocations.every(isAllocation) &&
+    (!("configured_port_allocations" in value) ||
+      (Array.isArray(value.configured_port_allocations) &&
+        value.configured_port_allocations.every(isAllocation))) &&
     "description" in value &&
     typeof value.description === "string" &&
     "disabled" in value &&

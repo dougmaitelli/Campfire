@@ -6,10 +6,12 @@ import "time"
 // Spark is a registered game server node. Registration does not imply connectivity.
 type Spark struct {
 	SparkSettings
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Disabled    bool   `json:"disabled"`
+	// Provisioning offers managers the configured ranges as well as the free ones.
+	ConfiguredPortAllocations []PortAllocation `json:"configured_port_allocations,omitempty"`
+	ID                        string           `json:"id"`
+	Name                      string           `json:"name"`
+	Description               string           `json:"description"`
+	Disabled                  bool             `json:"disabled"`
 	// Connected is calculated by the service and is never persisted.
 	Connected              bool              `json:"connected"`
 	AgentVersion           string            `json:"agent_version,omitempty"`

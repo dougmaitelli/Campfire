@@ -36,13 +36,19 @@ func (a *API) syncServerConfiguration(w http.ResponseWriter, r *http.Request) {
 
 type createServerInput struct {
 	model.ServerConfiguration
-	OwnerUserID int64  `json:"owner_user_id"`
-	BackupToken string `json:"backup_token,omitempty"`
+	OwnerUserID          int64  `json:"owner_user_id"`
+	BackupToken          string `json:"backup_token,omitempty"`
+	AllocatePortMappings []int  `json:"allocate_port_mappings,omitempty"`
 }
 
 func (a *API) createServer(w http.ResponseWriter, r *http.Request) {
 	var input createServerInput
 	if !decodeRequest(w, r, &input, 1<<20) {
+		return
+	}
+
+	if len(input.AllocatePortMappings) > 0 && !currentUser(r).Allows(accessperm.SparksManage) {
+		writeError(w, repository.ErrAccessDenied)
 		return
 	}
 
@@ -79,7 +85,7 @@ func (a *API) createOwnedServer(r *http.Request, input createServerInput) (model
 		return model.Server{}, err
 	}
 
-	return a.servers.CreateOwned(r.Context(), input.ServerConfiguration, ownerID)
+	return a.servers.CreateOwned(r.Context(), input.ServerConfiguration, ownerID, input.AllocatePortMappings...)
 }
 
 func (a *API) serverCreationOwner(r *http.Request, requestedOwner int64, sparkID string) (int64, error) {

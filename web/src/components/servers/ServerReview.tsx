@@ -20,6 +20,7 @@ export function ServerReview({
   sparkName,
   emberName,
   portDescriptions,
+  pendingSparkPorts,
   variableTypes,
   changes,
   notice = i18n.t(
@@ -34,6 +35,7 @@ export function ServerReview({
   sparkName: ReactNode;
   emberName: ReactNode;
   portDescriptions?: Record<string, string> | undefined;
+  pendingSparkPorts?: ServerConfiguration["ports"];
   variableTypes?: Record<string, string> | undefined;
   changes?: ServerConfigurationChanges | undefined;
   notice?: string | undefined;
@@ -142,6 +144,21 @@ export function ServerReview({
             }))}
           />
         </DetailItem>
+        {!!pendingSparkPorts?.length && (
+          <DetailItem
+            label={t("serverReview.willAddPortsToSpark", {
+              spark: gameAddressSpark,
+            })}
+          >
+            <PortGroups
+              ports={pendingSparkPorts.map((p) => ({
+                address: p.bind_ip,
+                port: p.host_port,
+                protocol: p.protocol,
+              }))}
+            />
+          </DetailItem>
+        )}
         {Object.entries(value.variables).map(([name, content]) => (
           <DetailItem
             key={name}

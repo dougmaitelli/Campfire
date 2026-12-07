@@ -9,6 +9,7 @@ import {
   parsePortTarget,
   copyPorts,
   defaultPorts,
+  newAllocationBinds,
   serverPorts,
   portMappingError,
 } from "../../src/utils/serverDefaults";
@@ -70,6 +71,34 @@ test("creation shows every declaration but publishes only free exact matches", (
     [],
   );
 });
+test("only missing protocol/port pairs can be added, on the Spark's configured interfaces", () => {
+  const limited = {
+    ...spark,
+    port_allocations: [],
+    configured_port_allocations: [
+      { bind_ip: "127.0.0.1", start: 2456, end: 2458, protocol },
+    ],
+  };
+  expect(
+    newAllocationBinds(limited, { container: 2456, protocol }, []),
+  ).toEqual([]);
+  expect(
+    newAllocationBinds(
+      limited,
+      { container: 2456, protocol: NetworkProtocol.TCP },
+      [],
+    ),
+  ).toEqual(["127.0.0.1"]);
+  expect(
+    newAllocationBinds(limited, { container: 123, protocol }, [
+      { ...exact, host_port: 123 },
+    ]),
+  ).toEqual([]);
+  expect(
+    changePortTarget({ ...exact, allocateOnCreate: true }, "123/udp"),
+  ).toMatchObject({ host_port: 0, allocateOnCreate: false });
+});
+
 test("the editable target accepts declared and custom ports without leaking draft text", () => {
   for (const invalid of ["0", "65536", "1.5", "22/http", "-1"])
     expect(parsePortTarget(invalid)).toBeUndefined();

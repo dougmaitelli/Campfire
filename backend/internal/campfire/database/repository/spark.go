@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/events"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/validation"
 
@@ -204,6 +207,58 @@ func (r *SparkRepository) Update(ctx context.Context, id string, changes model.S
 	})
 
 	return updated, err
+}
+
+// The caller holds the reservation transaction. Recheck the wizard's bind choices
+// against the original locked configuration, never against another staged addition.
+func (r *SparkRepository) allocateMappedPorts(ctx context.Context, spark *database.Spark, serverID string, ports []model.ServerPort, actor events.Actor) error {
+	original := spark.PortAllocations
+	for _, port := range ports {
+		eligible := len(original) == 0 && port.BindIP == "0.0.0.0" || slices.ContainsFunc(original, func(a model.PortAllocation) bool { return a.BindIP == port.BindIP })
+		if !eligible {
+			return validation.Failure(ErrServerConflict, "server.reservation.spark_ports_changed")
+		}
+
+		covered, otherInterface := false, false
+
+		for _, a := range spark.PortAllocations {
+			if a.Protocol == port.Protocol && a.Start <= port.HostPort && port.HostPort <= a.End {
+				if a.BindIP == port.BindIP {
+					covered = true
+					break
+				}
+
+				otherInterface = true
+			}
+		}
+
+		if covered {
+			continue
+		}
+
+		if otherInterface {
+			return validation.Failure(ErrServerConflict, "server.reservation.spark_ports_changed")
+		}
+
+		spark.PortAllocations = append(spark.PortAllocations, model.PortAllocation{BindIP: port.BindIP, Start: port.HostPort, End: port.HostPort, Protocol: port.Protocol})
+	}
+
+	added := spark.PortAllocations[len(original):]
+	if len(added) == 0 {
+		return nil
+	}
+
+	if len(spark.PortAllocations) > limits.MaxSparkPortRanges {
+		return validation.Detail(ErrServerPlacement, "spark.config.range_limit")
+	}
+
+	if err := r.db.Model(spark).Select("PortAllocations").Updates(spark).Error; err != nil {
+		return err
+	}
+
+	_, err := NewEventPublisher(r.db, false).Publish(ctx, events.SparkPortsAllocated{Actor: actor, SparkID: spark.ID, ServerID: serverID, Added: added}, time.Now().UTC())
+
+	return err
 }
 
 func toSpark(record database.Spark) (model.Spark, error) {

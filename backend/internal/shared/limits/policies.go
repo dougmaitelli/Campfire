@@ -13,6 +13,7 @@ const (
 	MinMemoryMiB              = 64
 	MaxMemoryMiB              = 1 << 20
 	MaxDiskMiB                = 1 << 30
+	MaxSparkPortRanges        = 128
 	MaxServerPorts            = 32
 	MaxEmberPortDeclarations  = 128
 	MinPort                   = 1

@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/events"
+	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
@@ -33,6 +35,7 @@ type ServerStore interface {
 	ConsoleStore
 	AvailablePorts(context.Context, model.Spark, string) ([]model.PortAllocation, error)
 	Save(context.Context, model.Server, bool) error
+	CreateWithPortAllocations(context.Context, model.Server, []model.ServerPort, events.Actor) error
 	List(context.Context) ([]model.Server, error)
 	ListVisible(context.Context, int64, bool) ([]model.Server, error)
 	Get(context.Context, string) (model.Server, error)
@@ -79,11 +82,11 @@ func (s *ServerService) Create(ctx context.Context, input model.ServerConfigurat
 }
 
 // CreateOwned assigns ownership in the same transaction as capacity reservation.
-func (s *ServerService) CreateOwned(ctx context.Context, input model.ServerConfiguration, ownerID int64) (model.Server, error) {
+func (s *ServerService) CreateOwned(ctx context.Context, input model.ServerConfiguration, ownerID int64, allocateMappings ...int) (model.Server, error) {
 	server := model.Server{ID: rand.Text(), ServerConfiguration: input, CreatedAt: time.Now().UTC()}
 	server.OwnerUserID = ownerID
 
-	return s.save(ctx, server, true, false, model.ServerConfiguration{})
+	return s.save(ctx, server, true, false, model.ServerConfiguration{}, allocateMappings...)
 }
 
 // Update changes a configuration while preserving placement and game identity.
@@ -217,7 +220,7 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 	return s.save(ctx, server, false, true, previous)
 }
 
-func (s *ServerService) save(ctx context.Context, server model.Server, create, reviewed bool, previous model.ServerConfiguration) (model.Server, error) {
+func (s *ServerService) save(ctx context.Context, server model.Server, create, reviewed bool, previous model.ServerConfiguration, allocateMappings ...int) (model.Server, error) {
 	ctx, release, lockErr := holdDefinition(ctx, server.EmberID)
 	if lockErr != nil {
 		return model.Server{}, lockErr
@@ -349,7 +352,35 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 		}
 	}
 
-	if err := s.store.Save(ctx, server, create); err != nil {
+	var additions []model.ServerPort
+
+	for i, index := range allocateMappings {
+		if !create || index < 0 || index >= len(server.Ports) || slices.Contains(allocateMappings[:i], index) {
+			return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.invalid_port")
+		}
+
+		port := server.Ports[index]
+		if port.HostPort != port.ContainerPort || !slices.ContainsFunc(ember.RequiredPorts, func(p model.RequiredPort) bool {
+			return p.Container == port.ContainerPort && p.Protocol == port.Protocol
+		}) {
+			return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.invalid_port")
+		}
+
+		additions = append(additions, port)
+	}
+
+	if len(additions) > 0 {
+		principal, ok := ctx.Value(actorKey{}).(Principal)
+		if !ok || !principal.Allows(accessperm.SparksManage) {
+			return model.Server{}, repository.ErrAccessDenied
+		}
+
+		err = s.store.CreateWithPortAllocations(ctx, server, additions, events.Actor{UserID: principal.UserID, Username: principal.Username, APITokenID: principal.APITokenID})
+	} else {
+		err = s.store.Save(ctx, server, create)
+	}
+
+	if err != nil {
 		return model.Server{}, serverError(err)
 	}
 

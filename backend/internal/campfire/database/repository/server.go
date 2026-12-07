@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/events"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/validation"
@@ -50,6 +51,15 @@ func (r *ServerRepository) AcknowledgeConfiguration(ctx context.Context, expecte
 
 // Save creates or updates a server under a serialized reservation transaction.
 func (r *ServerRepository) Save(ctx context.Context, server model.Server, create bool) error {
+	return r.save(ctx, server, create, nil, events.Actor{})
+}
+
+// CreateWithPortAllocations commits the Spark mutation, its audit, and the reservation together.
+func (r *ServerRepository) CreateWithPortAllocations(ctx context.Context, server model.Server, additions []model.ServerPort, actor events.Actor) error {
+	return r.save(ctx, server, true, additions, actor)
+}
+
+func (r *ServerRepository) save(ctx context.Context, server model.Server, create bool, additions []model.ServerPort, actor events.Actor) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		nameConflict := checkServerName(tx, server)
 		if nameConflict != nil && !errors.Is(nameConflict, ErrServerConflict) {
@@ -91,6 +101,12 @@ func (r *ServerRepository) Save(ctx context.Context, server model.Server, create
 
 		if spark.Disabled && create {
 			return ErrServerPlacement
+		}
+
+		if len(additions) > 0 {
+			if err := NewSparkRepository(tx).allocateMappedPorts(ctx, &spark, server.ID, additions, actor); err != nil {
+				return err
+			}
 		}
 
 		existing, err := reservedServers(tx, server.SparkID, server.ID)

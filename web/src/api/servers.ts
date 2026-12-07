@@ -183,11 +183,20 @@ export async function saveServer(
   input: ServerConfiguration,
   id?: string,
   backupToken?: string,
+  allocatePortMappings: number[] = [],
 ): Promise<Server> {
   const body = await readJSON(
     await apiJSON(
       id ? `/api/v1/servers/${encodeURIComponent(id)}` : "/api/v1/servers",
-      backupToken && !id ? { ...input, backup_token: backupToken } : input,
+      id
+        ? input
+        : {
+            ...input,
+            ...(backupToken && { backup_token: backupToken }),
+            ...(allocatePortMappings.length > 0 && {
+              allocate_port_mappings: allocatePortMappings,
+            }),
+          },
       { method: id ? "PUT" : "POST" },
     ),
   );

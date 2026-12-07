@@ -1279,6 +1279,7 @@
     "access": "Access",
     "accessGrants": "Access grants",
     "addMapping": "Add mapping",
+    "addPortToSpark": "Add to Spark on create: {{ip}} · {{port}} / {{protocol}}",
     "administratorManaged": "Administrator managed",
     "appliedRevision": " (saved selection)",
     "applyingUpdatesTheServerSEmberRevisionAndSavedConfiguration": "Applying saves the reviewed server values. Game files and backups are kept. Container changes take effect on the next restart. Reinstall separately if the latest Ember requires new game files.",
@@ -1632,6 +1633,7 @@
     "youHaveReadOnlyAccessToThisServerConsoleFiles": "You can view this server's overview. Additional permissions are required for its console, files, and backups."
   },
   "serverReview": {
+    "willAddPortsToSpark": "Will add to {{spark}} on create",
     "cores": "<valueCpuLimit/> cores",
     "image": "Image",
     "savingReservesTheseResourcesAndPortsTheServerWillRemain": "Saving reserves these resources and ports. The server will remain Not installed.",

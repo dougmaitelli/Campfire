@@ -26,6 +26,7 @@
 
   & > .form-field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: subgrid;
     grid-row: 1 / span 4;
     min-width: 0;

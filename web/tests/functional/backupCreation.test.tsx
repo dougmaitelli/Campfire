@@ -396,6 +396,7 @@ test("retrying backup recovery saves edited settings on the already-created serv
     }),
     created.id,
     undefined,
+    [],
   );
   expect(serverAction).toHaveBeenCalledOnce();
 });

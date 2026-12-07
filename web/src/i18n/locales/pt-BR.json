@@ -1279,6 +1279,7 @@
     "access": "Acesso",
     "accessGrants": "Concessões de acesso",
     "addMapping": "Adicionar mapeamento",
+    "addPortToSpark": "Adicionar ao Spark ao criar: {{ip}} · {{port}} / {{protocol}}",
     "administratorManaged": "Gerenciado pelo administrador",
     "appliedRevision": " (seleção salva)",
     "applyingUpdatesTheServerSEmberRevisionAndSavedConfiguration": "Aplicar salva os valores revisados do servidor. Os arquivos do jogo e os backups são mantidos. As alterações do contêiner entram em vigor na próxima reinicialização. Reinstale separadamente se o Ember mais recente exigir novos arquivos de jogo.",
@@ -1632,6 +1633,7 @@
     "youHaveReadOnlyAccessToThisServerConsoleFiles": "Você pode visualizar a visão geral deste servidor. São necessárias permissões adicionais para acessar o console, os arquivos e os backups."
   },
   "serverReview": {
+    "willAddPortsToSpark": "Será adicionado a {{spark}} na criação",
     "cores": "<valueCpuLimit/> núcleos",
     "image": "Imagem",
     "savingReservesTheseResourcesAndPortsTheServerWillRemain": "Salvar reserva estes recursos e portas. O servidor continuará como Não instalado.",

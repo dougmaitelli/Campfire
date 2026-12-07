@@ -12,7 +12,7 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
     await page.request.get("/api/v1/auth/session"),
   );
   const required_ports = Array.from({ length: 33 }, (_, i) => ({
-    container: 25567 + i,
+    container: i === 1 ? 123 : 25567 + i,
     protocol: "udp",
   }));
   const imported = await page.request.post("/api/v1/embers", {
@@ -51,9 +51,37 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
   await drawer
     .getByRole("button", { name: "Remove mapping 1", exact: true })
     .click();
+  const host = drawer.getByLabel("Host port", { exact: true }).first();
+  await host.click();
+  await page
+    .getByRole("option", { name: /Add to Spark on create: .* · 123 \/ UDP/ })
+    .first()
+    .click();
+  const hostBox = await host.boundingBox();
+  const removeBox = await drawer
+    .getByRole("button", { name: "Remove mapping 1", exact: true })
+    .boundingBox();
+  expect(hostBox).not.toBeNull();
+  expect(removeBox).not.toBeNull();
+  expect(hostBox!.x + hostBox!.width).toBeLessThanOrEqual(removeBox!.x);
   await next.click();
+  await drawer
+    .getByLabel("Local copies to keep", { exact: true })
+    .first()
+    .fill("9");
   for (const name of ["Next: Access", "Next: Review"])
     await drawer.getByRole("button", { name, exact: true }).click();
+  const addition = drawer.getByText(/^Will add to .+ on create$/);
+  await expect(addition).toBeVisible();
+  await page.route(
+    "**/api/v1/servers/*/backup-policy",
+    (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: "Test backup policy failure" },
+      }),
+    { times: 1 },
+  );
   const result = page.waitForResponse(
     (r) =>
       r.url().endsWith("/api/v1/servers") && r.request().method() === "POST",
@@ -61,11 +89,51 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
   await drawer
     .getByRole("button", { name: "Create server", exact: true })
     .click();
+  const confirm = page.getByRole("dialog", {
+    name: "Save server changes?",
+    exact: true,
+  });
+  await confirm
+    .getByRole("button", { name: "Save changes", exact: true })
+    .click();
   const saved = await result;
   expect(saved.ok(), await saved.text()).toBe(true);
-  expect(
-    ((await saved.json()) as Server).ports.map((p) => p.container_port),
-  ).toEqual(required_ports.slice(1).map((p) => p.container));
+  const server = (await saved.json()) as Server;
+  expect(server.ports.map((p) => p.container_port)).toEqual(
+    required_ports.slice(1).map((p) => p.container),
+  );
+  expect(server.ports[0]).toMatchObject({ host_port: 123, protocol: "udp" });
+  await expect(confirm.getByText(/backup settings failed/i)).toBeVisible();
+  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await drawer.getByRole("button", { name: /Resources & ports/ }).click();
+  await expect(host).toHaveText(`${server.ports[0]?.bind_ip} · 123 / UDP`);
+  for (const name of ["Next: Backups", "Next: Access", "Next: Review"])
+    await drawer.getByRole("button", { name, exact: true }).click();
+  await expect(addition).toHaveCount(0);
+  const retry = page.waitForResponse(
+    (r) =>
+      r.url().endsWith(`/api/v1/servers/${server.id}`) &&
+      r.request().method() === "PUT",
+  );
+  await drawer
+    .getByRole("button", { name: "Create server", exact: true })
+    .click();
+  await confirm
+    .getByRole("button", { name: "Save changes", exact: true })
+    .click();
+  const retried = await retry;
+  expect(retried.ok(), await retried.text()).toBe(true);
+  expect(retried.request().postDataJSON()).not.toHaveProperty(
+    "allocate_port_mappings",
+  );
+  await expect(drawer).toHaveCount(0);
+  const updated = await page.request.get(`/api/v1/sparks/${server.spark_id}`);
+  expect(((await updated.json()) as Spark).port_allocations).toContainEqual({
+    bind_ip: server.ports[0]?.bind_ip,
+    start: 123,
+    end: 123,
+    protocol: "udp",
+  });
 });
 
 for (const [width, declared] of [

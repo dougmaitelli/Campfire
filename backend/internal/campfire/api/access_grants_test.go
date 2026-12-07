@@ -80,6 +80,109 @@ func TestUserAndRoleAccessGrants(t *testing.T) {
 	expectAccess(t, viewer, "GET", "/api/v1/sparks", "", http.StatusForbidden)
 }
 
+func TestAllocateDeclaredPortOnCreate(t *testing.T) {
+	f := newAccessFixture(t)
+	_, creator := f.user("creator", database.UserRole)
+	spark, _, input := serverFixture(t, f.admin)
+	endpoint := "/api/v1/sparks/" + spark.ID
+	expectAccess(t, f.admin, "POST", endpoint+"/access/grants", `{"username":"creator","access_role_id":2}`, http.StatusNoContent)
+	expectAccess(t, f.admin, "PATCH", endpoint, `{"port_allocations":[{"bind_ip":"0.0.0.0","start":25566,"end":25570,"protocol":"tcp"}]}`, http.StatusOK)
+
+	create := func(handler http.Handler, status int) {
+		t.Helper()
+
+		body, err := json.Marshal(struct {
+			model.ServerConfiguration
+			Allocate []int `json:"allocate_port_mappings"`
+		}{input, []int{0}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		expectAccess(t, handler, "POST", "/api/v1/servers", string(body), status)
+	}
+	ranges := func() []model.PortAllocation {
+		t.Helper()
+
+		response := request(f.admin, "GET", endpoint, "")
+
+		var saved model.Spark
+		if err := json.Unmarshal(response.Body.Bytes(), &saved); err != nil {
+			t.Fatal(err)
+		}
+
+		return saved.PortAllocations
+	}
+
+	create(creator, http.StatusForbidden)
+
+	input.Ports[0].HostPort = 123
+
+	create(f.admin, http.StatusBadRequest)
+
+	input.Ports[0].HostPort = input.Ports[0].ContainerPort
+	input.MemoryMB = 4096
+
+	create(f.admin, http.StatusConflict)
+
+	if len(ranges()) != 1 {
+		t.Fatal("failed creation changed the Spark")
+	}
+
+	input.MemoryMB = 1024
+	// Another operator narrowed the Spark after the wizard staged a wildcard bind.
+	expectAccess(t, f.admin, "PATCH", endpoint, `{"port_allocations":[{"bind_ip":"127.0.0.1","start":25566,"end":25570,"protocol":"tcp"}]}`, http.StatusOK)
+	create(f.admin, http.StatusConflict)
+
+	if allocations := ranges(); len(allocations) != 1 || allocations[0].BindIP != "127.0.0.1" {
+		t.Fatal("stale draft reintroduced a bind", allocations)
+	}
+
+	input.Ports[0].BindIP = "127.0.0.1"
+
+	create(f.admin, http.StatusCreated)
+
+	allocations := ranges()
+	if len(allocations) != 2 || allocations[0].Start != 25566 || allocations[1] != (model.PortAllocation{BindIP: "127.0.0.1", Start: 25565, End: 25565, Protocol: model.NetworkTCP}) {
+		t.Fatalf("unexpected Spark allocations: %+v", allocations)
+	}
+
+	var audits []database.AuditEvent
+	if err := f.db.ORM().Where("action = ?", "spark.ports.allocate").Find(&audits).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var saved database.Server
+	if err := f.db.ORM().Where("spark_id = ?", spark.ID).Take(&saved).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	wantTarget := "spark:" + spark.ID + " server:" + saved.ID + " 127.0.0.1:25565/tcp"
+	if len(audits) != 1 || audits[0].Outcome != model.AuditSucceeded || audits[0].Username != "admin" || audits[0].UserID == nil || audits[0].Target != wantTarget {
+		t.Fatalf("unexpected allocation audit: %+v", audits)
+	}
+}
+
+func TestAlreadyCoveredAllocationDoesNotAuditAnAddition(t *testing.T) {
+	f := newAccessFixture(t)
+	_, _, input := serverFixture(t, f.admin)
+
+	body, err := json.Marshal(struct {
+		model.ServerConfiguration
+		Allocate []int `json:"allocate_port_mappings"`
+	}{input, []int{0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectAccess(t, f.admin, "POST", "/api/v1/servers", string(body), http.StatusCreated)
+
+	var count int64
+	if err := f.db.ORM().Model(&database.AuditEvent{}).Where("action = ?", "spark.ports.allocate").Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("unexpected allocation audit: %d, %v", count, err)
+	}
+}
+
 func TestEditorPortRangesExcludeHiddenServersButKeepOwnBindings(t *testing.T) {
 	f := newAccessFixture(t)
 	_, creator := f.user("creator", database.UserRole)

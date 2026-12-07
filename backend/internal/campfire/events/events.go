@@ -30,6 +30,19 @@ type ConsoleAlertDetected struct {
 	Alert                model.DetectedLogAlert
 }
 
+// Actor identifies the authenticated caller, including delegated API tokens.
+type Actor struct {
+	UserID, APITokenID int64
+	Username           string
+}
+
+// SparkPortsAllocated reports only ranges actually appended during server creation.
+type SparkPortsAllocated struct {
+	Actor
+	SparkID, ServerID string
+	Added             []model.PortAllocation
+}
+
 // OperationFinished follows the guarded transition to a terminal operation state.
 // Commands and runtime error details are deliberately absent.
 type OperationFinished struct {
@@ -101,6 +114,7 @@ type NotificationRequested struct {
 func (GameEventRecorded) applicationEvent()      {}
 func (GameMediaRecorded) applicationEvent()      {}
 func (ConsoleAlertDetected) applicationEvent()   {}
+func (SparkPortsAllocated) applicationEvent()    {}
 func (OperationFinished) applicationEvent()      {}
 func (PowerStateChanged) applicationEvent()      {}
 func (NotificationRequested) applicationEvent()  {}

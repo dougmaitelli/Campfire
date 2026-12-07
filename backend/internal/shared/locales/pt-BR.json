@@ -404,6 +404,7 @@
     "spark.config.overlapping_ports": "Os intervalos se sobrepõem na mesma interface e protocolo.",
     "spark.config.port_range": "As portas devem estar entre 1 e 65535, com início menor ou igual ao fim, usando TCP ou UDP.",
     "spark.config.public_host": "O host público padrão não pode ser um endereço não especificado ou multicast.",
+    "server.reservation.spark_ports_changed": "As alocações de portas do Spark mudaram. Reabra o assistente para atualizar os endereços disponíveis.",
     "spark.config.range_limit": "São permitidos no máximo 128 intervalos de portas.",
     "spark.config.resources": "A CPU deve ter de 0 a 1024 núcleos; memória e disco devem ser números inteiros não negativos em MiB.",
     "token.allowlist.invalid_range": "IP ou intervalo %d: informe um endereço IPv4 ou IPv6 ou um intervalo CIDR válido.",

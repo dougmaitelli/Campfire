@@ -39,7 +39,7 @@ func validateSettings(settings *model.SparkSettings) error {
 		settings.PortAllocations = make([]model.PortAllocation, 0)
 	}
 
-	if len(settings.PortAllocations) > 128 {
+	if len(settings.PortAllocations) > limits.MaxSparkPortRanges {
 		return validation.Detail(ErrInvalidSettings, "spark.config.range_limit")
 	}
 

@@ -404,6 +404,7 @@
     "spark.config.overlapping_ports": "allocation ranges overlap on the same interface and protocol",
     "spark.config.port_range": "allocation ports must be 1–65535 with start ≤ end, using TCP or UDP",
     "spark.config.public_host": "default public host cannot be an unspecified or multicast address",
+    "server.reservation.spark_ports_changed": "Spark port allocations changed. Reopen the wizard to refresh the available bindings.",
     "spark.config.range_limit": "at most 128 port allocation ranges are allowed",
     "spark.config.resources": "CPU must be 0–1024 cores; memory and disk must be nonnegative whole MiB",
     "token.allowlist.invalid_range": "IP or range %d: enter a valid IPv4 or IPv6 address or CIDR range.",
