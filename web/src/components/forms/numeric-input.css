@@ -1,0 +1,32 @@
+.numeric-input {
+  position: relative;
+  display: inline-grid;
+  min-width: 0;
+}
+.numeric-input input {
+  width: 100%;
+  padding-inline-end: 32px;
+  appearance: textfield;
+}
+.numeric-input input::-webkit-inner-spin-button,
+.numeric-input input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.numeric-input-arrows {
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-end: 4px;
+  display: grid;
+}
+.numeric-input-arrows button {
+  display: grid;
+  place-items: center;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.numeric-input-arrows button:hover:not(:disabled) {
+  color: var(--text);
+}

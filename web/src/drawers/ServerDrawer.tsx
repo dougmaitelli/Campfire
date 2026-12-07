@@ -22,6 +22,7 @@ import { EditableList } from "../components/forms/EditableList";
 import { ServerVariableField } from "../components/servers/ServerVariableField";
 import "./server-drawer.css";
 import { EditableCombobox } from "../components/forms/EditableCombobox";
+import { CpuField } from "../components/forms/CpuField";
 import { TextInput } from "../components/forms/TextInput";
 import { RecurringTimingFields } from "../components/schedules/ScheduleTimingFields";
 import { useScheduleTiming } from "../hooks/useScheduleTiming";
@@ -1050,19 +1051,12 @@ export function ServerDrawer({
                 label={t("serverDrawer.cpuCores")}
                 change={changes?.fields.cpu_limit}
               >
-                <TextInput
+                <CpuField
                   id="server-cpu"
-                  type="number"
                   min={ResourceLimits.ServerMinCPU}
-                  max={ResourceLimits.MaxCPU}
-                  step="any"
-                  required
-                  value={Number.isNaN(value.cpu_limit) ? "" : value.cpu_limit}
-                  onChange={(event) =>
-                    setValue({
-                      ...value,
-                      cpu_limit: event.target.valueAsNumber,
-                    })
+                  value={value.cpu_limit}
+                  onValueChange={(cpu_limit) =>
+                    setValue({ ...value, cpu_limit })
                   }
                 />
               </FormField>

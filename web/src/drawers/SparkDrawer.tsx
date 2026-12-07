@@ -5,6 +5,7 @@ import { useTranslation, Trans } from "react-i18next";
 import { Fieldset } from "../components/forms/Fieldset";
 import { FormField } from "../components/forms/FormField";
 import { EditableList } from "../components/forms/EditableList";
+import { CpuField } from "../components/forms/CpuField";
 import { TextInput } from "../components/forms/TextInput";
 import { Textarea } from "../components/forms/Textarea";
 import { Button } from "../components/forms/Button";
@@ -236,23 +237,12 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
               <div className="resource-fields">
                 <div>
                   <FormField label={t("sparkDrawer.cpuCores")}>
-                    <TextInput
+                    <CpuField
                       id="spark-cpu"
-                      type="number"
                       min={0}
-                      max={ResourceLimits.MaxCPU}
-                      step="any"
-                      required
-                      value={
-                        Number.isNaN(settings.cpu_limit)
-                          ? ""
-                          : settings.cpu_limit
-                      }
-                      onChange={(event) =>
-                        setSettings({
-                          ...settings,
-                          cpu_limit: event.target.valueAsNumber,
-                        })
+                      value={settings.cpu_limit}
+                      onValueChange={(cpu_limit) =>
+                        setSettings({ ...settings, cpu_limit })
                       }
                     />
                   </FormField>

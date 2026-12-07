@@ -51,6 +51,11 @@ test("wizard Next disables immediately for missing and invalid required fields",
   await expect(access).toBeDisabled();
   await cpu.fill("-1");
   await expect(access).toBeDisabled();
+  await cpu.fill("1");
+  await cpu.press("ArrowUp");
+  await expect(cpu).toHaveValue("2");
+  await cpu.press("ArrowDown");
+  await expect(cpu).toHaveValue("1");
   await cpu.fill("4");
   await expect(access).toBeEnabled();
   await dialog

@@ -441,6 +441,11 @@ for (const mobile of [false, true]) {
       name: "CPU cores",
       exact: true,
     });
+    await cpu.fill("1");
+    await cpu.press("ArrowUp");
+    await expect(cpu).toHaveValue("2");
+    await cpu.press("ArrowDown");
+    await expect(cpu).toHaveValue("1");
     await cpu.fill("3");
     await expect(cpu).toHaveAccessibleDescription("Changed");
     await editor.getByRole("button", { name: "Review", exact: true }).click();

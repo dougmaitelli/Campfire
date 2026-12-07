@@ -528,6 +528,8 @@
     }
   },
   "common": {
+    "increaseValue": "Increase value",
+    "decreaseValue": "Decrease value",
     "refresh": "Refresh",
     "retry": "Retry",
     "statusPages": "Status pages",
