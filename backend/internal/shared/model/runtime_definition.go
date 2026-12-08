@@ -86,6 +86,12 @@ func (e RuntimeDefinition) validate(known map[string]string) error {
 				return err
 			}
 
+			if c.Parser == ConfigParserJSON || c.Parser == ConfigParserYAML {
+				if _, _, err := ResolveConfigString(k, v, known); err != nil {
+					return err
+				}
+			}
+
 			if c.Parser == ConfigParserProperties && (strings.ContainsAny(k, "=\r\n") || strings.ContainsAny(v, "\r\n")) {
 				return validation.New("runtime.config.properties_replacement")
 			}

@@ -14,7 +14,7 @@ func TestStructuredConfigNestedPathsWildcardsAndPrecision(t *testing.T) {
 	old := []byte(`{"listeners":[{"port":1},{"port":2}],"big":9007199254740993,"unchanged":true}`)
 	config := model.ConfigFile{Parser: "json", Values: map[string]string{"listeners.*.port": "25565", "listeners.0.label": "001", "network.enabled": "true"}}
 
-	updated, err := structuredConfig(old, config, config.Values)
+	updated, err := structuredConfig(old, config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,13 +39,13 @@ func TestStructuredConfigNestedPathsWildcardsAndPrecision(t *testing.T) {
 
 	for _, key := range []string{"listeners.4096.port", "listeners.-1.port", "missing.*.port", "big.port"} {
 		bad := model.ConfigFile{Parser: "json", Values: map[string]string{key: "1"}}
-		if _, err := structuredConfig(old, bad, bad.Values); err == nil {
+		if _, err := structuredConfig(old, bad, nil); err == nil {
 			t.Fatal("accepted invalid structural rewrite", key)
 		}
 	}
 
 	config = model.ConfigFile{Parser: "json", Values: map[string]string{"listeners.*.label": strings.Repeat("x", 600000)}}
-	if _, err := structuredConfig(old, config, config.Values); err == nil {
+	if _, err := structuredConfig(old, config, nil); err == nil {
 		t.Fatal("accepted excessive output expansion")
 	}
 }
@@ -79,7 +79,7 @@ func TestConfigParsersCreateMissingFilesAndPreserveValues(t *testing.T) {
 
 	for _, source := range []string{"a: &ref {value: 1}\nb: *ref\n", "a: 1\na: 2\n", "a: !secret hello\n", "a: 1\n---\na: 2\n"} {
 		config := model.ConfigFile{Parser: "yaml", Values: map[string]string{"a": "2"}}
-		if _, err := structuredConfig([]byte(source), config, config.Values); err == nil {
+		if _, err := structuredConfig([]byte(source), config, nil); err == nil {
 			t.Fatal("accepted ambiguous YAML", source)
 		}
 	}

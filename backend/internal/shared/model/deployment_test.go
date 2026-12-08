@@ -58,6 +58,23 @@ func deploymentSource() (ServerConfiguration, Ember) {
 	return c, e
 }
 
+func TestEmberValidatesTypedConfigReferences(t *testing.T) {
+	_, e := deploymentSource()
+	for _, parser := range []ConfigParser{ConfigParserJSON, ConfigParserYAML} {
+		e.Configs[0].Parser = parser
+		for _, template := range []string{"{{string:PASSWORD}}", "{{string:SERVER_PORT}}", "{{UNDECLARED}}"} {
+			e.Configs[0].Values["password"] = template
+			if err := e.Validate(); err != nil {
+				t.Fatalf("%s rejected %s: %v", parser, template, err)
+			}
+		}
+		e.Configs[0].Values["password"] = "{{string:UNDECLARED}}"
+		if err := e.Validate(); err == nil {
+			t.Fatalf("%s accepted undeclared typed reference", parser)
+		}
+	}
+}
+
 func TestDeploymentContainsOnlyExecutionData(t *testing.T) {
 	c, e := deploymentSource()
 

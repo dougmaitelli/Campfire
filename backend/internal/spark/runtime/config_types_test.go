@@ -21,7 +21,7 @@ func TestStructuredConfigUsesExistingTypesAndInfersMissingScalars(t *testing.T) 
 				"newObject": `{"nested":1}`, "items.*.value": "42",
 			}}
 
-			updated, err := structuredConfig(source, config, config.Values)
+			updated, err := structuredConfig(source, config, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -64,12 +64,36 @@ func TestStructuredConfigUsesExistingTypesAndInfersMissingScalars(t *testing.T) 
 	}
 }
 
+func TestStructuredConfigStringPlaceholder(t *testing.T) {
+	for _, parser := range []model.ConfigParser{model.ConfigParserJSON, model.ConfigParserYAML} {
+		config := model.ConfigFile{Parser: parser, Values: map[string]string{"new": "{{string:VALUE}}", "existing": "{{string:VALUE}}"}}
+		if output, err := structuredConfig([]byte(`{}`), config, nil); err == nil || output != nil {
+			t.Fatalf("%s rendered an unknown typed reference", parser)
+		}
+		for _, value := range []string{"", "123", "false", "{{VALUE}}", "a\"b\nc"} {
+			updated, err := structuredConfig([]byte(`{"existing":1}`), config, map[string]string{"VALUE": value})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var actual map[string]any
+			if parser == model.ConfigParserJSON {
+				err = json.Unmarshal(updated, &actual)
+			} else {
+				err = yaml.Unmarshal(updated, &actual)
+			}
+			if err != nil || actual["new"] != value || actual["existing"] != value {
+				t.Fatalf("%s: expected string %q, got %s (%v)", parser, value, updated, err)
+			}
+		}
+	}
+}
+
 func TestStructuredConfigInvalidTypedValuesFallBackToStrings(t *testing.T) {
 	for _, value := range []string{"001", "+5", "NaN", " 12 ", "12x", "1.20.1", "null", "[]", `{"nested":1}`} {
 		t.Run(value, func(t *testing.T) {
 			config := model.ConfigFile{Parser: model.ConfigParserJSON, Values: map[string]string{"number": value, "flag": value, "missing": value}}
 
-			updated, err := structuredConfig([]byte(`{"number":1,"flag":false}`), config, config.Values)
+			updated, err := structuredConfig([]byte(`{"number":1,"flag":false}`), config, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,7 +116,7 @@ func TestStructuredConfigInvalidTypedValuesFallBackToStrings(t *testing.T) {
 func TestStructuredConfigPreservesBooleanAndArraySlotSemantics(t *testing.T) {
 	config := model.ConfigFile{Parser: model.ConfigParserJSON, Values: map[string]string{"existing": "1", "new": "1", "items.0": "12", "items.1": "12"}}
 
-	updated, err := structuredConfig([]byte(`{"existing":false,"items":[null]}`), config, config.Values)
+	updated, err := structuredConfig([]byte(`{"existing":false,"items":[null]}`), config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +137,7 @@ func TestStructuredConfigInfersExpandedArraySlots(t *testing.T) {
 		t.Run(string(parser), func(t *testing.T) {
 			config := model.ConfigFile{Parser: parser, Values: map[string]string{"items.10": "10", "items.2": "2"}}
 
-			updated, err := structuredConfig([]byte(`{"items":[null]}`), config, config.Values)
+			updated, err := structuredConfig([]byte(`{"items":[null]}`), config, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

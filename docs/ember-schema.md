@@ -349,8 +349,11 @@ replacement converts successfully; otherwise the replacement becomes text.
 For missing keys, `true`/`false` become booleans and valid JSON numbers become
 numbers. Other values remain strings, including leading-zero values such as
 `001`. Large integer literals retain precision. Wildcards evaluate each matched
-value separately. To force numeric-looking text to stay a string, have the
-installer create that key as a string first.
+value separately. To always write a variable as a string, use `{{string:NAME}}`
+as the entire replacement value. For example, `"userGroups.0.password":
+"{{string:PLAYER_PASSWORD}}"` writes `123` as `"123"`, even for a missing key.
+This syntax applies only to JSON and YAML config values. Unknown variable names
+in these placeholders are rejected; a known variable may have an empty value.
 
 ## Readiness and shutdown
 

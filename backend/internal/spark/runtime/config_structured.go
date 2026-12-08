@@ -15,7 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func structuredConfig(old []byte, config model.ConfigFile, values map[string]string) ([]byte, error) {
+func structuredConfig(old []byte, config model.ConfigFile, env map[string]string) ([]byte, error) {
 	if config.Parser == model.ConfigParserYAML {
 		decoder := yaml.NewDecoder(bytes.NewReader(old))
 
@@ -69,23 +69,28 @@ func structuredConfig(old []byte, config model.ConfigFile, values map[string]str
 		return nil, errors.New("unexpected trailing configuration data")
 	}
 
-	keys := make([]string, 0, len(values))
-	for key := range values {
+	keys := make([]string, 0, len(config.Values))
+	for key := range config.Values {
 		keys = append(keys, key)
 	}
 
 	sort.Strings(keys)
 
 	budget := limits.DocumentNodes
+	expansionBudget := 1 << 20
 
 	for _, key := range keys {
 		if err := model.ConfigKey(config.Parser, key); err != nil {
 			return nil, err
 		}
 
-		var err error
+		replacement, err := renderConfigReplacement(key, config.Values[key], env, expansionBudget)
+		if err != nil {
+			return nil, err
+		}
+		expansionBudget -= len(replacement.text)
 
-		object, err = setConfigValue(object, strings.Split(key, "."), parseConfigReplacement(values[key]), &budget, true)
+		object, err = setConfigValue(object, strings.Split(key, "."), replacement, &budget, true)
 		if err != nil {
 			return nil, err
 		}
@@ -234,10 +239,28 @@ func (missingConfigValue) MarshalJSON() ([]byte, error) {
 // Config replacements follow the existing scalar type. Missing entries infer
 // booleans and canonical JSON numbers, retaining their original precision.
 type configReplacement struct {
-	text     string
-	isNumber bool
-	isBool   bool
-	boolean  bool
+	forceString bool
+	text        string
+	isNumber    bool
+	isBool      bool
+	boolean     bool
+}
+
+// The hint applies only to a whole placeholder in the template, never to expanded data.
+func renderConfigReplacement(key, template string, env map[string]string, limit int) (configReplacement, error) {
+	if text, typed, err := model.ResolveConfigString(key, template, env); err != nil {
+		return configReplacement{}, err
+	} else if typed {
+		if len(text) > limit {
+			return configReplacement{}, errors.New("expanded template exceeds its size limit")
+		}
+		return configReplacement{text: text, forceString: true}, nil
+	}
+	text, err := renderBounded(template, env, limit)
+	if err != nil {
+		return configReplacement{}, err
+	}
+	return parseConfigReplacement(text), nil
 }
 
 // Parse once per replacement, rather than once per wildcard match.
@@ -247,6 +270,9 @@ func parseConfigReplacement(value string) configReplacement {
 }
 
 func (value configReplacement) forExisting(existing any, present bool) any {
+	if value.forceString {
+		return value.text
+	}
 	switch existing.(type) {
 	case bool:
 		if value.isBool {

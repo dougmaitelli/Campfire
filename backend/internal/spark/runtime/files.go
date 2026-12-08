@@ -180,15 +180,18 @@ func configure(directory string, d model.Deployment) error {
 
 		values := make(map[string]string, len(config.Values))
 
-		remaining := 1 << 20
-		for key, value := range config.Values {
-			expanded, err := renderBounded(value, environment(d), remaining)
-			if err != nil {
-				return err
-			}
+		env := environment(d)
+		if config.Parser != model.ConfigParserJSON && config.Parser != model.ConfigParserYAML {
+			remaining := 1 << 20
+			for key, value := range config.Values {
+				expanded, err := renderBounded(value, env, remaining)
+				if err != nil {
+					return err
+				}
 
-			values[key] = expanded
-			remaining -= len(expanded)
+				values[key] = expanded
+				remaining -= len(expanded)
+			}
 		}
 
 		switch config.Parser {
@@ -226,7 +229,7 @@ func configure(directory string, d model.Deployment) error {
 
 			updated = []byte(strings.Join(lines, "\n"))
 		case model.ConfigParserJSON, model.ConfigParserYAML:
-			updated, err = structuredConfig(old, config, values)
+			updated, err = structuredConfig(old, config, env)
 		case model.ConfigParserINI:
 			updated, err = iniConfig(old, values)
 		case model.ConfigParserFile:

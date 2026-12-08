@@ -358,6 +358,7 @@
     "runtime.config.startup_null": "startup command must not contain null characters",
     "runtime.config.startup_shell": "startup_shell must be sh, bash, or ash",
     "runtime.config.stop_line": "stop command must be a single line of at most 1024 bytes",
+    "runtime.config.unknown_string_variable": "Config selector %q references unknown string variable %q.",
     "runtime.config.stop_placeholder": "malformed stop command placeholder",
     "runtime.config.user": "runtime user must be a numeric non-root UID[:GID]",
     "runtime.config.work_dir": "work_dir must be an absolute container path",

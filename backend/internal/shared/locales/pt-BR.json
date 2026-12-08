@@ -358,6 +358,7 @@
     "runtime.config.startup_null": "O comando de inicialização não pode conter caracteres nulos.",
     "runtime.config.startup_shell": "startup_shell deve ser sh, bash ou ash.",
     "runtime.config.stop_line": "O comando de parada deve ocupar uma única linha de no máximo 1024 bytes.",
+    "runtime.config.unknown_string_variable": "O seletor de configuração %q referencia a variável de texto desconhecida %q.",
     "runtime.config.stop_placeholder": "Marcador inválido no comando de parada.",
     "runtime.config.user": "O usuário de execução deve ser numérico, no formato UID[:GID], e não pode ser root.",
     "runtime.config.work_dir": "work_dir deve ser um caminho absoluto do contêiner.",
