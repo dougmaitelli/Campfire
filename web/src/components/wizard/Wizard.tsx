@@ -196,10 +196,10 @@ export function Wizard({
         ))}
       </ol>
       <div className="wizard-body">
+        {message && <InlineMessage role="alert">{message}</InlineMessage>}
         <h3 className="wizard-heading" ref={headingRef} tabIndex={-1}>
           {step.title}
         </h3>
-        {message && <InlineMessage role="alert">{message}</InlineMessage>}
         <Fieldset
           disabled={busy}
           onChangeCapture={invalidateCurrentStep}

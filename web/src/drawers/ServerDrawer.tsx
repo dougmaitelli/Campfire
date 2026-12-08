@@ -1776,9 +1776,10 @@ export function ServerDrawer({
               }
               confirmLabel={i18n.t("common.saveChanges")}
               busy={busy}
-              error={error}
+              error={null}
               onClose={() => setConfirmPolicy(false)}
               onConfirm={() => {
+                setConfirmPolicy(false);
                 void finish();
               }}
             >
