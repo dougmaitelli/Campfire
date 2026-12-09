@@ -155,7 +155,7 @@ export function isServerConfiguration(
   );
 }
 
-function isServerPort(value: unknown): value is ServerPort {
+export function isServerPort(value: unknown): value is ServerPort {
   return (
     typeof value === "object" &&
     value !== null &&

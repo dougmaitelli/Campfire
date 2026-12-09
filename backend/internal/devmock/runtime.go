@@ -39,22 +39,24 @@ type Runtime struct {
 }
 
 type runtimeRecord struct {
-	ServerID       string `gorm:"primaryKey"`
-	SparkID        string
-	Deployment     model.Deployment `gorm:"serializer:json"`
-	SteamBuild     uint64           `gorm:"not null;default:0"`
-	ActiveRevision string           `gorm:"not null;default:''"`
-	State          model.RuntimeState
-	StartedAt      int64 `gorm:"not null;default:0"`
-	StoppedAt      int64 `gorm:"not null;default:0"`
-	OperationID    string
-	Operation      model.ServerAction
-	TransitionAt   int64 `gorm:"not null;default:0"`
-	Logs           string
-	LogCursor      int
-	LogObservation *model.LogObservation `gorm:"serializer:json"`
-	Files          map[string]string     `gorm:"serializer:json"`
-	FileModes      map[string]uint32     `gorm:"serializer:json"`
+	ServerID        string `gorm:"primaryKey"`
+	SparkID         string
+	Deployment      model.Deployment        `gorm:"serializer:json"`
+	SteamBuild      uint64                  `gorm:"not null;default:0"`
+	AppliedDiskMB   *int64                  // effective quota, or last startup allocation on accounting-only Sparks
+	ActiveResources *model.RunningResources `gorm:"serializer:json"`
+	ActiveRevision  string                  `gorm:"not null;default:''"`
+	State           model.RuntimeState
+	StartedAt       int64 `gorm:"not null;default:0"`
+	StoppedAt       int64 `gorm:"not null;default:0"`
+	OperationID     string
+	Operation       model.ServerAction
+	TransitionAt    int64 `gorm:"not null;default:0"`
+	Logs            string
+	LogCursor       int
+	LogObservation  *model.LogObservation `gorm:"serializer:json"`
+	Files           map[string]string     `gorm:"serializer:json"`
+	FileModes       map[string]uint32     `gorm:"serializer:json"`
 }
 
 func newRecord(spark string, deployment model.Deployment) runtimeRecord {
@@ -168,9 +170,18 @@ func (r *Runtime) load(ctx context.Context, spark, id string) (runtimeRecord, er
 
 	err := r.db.WithContext(ctx).Where("server_id = ? AND spark_id = ?", id, spark).Take(&record).Error
 
-	baselineMissing := err == nil && record.State == model.RuntimeStateRunning && record.ActiveRevision == ""
-	if baselineMissing {
-		record.ActiveRevision = model.ContainerRevision(record.Deployment)
+	baselineMissing := false
+	if err == nil {
+		// Existing mock databases and seed fixtures predate separate disk tracking.
+		if record.AppliedDiskMB == nil && (record.State == model.RuntimeStateRunning || record.State == model.RuntimeStateStopped) {
+			record.AppliedDiskMB = new(record.Deployment.Configuration.DiskMB)
+			baselineMissing = true
+		}
+		if record.State == model.RuntimeStateRunning && record.ActiveResources == nil && (record.ActiveRevision == "" || record.ActiveRevision == model.ContainerRevision(record.Deployment)) {
+			record.ActiveResources = record.Deployment.Configuration.RunningResources()
+			record.ActiveRevision = model.ContainerRevision(record.Deployment)
+			baselineMissing = true
+		}
 	}
 
 	if err == nil && record.TransitionAt != 0 && r.now().UnixNano() >= record.TransitionAt {
@@ -180,6 +191,8 @@ func (r *Runtime) load(ctx context.Context, spark, id string) (runtimeRecord, er
 			record.StoppedAt = finishedAt
 		} else {
 			record.State = model.RuntimeStateRunning
+			record.ActiveResources = record.Deployment.Configuration.RunningResources()
+			record.AppliedDiskMB = new(record.Deployment.Configuration.DiskMB)
 			record.ActiveRevision = model.ContainerRevision(record.Deployment)
 			record.StartedAt, record.StoppedAt = finishedAt, 0
 		}
@@ -284,12 +297,16 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 			record.Files = mockDeploymentFiles(record.Deployment)
 		}
 
+		if exceedsDiskLimit(record) {
+			return model.RuntimeStatus{}, fileError(model.FileLimitExceeded, "Game data exceeds the saved disk allocation.")
+		}
 		if record.Deployment.Ember.Installer.IsSteamCMD() {
 			record.SteamBuild = mockSteamPublicBuild
 			record.StoppedAt = r.now().Unix()
 			record.Logs += timestampLog("[Mock SteamCMD] Game files are at the simulated public build. No download performed.")
 		}
 
+		record.AppliedDiskMB = new(record.Deployment.Configuration.DiskMB)
 		record.State = model.RuntimeStateStopped
 	case model.ServerActionStart, model.ServerActionRestart:
 		if record.State == model.RuntimeStateNotInstalled || record.State == model.RuntimeStateDeleted {
@@ -300,6 +317,9 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 			break
 		}
 
+		if exceedsDiskLimit(record) {
+			return model.RuntimeStatus{}, fileError(model.FileLimitExceeded, "Game data exceeds the saved disk allocation.")
+		}
 		record.State = model.RuntimeStateStarting
 		if request.Action == model.ServerActionRestart {
 			record.State = model.RuntimeStateRestarting
@@ -323,6 +343,7 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 			return model.RuntimeStatus{}, err
 		}
 	case model.ServerActionDelete:
+		record.AppliedDiskMB = nil
 		record.State = model.RuntimeStateDeleted
 	case model.ServerActionCommand:
 		if record.State != model.RuntimeStateRunning {
@@ -384,11 +405,16 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 		status.ActiveRevision = record.ActiveRevision
 	}
 	status.ContainerAbsent = record.State == model.RuntimeStateNotInstalled || record.State == model.RuntimeStateDeleted
-	if status.DiskQuotaEnforced || record.Deployment.Configuration.DiskMB == 0 || (record.State == model.RuntimeStateRunning && record.ActiveRevision == model.ContainerRevision(record.Deployment)) {
-		status.VerifiedDiskMB = &record.Deployment.Configuration.DiskMB
+	if record.SparkID != "mock-america" || (record.State == model.RuntimeStateRunning && record.ActiveRevision == model.ContainerRevision(record.Deployment)) {
+		status.VerifiedDiskMB = record.AppliedDiskMB
 	}
 	status.RestartRequired = record.State == model.RuntimeStateRunning && record.ActiveRevision != model.ContainerRevision(record.Deployment)
 
+	if record.State == model.RuntimeStateRunning && record.ActiveResources != nil {
+		active := *record.ActiveResources
+		active.DiskMB = record.AppliedDiskMB
+		status.RunningResources = &active
+	}
 	status.LogObservation = record.LogObservation
 	if status.Busy {
 		status.OperationState = model.OperationRunning
@@ -429,12 +455,17 @@ func metrics(record runtimeRecord) *model.ResourceUsage {
 }
 
 func quotaEnforced(record runtimeRecord) bool {
-	return record.SparkID != "mock-america" && record.Deployment.Configuration.DiskMB > 0 && record.State != model.RuntimeStateNotInstalled && record.State != model.RuntimeStateDeleted
+	return record.SparkID != "mock-america" && record.AppliedDiskMB != nil && *record.AppliedDiskMB > 0 && *record.AppliedDiskMB == record.Deployment.Configuration.DiskMB
+}
+
+func exceedsDiskLimit(record runtimeRecord) bool {
+	mb := record.Deployment.Configuration.DiskMB
+	return mb > 0 && diskUsage(record) > mb*(1<<20)
 }
 
 func diskUsage(record runtimeRecord) int64 {
-	// Simulate installed game data plus editable files, without consuming host disk.
-	size := record.Deployment.Configuration.DiskMB * (1 << 20) / 40
+	// Editing a quota must not change the size of the simulated game files.
+	var size int64
 	for _, data := range record.Files {
 		size += int64(len(data))
 	}

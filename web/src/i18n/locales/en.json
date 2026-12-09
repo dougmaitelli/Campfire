@@ -1238,6 +1238,10 @@
     "loadOlder": "Load older jobs"
   },
   "serverDetailsDrawer": {
+    "currentUnavailable": "Current resource values are unavailable. Showing saved settings.",
+    "currentDiskUnavailable": "The current disk limit is unavailable. Disk shows the saved limit.",
+    "inUse": "Current",
+    "saved": "Saved",
     "diskQuotaEnforcementIsUnavailableOnThisSpark": "Disk quota enforcement is unavailable on this Spark.",
     "editServer": "Edit server",
     "serverDetailsAndConfiguration": "Server details and configuration.",

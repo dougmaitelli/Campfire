@@ -143,6 +143,21 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 		return model.FileResult{}, fileError(model.FileUnsupportedCapability, "Archive extraction and conflict resolution are not simulated. Use a real Spark for these operations.")
 	}
 
+	// As on Spark, only quota-preparing operations apply the delivered limit;
+	// listing or deleting files must not silently apply a pending resize.
+	switch request.Operation {
+	case model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationCopy, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationCompress, model.FileOperationCompressStart:
+		if spark != "mock-america" && (record.AppliedDiskMB == nil || *record.AppliedDiskMB != record.Deployment.Configuration.DiskMB) {
+			if exceedsDiskLimit(record) {
+				return model.FileResult{}, fileError(model.FileLimitExceeded, "Game data exceeds the saved disk allocation.")
+			}
+			record.AppliedDiskMB = new(record.Deployment.Configuration.DiskMB)
+			if err := r.db.WithContext(ctx).Model(&record).Update("applied_disk_mb", *record.AppliedDiskMB).Error; err != nil {
+				return model.FileResult{}, err
+			}
+		}
+	}
+
 	if request.Operation.IsCompression() {
 		return r.compression(ctx, &record, request)
 	}

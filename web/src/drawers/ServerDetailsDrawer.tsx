@@ -8,6 +8,7 @@ import { useCallback } from "react";
 import { apiFetch, readJSON } from "../api/client";
 import { isServer } from "../api/servers";
 import { ServerReview } from "../components/servers/ServerReview";
+import { needsResourceRefresh } from "../utils/runningResources";
 import { serverStatus } from "../api/runtime";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { formatErrorMessage } from "../utils/errors";
@@ -40,7 +41,19 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
   );
   const { data: server, error } = useResourceDetails(loadDetails, {
     onMissing: props.onClose,
+    pollIntervalMs: 5000,
+    pollWhile: needsResourceRefresh,
   });
+  const runtime = server?.runtime;
+  const running =
+    runtime?.state === "running" && !runtime.busy
+      ? runtime.running_resources
+      : undefined;
+  const unavailable =
+    !runtime ||
+    runtime.state === "unknown" ||
+    runtime.busy ||
+    (runtime.state === "running" && !running);
   return (
     <ResourceDetailsDrawer
       {...props}
@@ -79,7 +92,25 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
     >
       {server && (
         <>
+          {unavailable ? (
+            <InlineMessage tone="info">
+              {t("serverDetailsDrawer.currentUnavailable")}
+            </InlineMessage>
+          ) : (
+            running &&
+            running.disk_mb === undefined && (
+              <InlineMessage tone="info">
+                {t("serverDetailsDrawer.currentDiskUnavailable")}
+              </InlineMessage>
+            )
+          )}
+          {runtime?.restart_required && (
+            <InlineMessage tone="info">
+              {t("emberUpdate.pendingChanges")}
+            </InlineMessage>
+          )}
           <ServerReview
+            running={running}
             value={server}
             gameAddressDefault={server.game_address_default}
             gameAddressPort={server.game_address_port}
@@ -99,10 +130,10 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
             }
             notice=""
           />
-          {server.runtime?.disk_quota_error_code && (
+          {runtime?.disk_quota_error_code && (
             <InlineMessage tone="info">
               {formatErrorMessage(
-                server.runtime.disk_quota_error ??
+                runtime.disk_quota_error ??
                   i18n.t(
                     "serverDetailsDrawer.diskQuotaEnforcementIsUnavailableOnThisSpark",
                   ),

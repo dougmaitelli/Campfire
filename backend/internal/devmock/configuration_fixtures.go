@@ -122,6 +122,7 @@ func seedRestartExample(ctx context.Context, tx *gorm.DB) error {
 	record := newRecord(server.SparkID, desired)
 	record.State, record.StartedAt = model.RuntimeStateRunning, time.Now().Add(-time.Hour).Unix()
 	record.ActiveRevision = model.ContainerRevision(active)
+	record.ActiveResources = active.Configuration.RunningResources()
 
 	return tx.Create(&record).Error
 }
@@ -169,6 +170,7 @@ func seedSyncExamples(ctx context.Context, tx *gorm.DB) error {
 		record.State = example.state
 		if record.State == model.RuntimeStateRunning {
 			record.ActiveRevision = model.ContainerRevision(deployed)
+			record.ActiveResources = deployed.Configuration.RunningResources()
 			record.StartedAt = time.Now().Add(-time.Hour).Unix()
 		}
 

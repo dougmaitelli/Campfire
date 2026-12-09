@@ -96,8 +96,21 @@ type RuntimeRequest struct {
 	BackupSource  *BackupSource `json:"backup_source,omitempty"`
 }
 
+// RunningResources describes the active container, not a capacity reservation.
+type RunningResources struct {
+	CPULimit float64      `json:"cpu_limit"`
+	MemoryMB int64        `json:"memory_mb"`
+	Ports    []ServerPort `json:"ports"`
+	DiskMB   *int64       `json:"disk_mb,omitempty"` // only when the current disk limit is known
+}
+
+func (c RuntimeConfiguration) RunningResources() *RunningResources {
+	return &RunningResources{CPULimit: c.CPULimit, MemoryMB: c.MemoryMB, Ports: append([]ServerPort{}, c.Ports...)}
+}
+
 // RuntimeStatus reports observed state and the latest asynchronous operation.
 type RuntimeStatus struct {
+	RunningResources    *RunningResources      `json:"running_resources,omitempty"`
 	ContainerAbsent     bool                   `json:"container_absent,omitempty"` // inspected, not inferred from a missing deployment
 	ActiveRevision      string                 `json:"active_revision,omitempty"`  // observed running container, not staged configuration
 	VerifiedDiskMB      *int64                 `json:"verified_disk_mb,omitempty"` // verified quota, or allocation checked on a successful accounting-only start

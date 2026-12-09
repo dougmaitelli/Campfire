@@ -1,3 +1,5 @@
+import type { RuntimeStatus } from "../../api/runtime";
+import "./server-review.css";
 import i18n from "../../i18n";
 import { GameAddressReading } from "./GameAddressReading";
 import { useTranslation, Trans } from "react-i18next";
@@ -11,7 +13,10 @@ import type { ReactNode } from "react";
 import { ToggleSwitch } from "../forms/ToggleSwitch";
 import type { ServerConfigurationChanges } from "../../utils/serverConfigurationChanges";
 
+import { sameBindings } from "../../utils/runningResources";
+
 export function ServerReview({
+  running,
   value,
   gameAddressDefault,
   gameAddressPort,
@@ -28,6 +33,7 @@ export function ServerReview({
   ),
 }: {
   value: ServerConfiguration;
+  running?: RuntimeStatus["running_resources"];
   gameAddressDefault?: string | undefined;
   gameAddressPort?: number | undefined;
   gameAddressSpark?: string | undefined;
@@ -41,6 +47,31 @@ export function ServerReview({
   notice?: string | undefined;
 }) {
   const { t } = useTranslation();
+  function compared<T>(
+    current: T | undefined,
+    saved: T,
+    format: (v: T) => ReactNode,
+    equal = (a: T, b: T) => a === b,
+  ) {
+    if (current === undefined || equal(current, saved)) return format(saved);
+    return (
+      <div className="resource-comparison">
+        <div title={t("serverDetailsDrawer.inUse")}>
+          <span className="visually-hidden">
+            {t("serverDetailsDrawer.inUse")}:{" "}
+          </span>
+          {format(current)}
+        </div>
+        <span aria-hidden="true">→</span>
+        <div title={t("serverDetailsDrawer.saved")}>
+          <span className="visually-hidden">
+            {t("serverDetailsDrawer.saved")}:{" "}
+          </span>
+          {format(saved)}
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       <DetailsList>
@@ -115,34 +146,53 @@ export function ServerReview({
           </DetailItem>
         )}
         <DetailItem label={t("common.cpu")} change={changes?.fields.cpu_limit}>
-          <Trans
-            i18nKey="serverReview.cores"
-            t={t}
-            components={{ valueCpuLimit: <>{value.cpu_limit}</> }}
-          />
+          {compared(running?.cpu_limit, value.cpu_limit, (limit) =>
+            limit === 0 ? (
+              t("common.unlimited")
+            ) : (
+              <Trans
+                i18nKey="serverReview.cores"
+                t={t}
+                components={{ valueCpuLimit: <>{limit}</> }}
+              />
+            ),
+          )}
         </DetailItem>
         <DetailItem
           label={t("common.memory")}
           change={changes?.fields.memory_mb}
         >
-          {formatBytes(value.memory_mb * BYTES_PER_MEBIBYTE)}
+          {compared(running?.memory_mb, value.memory_mb, (mb) =>
+            formatBytes(mb * BYTES_PER_MEBIBYTE),
+          )}
         </DetailItem>
         <DetailItem label={t("common.disk")} change={changes?.fields.disk_mb}>
-          {value.disk_mb === 0
-            ? t("common.unlimited")
-            : formatBytes(value.disk_mb * BYTES_PER_MEBIBYTE)}
+          {compared(running?.disk_mb, value.disk_mb, (mb) =>
+            mb === 0
+              ? t("common.unlimited")
+              : formatBytes(mb * BYTES_PER_MEBIBYTE),
+          )}
         </DetailItem>
         <DetailItem label={t("common.ports")} change={changes?.fields.ports}>
-          <PortGroups
-            ports={value.ports.map((port) => ({
-              address: port.bind_ip,
-              port: port.host_port,
-              targetPort: port.container_port,
-              protocol: port.protocol,
-              description:
-                portDescriptions?.[`${port.container_port}/${port.protocol}`],
-            }))}
-          />
+          {compared(
+            running?.ports,
+            value.ports,
+            (ports) => (
+              <PortGroups
+                ports={ports.map((port) => ({
+                  address: port.bind_ip,
+                  port: port.host_port,
+                  targetPort: port.container_port,
+                  protocol: port.protocol,
+                  description:
+                    portDescriptions?.[
+                      `${port.container_port}/${port.protocol}`
+                    ],
+                }))}
+              />
+            ),
+            sameBindings,
+          )}
         </DetailItem>
         {!!pendingSparkPorts?.length && (
           <DetailItem

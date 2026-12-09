@@ -12,7 +12,30 @@ import { apiFetch, readJSON, API_REQUEST_TIMEOUT_MS, apiJSON } from "./client";
 import type { BackupMode } from "./backups";
 import { isWorkProgress, type WorkProgress } from "./workProgress";
 
+import { isServerPort, type ServerPort } from "./servers";
+
 export { ServerAction };
+
+interface RunningResources {
+  cpu_limit: number;
+  memory_mb: number;
+  disk_mb?: number;
+  ports: ServerPort[];
+}
+function isRunningResources(value: unknown): value is RunningResources {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "cpu_limit" in value &&
+    typeof value.cpu_limit === "number" &&
+    "memory_mb" in value &&
+    typeof value.memory_mb === "number" &&
+    (!("disk_mb" in value) || typeof value.disk_mb === "number") &&
+    "ports" in value &&
+    Array.isArray(value.ports) &&
+    value.ports.every(isServerPort)
+  );
+}
 
 export interface RuntimeStatus {
   steamcmd?: boolean;
@@ -24,6 +47,7 @@ export interface RuntimeStatus {
   busy: boolean;
   file_system_busy: boolean;
   restart_required?: boolean;
+  running_resources?: RunningResources;
   progress?: string;
   work_progress?: WorkProgress;
   error?: string;
@@ -58,6 +82,8 @@ function isRuntimeStatus(value: unknown): value is RuntimeStatus {
     (!("game_update_available" in value) ||
       typeof value.game_update_available === "boolean") &&
     (!("steamcmd" in value) || typeof value.steamcmd === "boolean") &&
+    (!("running_resources" in value) ||
+      isRunningResources(value.running_resources)) &&
     (!("restart_required" in value) ||
       typeof value.restart_required === "boolean") &&
     "disk_quota_enforced" in value &&

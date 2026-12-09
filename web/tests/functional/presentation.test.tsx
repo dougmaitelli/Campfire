@@ -126,6 +126,35 @@ test("resource tiles show current measurements and allocation", () => {
   ).toHaveLength(3);
 });
 
+test("pending resources compare only observed differences and disappear when applied", () => {
+  const saved: ServerConfiguration = {
+    name: "Game",
+    description: "",
+    spark_id: "node",
+    ember_id: "game",
+    image: "game",
+    cpu_limit: 2,
+    memory_mb: 4096,
+    disk_mb: 2048,
+    ports: [],
+    variables: {},
+  };
+  const active = { cpu_limit: 2, memory_mb: 8192, ports: [] };
+  const props = { value: saved, sparkName: "Node", emberName: "Game" };
+  const view = render(<ServerReview {...props} running={active} />);
+  const row = screen.getByText("Memory").nextElementSibling;
+  expect(row?.textContent).toBe("Current: 8 GiB→Saved: 4 GiB");
+  expect(screen.getAllByText("→")).toHaveLength(1);
+  view.rerender(
+    <ServerReview
+      {...props}
+      running={{ ...active, memory_mb: saved.memory_mb }}
+    />,
+  );
+  expect(row?.textContent).toBe("4 GiB");
+  expect(screen.queryByText("→")).toBeNull();
+});
+
 test("resource details scale configured memory and disk and preserve unlimited limits", () => {
   const configuration: ServerConfiguration = {
     name: "Game server",

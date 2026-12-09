@@ -1238,6 +1238,10 @@
     "loadOlder": "Carregar tarefas anteriores"
   },
   "serverDetailsDrawer": {
+    "currentUnavailable": "Os valores atuais dos recursos não estão disponíveis. As configurações salvas são exibidas.",
+    "currentDiskUnavailable": "O limite atual de disco não está disponível. O disco mostra o limite salvo.",
+    "inUse": "Atual",
+    "saved": "Salvo",
     "diskQuotaEnforcementIsUnavailableOnThisSpark": "A imposição de cota de disco não está disponível neste Spark.",
     "editServer": "Editar servidor",
     "serverDetailsAndConfiguration": "Detalhes e configuração do servidor.",

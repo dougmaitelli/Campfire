@@ -535,6 +535,7 @@ func (m *Manager) finishTransfer(ctx context.Context, d model.Deployment, e *ent
 		}
 
 		e.Installed, e.Revision = false, ""
+		e.RunningResources, e.AccountedDiskMB, e.LastVerifiedQuotaMB = nil, nil, nil
 
 		e.Status = model.RuntimeStatus{ServerID: d.ServerID, State: model.RuntimeStateNotInstalled}
 		if err := m.persist(d.ServerID, e); err != nil {

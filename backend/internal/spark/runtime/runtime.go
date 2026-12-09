@@ -63,13 +63,15 @@ type entry struct {
 	files                   *fileops.State
 	uploadQuotaMB           *int64
 	backupUploads           map[string]*backupUpload
-	UpdateIncomplete        bool                `json:"update_incomplete,omitempty"`
-	InstallerCleanupPending bool                `json:"installer_cleanup_pending,omitempty"`
-	Installed               bool                `json:"installed"`
-	Images                  []string            `json:"images,omitempty"`
-	AccountedDiskMB         *int64              `json:"accounted_disk_mb,omitempty"` // successful start with the usage check and no kernel quota
-	Revision                string              `json:"revision"`
-	Status                  model.RuntimeStatus `json:"status"`
+	UpdateIncomplete        bool                    `json:"update_incomplete,omitempty"`
+	InstallerCleanupPending bool                    `json:"installer_cleanup_pending,omitempty"`
+	Installed               bool                    `json:"installed"`
+	Images                  []string                `json:"images,omitempty"`
+	LastVerifiedQuotaMB     *int64                  `json:"last_verified_quota_mb,omitempty"` // candidate for Verify, never evidence on its own
+	AccountedDiskMB         *int64                  `json:"accounted_disk_mb,omitempty"`      // successful start with the usage check and no kernel quota
+	RunningResources        *model.RunningResources `json:"running_resources,omitempty"`
+	Revision                string                  `json:"revision"`
+	Status                  model.RuntimeStatus     `json:"status"`
 }
 
 // New constructs a manager whose background operations follow the process lifetime.
@@ -154,6 +156,9 @@ func (m *Manager) loadState(id string) (*entry, error) {
 			return nil, err
 		}
 
+		if e.LastVerifiedQuotaMB == nil {
+			e.LastVerifiedQuotaMB = e.Status.VerifiedDiskMB
+		}
 		if e.Status.Busy {
 			switch e.Status.Operation {
 			case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionRestore:
@@ -346,6 +351,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		e.Status.State, e.Status.Ready = status.State, status.Ready
 		e.Status.ContainerAbsent = status.ContainerAbsent
 		e.Status.ActiveRevision, e.Status.VerifiedDiskMB = status.ActiveRevision, status.VerifiedDiskMB
+		e.Status.RunningResources = status.RunningResources
 		e.Status.LogObservation = status.LogObservation
 		e.Status.DiskQuotaEnforced = status.DiskQuotaEnforced
 		e.Status.DiskQuotaError = status.DiskQuotaError
@@ -611,6 +617,7 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 		e.Status.State, e.Status.Ready = status.State, status.Ready
 		e.Status.ContainerAbsent = status.ContainerAbsent
 		e.Status.ActiveRevision, e.Status.VerifiedDiskMB = status.ActiveRevision, status.VerifiedDiskMB
+		e.Status.RunningResources = status.RunningResources
 		e.Status.RestartRequired = status.RestartRequired
 
 		e.Status.DiskQuotaEnforced = status.DiskQuotaEnforced
@@ -725,6 +732,13 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 	if volume, err := m.volume(d.ServerID); err == nil && m.Quota != nil {
 		if err := m.Quota.Verify(ctx, volume, d.Configuration.DiskMB); err == nil {
 			status.VerifiedDiskMB = &d.Configuration.DiskMB
+			if old := e.LastVerifiedQuotaMB; old == nil || *old != d.Configuration.DiskMB {
+				e.LastVerifiedQuotaMB = status.VerifiedDiskMB
+				if err := m.persist(d.ServerID, e); err != nil {
+					e.LastVerifiedQuotaMB = old
+					return model.RuntimeStatus{}, err
+				}
+			}
 			status.DiskQuotaEnforced = d.Configuration.DiskMB > 0
 		} else {
 			if d.Configuration.DiskMB > 0 {
@@ -732,7 +746,7 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 			}
 			// A staged limit can differ from the live volume. Reverify the
 			// prior observation rather than reporting the staged size as applied.
-			if old := e.Status.VerifiedDiskMB; old != nil && *old != d.Configuration.DiskMB && m.Quota.Verify(ctx, volume, *old) == nil {
+			if old := e.LastVerifiedQuotaMB; old != nil && *old != d.Configuration.DiskMB && m.Quota.Verify(ctx, volume, *old) == nil {
 				status.VerifiedDiskMB = old
 			}
 		}
@@ -767,6 +781,18 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 			}
 		}
 
+		active := e.RunningResources
+		if active == nil && e.Revision == model.ContainerRevision(d) {
+			active = d.Configuration.RunningResources()
+		}
+		if active != nil {
+			observed := *active
+			observed.DiskMB = status.VerifiedDiskMB
+			if m.Quota == nil {
+				observed.DiskMB = e.AccountedDiskMB
+			}
+			status.RunningResources = &observed
+		}
 		status.ActiveRevision = e.Revision
 		status.RestartRequired = e.Revision != model.ContainerRevision(d)
 		status.Ready = (d.Ember.Ready == "" && d.Ember.Readiness == nil) || ready
@@ -838,6 +864,8 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 		e.files.Close()
 		e.Installed, e.UpdateIncomplete = false, false
 		e.Revision = ""
+		e.RunningResources = nil
+		e.LastVerifiedQuotaMB = nil
 		e.AccountedDiskMB = nil
 		e.mu.Unlock()
 
@@ -1143,6 +1171,7 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	if err == nil {
 		e.mu.Lock()
 		e.Revision = model.ContainerRevision(d)
+		e.RunningResources = d.Configuration.RunningResources()
 		e.AccountedDiskMB = nil
 		if m.Quota == nil {
 			e.AccountedDiskMB = &d.Configuration.DiskMB

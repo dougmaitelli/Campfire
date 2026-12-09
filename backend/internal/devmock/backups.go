@@ -143,11 +143,16 @@ func (r *Runtime) backupAction(ctx context.Context, record *runtimeRecord, reque
 		}
 
 		if request.BackupOptions.StopServer && record.State == model.RuntimeStateRunning {
+			if exceedsDiskLimit(*record) {
+				return fileError(model.FileLimitExceeded, "Game data exceeds the saved disk allocation.")
+			}
 			record.State = model.RuntimeStateStopped
 
 			record.Logs += timestampLog("[Mock Spark] Server stopped for backup.\n")
 			defer func() {
 				record.State = model.RuntimeStateRunning
+				record.ActiveResources = record.Deployment.Configuration.RunningResources()
+				record.AppliedDiskMB = new(record.Deployment.Configuration.DiskMB)
 				record.ActiveRevision = model.ContainerRevision(record.Deployment)
 				record.StartedAt, record.StoppedAt = r.now().Unix(), 0
 				record.Logs += timestampLog("[Mock Spark] Server started after backup.\n")
@@ -221,10 +226,11 @@ func (r *Runtime) backupAction(ctx context.Context, record *runtimeRecord, reque
 		}
 	}
 
-	if quotaEnforced(restored) && diskUsage(restored) > record.Deployment.Configuration.DiskMB*(1<<20) {
+	if exceedsDiskLimit(restored) {
 		return fileError(model.FileLimitExceeded, "Restored files would exceed the game-data allocation.")
 	}
 
+	record.AppliedDiskMB = new(record.Deployment.Configuration.DiskMB)
 	record.Files = restored.Files
 	record.State = model.RuntimeStateStopped
 

@@ -40,13 +40,15 @@ func TestPendingContainerSettingsSurviveSparkRestartAndFailedRestart(t *testing.
 
 	e.mu.Lock()
 	e.Revision = ""
+	e.RunningResources = nil
 	e.mu.Unlock()
 
 	if err := m.RememberContainerConfiguration(d); err != nil {
 		t.Fatal(err)
 	}
 
-	d.Ember.Startup = "sleep 5000"
+	previousMemory := d.Configuration.MemoryMB
+	d.Configuration.MemoryMB += 64
 
 	status, err := m.Execute(t.Context(), d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionStatus})
 	if err != nil || !status.RestartRequired {
@@ -59,7 +61,7 @@ func TestPendingContainerSettingsSurviveSparkRestartAndFailedRestart(t *testing.
 	t.Cleanup(m.Close)
 
 	status, err = m.Execute(t.Context(), d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionStatus})
-	if err != nil || !status.RestartRequired {
+	if err != nil || !status.RestartRequired || status.RunningResources == nil || status.RunningResources.MemoryMB != previousMemory {
 		t.Fatal("Spark restart lost the active container revision", status, err)
 	}
 
@@ -73,7 +75,7 @@ func TestPendingContainerSettingsSurviveSparkRestartAndFailedRestart(t *testing.
 	docker.failStop = false
 
 	status = awaitOperation(t, m, d, "restart", "successful-restart")
-	if status.OperationState != model.OperationSucceeded || status.RestartRequired {
+	if status.OperationState != model.OperationSucceeded || status.RestartRequired || status.RunningResources == nil || status.RunningResources.MemoryMB != d.Configuration.MemoryMB {
 		t.Fatal("successful restart did not apply saved settings", status)
 	}
 }

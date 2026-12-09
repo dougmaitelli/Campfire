@@ -8,9 +8,11 @@ export function useResourceDetails<T>(
   {
     onMissing,
     pollIntervalMs,
+    pollWhile,
   }: {
     onMissing?: () => void;
     pollIntervalMs?: number;
+    pollWhile?: (data: T) => boolean;
   } = {},
 ) {
   const [revision, setRevision] = useState(0);
@@ -24,6 +26,7 @@ export function useResourceDetails<T>(
     data?: T;
     error?: string;
   }>();
+  const shouldPoll = useEffectEvent((data: T) => pollWhile?.(data) ?? true);
   const missing = useEffectEvent(() => {
     if (!onMissing) return false;
     onMissing();
@@ -41,6 +44,7 @@ export function useResourceDetails<T>(
           ]),
         );
         if (!controller.signal.aborted) setSnapshot({ load, revision, data });
+        if (pollIntervalMs && !shouldPoll(data)) return;
       } catch (cause) {
         if (controller.signal.aborted) return;
         if (cause instanceof APIError && cause.status === 404 && missing())

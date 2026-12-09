@@ -13,11 +13,13 @@ func (m *Manager) RememberContainerConfiguration(previous model.Deployment) erro
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	if e.Revision != "" {
+	revision := model.ContainerRevision(previous)
+	if e.Revision != "" && (e.Revision != revision || e.RunningResources != nil) {
 		return nil
 	}
 
-	e.Revision = model.ContainerRevision(previous)
+	e.Revision = revision
+	e.RunningResources = previous.Configuration.RunningResources()
 
 	return m.persist(previous.ServerID, e)
 }

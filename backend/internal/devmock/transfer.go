@@ -213,6 +213,10 @@ func (r *Runtime) transferOperation(ctx context.Context, entry *transferRecord, 
 			}
 
 			entry.State = model.JobStatePublished
+		} else if entry.State == model.JobStateImported {
+			if _, err := r.destinationPayload(ctx, entry); err != nil {
+				return result, err
+			}
 		}
 	case model.JobOperationActivate:
 		if entry.State == model.JobStatePublished {
@@ -260,22 +264,39 @@ func (r *Runtime) transferOperation(ctx context.Context, entry *transferRecord, 
 	return result, nil
 }
 
-func (r *Runtime) activateTransfer(ctx context.Context, entry *transferRecord) error {
+// Validate before cutover and prepare the destination's own volume state.
+func (r *Runtime) destinationPayload(ctx context.Context, entry *transferRecord) (transferPayload, error) {
 	var payload transferPayload
 	if err := json.Unmarshal(entry.Data, &payload); err != nil {
-		return err
+		return payload, err
 	}
 
 	if payload.Runtime.ServerID != entry.ServerID {
-		return errors.New("mock transfer archive belongs to another server")
+		return payload, errors.New("mock transfer archive belongs to another server")
 	}
 
 	var staged transferDeployment
 	if err := r.db.WithContext(ctx).Where("server_id = ? AND spark_id = ?", entry.ServerID, entry.SparkID).Take(&staged).Error; err != nil {
-		return err
+		return payload, err
 	}
 
 	payload.Runtime.SparkID, payload.Runtime.Deployment = entry.SparkID, staged.Deployment
+	if exceedsDiskLimit(payload.Runtime) {
+		return payload, fileError(model.FileLimitExceeded, "Transferred files exceed the destination disk allocation.")
+	}
+	payload.Runtime.ActiveResources, payload.Runtime.ActiveRevision = nil, ""
+	payload.Runtime.AppliedDiskMB = nil
+	if payload.Runtime.State != model.RuntimeStateNotInstalled {
+		payload.Runtime.AppliedDiskMB = new(staged.Deployment.Configuration.DiskMB)
+	}
+	return payload, nil
+}
+
+func (r *Runtime) activateTransfer(ctx context.Context, entry *transferRecord) error {
+	payload, err := r.destinationPayload(ctx, entry)
+	if err != nil {
+		return err
+	}
 	payload.Runtime.Logs += timestampLog("[Mock Spark] Server transfer completed.\n")
 
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -294,6 +315,6 @@ func (r *Runtime) activateTransfer(ctx context.Context, entry *transferRecord) e
 			return err
 		}
 
-		return tx.Delete(&staged).Error
+		return tx.Where("server_id = ? AND spark_id = ?", entry.ServerID, entry.SparkID).Delete(&transferDeployment{}).Error
 	})
 }
