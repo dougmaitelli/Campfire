@@ -175,19 +175,19 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 			edited.Description = "Edited while running"
 			edited.Image = input.Image
 			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusOK)
-			// Savings must not release capacity or ports still used by the process.
+			// A lower memory limit can be staged; the old reservation is retained.
 			edited.MemoryMB = input.MemoryMB - 1
-			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusConflict)
+			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusOK)
 			edited = input
 			edited.CPULimit = input.CPULimit - 0.1
-			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusConflict)
+			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusOK)
 			edited = input
 			edited.DiskMB = input.DiskMB - 1
-			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusConflict)
+			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusOK)
 			edited = input
 			edited.Ports = append([]model.ServerPort(nil), input.Ports...)
 			edited.Ports[0].HostPort++
-			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusConflict)
+			expectAccess(t, handler, "PUT", endpoint, configJSON(t, edited), http.StatusOK)
 			response = request(handler, "GET", endpoint+"/status", "")
 
 			var observed model.RuntimeStatus
@@ -295,12 +295,12 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 	expectAccess(t, handler, "PUT", endpoint, configJSON(t, input), http.StatusOK)
 	reduced := input
 	reduced.MemoryMB--
-	expectAccess(t, handler, "PUT", endpoint, configJSON(t, reduced), http.StatusConflict)
+	expectAccess(t, handler, "PUT", endpoint, configJSON(t, reduced), http.StatusOK)
 
 	replaced := input
 	replaced.Ports = append([]model.ServerPort(nil), input.Ports...)
 	replaced.Ports[0].HostPort++
-	expectAccess(t, handler, "PUT", endpoint, configJSON(t, replaced), http.StatusConflict)
+	expectAccess(t, handler, "PUT", endpoint, configJSON(t, replaced), http.StatusOK)
 
 	response = request(handler, "DELETE", endpoint, "")
 	if response.Code != http.StatusServiceUnavailable {

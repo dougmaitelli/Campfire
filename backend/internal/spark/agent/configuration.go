@@ -153,11 +153,7 @@ func (s *ConfigurationStore) action(ctx context.Context, id string, request mode
 	}
 
 	data, err := os.ReadFile(filepath.Join(s.Directory, id, request.ServerID+".json"))
-	if errors.Is(err, os.ErrNotExist) && request.Action == model.ServerActionStatus {
-		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled}, nil
-	}
-
-	if errors.Is(err, os.ErrNotExist) && request.Action == model.ServerActionDelete {
+	if errors.Is(err, os.ErrNotExist) && (request.Action == model.ServerActionStatus || request.Action == model.ServerActionDelete) {
 		checker, ok := s.Runtime.(interface {
 			ConfirmServerAbsent(context.Context, string) error
 		})
@@ -169,6 +165,9 @@ func (s *ConfigurationStore) action(ctx context.Context, id string, request mode
 			return model.RuntimeStatus{}, err
 		}
 
+		if request.Action == model.ServerActionStatus {
+			return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled, ContainerAbsent: true, VerifiedDiskMB: new(int64)}, nil
+		}
 		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateDeleted}, nil
 	}
 

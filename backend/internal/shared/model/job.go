@@ -37,6 +37,7 @@ const (
 
 // TransferJobData retains only placement information absent from the server row.
 type TransferJobData struct {
-	SourcePorts []ServerPort `json:"source_ports"`
-	TargetPorts []ServerPort `json:"target_ports"`
+	SourceDiskMB int64        `json:"source_disk_mb,omitempty"` // only when the source disk hold exceeds the saved limit
+	SourcePorts  []ServerPort `json:"source_ports"`
+	TargetPorts  []ServerPort `json:"target_ports"`
 }

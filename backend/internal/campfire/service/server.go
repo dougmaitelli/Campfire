@@ -43,6 +43,7 @@ type ServerStore interface {
 	BeginDeletion(context.Context, string) error
 	GuardMutation(context.Context, string) error
 	AcknowledgeConfiguration(context.Context, model.Server, string) error
+	UpdateRetainedReservation(context.Context, model.Server, *model.ReservationSnapshot) error
 }
 
 // ServerService validates configurations against current Ember definitions.
@@ -50,10 +51,7 @@ type ServerService struct {
 	sparks  *SparkService
 	store   ServerStore
 	embers  *EmberService
-	runtime interface {
-		BeforeApplyEmber(context.Context, string, model.ServerConfiguration) (func(), error)
-		BeforeEdit(context.Context, string, model.ServerConfiguration) (func(), error)
-	}
+	runtime serverEditGuard
 }
 
 // WithSparks enables validation against features reported by connected Sparks.
@@ -62,11 +60,13 @@ func (s *ServerService) WithSparks(sparks *SparkService) *ServerService {
 	return s
 }
 
+type serverEditGuard interface {
+	BeforeApplyEmber(context.Context, string, model.ServerConfiguration) (*serverEditLock, error)
+	BeforeEdit(context.Context, string, model.ServerConfiguration) (*serverEditLock, error)
+}
+
 // WithRuntimeGuard serializes edits with lifecycle and reservation changes.
-func (s *ServerService) WithRuntimeGuard(guard interface {
-	BeforeApplyEmber(context.Context, string, model.ServerConfiguration) (func(), error)
-	BeforeEdit(context.Context, string, model.ServerConfiguration) (func(), error)
-}) *ServerService {
+func (s *ServerService) WithRuntimeGuard(guard serverEditGuard) *ServerService {
 	s.runtime = guard
 	return s
 }
@@ -91,12 +91,14 @@ func (s *ServerService) CreateOwned(ctx context.Context, input model.ServerConfi
 
 // Update changes a configuration while preserving placement and game identity.
 func (s *ServerService) Update(ctx context.Context, id string, input model.ServerConfiguration) (model.Server, error) {
+	var edit *serverEditLock
 	if s.runtime != nil {
-		release, err := s.runtime.BeforeEdit(ctx, id, input)
+		lock, err := s.runtime.BeforeEdit(ctx, id, input)
 		if err != nil {
 			return model.Server{}, err
 		}
-		defer release()
+		defer lock.release()
+		edit = lock
 	}
 
 	server, err := s.Get(ctx, id)
@@ -116,6 +118,7 @@ func (s *ServerService) Update(ctx context.Context, id string, input model.Serve
 	previous := server.ServerConfiguration
 	server.ServerConfiguration = input
 
+	edit.applyReservation(&server)
 	return s.save(ctx, server, false, false, previous)
 }
 
@@ -157,11 +160,11 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 		return model.Server{}, ErrDeploymentUnavailable
 	}
 
-	release, err := s.runtime.BeforeApplyEmber(ctx, id, input)
+	lock, err := s.runtime.BeforeApplyEmber(ctx, id, input)
 	if err != nil {
 		return model.Server{}, err
 	}
-	defer release()
+	defer lock.release()
 
 	server, err := s.Get(ctx, id)
 	if err != nil {
@@ -217,6 +220,7 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 	previous := server.ServerConfiguration
 	server.ServerConfiguration = input
 
+	lock.applyReservation(&server)
 	return s.save(ctx, server, false, true, previous)
 }
 

@@ -27,16 +27,18 @@ type MonitoredServer struct {
 // MonitoredSpark includes the collector's fleet-wide usage totals for a node.
 type MonitoredSpark struct {
 	model.Spark
-	Usage model.ResourceUsage `json:"usage"`
+	Allocated model.ResourceReservation `json:"allocated"`
+	Usage     model.ResourceUsage       `json:"usage"`
 }
 
 // MonitoringSnapshot omits node inventory for non-administrators.
 type MonitoringSnapshot struct {
-	CollectedAt           int64             `json:"collected_at"`
-	SampleIntervalSeconds int64             `json:"sample_interval_seconds"`
-	Servers               []MonitoredServer `json:"servers"`
-	Sparks                []MonitoredSpark  `json:"sparks,omitempty"`
-	Incomplete            bool              `json:"incomplete"`
+	Allocated             model.ResourceReservation `json:"allocated"`
+	CollectedAt           int64                     `json:"collected_at"`
+	SampleIntervalSeconds int64                     `json:"sample_interval_seconds"`
+	Servers               []MonitoredServer         `json:"servers"`
+	Sparks                []MonitoredSpark          `json:"sparks,omitempty"`
+	Incomplete            bool                      `json:"incomplete"`
 }
 
 func unknownUsage(id string) model.ResourceUsage {
@@ -81,7 +83,18 @@ func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal)
 	history := s.History
 
 	snapshot := MonitoringSnapshot{CollectedAt: time.Now().Unix(), SampleIntervalSeconds: int64(history.Interval.Seconds()), Servers: []MonitoredServer{}}
+	var allocations map[string]model.ResourceReservation
 	if principal.tokenAllows(accessperm.ServerView) {
+		var err error
+		allocations, err = history.Store.Allocations(ctx, principal.UserID, principal.Admin)
+		if err != nil {
+			return snapshot, err
+		}
+		for _, a := range allocations {
+			snapshot.Allocated.CPULimit += a.CPULimit
+			snapshot.Allocated.MemoryMB += a.MemoryMB
+			snapshot.Allocated.DiskMB += a.DiskMB
+		}
 		targets, err := history.Store.Targets(ctx, principal.UserID, principal.Admin)
 		if err != nil {
 			return snapshot, err
@@ -132,7 +145,7 @@ func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal)
 				usage = ageResourceUsage(sample.Usage, sample.ReceivedAt, snapshot.CollectedAt)
 			}
 
-			snapshot.Sparks = append(snapshot.Sparks, MonitoredSpark{Spark: node, Usage: usage})
+			snapshot.Sparks = append(snapshot.Sparks, MonitoredSpark{Spark: node, Usage: usage, Allocated: allocations[node.ID]})
 		}
 	}
 

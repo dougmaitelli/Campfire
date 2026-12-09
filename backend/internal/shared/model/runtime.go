@@ -98,6 +98,9 @@ type RuntimeRequest struct {
 
 // RuntimeStatus reports observed state and the latest asynchronous operation.
 type RuntimeStatus struct {
+	ContainerAbsent     bool                   `json:"container_absent,omitempty"` // inspected, not inferred from a missing deployment
+	ActiveRevision      string                 `json:"active_revision,omitempty"`  // observed running container, not staged configuration
+	VerifiedDiskMB      *int64                 `json:"verified_disk_mb,omitempty"` // verified quota, or allocation checked on a successful accounting-only start
 	UpdateIncomplete    bool                   `json:"update_incomplete,omitempty"`
 	GameUpdateAvailable bool                   `json:"game_update_available,omitempty"`
 	SteamCMD            bool                   `json:"steamcmd,omitempty"`

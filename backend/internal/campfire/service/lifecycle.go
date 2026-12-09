@@ -331,6 +331,13 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		needsSync = false
 	}
 
+	// Never launch a superseded local deployment whose intermediate ports or
+	// capacity may already have been reassigned. Stop/kill remain available.
+	if !needsSync && server.RetainedReservation != nil && !s.acknowledged(server) &&
+		(action == model.ServerActionStart || action == model.ServerActionRestart || action == model.ServerActionRestore) {
+		return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "lifecycle.reservation.sync_before_start")
+	}
+
 	if needsSync {
 		if _, err := s.sync(ctx, id); err != nil {
 			return model.RuntimeStatus{}, err
@@ -361,6 +368,21 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		s.mu.Unlock()
 
 		return model.RuntimeStatus{}, errors.Join(ErrDeploymentUnavailable, err)
+	}
+
+	if action == model.ServerActionStatus && server.RetainedReservation != nil && !configureUpgradeRequired(node) {
+		if err := s.reconcileReservation(ctx, server, status); err != nil {
+			return model.RuntimeStatus{}, err
+		}
+		// Older Sparks cannot report an accounting-only limit or confirm zero.
+		// Explain why capacity stays held rather than implying a successful shrink.
+		if !status.Busy && !status.RestartRequired && status.State == model.RuntimeStateRunning && server.RetainedReservation.DiskMB > server.DiskMB && status.VerifiedDiskMB == nil && !status.DiskQuotaEnforced && s.acknowledged(server) {
+			if status.DiskQuotaError != "" {
+				status.DiskQuotaError += " "
+			}
+			status.DiskQuotaError += "The previous disk reservation is still held. Update Spark and restart the server with the saved allocation to confirm the change."
+			status.DiskQuotaErrorCode = model.RuntimeQuotaUnavailable
+		}
 	}
 
 	if action == model.ServerActionStatus && s.Copies != nil {

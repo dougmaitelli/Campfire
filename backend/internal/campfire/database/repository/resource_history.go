@@ -23,16 +23,46 @@ func NewResourceHistoryRepository(db *gorm.DB, publishers ...*EventPublisher) *R
 
 // Targets avoids loading Ember definitions and per-server permission queries.
 func (r *ResourceHistoryRepository) Targets(ctx context.Context, userID int64, admin bool) ([]model.ResourceTarget, error) {
-	rows := []model.ResourceTarget{}
+	var rows []struct {
+		model.ResourceTarget `gorm:"embedded"`
+		RetainedReservation  *model.ReservationSnapshot `gorm:"serializer:json;type:text"`
+	}
 
 	query := r.db.WithContext(ctx).Table("servers").
-		Select("servers.id, servers.name, servers.spark_id, sparks.name AS spark_name, servers.cpu_limit, servers.memory_mb, servers.disk_mb").
+		Select("servers.id, servers.name, servers.spark_id, sparks.name AS spark_name, servers.cpu_limit, servers.memory_mb, servers.disk_mb, servers.retained_reservation").
 		Joins("JOIN sparks ON sparks.id = servers.spark_id")
 	query = authorizedServers(query, userID, admin)
 
-	err := query.Order("servers.id").Scan(&rows).Error
+	if err := query.Order("servers.id").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	targets := make([]model.ResourceTarget, 0, len(rows))
+	for _, row := range rows {
+		if held := row.RetainedReservation; held != nil {
+			r := (model.ResourceReservation{CPULimit: row.CPULimit, MemoryMB: row.MemoryMB, DiskMB: row.DiskMB}).Union(held.ResourceReservation)
+			row.CPULimit, row.MemoryMB, row.DiskMB = r.CPULimit, r.MemoryMB, r.DiskMB
+		}
+		targets = append(targets, row.ResourceTarget)
+	}
+	return targets, nil
+}
 
-	return rows, err
+// Allocations sums admission reservations, not usage samples or server counts.
+func (r *ResourceHistoryRepository) Allocations(ctx context.Context, userID int64, admin bool) (map[string]model.ResourceReservation, error) {
+	rows, err := reservationRows(r.db.WithContext(ctx), "", "", userID, admin)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]model.ResourceReservation)
+	for _, row := range rows {
+		reserved := effectiveReservation(row)
+		total := out[row.SparkID]
+		total.CPULimit += reserved.CPULimit
+		total.MemoryMB += reserved.MemoryMB
+		total.DiskMB += reserved.DiskMB
+		out[row.SparkID] = total
+	}
+	return out, nil
 }
 
 // Save commits one collection cycle; resources deleted during sampling are omitted.

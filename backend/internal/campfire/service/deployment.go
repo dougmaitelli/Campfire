@@ -169,6 +169,11 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 		return model.ConfigurationReceipt{ServerID: id, Revision: revision}, nil
 	}
 
+	// A lost or invalid receipt can mean Spark already replaced its local
+	// deployment. Don't let a later revert reuse the superseded cache entry.
+	s.mu.Lock()
+	delete(s.delivered, id)
+	s.mu.Unlock()
 	receipt, err := dispatch.Deploy(ctx, node.ID, deployment)
 	if err != nil {
 		return model.ConfigurationReceipt{}, errors.Join(ErrDeploymentUnavailable, err)

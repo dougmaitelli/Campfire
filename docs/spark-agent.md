@@ -249,11 +249,10 @@ host restarts.
 Inspect service logs with `sudo journalctl -u spark -f`. For connection problems,
 check the configured agent address, outbound reachability, certificate trust,
 and whether the Spark is enabled in the panel. An expired identity needs
-re-enrollment. Current Sparks advertise `server.configure.v3`. Sending a server configuration requires v3 in both startup modes. During a rolling update, start and restart on an older Spark use its locally saved deployment. Pending edits, including startup-mode changes, are not applied or acknowledged. Status polling continues, and automatic configuration delivery resumes after the Spark updates. Until then, even a stopped server must keep its reserved ports and capacity because it can start with its saved deployment. If there is no saved deployment, update the Spark and synchronize before starting. Stop, logs, and delete also do not require a configuration delivery. Delete uses the Spark's saved configuration, not the latest Ember. A current Spark with no saved configuration confirms deletion only if the server directory is absent and no container has the server's ownership label or its game or installer name; otherwise it reports an error and the panel keeps the reservation.
+re-enrollment.
 
-In **Features**, green means available and red means unavailable. An orange
-`v2 → v3` means the Spark supports v2 but the panel needs v3. Update Spark
-if you need that feature, then check again. If remote update
+In **Features**, green means available, red means unavailable, and orange means
+Spark needs an update to use that feature. If remote update
 is unavailable, [upgrade the binary manually](/Campfire/operations/).
 
 ### Cleanup and removal

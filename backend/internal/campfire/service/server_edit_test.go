@@ -13,7 +13,7 @@ type waitingEditGuard struct {
 	entered chan struct{}
 }
 
-func (g *waitingEditGuard) BeforeEdit(ctx context.Context, id string, input model.ServerConfiguration) (func(), error) {
+func (g *waitingEditGuard) BeforeEdit(ctx context.Context, id string, input model.ServerConfiguration) (*serverEditLock, error) {
 	close(g.entered)
 
 	return g.DeploymentService.BeforeEdit(ctx, id, input)

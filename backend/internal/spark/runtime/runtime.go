@@ -67,6 +67,7 @@ type entry struct {
 	InstallerCleanupPending bool                `json:"installer_cleanup_pending,omitempty"`
 	Installed               bool                `json:"installed"`
 	Images                  []string            `json:"images,omitempty"`
+	AccountedDiskMB         *int64              `json:"accounted_disk_mb,omitempty"` // successful start with the usage check and no kernel quota
 	Revision                string              `json:"revision"`
 	Status                  model.RuntimeStatus `json:"status"`
 }
@@ -343,6 +344,8 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		}
 
 		e.Status.State, e.Status.Ready = status.State, status.Ready
+		e.Status.ContainerAbsent = status.ContainerAbsent
+		e.Status.ActiveRevision, e.Status.VerifiedDiskMB = status.ActiveRevision, status.VerifiedDiskMB
 		e.Status.LogObservation = status.LogObservation
 		e.Status.DiskQuotaEnforced = status.DiskQuotaEnforced
 		e.Status.DiskQuotaError = status.DiskQuotaError
@@ -606,6 +609,8 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 	status, observeErr := m.observe(observeCtx, d, e)
 	if observeErr == nil {
 		e.Status.State, e.Status.Ready = status.State, status.Ready
+		e.Status.ContainerAbsent = status.ContainerAbsent
+		e.Status.ActiveRevision, e.Status.VerifiedDiskMB = status.ActiveRevision, status.VerifiedDiskMB
 		e.Status.RestartRequired = status.RestartRequired
 
 		e.Status.DiskQuotaEnforced = status.DiskQuotaEnforced
@@ -717,15 +722,27 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 		}
 	}
 
-	if volume, err := m.volume(d.ServerID); err == nil && m.Quota != nil && d.Configuration.DiskMB > 0 {
-		if err := m.Quota.Verify(ctx, volume, d.Configuration.DiskMB); err != nil {
-			status.DiskQuotaError, status.DiskQuotaErrorCode = err.Error(), model.RuntimeQuotaUnavailable
+	if volume, err := m.volume(d.ServerID); err == nil && m.Quota != nil {
+		if err := m.Quota.Verify(ctx, volume, d.Configuration.DiskMB); err == nil {
+			status.VerifiedDiskMB = &d.Configuration.DiskMB
+			status.DiskQuotaEnforced = d.Configuration.DiskMB > 0
 		} else {
-			status.DiskQuotaEnforced = true
+			if d.Configuration.DiskMB > 0 {
+				status.DiskQuotaError, status.DiskQuotaErrorCode = err.Error(), model.RuntimeQuotaUnavailable
+			}
+			// A staged limit can differ from the live volume. Reverify the
+			// prior observation rather than reporting the staged size as applied.
+			if old := e.Status.VerifiedDiskMB; old != nil && *old != d.Configuration.DiskMB && m.Quota.Verify(ctx, volume, *old) == nil {
+				status.VerifiedDiskMB = old
+			}
 		}
 	}
 
+	if m.Quota == nil && e.AccountedDiskMB != nil && *e.AccountedDiskMB == d.Configuration.DiskMB && e.Revision == model.ContainerRevision(d) {
+		status.VerifiedDiskMB = e.AccountedDiskMB
+	}
 	if state == "missing" {
+		status.ContainerAbsent = true
 		status.State = model.RuntimeStateNotInstalled
 		if e.Installed {
 			status.State = model.RuntimeStateStopped
@@ -750,6 +767,7 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 			}
 		}
 
+		status.ActiveRevision = e.Revision
 		status.RestartRequired = e.Revision != model.ContainerRevision(d)
 		status.Ready = (d.Ember.Ready == "" && d.Ember.Readiness == nil) || ready
 	}
@@ -820,6 +838,7 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 		e.files.Close()
 		e.Installed, e.UpdateIncomplete = false, false
 		e.Revision = ""
+		e.AccountedDiskMB = nil
 		e.mu.Unlock()
 
 		return m.forgetCrashes(d.ServerID)
@@ -1124,6 +1143,10 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	if err == nil {
 		e.mu.Lock()
 		e.Revision = model.ContainerRevision(d)
+		e.AccountedDiskMB = nil
+		if m.Quota == nil {
+			e.AccountedDiskMB = &d.Configuration.DiskMB
+		}
 		e.mu.Unlock()
 	}
 

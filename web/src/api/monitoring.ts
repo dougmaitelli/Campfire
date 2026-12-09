@@ -45,10 +45,21 @@ export interface MonitoredServer {
   received_at: number;
   usage: ResourceUsage;
 }
+type Allocated = Pick<MonitoredServer, "cpu_limit" | "memory_mb" | "disk_mb">;
+function isAllocated(value: unknown): value is Allocated {
+  return (
+    object(value) &&
+    nonnegative(value.cpu_limit) &&
+    integer(value.memory_mb) &&
+    integer(value.disk_mb)
+  );
+}
 export interface MonitoredSpark extends Spark {
+  allocated?: Allocated;
   usage: ResourceUsage;
 }
 export interface MonitoringSnapshot {
+  allocated?: Allocated;
   sample_interval_seconds: number;
   collected_at: number;
   incomplete: boolean;
@@ -106,6 +117,7 @@ export async function readMonitoring(
   );
   if (
     !object(value) ||
+    (value.allocated !== undefined && !isAllocated(value.allocated)) ||
     !integer(value.collected_at) ||
     !integer(value.sample_interval_seconds) ||
     value.sample_interval_seconds < 1 ||
@@ -116,7 +128,10 @@ export async function readMonitoring(
       (!Array.isArray(value.sparks) ||
         !value.sparks.every(
           (spark: unknown) =>
-            isSpark(spark) && "usage" in spark && isResourceUsage(spark.usage),
+            isSpark(spark) &&
+            (!("allocated" in spark) || isAllocated(spark.allocated)) &&
+            "usage" in spark &&
+            isResourceUsage(spark.usage),
         )))
   )
     throw new Error(i18n.t("monitoring.unexpectedMonitoringResponse"));

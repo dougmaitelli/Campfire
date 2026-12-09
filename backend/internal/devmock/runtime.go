@@ -380,6 +380,13 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 	status := model.RuntimeStatus{ServerID: record.ServerID, State: record.State, Ready: record.State == model.RuntimeStateRunning, Busy: record.TransitionAt != 0, FileSystemBusy: record.TransitionAt != 0 && record.Operation.LocksFileSystem(), OperationID: record.OperationID, Operation: record.Operation, DiskQuotaEnforced: quotaEnforced(record)}
 	status.SteamCMD = record.Deployment.Ember.Installer.IsSteamCMD()
 	status.GameUpdateAvailable = status.SteamCMD && record.State == model.RuntimeStateRunning && record.SteamBuild != 0 && record.SteamBuild != mockSteamPublicBuild
+	if record.State == model.RuntimeStateRunning {
+		status.ActiveRevision = record.ActiveRevision
+	}
+	status.ContainerAbsent = record.State == model.RuntimeStateNotInstalled || record.State == model.RuntimeStateDeleted
+	if status.DiskQuotaEnforced || record.Deployment.Configuration.DiskMB == 0 || (record.State == model.RuntimeStateRunning && record.ActiveRevision == model.ContainerRevision(record.Deployment)) {
+		status.VerifiedDiskMB = &record.Deployment.Configuration.DiskMB
+	}
 	status.RestartRequired = record.State == model.RuntimeStateRunning && record.ActiveRevision != model.ContainerRevision(record.Deployment)
 
 	status.LogObservation = record.LogObservation

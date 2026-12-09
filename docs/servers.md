@@ -190,6 +190,9 @@ when the saved container settings differ from those currently running. Names,
 descriptions, public game addresses, save-data paths, and log-monitoring rules do
 not require a restart.
 
+You can edit CPU, memory, disk, and host ports while the server runs. Resources
+still in use stay reserved until Spark confirms they’re free.
+
 ## Apply an Ember update
 
 When an imported Ember changes, **Ember update available** appears on the server

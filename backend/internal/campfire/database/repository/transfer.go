@@ -30,40 +30,59 @@ func transferRecord(id string, c model.ServerConfiguration) database.Server {
 }
 
 func reservedServers(tx *gorm.DB, sparkID, excludeID string) ([]database.Server, error) {
-	var servers []database.Server
-	if err := tx.Where("spark_id = ? AND id <> ?", sparkID, excludeID).Find(&servers).Error; err != nil {
+	return reservationRows(tx, sparkID, excludeID, 0, true)
+}
+
+// Project both sides of a transfer from one database snapshot. The server row
+// supplies the current placement; the job supplies only the opposite hold.
+func reservationRows(tx *gorm.DB, sparkID, excludeID string, userID int64, admin bool) ([]database.Server, error) {
+	jobs := unfinishedJobs(tx.Session(&gorm.Session{NewDB: true})).Select("source_server_id, source_spark_id, target_spark_id, data").Where("type = ?", model.JobTransfer)
+	query := tx.Table("servers").Joins("LEFT JOIN (?) AS moving ON moving.source_server_id = servers.id", jobs).
+		Select("servers.id, servers.spark_id, servers.cpu_limit, servers.memory_mb, servers.disk_mb, servers.ports, servers.retained_reservation, moving.source_spark_id AS source_node, moving.target_spark_id AS target_node, moving.data AS transfer_data")
+	if sparkID != "" {
+		query = query.Where("(servers.spark_id = ? OR moving.source_spark_id = ? OR moving.target_spark_id = ?)", sparkID, sparkID, sparkID)
+	}
+	if excludeID != "" {
+		query = query.Where("servers.id <> ?", excludeID)
+	}
+	var rows []struct {
+		database.Server        `gorm:"embedded"`
+		SourceNode, TargetNode string
+		TransferData           *string
+	}
+	if err := authorizedServers(query, userID, admin).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-
-	var jobs []database.ServerJob
-	if err := unfinishedJobs(tx).Where("type = ? AND source_server_id <> ? AND (source_spark_id = ? OR target_spark_id = ?)", model.JobTransfer, excludeID, sparkID, sparkID).Find(&jobs).Error; err != nil {
-		return nil, err
-	}
-
-	seen := make(map[string]bool, len(servers))
-	for _, server := range servers {
-		seen[server.ID] = true
-	}
-
-	for _, job := range jobs {
-		if seen[job.SourceServerID] {
+	servers := make([]database.Server, 0, len(rows))
+	for _, row := range rows {
+		if sparkID == "" || sparkID == row.SparkID {
+			servers = append(servers, row.Server)
+		}
+		if row.TransferData == nil {
 			continue
 		}
-
-		work, err := NewJobRepository(tx).transferWork(tx.Statement.Context, job)
+		other := row.TargetNode
+		if row.SparkID == row.TargetNode {
+			other = row.SourceNode
+		}
+		if sparkID != "" && sparkID != other {
+			continue
+		}
+		job := database.ServerJob{Type: model.JobTransfer, Data: *row.TransferData}
+		data, err := job.TransferData()
 		if err != nil {
 			return nil, err
 		}
-
-		configuration := work.TargetConfiguration
-		if job.SourceSparkID == sparkID {
-			configuration = work.SourceConfiguration
+		hold := row.Server
+		hold.SparkID = other
+		hold.RetainedReservation = nil
+		hold.Ports = data.TargetPorts
+		if other == row.SourceNode {
+			hold.Ports = data.SourcePorts
+			hold.DiskMB = max(hold.DiskMB, data.SourceDiskMB)
 		}
-
-		servers = append(servers, transferRecord(job.SourceServerID, configuration))
-		seen[job.SourceServerID] = true
+		servers = append(servers, hold)
 	}
-
 	return servers, nil
 }
 
@@ -120,7 +139,11 @@ func (r *TransferRepository) Create(ctx context.Context, transfer model.Transfer
 			return err
 		}
 
-		data, err := json.Marshal(model.TransferJobData{SourcePorts: transfer.SourceConfiguration.Ports, TargetPorts: transfer.TargetConfiguration.Ports})
+		jobData := model.TransferJobData{SourcePorts: transfer.SourceConfiguration.Ports, TargetPorts: transfer.TargetConfiguration.Ports}
+		if held := server.RetainedReservation; held != nil && held.DiskMB > server.DiskMB {
+			jobData.SourceDiskMB = held.DiskMB
+		}
+		data, err := json.Marshal(jobData)
 		if err != nil {
 			return err
 		}
@@ -228,7 +251,7 @@ func (r *TransferRepository) Commit(ctx context.Context, id string) error {
 			return err
 		}
 
-		result := tx.Model(&database.Server{}).Where("id = ? AND spark_id = ?", job.SourceServerID, job.SourceSparkID).Updates(map[string]any{"spark_id": target.ID, "ports": string(ports)})
+		result := tx.Model(&database.Server{}).Where("id = ? AND spark_id = ?", job.SourceServerID, job.SourceSparkID).Updates(map[string]any{"spark_id": target.ID, "ports": string(ports), "retained_reservation": nil})
 		if result.Error != nil {
 			return result.Error
 		}

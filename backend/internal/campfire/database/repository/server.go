@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"time"
 
 	"campfire/internal/campfire/database"
@@ -66,6 +67,7 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 			return nameConflict
 		}
 
+		var retained *model.ReservationSnapshot
 		if !create {
 			var current database.Server
 			if err := tx.Where("id = ?", server.ID).Take(&current).Error; err != nil {
@@ -76,6 +78,7 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 				return err
 			}
 
+			retained = server.RetainedReservation
 			configuration := model.ServerConfiguration{SparkID: current.SparkID, EmberID: current.EmberID, Image: current.Image, StartupCommand: current.StartupCommand, StartupOverride: current.StartupOverride, RestartPolicy: current.RestartPolicy, GameIntegration: current.GameIntegration, Variables: current.Variables, CPULimit: current.CPULimit, MemoryMB: current.MemoryMB, DiskMB: current.DiskMB, Ports: current.Ports}
 			if model.SameRuntimeConfiguration(configuration, server.ServerConfiguration) && current.EmberHash == server.EmberHash {
 				if nameConflict != nil {
@@ -114,7 +117,7 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 			return fmt.Errorf("read reservations: %w", err)
 		}
 
-		record := database.Server{ID: server.ID, Name: server.Name, Description: server.Description, GameAddress: server.GameAddress, SparkID: server.SparkID, EmberID: server.EmberID, EmberHash: server.EmberHash, Image: server.Image, StartupCommand: server.StartupCommand, StartupOverride: server.StartupOverride, RestartPolicy: server.RestartPolicy.Effective(), GameIntegration: server.GameIntegration, Variables: server.Variables, CPULimit: server.CPULimit, MemoryMB: server.MemoryMB, DiskMB: server.DiskMB, Ports: server.Ports, CreatedAt: server.CreatedAt.Format(time.RFC3339Nano)}
+		record := database.Server{RetainedReservation: retained, ID: server.ID, Name: server.Name, Description: server.Description, GameAddress: server.GameAddress, SparkID: server.SparkID, EmberID: server.EmberID, EmberHash: server.EmberHash, Image: server.Image, StartupCommand: server.StartupCommand, StartupOverride: server.StartupOverride, RestartPolicy: server.RestartPolicy.Effective(), GameIntegration: server.GameIntegration, Variables: server.Variables, CPULimit: server.CPULimit, MemoryMB: server.MemoryMB, DiskMB: server.DiskMB, Ports: server.Ports, CreatedAt: server.CreatedAt.Format(time.RFC3339Nano)}
 		if create && server.OwnerUserID > 0 {
 			record.OwnerUserID = &server.OwnerUserID
 		}
@@ -131,7 +134,7 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 		if create {
 			err = tx.Omit("Spark", "Ember", "Owner").Create(&record).Error
 		} else {
-			result := tx.Model(&database.Server{}).Where("id = ?", server.ID).Select("Name", "Description", "GameAddress", "EmberID", "EmberHash", "Image", "StartupCommand", "StartupOverride", "RestartPolicy", "GameIntegration", "Variables", "CPULimit", "MemoryMB", "DiskMB", "Ports").Updates(&record)
+			result := tx.Model(&database.Server{}).Where("id = ?", server.ID).Select("Name", "Description", "GameAddress", "EmberID", "EmberHash", "Image", "StartupCommand", "StartupOverride", "RestartPolicy", "GameIntegration", "Variables", "CPULimit", "MemoryMB", "RetainedReservation", "DiskMB", "Ports").Updates(&record)
 
 			err = result.Error
 			if err == nil && result.RowsAffected == 0 {
@@ -151,6 +154,20 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 	})
 }
 
+func effectiveReservation(server database.Server) model.ResourceReservation {
+	r := (model.ServerConfiguration{CPULimit: server.CPULimit, MemoryMB: server.MemoryMB, DiskMB: server.DiskMB, Ports: server.Ports}).Reservation()
+	if server.RetainedReservation != nil {
+		r = r.Union(server.RetainedReservation.ResourceReservation)
+	}
+	return r
+}
+
+func overlappingBindings(a, b model.ServerPort) bool {
+	ip, _ := netip.ParseAddr(a.BindIP)
+	other, _ := netip.ParseAddr(b.BindIP)
+	return a.HostPort == b.HostPort && a.Protocol == b.Protocol && bindAddressesOverlap(ip, other)
+}
+
 func checkReservations(spark database.Spark, servers []database.Server) error {
 	var (
 		conflicts []error
@@ -162,11 +179,21 @@ func checkReservations(spark database.Spark, servers []database.Server) error {
 	var ports []model.ServerPort
 
 	for _, server := range servers {
-		cpu += server.CPULimit
-		memory += server.MemoryMB
-
-		disk += server.DiskMB
-		for _, port := range server.Ports {
+		r := effectiveReservation(server)
+		cpu += r.CPULimit
+		memory += r.MemoryMB
+		disk += r.DiskMB
+		// Old and new bindings may overlap on the same server, but its
+		// desired bindings must coexist within a single container.
+		for i, port := range server.Ports {
+			for _, other := range server.Ports[:i] {
+				if overlappingBindings(port, other) {
+					conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.port_in_use", port.HostPort, port.Protocol, port.BindIP))
+					break
+				}
+			}
+		}
+		for _, port := range r.Ports {
 			allowed := false
 
 			for _, allocation := range spark.PortAllocations {
@@ -180,18 +207,15 @@ func checkReservations(spark database.Spark, servers []database.Server) error {
 				return ErrServerPlacement
 			}
 
-			ip, _ := netip.ParseAddr(port.BindIP)
 			for _, used := range ports {
-				other, _ := netip.ParseAddr(used.BindIP)
-
-				if bindAddressesOverlap(ip, other) && used.HostPort == port.HostPort && used.Protocol == port.Protocol {
+				if overlappingBindings(port, used) {
 					conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.port_in_use", port.HostPort, port.Protocol, port.BindIP))
 					break
 				}
 			}
 
-			ports = append(ports, port)
 		}
+		ports = append(ports, r.Ports...)
 	}
 
 	if spark.CPULimit > 0 && cpu > spark.CPULimit+1e-9 {
@@ -207,6 +231,20 @@ func checkReservations(spark database.Spark, servers []database.Server) error {
 	}
 
 	return errors.Join(conflicts...)
+}
+
+// Do not apply an observation to a newer edit or placement.
+func (r *ServerRepository) UpdateRetainedReservation(ctx context.Context, expected model.Server, next *model.ReservationSnapshot) error {
+	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		current, err := NewServerRepository(tx).Get(ctx, expected.ID)
+		if err != nil {
+			return err
+		}
+		if current.EmberHash != expected.EmberHash || !model.SameRuntimeConfiguration(current.ServerConfiguration, expected.ServerConfiguration) || !reflect.DeepEqual(current.RetainedReservation, expected.RetainedReservation) {
+			return nil
+		}
+		return tx.Model(&database.Server{}).Where("id = ?", expected.ID).Select("RetainedReservation").Updates(&database.Server{RetainedReservation: next}).Error
+	})
 }
 
 // List returns saved servers with their display metadata.
@@ -369,7 +407,7 @@ func toServer(record database.Server) (model.Server, error) {
 		return model.Server{}, fmt.Errorf("read server timestamp: %w", err)
 	}
 
-	server := model.Server{GameAddressDefault: record.Spark.GameAddress, GameAddressPort: model.PrimaryHostPort(record.Ports, record.Ember.Definition.RequiredPorts), ID: record.ID, EmberHash: record.EmberHash, ServerConfiguration: model.ServerConfiguration{Name: record.Name, Description: record.Description, GameAddress: record.GameAddress, SparkID: record.SparkID, EmberID: record.EmberID, Image: record.Image, StartupCommand: record.StartupCommand, StartupOverride: record.StartupOverride, RestartPolicy: record.RestartPolicy.Effective(), GameIntegration: record.GameIntegration, Variables: record.Variables, CPULimit: record.CPULimit, MemoryMB: record.MemoryMB, DiskMB: record.DiskMB, Ports: record.Ports}, SparkName: record.Spark.Name, EmberName: record.Ember.Name, EmberArtURL: record.Ember.Definition.ArtURL, PortDescriptions: record.Ember.Definition.PortDescriptions(), Status: model.RuntimeStateNotInstalled, CreatedAt: created}
+	server := model.Server{RetainedReservation: record.RetainedReservation, GameAddressDefault: record.Spark.GameAddress, GameAddressPort: model.PrimaryHostPort(record.Ports, record.Ember.Definition.RequiredPorts), ID: record.ID, EmberHash: record.EmberHash, ServerConfiguration: model.ServerConfiguration{Name: record.Name, Description: record.Description, GameAddress: record.GameAddress, SparkID: record.SparkID, EmberID: record.EmberID, Image: record.Image, StartupCommand: record.StartupCommand, StartupOverride: record.StartupOverride, RestartPolicy: record.RestartPolicy.Effective(), GameIntegration: record.GameIntegration, Variables: record.Variables, CPULimit: record.CPULimit, MemoryMB: record.MemoryMB, DiskMB: record.DiskMB, Ports: record.Ports}, SparkName: record.Spark.Name, EmberName: record.Ember.Name, EmberArtURL: record.Ember.Definition.ArtURL, PortDescriptions: record.Ember.Definition.PortDescriptions(), Status: model.RuntimeStateNotInstalled, CreatedAt: created}
 	server.SetEmberStatus(record.Ember.Definition)
 
 	return server, nil

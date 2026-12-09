@@ -145,7 +145,7 @@ func copyDefaults(tx *gorm.DB, source model.ServerConfiguration, sparkID string)
 
 	var reserved []model.ServerPort
 	for _, server := range servers {
-		reserved = append(reserved, server.Ports...)
+		reserved = append(reserved, effectiveReservation(server).Ports...)
 	}
 
 	ports := make([]model.ServerPort, 0, len(source.Ports))

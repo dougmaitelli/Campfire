@@ -93,7 +93,7 @@ func TestSchemaFiveAddsStatusPagesOnUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := db.ORM().Table("schema_migrations").Where("version = ?", 19).Update("version", 5).Error; err != nil {
+	if err := db.ORM().Table("schema_migrations").Where("version = ?", 20).Update("version", 5).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -114,7 +114,7 @@ func TestSchemaFiveAddsStatusPagesOnUpgrade(t *testing.T) {
 	}
 
 	var version int
-	if err := db.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 19 {
+	if err := db.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 20 {
 		t.Fatal(version, err)
 	}
 }

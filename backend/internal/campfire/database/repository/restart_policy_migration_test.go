@@ -20,7 +20,7 @@ func TestSchema17PreservesExistingRestartBehavior(t *testing.T) {
 		}
 	}
 
-	for _, q := range []string{"ALTER TABLE servers DROP COLUMN restart_policy", "UPDATE schema_migrations SET version = 17"} {
+	for _, q := range []string{"ALTER TABLE servers DROP COLUMN restart_policy", "ALTER TABLE servers DROP COLUMN retained_reservation", "UPDATE schema_migrations SET version = 17"} {
 		if err := db.ORM().Exec(q).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -37,7 +37,7 @@ func TestSchema17PreservesExistingRestartBehavior(t *testing.T) {
 	defer func() { _ = db.Close() }()
 
 	var row database.Server
-	if err := db.ORM().First(&row, "id = ?", "old").Error; err != nil || row.RestartPolicy != model.RestartUnlessStopped {
+	if err := db.ORM().First(&row, "id = ?", "old").Error; err != nil || row.RestartPolicy != model.RestartUnlessStopped || row.RetainedReservation != nil {
 		t.Fatal(row.RestartPolicy, err)
 	}
 }

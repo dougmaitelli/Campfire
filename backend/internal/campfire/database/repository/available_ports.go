@@ -28,7 +28,7 @@ func (r *ServerRepository) AvailablePorts(ctx context.Context, spark model.Spark
 		var used []int
 
 		for _, server := range servers {
-			for _, p := range server.Ports {
+			for _, p := range effectiveReservation(server).Ports {
 				if p.Protocol == allocation.Protocol && p.HostPort >= allocation.Start && p.HostPort <= allocation.End {
 					other, _ := netip.ParseAddr(p.BindIP)
 					if bindAddressesOverlap(ip, other) {

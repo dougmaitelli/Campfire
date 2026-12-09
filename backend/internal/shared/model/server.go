@@ -15,10 +15,11 @@ func SameRuntimeConfiguration(a, b ServerConfiguration) bool {
 
 // Server is a saved game server configuration; runtime state is not persisted.
 type Server struct {
-	ID              string         `json:"id"`
-	OwnerUserID     int64          `json:"owner_user_id"`
-	Permissions     []PermissionID `json:"permissions,omitempty"`
-	CanManageAccess bool           `json:"can_manage_access"`
+	ID                  string               `json:"id"`
+	OwnerUserID         int64                `json:"owner_user_id"`
+	Permissions         []PermissionID       `json:"permissions,omitempty"`
+	RetainedReservation *ReservationSnapshot `json:"-"`
+	CanManageAccess     bool                 `json:"can_manage_access"`
 	ServerConfiguration
 	SparkName              string                  `json:"spark_name"`
 	GameAddressDefault     string                  `json:"game_address_default"`
