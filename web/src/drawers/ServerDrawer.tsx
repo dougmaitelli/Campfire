@@ -1,12 +1,11 @@
 import { ExistingBackupSchedules } from "../components/servers/BackupScheduleFields";
 import {
-  syncInitialBackupSchedule,
-  type InitialBackupAttempt,
-} from "../api/initialBackupSchedule";
+  useServerWizardSave,
+  type ServerWizardDraft,
+} from "../hooks/useServerWizardSave";
 import {
   BackupMode,
   BackupStorage,
-  ScheduleAction,
   RestartPolicy,
   VariableType,
 } from "../contracts/domains";
@@ -37,12 +36,8 @@ import { UserSelect } from "../components/forms/UserSelect";
 import { formatUserLabel } from "../utils/formatUserLabel";
 import { isEnabledSpark } from "../utils/sparkDestinations";
 import { useEffect, useRef, useState } from "react";
-import {
-  applyServerEmber,
-  saveServer,
-  serverNeedsEmberReview,
-} from "../api/servers";
-import { createServerCopy, type CopyTemplate } from "../api/copies";
+import { serverNeedsEmberReview } from "../api/servers";
+import type { CopyTemplate } from "../api/copies";
 import { canPerformPlatform, canPerformServer } from "../permissions";
 import type { Server, ServerConfiguration, ServerPort } from "../api/servers";
 import type { PortAllocation, Spark } from "../api/sparks";
@@ -67,19 +62,13 @@ import {
   type PortRow,
   defaultVariables,
 } from "../utils/serverDefaults";
-import {
-  getBackupPolicy,
-  saveBackupPolicy,
-  type BackupPolicy,
-} from "../api/backups";
+import { getBackupPolicy, type BackupPolicy } from "../api/backups";
 import { ConfirmDialog } from "../components/layout/ConfirmDialog";
 import { useAuthentication } from "../hooks/useAuthentication";
 import {
   listUsers,
   readServerAccess,
   serverAccessOptions,
-  saveAccessGrants,
-  transferOwner,
   type AccessGrant,
   type ServerAccess,
   type User,
@@ -87,9 +76,7 @@ import {
 
 import { AccessGrantFields } from "../components/forms/AccessGrantFields";
 import { AccessGrantLabel } from "../components/forms/AccessGrantLabel";
-import { publishBackupImport } from "../api/backupImports";
 import type { StagedServerBackup } from "./stagedServerBackup";
-import { serverAction, ServerAction } from "../api/runtime";
 import { IndeterminateProgress } from "../components/status/IndeterminateProgress";
 import { ServerIntegrationsStep } from "../components/servers/ServerIntegrationsStep";
 import { useServerIntegrations } from "../hooks/useServerIntegrations";
@@ -184,9 +171,7 @@ export function ServerDrawer({
       });
     return () => controller.abort();
   }, [canShare, admin, serverID, session?.user_id, accessAttempt]);
-  const [value, setValue] = useState<
-    Omit<ServerConfiguration, "ports"> & { ports: PortRow[] }
-  >(() => {
+  const [value, setValue] = useState<ServerWizardDraft>(() => {
     if (copy) {
       const spark =
         sparks.find(
@@ -256,7 +241,11 @@ export function ServerDrawer({
   });
   const [operation, setOperation] = useState<"save" | "cancel" | null>(null);
   const busy = operation !== null;
-  const importedBackupName = useRef<string | null>(null);
+  const {
+    save: saveWizard,
+    createdServer,
+    scheduleSaved,
+  } = useServerWizardSave(onSaved);
   async function cancel() {
     if (stagedBackup) {
       setOperation("cancel");
@@ -292,8 +281,6 @@ export function ServerDrawer({
   );
   const [createSchedule, setCreateSchedule] = useState(false);
   const backupTiming = useScheduleTiming(undefined, createSchedule && !server);
-  const [scheduleSaved, setScheduleSaved] = useState(false);
-  const scheduleAttempt = useRef<InitialBackupAttempt>({});
   const [policyError, setPolicyError] = useState<string | null>(null);
   const [s3Available, setS3Available] = useState(s3Configured);
   const [policyDirty, setPolicyDirty] = useState(false);
@@ -319,7 +306,6 @@ export function ServerDrawer({
     return () => controller.abort();
   }, [serverID, applyRevision, accessOnly]);
   const submitting = useRef(false);
-  const [createdServer, setCreatedServer] = useState<Server | null>(null);
   const sparkChoices = sparks.filter(
     (item) => item.id === server?.spark_id || isEnabledSpark(item),
   );
@@ -435,6 +421,31 @@ export function ServerDrawer({
     setPolicyDirty(true);
   }
 
+  function acceptAllocatedPorts(ports: ServerPort[]) {
+    // The Spark snapshot predates creation. Keep the new bindings selectable
+    // if the user edits the draft after a later save step fails.
+    const confirmed = ports.filter(
+      (p) =>
+        !allocations.some(
+          (a) =>
+            a.protocol === p.protocol &&
+            a.bind_ip === p.bind_ip &&
+            a.start <= p.host_port &&
+            p.host_port <= a.end,
+        ),
+    );
+    setCommittedAllocations((previous) => [
+      ...previous,
+      ...confirmed.map((p) => ({
+        bind_ip: p.bind_ip,
+        protocol: p.protocol,
+        start: p.host_port,
+        end: p.host_port,
+      })),
+    ]);
+    setValue((current) => ({ ...current, ports }));
+  }
+
   const backupTimingReady =
     !!server || !createSchedule || scheduleSaved || backupTiming.valid;
   function finish() {
@@ -463,173 +474,38 @@ export function ServerDrawer({
     setOperation("save");
     setError(null);
     try {
-      // Send only writable configuration fields, never status or display metadata.
-      const input: ServerConfiguration = {
-        name: value.name,
-        description: value.description,
-        game_address: value.game_address ?? "",
-        spark_id: value.spark_id,
-        ember_id: createdServer?.ember_id ?? value.ember_id,
-        image: value.image,
-        startup_command: value.startup_command ?? "",
-        startup_override: value.startup_override ?? "",
-        restart_policy: value.restart_policy ?? RestartPolicy.UnlessStopped,
-        game_integration: value.game_integration ?? false,
-        variables: value.variables,
-        cpu_limit: value.cpu_limit,
-        memory_mb: value.memory_mb,
-        disk_mb: value.disk_mb,
+      await saveWizard({
+        target: copy
+          ? {
+              kind: "copy",
+              sourceID: copy.server.id,
+              files: copyFiles,
+              ownerID: admin ? ownerID : undefined,
+            }
+          : !server
+            ? { kind: "create", backupToken: backup?.token }
+            : accessOnly
+              ? { kind: "access", server }
+              : applyRevision
+                ? { kind: "revision", server, revision: ember?.revision }
+                : { kind: "edit", server },
+        draft: value,
         ports: mappings,
-      };
-      const saved = copy
-        ? (createdServer ??
-          (await createServerCopy(
-            copy.server.id,
-            input,
-            copyFiles,
-            policyDirty ? backupPolicy : null,
-            admin ? ownerID : undefined,
-          )))
-        : accessOnly && server
-          ? server
-          : applyRevision && server
-            ? await applyServerEmber(
-                server.id,
-                server.ember_id,
-                input,
-                ember?.revision,
-              )
-            : await saveServer(
-                input,
-                server?.id ?? createdServer?.id,
-                createdServer ? undefined : backup?.token,
-                value.ports.flatMap((port, index) =>
-                  port.allocateOnCreate ? [index] : [],
-                ),
-              );
-      if (!server) {
-        setCreatedServer(saved);
-        if (pendingPorts.length) {
-          // The provisioning snapshot predates this create. Keep the confirmed
-          // bindings selectable if backup or access setup needs a retry.
-          const confirmed = saved.ports.filter(
-            (p) =>
-              !allocations.some(
-                (a) =>
-                  a.protocol === p.protocol &&
-                  a.bind_ip === p.bind_ip &&
-                  a.start <= p.host_port &&
-                  p.host_port <= a.end,
-              ),
-          );
-          setCommittedAllocations((previous) => [
-            ...previous,
-            ...confirmed.map((p) => ({
-              bind_ip: p.bind_ip,
-              protocol: p.protocol,
-              start: p.host_port,
-              end: p.host_port,
-            })),
-          ]);
-          setValue((current) => ({ ...current, ports: saved.ports }));
-        }
-      }
-      if (!server && !scheduleSaved) {
-        try {
-          await syncInitialBackupSchedule(
-            scheduleAttempt.current,
-            createSchedule
-              ? {
-                  server_id: saved.id,
-                  name: t("backupAutomation.name"),
-                  action: ScheduleAction.Backup,
-                  backup_mode: BackupMode.Full,
-                  ...backupTiming.input,
-                  command: "",
-                  enabled: true,
-                  only_when_running: false,
-                }
-              : null,
-          );
-          setScheduleSaved(createSchedule);
-        } catch (cause) {
-          onSaved(saved);
-          throw new Error(
-            t("backupAutomation.saveFailed", {
-              cause: cause instanceof Error ? cause.message : "",
-            }),
-            { cause },
-          );
-        }
-      }
-      if (!copy && policyDirty && backupPolicy) {
-        try {
-          await saveBackupPolicy(saved.id, backupPolicy);
-        } catch (cause) {
-          onSaved(saved);
-          throw new Error(
-            i18n.t(
-              "serverDrawer.serverSavedButBackupSettingsFailedRetrySavingToApply",
-              {
-                causeInstanceofError:
-                  cause instanceof Error ? cause.message : "",
-              },
-            ),
-            { cause },
-          );
-        }
-      }
-      if (integrations.dirty) {
-        try {
-          await integrations.save();
-        } catch (cause) {
-          onSaved(saved);
-          throw new Error(
-            t("serverIntegrations.saveFailed", {
-              error:
-                cause instanceof Error
-                  ? cause.message
-                  : t("integrations.failed"),
-            }),
-            { cause },
-          );
-        }
-      }
-      if (accessDirty) {
-        try {
-          await saveAccessGrants(
-            `/api/v1/servers/${encodeURIComponent(saved.id)}/access`,
-            grants.filter((grant) => grant.user_id !== ownerID),
-            removedGrantIDs,
-          );
-          if (!copy && admin && ownerID && ownerID !== access?.owner?.id)
-            await transferOwner(saved.id, ownerID);
-          setAccessDirty(false);
-        } catch (cause) {
-          onSaved(saved);
-          throw new Error(
-            i18n.t(
-              "serverDrawer.serverSavedButAccessChangesCouldNotBeFullySaved",
-              {
-                causeInstanceofError:
-                  cause instanceof Error ? cause.message : "",
-              },
-            ),
-            { cause },
-          );
-        }
-      }
-      if (backup) {
-        importedBackupName.current ??= await publishBackupImport(
-          saved.id,
-          backup.token,
-        );
-        await serverAction(saved.id, {
-          action: ServerAction.Restore,
-          backup: importedBackupName.current,
-        });
-      }
-      onSaved(saved);
+        onPortsAllocated: acceptAllocatedPorts,
+        schedule: createSchedule ? backupTiming.input : null,
+        policy: policyDirty ? backupPolicy : null,
+        saveIntegrations: integrations.dirty ? integrations.save : null,
+        access: accessDirty
+          ? {
+              grants,
+              removedGrantIDs,
+              ownerID,
+              changeOwner:
+                admin && ownerID !== 0 && ownerID !== access?.owner?.id,
+              onSaved: () => setAccessDirty(false),
+            }
+          : null,
+      });
       if (stagedBackup) void stagedBackup.release().catch(() => undefined);
       closeDrawer();
     } catch (cause) {
