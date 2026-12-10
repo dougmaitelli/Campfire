@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
@@ -639,25 +640,25 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 	}
 
 	var audits int64
-	if err := db.ORM().Model(&database.AuditEvent{}).Where("api_token_id = ? AND action = 'server.files.sftp.upload.commit' AND outcome = ?", token.ID, model.AuditSucceeded).Count(&audits).Error; err != nil || audits != 1 {
+	if err := db.ORM().Model(&database.AuditEvent{}).Where("api_token_id = ? AND action = 'server.files.sftp.upload.commit' AND outcome = ?", token.ID, audit.Succeeded).Count(&audits).Error; err != nil || audits != 1 {
 		t.Fatal("missing canonical token-attributed SFTP audit", audits, err)
 	}
 
 	for _, check := range []struct {
 		action  string
-		outcome model.AuditOutcome
+		outcome audit.Outcome
 		tokenID int64
 		count   int64
 	}{
-		{"server.files.sftp.download", model.AuditSucceeded, readToken.ID, 1},
-		{"server.files.sftp.download", model.AuditInterrupted, readToken.ID, 1},
-		{"server.files.sftp.download", model.AuditSucceeded, token.ID, 1},
-		{"server.files.sftp.download", model.AuditInterrupted, token.ID, 1},
+		{"server.files.sftp.download", audit.Succeeded, readToken.ID, 1},
+		{"server.files.sftp.download", audit.Interrupted, readToken.ID, 1},
+		{"server.files.sftp.download", audit.Succeeded, token.ID, 1},
+		{"server.files.sftp.download", audit.Interrupted, token.ID, 1},
 		// pkg/sftp Remove tries both REMOVE and RMDIR after a rejection.
-		{"server.files.sftp.delete", model.AuditFailed, readToken.ID, 2},
-		{"server.files.sftp.mkdir", model.AuditFailed, readToken.ID, 1},
-		{"server.files.sftp.upload.chunk", model.AuditSucceeded, token.ID, 0},
-		{"server.files.sftp.read.chunk", model.AuditSucceeded, readToken.ID, 0},
+		{"server.files.sftp.delete", audit.Failed, readToken.ID, 2},
+		{"server.files.sftp.mkdir", audit.Failed, readToken.ID, 1},
+		{"server.files.sftp.upload.chunk", audit.Succeeded, token.ID, 0},
+		{"server.files.sftp.read.chunk", audit.Succeeded, readToken.ID, 0},
 	} {
 		var count int64
 		if err := db.ORM().Model(&database.AuditEvent{}).Where("action = ? AND outcome = ? AND api_token_id = ?", check.action, check.outcome, check.tokenID).Count(&count).Error; err != nil || count != check.count {
@@ -666,7 +667,7 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 	}
 
 	var invalid int64
-	if err := db.ORM().Model(&database.AuditEvent{}).Where("outcome NOT IN ?", []model.AuditOutcome{model.AuditPending, model.AuditSucceeded, model.AuditFailed, model.AuditInterrupted}).Count(&invalid).Error; err != nil || invalid != 0 {
+	if err := db.ORM().Model(&database.AuditEvent{}).Where("outcome NOT IN ?", []audit.Outcome{audit.Pending, audit.Succeeded, audit.Failed, audit.Interrupted}).Count(&invalid).Error; err != nil || invalid != 0 {
 		t.Fatal("noncanonical SFTP outcome", invalid, err)
 	}
 

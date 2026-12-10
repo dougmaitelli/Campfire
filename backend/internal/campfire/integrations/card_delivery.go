@@ -1,6 +1,6 @@
 package integrations
 
-import "campfire/internal/shared/model"
+import "campfire/internal/campfire/notification"
 
 // CardCategory is reserved for singleton control messages, never subscriptions.
 // Card work reuses the outbox table but is excluded from notification delivery.
@@ -8,10 +8,10 @@ const CardCategory Category = "server_card"
 
 // Card phases use existing outbox columns, without changing the wire protocol.
 const (
-	CardEventID                     = "card:singleton"
-	CardReady   model.DeliveryState = "card_ready"
-	CardClaimed model.DeliveryState = "card_claimed"
-	CardSending model.DeliveryState = "card_sending"
+	CardEventID                            = "card:singleton"
+	CardReady   notification.DeliveryState = "card_ready"
+	CardClaimed notification.DeliveryState = "card_claimed"
+	CardSending notification.DeliveryState = "card_sending"
 )
 
 // CardWork is the versioned, provider-neutral payload of a card control row.

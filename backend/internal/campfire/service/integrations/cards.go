@@ -12,7 +12,7 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 )
 
 // CardSource supplies current public data independently of any provider.
@@ -279,7 +279,7 @@ func (w *CardWorker) reconcile(ctx context.Context, claim repository.CardClaim) 
 			next = time.Time{}
 
 			if !core.FailedMessage(state) {
-				state = model.DeliveryFailed
+				state = notification.DeliveryFailed
 			}
 		}
 	}

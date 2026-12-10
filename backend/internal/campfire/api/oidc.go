@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
-	"campfire/internal/shared/model"
 )
 
 const oidcCookie = "campfire_oidc"
@@ -80,7 +80,7 @@ func (a *API) oidcCallback(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if event := requestAuditEvent(r); event != nil {
-			event.Outcome = model.AuditFailed
+			event.Outcome = audit.Failed
 		}
 
 		http.Redirect(w, r, "/?oidc_error=1", http.StatusSeeOther)
@@ -96,7 +96,7 @@ func (a *API) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	session, token, err := a.oidc.Complete(ctx, cookie.Value, r.URL.Query().Get("state"), r.URL.Query().Get("code"))
 	if err != nil {
 		if event := requestAuditEvent(r); event != nil {
-			event.Outcome = model.AuditFailed
+			event.Outcome = audit.Failed
 		}
 
 		target := "/?oidc_error=1"

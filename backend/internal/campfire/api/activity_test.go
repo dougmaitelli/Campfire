@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/api"
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
@@ -314,7 +315,7 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 
 	var completed, denied, login, tokenActor bool
 
-	userCreation := map[int]model.AuditOutcome{}
+	userCreation := map[int]audit.Outcome{}
 
 	var invalidServerAction, deniedReinstall bool
 
@@ -323,11 +324,11 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 			userCreation[event.Status] = event.Outcome
 		}
 
-		if event.Action == "server.action" && event.Status == http.StatusBadRequest && event.Outcome == model.AuditFailed {
+		if event.Action == "server.action" && event.Status == http.StatusBadRequest && event.Outcome == audit.Failed {
 			invalidServerAction = true
 		}
 
-		if event.Action == "server.reinstall" && event.Status == http.StatusForbidden && event.Outcome == model.AuditFailed && event.APITokenID == token.ID {
+		if event.Action == "server.reinstall" && event.Status == http.StatusForbidden && event.Outcome == audit.Failed && event.APITokenID == token.ID {
 			deniedReinstall = true
 		}
 
@@ -352,7 +353,7 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 		t.Fatal("audit missing completed, denied, login or token actor event", completed, denied, login, tokenActor)
 	}
 
-	if userCreation[http.StatusCreated] != model.AuditSucceeded || userCreation[http.StatusBadRequest] != model.AuditFailed || userCreation[http.StatusForbidden] != model.AuditFailed {
+	if userCreation[http.StatusCreated] != audit.Succeeded || userCreation[http.StatusBadRequest] != audit.Failed || userCreation[http.StatusForbidden] != audit.Failed {
 		t.Fatalf("user.create audit outcomes by status: %v", userCreation)
 	}
 

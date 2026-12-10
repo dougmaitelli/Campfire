@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
@@ -231,7 +232,7 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditOperation(r, model.ResourceAuditAction("server", string(input.Action)))
+	auditOperation(r, audit.ResourceAction("server", string(input.Action)))
 
 	if input.Mode != "" && (input.Action != model.ServerActionReinstall || (input.Mode != model.ReinstallKeep && input.Mode != model.ReinstallClean)) {
 		writeError(w, service.ErrInvalidServer)

@@ -14,6 +14,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/recurrence"
 	"campfire/internal/shared/model"
@@ -401,7 +402,7 @@ func (s *ActivityService) attempt(ctx context.Context, principal Principal, old 
 
 	now := time.Now().Unix()
 
-	run := database.ScheduleRun{ID: rand.Text(), ScheduleID: old.ScheduleID, RetryOf: old.ID, ServerID: server.ID, ServerName: server.Name, Action: old.Action, UserID: principal.UserID, Username: principal.Username, State: model.ExecutionDispatching, CreatedAt: now, StartedAt: now}
+	run := database.ScheduleRun{ID: rand.Text(), ScheduleID: old.ScheduleID, RetryOf: old.ID, ServerID: server.ID, ServerName: server.Name, Action: old.Action, UserID: principal.UserID, Username: principal.Username, State: execution.Dispatching, CreatedAt: now, StartedAt: now}
 
 	run.AuthorizationScopes = principal.TokenScopes
 	if old.Action == model.ServerActionBackup {
@@ -452,10 +453,10 @@ func (s *ActivityService) Retry(ctx context.Context, principal Principal, id str
 // RetryableExecution shares lifecycle eligibility with history controls. Current
 // actor and source permissions are still checked on every retry request.
 func RetryableExecution(run database.ScheduleRun) bool {
-	return slices.Contains([]model.ExecutionState{model.ExecutionFailed, model.ExecutionInterrupted}, run.State) && slices.Contains([]model.ServerAction{model.ServerActionInstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup}, run.Action)
+	return slices.Contains([]execution.State{execution.Failed, execution.Interrupted}, run.State) && slices.Contains([]model.ServerAction{model.ServerActionInstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup}, run.Action)
 }
 
-func (s *ActivityService) finish(ctx context.Context, run database.ScheduleRun, state model.ExecutionState, message string) error {
+func (s *ActivityService) finish(ctx context.Context, run database.ScheduleRun, state execution.State, message string) error {
 	return s.Store.FinishRun(ctx, run, state, message, time.Now())
 }
 
@@ -507,7 +508,7 @@ func (s *ActivityService) checkExecution(ctx context.Context, run database.Sched
 // rejectAttempt records definite rejections. Unknown errors remain unhandled so
 // callers can preserve the distinction between preflight and uncertain dispatch.
 func (s *ActivityService) rejectAttempt(ctx context.Context, run database.ScheduleRun, err error) (bool, error) {
-	state := model.ExecutionFailed
+	state := execution.Failed
 
 	var message string
 
@@ -515,7 +516,7 @@ func (s *ActivityService) rejectAttempt(ctx context.Context, run database.Schedu
 	case errors.Is(err, errConsoleCommandsUnsupported):
 		message = "This game does not support console commands."
 	case errors.Is(err, errServerNotRunning):
-		state = model.ExecutionSkipped
+		state = execution.Skipped
 		message = "Server is not running; this schedule only runs while the server is running."
 	case errors.Is(err, errSparkOffline):
 		message = "Spark became unavailable before dispatch."
@@ -533,7 +534,7 @@ func (s *ActivityService) rejectAttempt(ctx context.Context, run database.Schedu
 }
 
 func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun) (err error) {
-	if run.State == model.ExecutionDispatching {
+	if run.State == execution.Dispatching {
 		defer func() {
 			if err == nil {
 				return
@@ -544,7 +545,7 @@ func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun)
 			record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
 
-			err = errors.Join(err, s.finish(record, run, model.ExecutionInterrupted, "Dispatch could not be confirmed; verify server state before retrying."))
+			err = errors.Join(err, s.finish(record, run, execution.Interrupted, "Dispatch could not be confirmed; verify server state before retrying."))
 		}()
 	}
 
@@ -552,7 +553,7 @@ func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun)
 		return err
 	}
 
-	if run.State == model.ExecutionDispatching {
+	if run.State == execution.Dispatching {
 		principal, err := s.checkExecution(ctx, run)
 		if err != nil {
 			if handled, rejectionErr := s.rejectAttempt(ctx, run, err); handled {
@@ -568,11 +569,11 @@ func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun)
 				return rejectionErr
 			}
 
-			return s.finish(ctx, run, model.ExecutionInterrupted, "Dispatch failed; verify server state before retrying.")
+			return s.finish(ctx, run, execution.Interrupted, "Dispatch failed; verify server state before retrying.")
 		}
 
 		if status.Busy && run.Action != model.ServerActionCommand {
-			if err := s.Store.UpdateRun(ctx, run.ID, model.ExecutionRunning, "", time.Now()); err != nil {
+			if err := s.Store.UpdateRun(ctx, run.ID, execution.Running, "", time.Now()); err != nil {
 				return err
 			}
 		}
@@ -583,7 +584,7 @@ func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun)
 	status, err := s.deployment.runAction(ctx, run.ServerID, model.ServerActionStatus, "")
 	if err != nil {
 		if time.Since(time.Unix(run.StartedAt, 0)) > 46*time.Minute {
-			return s.finish(ctx, run, model.ExecutionInterrupted, "Could not confirm the result; verify server state before retrying.")
+			return s.finish(ctx, run, execution.Interrupted, "Could not confirm the result; verify server state before retrying.")
 		}
 
 		return nil
@@ -594,23 +595,23 @@ func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun)
 
 func (s *ActivityService) observe(ctx context.Context, run database.ScheduleRun, status model.RuntimeStatus) error {
 	if run.Action == model.ServerActionCommand {
-		return s.finish(ctx, run, model.ExecutionSucceeded, "")
+		return s.finish(ctx, run, execution.Succeeded, "")
 	}
 
 	if status.OperationID != run.ID {
-		return s.finish(ctx, run, model.ExecutionInterrupted, "The node reports a different operation; verify server state before retrying.")
+		return s.finish(ctx, run, execution.Interrupted, "The node reports a different operation; verify server state before retrying.")
 	}
 
 	if !status.Busy && status.ErrorCode == model.RuntimeOperationInterrupted {
-		return s.finish(ctx, run, model.ExecutionInterrupted, "Node operation was interrupted.")
+		return s.finish(ctx, run, execution.Interrupted, "Node operation was interrupted.")
 	}
 
 	if status.Error != "" {
-		return s.finish(ctx, run, model.ExecutionFailed, "Node operation failed; inspect server status and logs.")
+		return s.finish(ctx, run, execution.Failed, "Node operation failed; inspect server status and logs.")
 	}
 
 	if !status.Busy {
-		return s.finish(ctx, run, model.ExecutionSucceeded, "")
+		return s.finish(ctx, run, execution.Succeeded, "")
 	}
 
 	return nil
@@ -628,7 +629,7 @@ func (s *ActivityService) BeginManual(ctx context.Context, serverID string, acti
 		return database.ScheduleRun{}, err
 	}
 
-	run := database.ScheduleRun{ID: rand.Text(), ServerID: serverID, ServerName: server.Name, UserID: principal.UserID, Username: principal.Username, Action: action, Content: content, State: model.ExecutionDispatching, CreatedAt: time.Now().Unix(), StartedAt: time.Now().Unix()}
+	run := database.ScheduleRun{ID: rand.Text(), ServerID: serverID, ServerName: server.Name, UserID: principal.UserID, Username: principal.Username, Action: action, Content: content, State: execution.Dispatching, CreatedAt: time.Now().Unix(), StartedAt: time.Now().Unix()}
 	run.AuthorizationScopes = principal.TokenScopes
 
 	if action == model.ServerActionBackup {

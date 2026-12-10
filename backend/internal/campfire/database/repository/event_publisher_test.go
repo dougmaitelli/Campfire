@@ -7,10 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -27,14 +30,14 @@ func TestMonitoringPublicationRetainsItsSourceAndRollsBackEveryFollowUp(t *testi
 			store := repository.NewNotificationRepository(db.ORM())
 			now := time.Now()
 			transition := func(state *database.AlertState) *events.MonitoringAlertChanged {
-				state.TargetType, state.TargetID, state.LastObservedAt = model.NotificationServer, "first", now.Unix()
+				state.TargetType, state.TargetID, state.LastObservedAt = notification.TargetServer, "first", now.Unix()
 				if state.Active {
 					return nil
 				}
 
 				state.Active = true
 
-				return &events.MonitoringAlertChanged{ID: "cpu-raised", TargetType: model.NotificationServer, TargetID: "first", Name: "First", Code: "CPU", Body: "CPU usage exceeded the configured threshold.", Active: true}
+				return &events.MonitoringAlertChanged{ID: "cpu-raised", TargetType: notification.TargetServer, TargetID: "first", Name: "First", Code: "CPU", Body: "CPU usage exceeded the configured threshold.", Active: true}
 			}
 			failure := errors.New("monitoring follow-up unavailable")
 
@@ -147,7 +150,7 @@ func TestJobPublicationAuditsLifecycleAndRollsBackItsCheckpoint(t *testing.T) {
 	}
 
 	var audits []database.AuditEvent
-	if err := db.ORM().Find(&audits).Error; err != nil || len(audits) != 1 || audits[0].Action != "job.copy.failed" || audits[0].Outcome != model.AuditFailed {
+	if err := db.ORM().Find(&audits).Error; err != nil || len(audits) != 1 || audits[0].Action != "job.copy.failed" || audits[0].Outcome != audit.Failed {
 		t.Fatal(audits, err)
 	}
 	// Jobs do not silently acquire new inbox or integration delivery policy.
@@ -212,7 +215,7 @@ func TestApplicationPublicationRollsBackSourceAndEveryFollowUp(t *testing.T) {
 			}
 
 			var note database.Notification
-			if err := db.ORM().First(&note).Error; err != nil || note.SourceKey != "console_alert:"+alert.ID || note.Severity != model.NotificationFailure || strings.Contains(note.Body, "private-token") {
+			if err := db.ORM().First(&note).Error; err != nil || note.SourceKey != "console_alert:"+alert.ID || note.Severity != notification.SeverityFailure || strings.Contains(note.Body, "private-token") {
 				t.Fatal("unsafe or unlinked panel notification", note, err)
 			}
 
@@ -233,8 +236,8 @@ func TestApplicationPublicationPreservesNotificationPolicies(t *testing.T) {
 	for _, event := range []events.Event{
 		game,
 		events.GameMediaRecorded{GameEventRecorded: game, Media: model.GameMedia{ID: "image", Name: "shot.png", ContentType: "image/png", Size: 5}},
-		events.OperationFinished{ServerID: "first", OperationID: "backup", Action: model.ServerActionBackup, State: model.ExecutionSucceeded, BackupMode: model.BackupModeSavedata},
-		events.OperationFinished{ServerID: "first", OperationID: "command", Action: model.ServerActionCommand, State: model.ExecutionSucceeded},
+		events.OperationFinished{ServerID: "first", OperationID: "backup", Action: model.ServerActionBackup, State: execution.Succeeded, BackupMode: model.BackupModeSavedata},
+		events.OperationFinished{ServerID: "first", OperationID: "command", Action: model.ServerActionCommand, State: execution.Succeeded},
 		events.PowerStateChanged{ServerID: "first", Previous: model.RuntimeStateStopped, Current: model.RuntimeStateRunning},
 	} {
 		result, err := publisher.Publish(t.Context(), event, now)
@@ -248,7 +251,7 @@ func TestApplicationPublicationPreservesNotificationPolicies(t *testing.T) {
 		t.Fatal("routing identities or policies changed", messages)
 	}
 
-	result, err := publisher.Publish(t.Context(), events.NotificationRequested{TargetType: model.NotificationServer, TargetID: "first", Kind: model.NotificationHealth, Severity: model.NotificationWarning, Title: "Resource alert", Body: "Current resource guidance."}, now)
+	result, err := publisher.Publish(t.Context(), events.NotificationRequested{TargetType: notification.TargetServer, TargetID: "first", Kind: notification.KindHealth, Severity: notification.SeverityWarning, Title: "Resource alert", Body: "Current resource guidance."}, now)
 	if err != nil || result.NotificationID < 1 || len(outgoingEvents(t, db)) != 4 {
 		t.Fatal("panel notification was forwarded as another integration message", result, err)
 	}
@@ -259,7 +262,7 @@ func TestApplicationPublicationPreservesNotificationPolicies(t *testing.T) {
 	}
 
 	var delivery database.NotificationDelivery
-	if err := db.ORM().First(&delivery, "notification_id = ?", note.ID).Error; err != nil || delivery.State != model.DeliveryPending {
+	if err := db.ORM().First(&delivery, "notification_id = ?", note.ID).Error; err != nil || delivery.State != notification.DeliveryPending {
 		t.Fatal("configured Apprise delivery was lost", delivery, err)
 	}
 
@@ -273,7 +276,7 @@ func TestApplicationPublicationRespectsOuterOperationTransaction(t *testing.T) {
 	db, _ := integrationEventStore(t)
 	store, now := repository.NewActivityRepository(db.ORM()), time.Now()
 
-	run := database.ScheduleRun{ID: "atomic-operation", ServerID: "first", ServerName: "First", Action: model.ServerActionRestart, State: model.ExecutionRunning, CreatedAt: now.Unix()}
+	run := database.ScheduleRun{ID: "atomic-operation", ServerID: "first", ServerName: "First", Action: model.ServerActionRestart, State: execution.Running, CreatedAt: now.Unix()}
 	if err := store.CreateRun(t.Context(), &run); err != nil {
 		t.Fatal(err)
 	}
@@ -288,12 +291,12 @@ func TestApplicationPublicationRespectsOuterOperationTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.FinishRun(t.Context(), run, model.ExecutionSucceeded, "Completed", now); !errors.Is(err, failure) {
+	if err := store.FinishRun(t.Context(), run, execution.Succeeded, "Completed", now); !errors.Is(err, failure) {
 		t.Fatal("outer transaction failure was hidden", err)
 	}
 
 	var retained database.ScheduleRun
-	if err := db.ORM().First(&retained, "id = ?", run.ID).Error; err != nil || retained.State != model.ExecutionRunning || len(outgoingEvents(t, db)) != 0 {
+	if err := db.ORM().First(&retained, "id = ?", run.ID).Error; err != nil || retained.State != execution.Running || len(outgoingEvents(t, db)) != 0 {
 		t.Fatal("publication escaped its source transaction", retained, err)
 	}
 
@@ -301,7 +304,7 @@ func TestApplicationPublicationRespectsOuterOperationTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.FinishRun(t.Context(), run, model.ExecutionSucceeded, "Completed", now); err != nil || len(outgoingEvents(t, db)) != 1 {
+	if err := store.FinishRun(t.Context(), run, execution.Succeeded, "Completed", now); err != nil || len(outgoingEvents(t, db)) != 1 {
 		t.Fatal("operation could not recover once audit storage returned", err)
 	}
 }

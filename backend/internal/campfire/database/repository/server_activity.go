@@ -13,6 +13,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 
@@ -121,7 +122,7 @@ func (r *ServerActivityRepository) sourceExists(serverID, reference string, acce
 		"("+reference+" LIKE 'monitoring_alert:%' AND EXISTS (SELECT 1 FROM monitoring_alerts source WHERE source.target_type = ? AND source.target_id = ? AND source.id = substr("+reference+", 18)))",
 	)
 	args := make([]any, 0, 6)
-	args = append(args, serverID, serverID, model.NotificationServer, serverID)
+	args = append(args, serverID, serverID, notification.TargetServer, serverID)
 	operations := activityOperations(r.db.Model(&database.ScheduleRun{}).Select("1").Where("server_id = ? AND id = substr("+reference+", 11)", serverID), access)
 	parts = append(parts, "("+reference+" LIKE 'operation:%' AND EXISTS (?))")
 	args = append(args, operations)
@@ -148,7 +149,7 @@ func (r *ServerActivityRepository) roots(ctx context.Context, serverID string, a
 	alerts := db.Model(&database.LogAlertIssue{}).Select("'console_alert:' || id AS key, 'alert' AS kind, '' AS source_key, received_at AS created_at, "+alertTitle+" AS title, CASE WHEN archived THEN 'archived' WHEN dismissed_at > 0 THEN 'dismissed' ELSE 'active' END AS state, '' AS provider, '' AS destination, "+alertTitle+" || ' ' || "+alertMessage+" AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("server_id = ?", serverID)
 	operations := activityOperations(db.Model(&database.ScheduleRun{}).Select("'operation:' || id AS key, 'operation' AS kind, '' AS source_key, created_at, action AS title, state, '' AS provider, '' AS destination, action || ' ' || message || ' ' || username AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("server_id = ?", serverID), access)
 	jobs := db.Model(&database.ServerJob{}).Select("'job:' || id AS key, 'job' AS kind, '' AS source_key, created_at, type AS title, status AS state, '' AS provider, '' AS destination, type || ' ' || id AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("(source_server_id = ? OR target_server_id = ?) AND type IN ?", serverID, serverID, access.JobTypes)
-	monitoringAlerts := db.Model(&database.MonitoringAlert{}).Select("'monitoring_alert:' || id AS key, 'alert' AS kind, '' AS source_key, created_at, title, CASE WHEN kind = 'recovery' THEN 'recovered' ELSE 'raised' END AS state, '' AS provider, '' AS destination, title || ' ' || body AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("target_type = ? AND target_id = ?", model.NotificationServer, serverID)
+	monitoringAlerts := db.Model(&database.MonitoringAlert{}).Select("'monitoring_alert:' || id AS key, 'alert' AS kind, '' AS source_key, created_at, title, CASE WHEN kind = 'recovery' THEN 'recovered' ELSE 'raised' END AS state, '' AS provider, '' AS destination, title || ' ' || body AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("target_type = ? AND target_id = ?", notification.TargetServer, serverID)
 
 	crashes := db.Model(&database.ServerCrash{}).Select("'crash:' || id AS key, 'alert' AS kind, '' AS source_key, exited_at AS created_at, title, 'raised' AS state, '' AS provider, '' AS destination, title AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("server_id = ? AND exited_at >= ?", serverID, time.Now().Add(-model.CrashRetention).Unix())
 
@@ -165,7 +166,7 @@ func (q activityNotifications) all() []*gorm.DB {
 
 func (r *ServerActivityRepository) notifications(ctx context.Context, serverID string, access ServerActivityAccess) activityNotifications {
 	db := r.db.WithContext(ctx)
-	panel := db.Model(&database.Notification{}).Select("'notification:' || CAST(notifications.id AS TEXT) AS key, 'notification' AS kind, notifications.source_key, notifications.created_at, notifications.title, COALESCE(d.state, 'created') AS state, CASE WHEN d.notification_id IS NULL THEN 'campfire' ELSE 'apprise' END AS provider, '' AS destination, notifications.title || ' ' || notifications.body AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Joins("LEFT JOIN notification_deliveries d ON d.notification_id = notifications.id").Where("notifications.target_type = ? AND notifications.target_id = ?", model.NotificationServer, serverID)
+	panel := db.Model(&database.Notification{}).Select("'notification:' || CAST(notifications.id AS TEXT) AS key, 'notification' AS kind, notifications.source_key, notifications.created_at, notifications.title, COALESCE(d.state, 'created') AS state, CASE WHEN d.notification_id IS NULL THEN 'campfire' ELSE 'apprise' END AS provider, '' AS destination, notifications.title || ' ' || notifications.body AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Joins("LEFT JOIN notification_deliveries d ON d.notification_id = notifications.id").Where("notifications.target_type = ? AND notifications.target_id = ?", notification.TargetServer, serverID)
 	state := "CASE WHEN m.state = ? THEN 'delivered' WHEN m.state IN ? THEN 'failed' WHEN m.state IN ? THEN 'uncertain' ELSE 'pending' END"
 	source := "m.source_key"
 	title, body := r.jsonText("m.payload", "title"), r.jsonText("m.payload", "body")
@@ -174,7 +175,7 @@ func (r *ServerActivityRepository) notifications(ctx context.Context, serverID s
 	uncertainStates := integrations.UncertainStates()
 	// A worker can finish a claimed check after its integration is disabled.
 	pendingCheck := "((m.state = ? AND m.next_attempt_at > ?) OR (b.enabled AND c.enabled AND m.next_attempt_at > 0 AND m.state IN ?)) AS delivery_check_pending"
-	outgoing := db.Table("integration_messages m").Select("'integration_message:' || CAST(m.id AS TEXT) AS key, 'notification' AS kind, "+source+" AS source_key, m.created_at, "+title+" AS title, "+state+" AS state, c.provider, m.destination_id AS destination, "+title+" || ' ' || "+body+" AS search_text, "+pendingCheck+", "+attachmentName+" AS attachment_name, "+attachmentContentType+" AS attachment_content_type", model.DeliveryDelivered, integrations.FailureStates(), uncertainStates, integrations.MessageReconciling, time.Now().Unix(), uncertainStates).Joins("JOIN server_integrations b ON b.id = m.binding_id").Joins("JOIN integrations c ON c.id = b.integration_id").Where("b.server_id = ? AND m.category IN ? AND m.state <> ?", serverID, access.Categories, integrations.MessageReceipt)
+	outgoing := db.Table("integration_messages m").Select("'integration_message:' || CAST(m.id AS TEXT) AS key, 'notification' AS kind, "+source+" AS source_key, m.created_at, "+title+" AS title, "+state+" AS state, c.provider, m.destination_id AS destination, "+title+" || ' ' || "+body+" AS search_text, "+pendingCheck+", "+attachmentName+" AS attachment_name, "+attachmentContentType+" AS attachment_content_type", notification.DeliveryDelivered, integrations.FailureStates(), uncertainStates, integrations.MessageReconciling, time.Now().Unix(), uncertainStates).Joins("JOIN server_integrations b ON b.id = m.binding_id").Joins("JOIN integrations c ON c.id = b.integration_id").Where("b.server_id = ? AND m.category IN ? AND m.state <> ?", serverID, access.Categories, integrations.MessageReceipt)
 
 	return activityNotifications{panel: panel, outgoing: outgoing}
 }

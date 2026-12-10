@@ -1,6 +1,10 @@
 package database
 
-import "campfire/internal/shared/model"
+import (
+	"campfire/internal/campfire/audit"
+	"campfire/internal/campfire/execution"
+	"campfire/internal/shared/model"
+)
 
 // Schedule defines a recurring server operation. History survives schedule deletion.
 type Schedule struct {
@@ -42,7 +46,7 @@ type ScheduleRun struct {
 	Username                string               `gorm:"type:text;not null" json:"username"`
 	Action                  model.ServerAction   `gorm:"type:text;not null" json:"action"`
 	Content                 string               `gorm:"type:text;not null" json:"-"`
-	State                   model.ExecutionState `gorm:"type:text;not null;index" json:"state"`
+	State                   execution.State      `gorm:"type:text;not null;index" json:"state"`
 	Message                 string               `gorm:"type:text;not null" json:"message"`
 	CreatedAt               int64                `gorm:"not null;autoCreateTime:false;index" json:"created_at"`
 	StartedAt               int64                `gorm:"not null" json:"started_at"`
@@ -52,14 +56,14 @@ type ScheduleRun struct {
 
 // AuditEvent stores allowlisted metadata, never request or response bodies.
 type AuditEvent struct {
-	APITokenID int64              `gorm:"not null;default:0" json:"api_token_id,omitempty"`
-	ID         string             `gorm:"type:text;primaryKey" json:"id"`
-	UserID     *int64             `gorm:"index" json:"user_id"`
-	User       *User              `gorm:"foreignKey:UserID;constraint:OnDelete:RESTRICT" json:"user,omitempty"`
-	Username   string             `gorm:"type:text;not null" json:"username"`
-	Action     model.AuditAction  `gorm:"type:text;not null;index" json:"action"`
-	Target     string             `gorm:"type:text;not null;index" json:"target"`
-	Outcome    model.AuditOutcome `gorm:"type:text;not null" json:"outcome"`
-	Status     int                `gorm:"not null" json:"status"`
-	CreatedAt  int64              `gorm:"not null;autoCreateTime:false;index" json:"created_at"`
+	APITokenID int64         `gorm:"not null;default:0" json:"api_token_id,omitempty"`
+	ID         string        `gorm:"type:text;primaryKey" json:"id"`
+	UserID     *int64        `gorm:"index" json:"user_id"`
+	User       *User         `gorm:"foreignKey:UserID;constraint:OnDelete:RESTRICT" json:"user,omitempty"`
+	Username   string        `gorm:"type:text;not null" json:"username"`
+	Action     audit.Action  `gorm:"type:text;not null;index" json:"action"`
+	Target     string        `gorm:"type:text;not null;index" json:"target"`
+	Outcome    audit.Outcome `gorm:"type:text;not null" json:"outcome"`
+	Status     int           `gorm:"not null" json:"status"`
+	CreatedAt  int64         `gorm:"not null;autoCreateTime:false;index" json:"created_at"`
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -42,7 +43,7 @@ func TestScheduleRequestCancellationReleasesClaim(t *testing.T) {
 				s, db, runtime, owner := activityFixture(t)
 				item := savedSchedule(t, s, owner, model.ServerActionBackup)
 
-				old := database.ScheduleRun{ID: "failed-attempt", ScheduleID: item.ID, ServerID: item.ServerID, Action: item.Action, UserID: owner.UserID, State: model.ExecutionFailed}
+				old := database.ScheduleRun{ID: "failed-attempt", ScheduleID: item.ID, ServerID: item.ServerID, Action: item.Action, UserID: owner.UserID, State: execution.Failed}
 				if action == "retry" {
 					if err := s.Store.CreateRun(t.Context(), &old); err != nil {
 						t.Fatal(err)
@@ -82,7 +83,7 @@ func TestScheduleRequestCancellationReleasesClaim(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if run.State != model.ExecutionInterrupted || run.FinishedAt == 0 || run.Message == "" {
+				if run.State != execution.Interrupted || run.FinishedAt == 0 || run.Message == "" {
 					t.Fatalf("cancelled dispatch was not finalized: %+v", run)
 				}
 

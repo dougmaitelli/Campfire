@@ -1,18 +1,18 @@
 package repository
 
 import (
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
-	"campfire/internal/shared/model"
 	"context"
 )
 
 // PersonalAction intentionally omits actor, credentials, content and raw error details.
 type PersonalAction struct {
-	ID        string             `json:"id"`
-	Action    model.AuditAction  `json:"action"`
-	Target    string             `json:"target"`
-	Outcome   model.AuditOutcome `json:"outcome"`
-	CreatedAt int64              `json:"created_at"`
+	ID        string        `json:"id"`
+	Action    audit.Action  `json:"action"`
+	Target    string        `json:"target"`
+	Outcome   audit.Outcome `json:"outcome"`
+	CreatedAt int64         `json:"created_at"`
 }
 
 // PersonalHistory reads only the signed-in account's retained, attributed rows.

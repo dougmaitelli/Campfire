@@ -12,6 +12,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 )
 
@@ -296,9 +297,9 @@ func TestDeletedAccountSkipsOnlyItsPersonalDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	personal := database.Notification{TargetType: model.NotificationAccount, TargetID: "3", Title: "Personal", Kind: model.NotificationTest, Severity: model.NotificationInfo}
+	personal := database.Notification{TargetType: notification.TargetAccount, TargetID: "3", Title: "Personal", Kind: notification.KindTest, Severity: notification.SeverityInfo}
 
-	shared := database.Notification{TargetType: model.NotificationServer, TargetID: "game", Title: "Shared", Kind: model.NotificationAlert, Severity: model.NotificationWarning}
+	shared := database.Notification{TargetType: notification.TargetServer, TargetID: "game", Title: "Shared", Kind: notification.KindAlert, Severity: notification.SeverityWarning}
 	for _, item := range []*database.Notification{&personal, &shared} {
 		if err := service.Store.Emit(ctx, item, true); err != nil {
 			t.Fatal(err)
@@ -318,7 +319,7 @@ func TestDeletedAccountSkipsOnlyItsPersonalDelivery(t *testing.T) {
 	}
 
 	var rows []database.NotificationDelivery
-	if err := db.ORM().Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].NotificationID != shared.ID || rows[0].State != model.DeliveryDelivered {
+	if err := db.ORM().Find(&rows).Error; err != nil || len(rows) != 1 || rows[0].NotificationID != shared.ID || rows[0].State != notification.DeliveryDelivered {
 		t.Fatal(rows, err)
 	}
 }

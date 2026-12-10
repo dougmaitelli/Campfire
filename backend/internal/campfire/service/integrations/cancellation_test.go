@@ -11,9 +11,9 @@ import (
 	"time"
 
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/service/integrations/discord"
 	fixture "campfire/internal/devfixture/integrations"
-	"campfire/internal/shared/model"
 )
 
 func TestDiscordFailureKeepsCancellationRetryableAndMissingCredentialsBlocked(t *testing.T) {
@@ -88,7 +88,7 @@ func TestCanceledSharedPermissionCheckDoesNotBlockLaterNotifications(t *testing.
 	}
 
 	saved, err := readIntegrationMessage(t.Context(), db, messageID)
-	if err != nil || saved.State != model.DeliveryPending || saved.NextAttemptAt <= time.Now().Unix() {
+	if err != nil || saved.State != notification.DeliveryPending || saved.NextAttemptAt <= time.Now().Unix() {
 		t.Fatal("canceled notification was not scheduled for retry", saved, err)
 	}
 

@@ -8,6 +8,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -61,7 +62,7 @@ func seedFixtureVariations(ctx context.Context, db *gorm.DB) error {
 
 		if err := repository.NewActivityRepository(tx).CreateRun(ctx, &database.ScheduleRun{
 			ID: "failed-restart", ScheduleID: "nightly-restart", ServerID: "survival", ServerName: "Survival", UserID: 1, Username: Username,
-			Action: model.ServerActionRestart, Recurring: true, State: model.ExecutionFailed, Message: "Restart request failed while Spark was temporarily unavailable.",
+			Action: model.ServerActionRestart, Recurring: true, State: execution.Failed, Message: "Restart request failed while Spark was temporarily unavailable.",
 			CreatedAt: now.Add(-30 * time.Minute).Unix(), StartedAt: now.Add(-30 * time.Minute).Unix(), FinishedAt: now.Add(-29 * time.Minute).Unix(),
 		}); err != nil {
 			return err

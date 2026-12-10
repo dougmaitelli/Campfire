@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/statuspage"
 	"campfire/internal/shared/model"
@@ -216,8 +217,8 @@ func TestPublicStatusPagesAreExplicitAnonymousAndAdminManaged(t *testing.T) {
 
 	expectAccess(t, f.admin, "DELETE", endpoint, "", http.StatusNoContent)
 	expectAccess(t, f.panel, "GET", "/api/v1/public/status-pages/renamed", "", http.StatusNotFound)
-	assertAuditOutcome(t, f, "status-page.create", model.AuditSucceeded, "status-page:"+page.ID)
-	assertAuditOutcome(t, f, "status-page.delete", model.AuditSucceeded, "status-page:"+page.ID)
+	assertAuditOutcome(t, f, "status-page.create", audit.Succeeded, "status-page:"+page.ID)
+	assertAuditOutcome(t, f, "status-page.delete", audit.Succeeded, "status-page:"+page.ID)
 }
 
 func TestStatusPageValidationDoesNotPartiallyPublish(t *testing.T) {

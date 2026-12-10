@@ -8,10 +8,10 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/limits"
-	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
 )
@@ -41,7 +41,7 @@ type NotificationView struct {
 
 func notificationVisible(tx *gorm.DB, access NotificationAccess) *gorm.DB {
 	return tx.Model(&database.Notification{}).Joins("JOIN notification_recipients ON notification_recipients.notification_id = notifications.id AND notification_recipients.user_id = ?", access.UserID).
-		Where("(notifications.target_type = ? AND notifications.target_id = ?) OR (notifications.target_type = ? AND ? AND (? OR notifications.target_id IN (?))) OR (notifications.target_type = ? AND ?)", model.NotificationAccount, strconv.FormatInt(access.UserID, 10), model.NotificationServer, access.ServerView, access.Admin, visibleServers(tx, access.UserID), model.NotificationSpark, access.SparkView)
+		Where("(notifications.target_type = ? AND notifications.target_id = ?) OR (notifications.target_type = ? AND ? AND (? OR notifications.target_id IN (?))) OR (notifications.target_type = ? AND ?)", notification.TargetAccount, strconv.FormatInt(access.UserID, 10), notification.TargetServer, access.ServerView, access.Admin, visibleServers(tx, access.UserID), notification.TargetSpark, access.SparkView)
 }
 
 // List applies live access before pagination and never returns another inbox.
@@ -120,11 +120,11 @@ func storeNotification(tx *gorm.DB, item *database.Notification, queue bool) err
 	users := tx.Model(&database.User{}).Where("disabled = false")
 
 	switch item.TargetType {
-	case model.NotificationAccount:
+	case notification.TargetAccount:
 		users = users.Where("id = ?", item.TargetID)
-	case model.NotificationSpark:
+	case notification.TargetSpark:
 		users = users.Where("role_id = ?", database.AdminRole)
-	case model.NotificationServer:
+	case notification.TargetServer:
 		users = users.Where("users.role_id = ? OR users.id IN (SELECT owner_user_id FROM servers WHERE id = ?) OR EXISTS (SELECT 1 FROM server_access_grants JOIN role_permissions ON role_permissions.role_id = server_access_grants.access_role_id WHERE server_id = ? AND permission = ? AND (server_access_grants.user_id = users.id OR server_access_grants.role_id = users.role_id))", database.AdminRole, item.TargetID, item.TargetID, accessperm.ServerView)
 	default:
 		return ErrAccessInput
@@ -147,7 +147,7 @@ func storeNotification(tx *gorm.DB, item *database.Notification, queue bool) err
 	}
 
 	if queue {
-		return tx.Omit("Notification").Create(&database.NotificationDelivery{NotificationID: item.ID, State: model.DeliveryPending, NextAttemptAt: item.CreatedAt}).Error
+		return tx.Omit("Notification").Create(&database.NotificationDelivery{NotificationID: item.ID, State: notification.DeliveryPending, NextAttemptAt: item.CreatedAt}).Error
 	}
 
 	return nil
@@ -194,17 +194,17 @@ func (r *NotificationRepository) ClearAlert(ctx context.Context, key string) err
 
 // PruneAlertTargets removes state for targets that were deleted or disabled.
 func (r *NotificationRepository) PruneAlertTargets(ctx context.Context) error {
-	if err := r.db.WithContext(ctx).Where("target_type = ? AND target_id NOT IN (SELECT id FROM sparks WHERE disabled = false)", model.NotificationSpark).Delete(&database.AlertState{}).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("target_type = ? AND target_id NOT IN (SELECT id FROM sparks WHERE disabled = false)", notification.TargetSpark).Delete(&database.AlertState{}).Error; err != nil {
 		return err
 	}
 
-	return r.db.WithContext(ctx).Where("target_type = ? AND target_id NOT IN (SELECT servers.id FROM servers JOIN sparks ON sparks.id = servers.spark_id WHERE sparks.disabled = false)", model.NotificationServer).Delete(&database.AlertState{}).Error
+	return r.db.WithContext(ctx).Where("target_type = ? AND target_id NOT IN (SELECT servers.id FROM servers JOIN sparks ON sparks.id = servers.spark_id WHERE sparks.disabled = false)", notification.TargetServer).Delete(&database.AlertState{}).Error
 }
 
 // DueDeliveries loads a bounded batch; only the single panel delivery worker sends it.
 func (r *NotificationRepository) DueDeliveries(ctx context.Context, now time.Time) ([]database.NotificationDelivery, error) {
 	items := make([]database.NotificationDelivery, 0)
-	err := r.db.WithContext(ctx).Preload("Notification").Where("state = ? AND next_attempt_at <= ?", model.DeliveryPending, now.Unix()).Order("next_attempt_at, notification_id").Limit(10).Find(&items).Error
+	err := r.db.WithContext(ctx).Preload("Notification").Where("state = ? AND next_attempt_at <= ?", notification.DeliveryPending, now.Unix()).Order("next_attempt_at, notification_id").Limit(10).Find(&items).Error
 
 	return items, err
 }
@@ -212,14 +212,14 @@ func (r *NotificationRepository) DueDeliveries(ctx context.Context, now time.Tim
 // PrepareDelivery localizes personal messages and discards queued deliveries whose
 // recipient no longer exists. Shared destinations receive the original English text.
 func (r *NotificationRepository) PrepareDelivery(ctx context.Context, n *database.Notification) (bool, error) {
-	if n.TargetType != model.NotificationAccount {
+	if n.TargetType != notification.TargetAccount {
 		return true, nil
 	}
 
 	var user database.User
 	if err := r.db.WithContext(ctx).Select("language").Where("id = ?", n.TargetID).Take(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return false, r.db.WithContext(ctx).Where("notification_id = ? AND state = ?", n.ID, model.DeliveryPending).Delete(&database.NotificationDelivery{}).Error
+			return false, r.db.WithContext(ctx).Where("notification_id = ? AND state = ?", n.ID, notification.DeliveryPending).Delete(&database.NotificationDelivery{}).Error
 		}
 
 		return false, err
@@ -236,25 +236,25 @@ func (r *NotificationRepository) FinishDelivery(ctx context.Context, item databa
 
 	item.Error = message
 	if message == "" {
-		item.State = model.DeliveryDelivered
+		item.State = notification.DeliveryDelivered
 		item.DeliveredAt = now.Unix()
 	} else if item.Attempts >= limits.DeliveryAttempts {
-		item.State = model.DeliveryFailed
+		item.State = notification.DeliveryFailed
 	} else {
 		item.NextAttemptAt = now.Add(limits.DeliveryRetryBase * time.Duration(1<<(item.Attempts-1))).Unix()
 	}
 
-	return r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("notification_id = ? AND state = ?", item.NotificationID, model.DeliveryPending).Select("State", "Attempts", "NextAttemptAt", "DeliveredAt", "Error").Updates(item).Error
+	return r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("notification_id = ? AND state = ?", item.NotificationID, notification.DeliveryPending).Select("State", "Attempts", "NextAttemptAt", "DeliveredAt", "Error").Updates(item).Error
 }
 
 // DeliveryCounts exposes only aggregate status, never endpoint credentials.
 func (r *NotificationRepository) DeliveryCounts(ctx context.Context) (int64, int64, error) {
 	var pending, failed int64
-	if err := r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("state = ?", model.DeliveryPending).Count(&pending).Error; err != nil {
+	if err := r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("state = ?", notification.DeliveryPending).Count(&pending).Error; err != nil {
 		return 0, 0, err
 	}
 
-	err := r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("state = ?", model.DeliveryFailed).Count(&failed).Error
+	err := r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("state = ?", notification.DeliveryFailed).Count(&failed).Error
 
 	return pending, failed, err
 }
@@ -266,7 +266,7 @@ func (r *NotificationRepository) RetryDeliveries(ctx context.Context, now time.T
 
 // RetryServerDelivery requeues one exhausted delivery belonging to the specified server.
 func (r *NotificationRepository) RetryServerDelivery(ctx context.Context, serverID string, notificationID int64, now time.Time) error {
-	serverNotifications := r.db.Model(&database.Notification{}).Select("id").Where("target_type = ? AND target_id = ?", model.NotificationServer, serverID)
+	serverNotifications := r.db.Model(&database.Notification{}).Select("id").Where("target_type = ? AND target_id = ?", notification.TargetServer, serverID)
 	query := r.db.WithContext(ctx).Where("notification_id = ? AND notification_id IN (?)", notificationID, serverNotifications)
 
 	result := requeueFailedDeliveries(query, now)
@@ -282,7 +282,7 @@ func (r *NotificationRepository) RetryServerDelivery(ctx context.Context, server
 }
 
 func requeueFailedDeliveries(query *gorm.DB, now time.Time) *gorm.DB {
-	return query.Model(&database.NotificationDelivery{}).Where("state = ?", model.DeliveryFailed).Updates(map[string]any{
-		"state": model.DeliveryPending, "attempts": 0, "next_attempt_at": now.Unix(), "delivered_at": 0, "error": "",
+	return query.Model(&database.NotificationDelivery{}).Where("state = ?", notification.DeliveryFailed).Updates(map[string]any{
+		"state": notification.DeliveryPending, "attempts": 0, "next_attempt_at": now.Unix(), "delivered_at": 0, "error": "",
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 )
 
@@ -98,7 +99,7 @@ func TestExistingCommandSchedulesFailClearlyWhenCapabilityChanges(t *testing.T) 
 				t.Fatal(err)
 			}
 
-			if run.State != model.ExecutionFailed || run.Message != "This game does not support console commands." {
+			if run.State != execution.Failed || run.Message != "This game does not support console commands." {
 				t.Fatal("unsupported command was not recorded as a definite rejection", run)
 			}
 
@@ -123,7 +124,7 @@ func assertUnsupportedCommandRun(t *testing.T, s *ActivityService, runtime *acti
 	t.Helper()
 
 	final, err := s.Store.Run(t.Context(), id)
-	if err != nil || final.State != model.ExecutionFailed || final.Message != "This game does not support console commands." {
+	if err != nil || final.State != execution.Failed || final.Message != "This game does not support console commands." {
 		t.Fatal("capability race was reported as interrupted dispatch", final, err)
 	}
 

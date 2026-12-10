@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 
 	"campfire/internal/campfire/integrations"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 )
 
 // Integration stores a provider connection; credentials are referenced, not stored here.
@@ -42,19 +42,19 @@ type ServerIntegration struct {
 // IntegrationMessage stores notification history, compact deduplication receipts,
 // and singleton card work. Only terminal notification payloads can be compacted.
 type IntegrationMessage struct {
-	ID                int64                 `gorm:"primaryKey;autoIncrement;index:integration_message_retention,priority:3"`
-	BindingID         string                `gorm:"type:text;not null;uniqueIndex:integration_message_event,priority:1;index:integration_message_retention,priority:1"`
-	Binding           ServerIntegration     `gorm:"foreignKey:BindingID;constraint:OnDelete:CASCADE"`
-	EventID           string                `gorm:"type:text;not null;uniqueIndex:integration_message_event,priority:2"`
-	SourceKey         string                `gorm:"type:text;not null;default:'';index"`
-	Category          integrations.Category `gorm:"type:text;not null;index:integration_message_category_due,priority:1"`
-	DestinationID     string                `gorm:"type:text;not null"`
-	Payload           json.RawMessage       `gorm:"serializer:json;type:text;not null"`
-	State             model.DeliveryState   `gorm:"type:text;not null;index:integration_message_due,priority:1"`
-	Attempts          int                   `gorm:"not null;default:0"`
-	NextAttemptAt     int64                 `gorm:"not null;index:integration_message_due,priority:2;index:integration_message_category_due,priority:2"`
-	DeliveredAt       int64                 `gorm:"not null;default:0"`
-	ExternalMessageID string                `gorm:"type:text;not null;default:''"`
-	Error             string                `gorm:"type:text;not null;default:''"`
-	CreatedAt         int64                 `gorm:"not null;autoCreateTime:false;index:integration_message_retention,priority:2"`
+	ID                int64                      `gorm:"primaryKey;autoIncrement;index:integration_message_retention,priority:3"`
+	BindingID         string                     `gorm:"type:text;not null;uniqueIndex:integration_message_event,priority:1;index:integration_message_retention,priority:1"`
+	Binding           ServerIntegration          `gorm:"foreignKey:BindingID;constraint:OnDelete:CASCADE"`
+	EventID           string                     `gorm:"type:text;not null;uniqueIndex:integration_message_event,priority:2"`
+	SourceKey         string                     `gorm:"type:text;not null;default:'';index"`
+	Category          integrations.Category      `gorm:"type:text;not null;index:integration_message_category_due,priority:1"`
+	DestinationID     string                     `gorm:"type:text;not null"`
+	Payload           json.RawMessage            `gorm:"serializer:json;type:text;not null"`
+	State             notification.DeliveryState `gorm:"type:text;not null;index:integration_message_due,priority:1"`
+	Attempts          int                        `gorm:"not null;default:0"`
+	NextAttemptAt     int64                      `gorm:"not null;index:integration_message_due,priority:2;index:integration_message_category_due,priority:2"`
+	DeliveredAt       int64                      `gorm:"not null;default:0"`
+	ExternalMessageID string                     `gorm:"type:text;not null;default:''"`
+	Error             string                     `gorm:"type:text;not null;default:''"`
+	CreatedAt         int64                      `gorm:"not null;autoCreateTime:false;index:integration_message_retention,priority:2"`
 }

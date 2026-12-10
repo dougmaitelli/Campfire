@@ -6,7 +6,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/integrations"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 
 	"gorm.io/gorm"
 )
@@ -23,7 +23,7 @@ const (
 func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now time.Time) error {
 	var bindings []string
 
-	states := []model.DeliveryState{model.DeliveryDelivered, model.DeliveryFailed, integrations.MessageReceipt}
+	states := []notification.DeliveryState{notification.DeliveryDelivered, notification.DeliveryFailed, integrations.MessageReceipt}
 	if err := r.db.WithContext(ctx).Model(&database.IntegrationMessage{}).
 		Where("category <> ? AND state IN ?", integrations.CardCategory, states).
 		Distinct().Pluck("binding_id", &bindings).Error; err != nil {
@@ -33,7 +33,7 @@ func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now tim
 	for _, binding := range bindings {
 		if err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 			for _, policy := range []struct {
-				states []model.DeliveryState
+				states []notification.DeliveryState
 				age    time.Duration
 				limit  int
 				purge  bool

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 )
 
@@ -143,8 +144,8 @@ func ConsoleAlert(serverID string, alert model.DetectedLogAlert) Event {
 
 // OperationResult never equates dispatch acceptance with successful completion.
 // Unconfirmed and skipped operations retain their explicit result state.
-func OperationResult(serverID, id string, action model.ServerAction, state model.ExecutionState, backupMode model.BackupMode, now time.Time) (Event, bool) {
-	if !slices.Contains([]model.ExecutionState{model.ExecutionSucceeded, model.ExecutionFailed, model.ExecutionInterrupted, model.ExecutionSkipped}, state) {
+func OperationResult(serverID, id string, action model.ServerAction, state execution.State, backupMode model.BackupMode, now time.Time) (Event, bool) {
+	if !slices.Contains([]execution.State{execution.Succeeded, execution.Failed, execution.Interrupted, execution.Skipped}, state) {
 		return Event{}, false
 	}
 

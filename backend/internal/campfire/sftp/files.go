@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/upload"
@@ -33,20 +34,20 @@ func (h *fileHandler) call(q model.FileRequest) (model.FileResult, error) {
 	return result, err
 }
 
-func (h *fileHandler) callAudited(q model.FileRequest, action model.AuditAction, hold bool) (result model.FileResult, audit *fileAudit, err error) {
+func (h *fileHandler) callAudited(q model.FileRequest, action audit.Action, hold bool) (result model.FileResult, record *fileAudit, err error) {
 	ctx, cancel := context.WithTimeout(h.ctx, 15*time.Second)
 	defer cancel()
 
 	quiet := action == "" && (q.Operation == model.FileOperationList || q.Operation == model.FileOperationStat || q.Operation == model.FileOperationReadChunk || q.Operation == model.FileOperationUploadChunk)
 	if action == "" {
-		action = model.ResourceAuditAction("server.files.sftp", string(q.Operation))
+		action = audit.ResourceAction("server.files.sftp", string(q.Operation))
 	}
 
-	audit = h.newAudit(action)
+	record = h.newAudit(action)
 
 	defer func() {
 		if err != nil || !hold {
-			if auditErr := audit.finish(err, true); err == nil && auditErr != nil {
+			if auditErr := record.finish(err, true); err == nil && auditErr != nil {
 				err = sftp.ErrSSHFxFailure
 			}
 		}
@@ -54,14 +55,14 @@ func (h *fileHandler) callAudited(q model.FileRequest, action model.AuditAction,
 
 	principal, err := h.authenticate(ctx)
 	if err != nil {
-		return model.FileResult{}, audit, os.ErrPermission
+		return model.FileResult{}, record, os.ErrPermission
 	}
 
-	audit.actor(principal)
+	record.actor(principal)
 
 	if !quiet {
-		if err := audit.begin(); err != nil {
-			return model.FileResult{}, audit, sftp.ErrSSHFxFailure
+		if err := record.begin(); err != nil {
+			return model.FileResult{}, record, sftp.ErrSSHFxFailure
 		}
 	}
 
@@ -69,17 +70,17 @@ func (h *fileHandler) callAudited(q model.FileRequest, action model.AuditAction,
 
 	required := accessperm.File(q.Operation)
 	if err != nil || required == "" || !slices.Contains(permissions, accessperm.ServerView) || !slices.Contains(permissions, required) {
-		return model.FileResult{}, audit, os.ErrPermission
+		return model.FileResult{}, record, os.ErrPermission
 	}
 
 	for _, name := range []string{q.Path, q.Destination} {
 		if strings.Contains(name, "\\") || strings.ContainsRune(name, 0) {
-			return model.FileResult{}, audit, os.ErrPermission
+			return model.FileResult{}, record, os.ErrPermission
 		}
 
 		for _, part := range strings.Split(name, "/") {
 			if part == ".." {
-				return model.FileResult{}, audit, os.ErrPermission
+				return model.FileResult{}, record, os.ErrPermission
 			}
 		}
 	}
@@ -95,7 +96,7 @@ func (h *fileHandler) callAudited(q model.FileRequest, action model.AuditAction,
 
 	result, err = h.server.Deployment.Files(ctx, h.id, q)
 
-	return result, audit, safeError(err)
+	return result, record, safeError(err)
 }
 
 func (h *fileHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {

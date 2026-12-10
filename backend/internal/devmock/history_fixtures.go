@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -98,7 +101,7 @@ func seedHistoryJobs(_ context.Context, tx *gorm.DB, now time.Time, servers map[
 }
 
 func seedHistoryExecutions(_ context.Context, tx *gorm.DB, now time.Time, servers map[string]database.Server) error {
-	states := []model.ExecutionState{model.ExecutionSucceeded, model.ExecutionFailed, model.ExecutionInterrupted, model.ExecutionCancelled, model.ExecutionSkipped}
+	states := []execution.State{execution.Succeeded, execution.Failed, execution.Interrupted, execution.Cancelled, execution.Skipped}
 
 	// 65 nightly restarts, 40 backups, 10 retired-schedule runs, and 10
 	// archived-server runs. The nightly drawer must have its own second page.
@@ -142,19 +145,19 @@ func seedHistoryExecutions(_ context.Context, tx *gorm.DB, now time.Time, server
 
 func seedHistoryNotifications(ctx context.Context, tx *gorm.DB, now time.Time, servers map[string]database.Server) error {
 	inbox := repository.NewNotificationRepository(tx)
-	severities := []model.NotificationSeverity{model.NotificationInfo, model.NotificationWarning, model.NotificationFailure}
+	severities := []notification.Severity{notification.SeverityInfo, notification.SeverityWarning, notification.SeverityFailure}
 
 	for i := range historyExampleCount {
-		targetType, targetID := model.NotificationAccount, "1"
+		targetType, targetID := notification.TargetAccount, "1"
 		if i%3 != 0 {
-			targetType, targetID = model.NotificationServer, "survival"
+			targetType, targetID = notification.TargetServer, "survival"
 			if _, exists := servers[targetID]; !exists {
 				continue
 			}
 		}
 
 		at := historyExampleTime(now, i).Unix()
-		item := database.Notification{TargetType: targetType, TargetID: targetID, Kind: model.NotificationSchedule, Severity: severities[(i/3)%len(severities)], Title: fmt.Sprintf("Pagination message %03d", i+1), Body: "Historical mock notification for paging, read/unread actions, and Mark all read on older pages.", CreatedAt: at}
+		item := database.Notification{TargetType: targetType, TargetID: targetID, Kind: notification.KindSchedule, Severity: severities[(i/3)%len(severities)], Title: fmt.Sprintf("Pagination message %03d", i+1), Body: "Historical mock notification for paging, read/unread actions, and Mark all read on older pages.", CreatedAt: at}
 		// Inbox-only publications never queue Apprise or Discord deliveries.
 		if err := inbox.Emit(ctx, &item, false); err != nil {
 			return err
@@ -214,12 +217,12 @@ func seedHistoryAudit(ctx context.Context, tx *gorm.DB, now time.Time, servers m
 			action = model.ServerActionRestart
 		}
 
-		outcome, status := model.AuditSucceeded, http.StatusAccepted
+		outcome, status := audit.Succeeded, http.StatusAccepted
 		if i%5 == 0 {
-			outcome, status = model.AuditFailed, http.StatusServiceUnavailable
+			outcome, status = audit.Failed, http.StatusServiceUnavailable
 		}
 
-		event := database.AuditEvent{ID: fmt.Sprintf("%saudit-%03d", historyExamplePrefix, i+1), UserID: &actor, Username: Username, Action: model.ResourceAuditAction("server", string(action)), Target: "server:" + serverID, Outcome: outcome, Status: status, CreatedAt: historyExampleTime(now, i).Unix()}
+		event := database.AuditEvent{ID: fmt.Sprintf("%saudit-%03d", historyExamplePrefix, i+1), UserID: &actor, Username: Username, Action: audit.ResourceAction("server", string(action)), Target: "server:" + serverID, Outcome: outcome, Status: status, CreatedAt: historyExampleTime(now, i).Unix()}
 		if err := activity.BeginAudit(ctx, &event); err != nil {
 			return err
 		}

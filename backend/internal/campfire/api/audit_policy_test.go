@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
@@ -56,7 +57,7 @@ func TestQuietAuditPoliciesRetainFailures(t *testing.T) {
 	}
 
 	for _, row := range rows {
-		if row.Action != "backup.import.chunk" || row.Outcome != model.AuditFailed || strings.Contains(row.Target, "private-upload-token") {
+		if row.Action != "backup.import.chunk" || row.Outcome != audit.Failed || strings.Contains(row.Target, "private-upload-token") {
 			t.Fatal(row)
 		}
 	}
@@ -161,13 +162,13 @@ func TestDownloadAuditCompletionAndWriteFailures(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			want := model.AuditInterrupted
+			want := audit.Interrupted
 			if mode == "complete" {
-				want = model.AuditSucceeded
+				want = audit.Succeeded
 			}
 
 			if mode == "denied" {
-				want = model.AuditFailed
+				want = audit.Failed
 			}
 
 			if len(rows) != 1 || rows[0].Outcome != want || rows[0].Action != "server.backup.download" || rows[0].Target != "backup:archive" {

@@ -7,8 +7,8 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
-	"campfire/internal/shared/model"
 )
 
 func TestNotificationReadWatermarksAndDeliveryExhaustion(t *testing.T) {
@@ -109,12 +109,12 @@ func TestScopedAndBulkRetriesRequeueOnlyFailedDeliveries(t *testing.T) {
 	seed := func(serverID string) int64 {
 		t.Helper()
 
-		item := database.Notification{TargetType: model.NotificationServer, TargetID: serverID, Kind: model.NotificationAlert, Severity: model.NotificationFailure, Title: "Alert"}
+		item := database.Notification{TargetType: notification.TargetServer, TargetID: serverID, Kind: notification.KindAlert, Severity: notification.SeverityFailure, Title: "Alert"}
 		if err := db.ORM().Create(&item).Error; err != nil {
 			t.Fatal(err)
 		}
 
-		delivery := database.NotificationDelivery{NotificationID: item.ID, State: model.DeliveryFailed, Attempts: 8, Error: "Delivery failed", DeliveredAt: 100}
+		delivery := database.NotificationDelivery{NotificationID: item.ID, State: notification.DeliveryFailed, Attempts: 8, Error: "Delivery failed", DeliveredAt: 100}
 		if err := db.ORM().Omit("Notification").Create(&delivery).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestScopedAndBulkRetriesRequeueOnlyFailedDeliveries(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if delivery.State != model.DeliveryPending || delivery.NextAttemptAt != due.Unix() || delivery.Attempts != 0 || delivery.DeliveredAt != 0 || delivery.Error != "" {
+		if delivery.State != notification.DeliveryPending || delivery.NextAttemptAt != due.Unix() || delivery.Attempts != 0 || delivery.DeliveredAt != 0 || delivery.Error != "" {
 			t.Fatalf("delivery %d not reset at %v: %+v", id, due, delivery)
 		}
 	}

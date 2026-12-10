@@ -2,7 +2,10 @@
 package events
 
 import (
+	"campfire/internal/campfire/audit"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/locale"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 )
 
@@ -50,7 +53,7 @@ type OperationFinished struct {
 	UserID                int64
 	Username              string
 	Action                model.ServerAction
-	State                 model.ExecutionState
+	State                 execution.State
 	BackupMode            model.BackupMode
 }
 
@@ -59,7 +62,7 @@ type OperationFinished struct {
 type MonitoringAlertChanged struct {
 	Message              *locale.Notification
 	ID                   string
-	TargetType           model.NotificationTarget
+	TargetType           notification.Target
 	TargetID, Name, Code string
 	Body                 string
 	Active               bool
@@ -81,9 +84,9 @@ type RequestStarted struct {
 	UserID     *int64
 	Username   string
 	APITokenID int64
-	Action     model.AuditAction
+	Action     audit.Action
 	Target     string
-	Outcome    model.AuditOutcome
+	Outcome    audit.Outcome
 	Status     int
 }
 
@@ -103,10 +106,10 @@ type NotificationRequested struct {
 	Message    *locale.Notification
 	ID         int64
 	SourceKey  string
-	TargetType model.NotificationTarget
+	TargetType notification.Target
 	TargetID   string
-	Kind       model.NotificationKind
-	Severity   model.NotificationSeverity
+	Kind       notification.Kind
+	Severity   notification.Severity
 	Title      string
 	Body       string
 }

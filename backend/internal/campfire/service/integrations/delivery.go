@@ -10,7 +10,7 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 )
 
 // MessageProvider owns authorization, rendering, sending, and receipt recovery.
@@ -165,12 +165,12 @@ func (w *DeliveryWorker) deliver(ctx context.Context, claim repository.Integrati
 	}
 
 	now := time.Now()
-	state, message, next := model.DeliveryDelivered, "", time.Time{}
+	state, message, next := notification.DeliveryDelivered, "", time.Time{}
 
 	if err != nil {
 		externalID = ""
 		failure := deliveryFailure(err)
-		message, state = failure.Message, model.DeliveryPending
+		message, state = failure.Message, notification.DeliveryPending
 		delay := max(5*time.Second*time.Duration(1<<min(claim.Attempts-1, 9)), failure.RetryAfter)
 		next = now.Add(delay).Truncate(time.Second).Add(time.Second)
 
@@ -199,7 +199,7 @@ func (w *DeliveryWorker) deliver(ctx context.Context, claim repository.Integrati
 			next = time.Time{}
 
 			if state != core.MessageUncertain && state != core.MessageGlobalUncertain && !core.FailedMessage(state) {
-				state = model.DeliveryFailed
+				state = notification.DeliveryFailed
 			}
 		}
 	}

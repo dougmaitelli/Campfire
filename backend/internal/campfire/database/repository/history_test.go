@@ -6,9 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/execution"
 )
 
 func historyStore(t *testing.T) (*database.Database, *repository.ActivityRepository) {
@@ -105,7 +106,7 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 	cutoff := time.Now().UTC().Truncate(time.Second).Add(-30 * 24 * time.Hour)
 
 	old := cutoff.Add(-time.Hour).Unix()
-	for _, state := range []model.ExecutionState{"succeeded", "failed", "interrupted", "cancelled", "skipped", "queued", "dispatching", "running", "unknown"} {
+	for _, state := range []execution.State{"succeeded", "failed", "interrupted", "cancelled", "skipped", "queued", "dispatching", "running", "unknown"} {
 		if err := store.CreateRun(ctx, &database.ScheduleRun{ID: string(state), State: state, CreatedAt: old, FinishedAt: old}); err != nil {
 			t.Fatal(err)
 		}
@@ -121,7 +122,7 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 		}
 	}
 
-	for _, outcome := range []model.AuditOutcome{"succeeded", "failed", "accepted", "interrupted", "cancelled", "skipped", "pending", "unknown"} {
+	for _, outcome := range []audit.Outcome{"succeeded", "failed", "accepted", "interrupted", "cancelled", "skipped", "pending", "unknown"} {
 		if err := store.BeginAudit(ctx, &database.AuditEvent{ID: string(outcome), Outcome: outcome, CreatedAt: old}); err != nil {
 			t.Fatal(err)
 		}

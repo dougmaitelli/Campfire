@@ -14,6 +14,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/events"
 	"campfire/internal/campfire/locale"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/limits"
@@ -173,7 +174,7 @@ func (s *NotificationService) Test(ctx context.Context, p Principal) (int64, err
 		return 0, repository.ErrAccessDenied
 	}
 
-	item := database.Notification{Message: &locale.Notification{Key: "test"}, TargetType: model.NotificationAccount, TargetID: strconv.FormatInt(p.UserID, 10), Kind: model.NotificationTest, Severity: model.NotificationInfo, Title: "Test notification", Body: "Campfire notifications are working. This message also tests Apprise when external delivery is configured.", CreatedAt: time.Now().Unix()}
+	item := database.Notification{Message: &locale.Notification{Key: "test"}, TargetType: notification.TargetAccount, TargetID: strconv.FormatInt(p.UserID, 10), Kind: notification.KindTest, Severity: notification.SeverityInfo, Title: "Test notification", Body: "Campfire notifications are working. This message also tests Apprise when external delivery is configured.", CreatedAt: time.Now().Unix()}
 	err := s.Store.Emit(ctx, &item, s.Apprise != nil)
 
 	return item.ID, err
@@ -208,19 +209,19 @@ func (s *NotificationService) deliver(ctx context.Context) error {
 }
 
 // transitionAlert requires continuous observations and persists active episodes.
-func transitionAlert(state *database.AlertState, condition model.AlertCondition, now int64, hold, gap int64) bool {
-	if condition == model.AlertUnknown || now < state.LastObservedAt || now-state.LastObservedAt > gap {
+func transitionAlert(state *database.AlertState, condition notification.AlertCondition, now int64, hold, gap int64) bool {
+	if condition == notification.AlertUnknown || now < state.LastObservedAt || now-state.LastObservedAt > gap {
 		state.Since = 0
 		state.RecoverySince = 0
 	}
 
 	state.LastObservedAt = now
 
-	if condition == model.AlertUnknown {
+	if condition == notification.AlertUnknown {
 		return false
 	}
 
-	if condition == model.AlertUnhealthy {
+	if condition == notification.AlertUnhealthy {
 		state.RecoverySince = 0
 		if state.Active {
 			return false
@@ -259,9 +260,9 @@ func transitionAlert(state *database.AlertState, condition model.AlertCondition,
 
 type alertObservation struct {
 	Value, Threshold     float64
-	TargetType           model.NotificationTarget
+	TargetType           notification.Target
 	TargetID, Name, Code string
-	Condition            model.AlertCondition
+	Condition            notification.AlertCondition
 	Body                 string
 	At                   time.Time
 }
@@ -307,12 +308,12 @@ func (s *NotificationService) scan(ctx context.Context) error {
 		}
 
 		if s.Config.Health {
-			condition := model.AlertHealthy
+			condition := notification.AlertHealthy
 			if !node.Connected {
-				condition = model.AlertUnhealthy
+				condition = notification.AlertUnhealthy
 			}
 
-			if err := s.observe(ctx, alertObservation{TargetType: model.NotificationSpark, TargetID: node.ID, Name: node.Name, Code: "health", Condition: condition, Body: "Spark is disconnected from Campfire.", At: now}); err != nil {
+			if err := s.observe(ctx, alertObservation{TargetType: notification.TargetSpark, TargetID: node.ID, Name: node.Name, Code: "health", Condition: condition, Body: "Spark is disconnected from Campfire.", At: now}); err != nil {
 				return err
 			}
 		} else if err := s.Store.ClearAlert(ctx, "spark:"+node.ID+":health"); err != nil {
@@ -331,28 +332,28 @@ func (s *NotificationService) scan(ctx context.Context) error {
 		expectedIdle := usage.State == model.RuntimeStateNotInstalled || usage.State == model.RuntimeStateDeleted
 
 		if s.Config.Health {
-			condition := model.AlertHealthy
+			condition := notification.AlertHealthy
 			if !supported {
-				condition = model.AlertUnknown
+				condition = notification.AlertUnknown
 			} else if !node.Connected || usage.State == model.RuntimeStateUnknown || usage.State == model.RuntimeStateDead || usage.State == "failed" || usage.State == "error" || usage.ContainerError != "" && !expectedIdle {
-				condition = model.AlertUnhealthy
+				condition = notification.AlertUnhealthy
 			} else if !expectedIdle && (usage.SampledAt == 0 || usage.SampleAgeSeconds > freshFor) {
-				condition = model.AlertUnknown
+				condition = notification.AlertUnknown
 			}
 
-			if err := s.observe(ctx, alertObservation{TargetType: model.NotificationServer, TargetID: server.ID, Name: server.Name, Code: "health", Condition: condition, Body: "Server health or monitoring is unavailable. Check its Spark, Docker runtime and server status.", At: now}); err != nil {
+			if err := s.observe(ctx, alertObservation{TargetType: notification.TargetServer, TargetID: server.ID, Name: server.Name, Code: "health", Condition: condition, Body: "Server health or monitoring is unavailable. Check its Spark, Docker runtime and server status.", At: now}); err != nil {
 				return err
 			}
 
-			condition = model.AlertUnknown
+			condition = notification.AlertUnknown
 			if usage.State == model.RuntimeStateRunning && usage.SampledAt > 0 && usage.SampleAgeSeconds <= freshFor {
-				condition = model.AlertHealthy
+				condition = notification.AlertHealthy
 				if !usage.DiskQuotaEnforced && usage.DiskQuotaError != "" {
-					condition = model.AlertUnhealthy
+					condition = notification.AlertUnhealthy
 				}
 			}
 
-			if err := s.observe(ctx, alertObservation{TargetType: model.NotificationServer, TargetID: server.ID, Name: server.Name, Code: "quota", Condition: condition, Body: "Game filesystem quota enforcement could not be verified while the server is running.", At: now}); err != nil {
+			if err := s.observe(ctx, alertObservation{TargetType: notification.TargetServer, TargetID: server.ID, Name: server.Name, Code: "quota", Condition: condition, Body: "Game filesystem quota enforcement could not be verified while the server is running.", At: now}); err != nil {
 				return err
 			}
 		} else {
@@ -392,15 +393,15 @@ func (s *NotificationService) scan(ctx context.Context) error {
 				continue
 			}
 			// A five-point dead band prevents flapping close to the threshold.
-			condition := model.AlertUnknown
+			condition := notification.AlertUnknown
 			if resource.value >= resource.threshold {
-				condition = model.AlertUnhealthy
+				condition = notification.AlertUnhealthy
 			} else if resource.value >= 0 && resource.value <= math.Max(0, resource.threshold-5) {
-				condition = model.AlertHealthy
+				condition = notification.AlertHealthy
 			}
 
 			body := fmt.Sprintf("%s usage is %.1f%% of the server's allocation (alert threshold %.1f%%).", resource.name, resource.value, resource.threshold)
-			if err := s.observe(ctx, alertObservation{TargetType: model.NotificationServer, TargetID: server.ID, Name: server.Name, Code: resource.name, Value: resource.value, Threshold: resource.threshold, Condition: condition, Body: body, At: now}); err != nil {
+			if err := s.observe(ctx, alertObservation{TargetType: notification.TargetServer, TargetID: server.ID, Name: server.Name, Code: resource.name, Value: resource.value, Threshold: resource.threshold, Condition: condition, Body: body, At: now}); err != nil {
 				return err
 			}
 		}

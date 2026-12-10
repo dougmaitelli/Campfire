@@ -14,6 +14,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -199,7 +200,7 @@ func TestServerDiscordIntegrationAPIEnforcesResourceAndSourceGrants(t *testing.T
 	}
 
 	work := core.CardWork{Version: 1, CreationID: "private-creation-identity", Creating: true, CreatedAt: time.Now().Unix()}
-	if err := store.FinishCard(t.Context(), *claim, work, core.MessageReference{}, model.DeliveryFailed, "Card needs a receipt check", time.Time{}); err != nil {
+	if err := store.FinishCard(t.Context(), *claim, work, core.MessageReference{}, notification.DeliveryFailed, "Card needs a receipt check", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -234,7 +235,7 @@ func TestServerDiscordIntegrationAPIEnforcesResourceAndSourceGrants(t *testing.T
 		t.Fatal(err)
 	}
 
-	if err := f.db.ORM().Model(&database.IntegrationMessage{}).Where("id IN ?", []int64{game.ID, private.ID}).Updates(map[string]any{"state": model.DeliveryFailed, "next_attempt_at": 0}).Error; err != nil {
+	if err := f.db.ORM().Model(&database.IntegrationMessage{}).Where("id IN ?", []int64{game.ID, private.ID}).Updates(map[string]any{"state": notification.DeliveryFailed, "next_attempt_at": 0}).Error; err != nil {
 		t.Fatal(err)
 	}
 

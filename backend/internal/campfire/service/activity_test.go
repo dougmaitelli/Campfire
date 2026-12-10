@@ -13,6 +13,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
 )
@@ -220,7 +221,7 @@ func TestScheduleRunningCondition(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		state model.RuntimeState
-		want  model.ExecutionState
+		want  execution.State
 		only  bool
 		calls int
 	}{

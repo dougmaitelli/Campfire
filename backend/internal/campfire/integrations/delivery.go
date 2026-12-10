@@ -4,25 +4,25 @@ import (
 	"slices"
 	"time"
 
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 )
 
 // Delivery phases are panel-local values in the existing message state column.
 // Claimed work is safe to retry; a lost sending lease requires reconciliation.
 const (
 	// MessageReceipt retains only the event identity after history expires.
-	MessageReceipt            model.DeliveryState = "receipt"
-	MessageClaimed            model.DeliveryState = "claimed"
-	MessageSending            model.DeliveryState = "sending"
-	MessageReconciling        model.DeliveryState = "reconciling"
-	MessageUncertain          model.DeliveryState = "uncertain"
-	MessageRateLimited        model.DeliveryState = "rate_limited"
-	MessageGlobalLimited      model.DeliveryState = "global_rate_limited"
-	MessageGlobalUncertain    model.DeliveryState = "global_rate_limited_uncertain"
-	MessageCredentialsBlocked model.DeliveryState = "credentials_blocked"
-	MessageDestinationBlocked model.DeliveryState = "destination_blocked"
-	DeliveryAttempts                              = 8
-	DeliveryLease                                 = 2 * time.Minute
+	MessageReceipt            notification.DeliveryState = "receipt"
+	MessageClaimed            notification.DeliveryState = "claimed"
+	MessageSending            notification.DeliveryState = "sending"
+	MessageReconciling        notification.DeliveryState = "reconciling"
+	MessageUncertain          notification.DeliveryState = "uncertain"
+	MessageRateLimited        notification.DeliveryState = "rate_limited"
+	MessageGlobalLimited      notification.DeliveryState = "global_rate_limited"
+	MessageGlobalUncertain    notification.DeliveryState = "global_rate_limited_uncertain"
+	MessageCredentialsBlocked notification.DeliveryState = "credentials_blocked"
+	MessageDestinationBlocked notification.DeliveryState = "destination_blocked"
+	DeliveryAttempts                                     = 8
+	DeliveryLease                                        = 2 * time.Minute
 )
 
 // DeliveryFailure is safe to expose; provider adapters must not copy raw errors.
@@ -38,9 +38,9 @@ type DeliveryFailure struct {
 func (e *DeliveryFailure) Error() string { return e.Message }
 
 // DeliveryState hides worker phases while preserving actionable uncertainty.
-func DeliveryState(state model.DeliveryState) string {
+func DeliveryState(state notification.DeliveryState) string {
 	switch {
-	case state == model.DeliveryDelivered:
+	case state == notification.DeliveryDelivered:
 		return "delivered"
 	case FailedMessage(state):
 		return "failed"
@@ -52,16 +52,16 @@ func DeliveryState(state model.DeliveryState) string {
 }
 
 // FailedMessage includes operational pauses that need explicit intervention.
-func FailedMessage(state model.DeliveryState) bool {
+func FailedMessage(state notification.DeliveryState) bool {
 	return slices.Contains(FailureStates(), state)
 }
 
 // FailureStates returns the persisted states represented as Failed in the UI.
-func FailureStates() []model.DeliveryState {
-	return []model.DeliveryState{model.DeliveryFailed, MessageCredentialsBlocked, MessageDestinationBlocked}
+func FailureStates() []notification.DeliveryState {
+	return []notification.DeliveryState{notification.DeliveryFailed, MessageCredentialsBlocked, MessageDestinationBlocked}
 }
 
 // UncertainStates returns the persisted states represented as Unconfirmed in the UI.
-func UncertainStates() []model.DeliveryState {
-	return []model.DeliveryState{MessageUncertain, MessageGlobalUncertain, MessageReconciling}
+func UncertainStates() []notification.DeliveryState {
+	return []notification.DeliveryState{MessageUncertain, MessageGlobalUncertain, MessageReconciling}
 }

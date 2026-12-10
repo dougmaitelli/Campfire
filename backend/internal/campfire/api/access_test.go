@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"campfire/internal/campfire/api"
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
@@ -546,5 +547,5 @@ func TestBackupDownloadStopsAfterServerAccessRevocation(t *testing.T) {
 		t.Fatal("download continued after access was revoked", response.Body.Len())
 	}
 
-	assertAuditOutcome(t, f, "server.backup.download", model.AuditInterrupted, "server:"+server.ID)
+	assertAuditOutcome(t, f, "server.backup.download", audit.Interrupted, "server:"+server.ID)
 }

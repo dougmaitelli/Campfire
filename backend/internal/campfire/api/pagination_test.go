@@ -8,6 +8,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 	"fmt"
@@ -81,7 +82,7 @@ func TestNotificationNumberedPagesCountOnlyThisInboxAndUnreadFilter(t *testing.T
 	store := repository.NewNotificationRepository(f.db.ORM())
 
 	for i := 0; i < 101; i++ {
-		item := database.Notification{TargetType: model.NotificationAccount, TargetID: "1", Kind: model.NotificationTest, Severity: model.NotificationInfo, Title: fmt.Sprintf("Message %03d", i), CreatedAt: 1}
+		item := database.Notification{TargetType: notification.TargetAccount, TargetID: "1", Kind: notification.KindTest, Severity: notification.SeverityInfo, Title: fmt.Sprintf("Message %03d", i), CreatedAt: 1}
 		if err := store.Emit(t.Context(), &item, false); err != nil {
 			t.Fatal(err)
 		}

@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	fixture "campfire/internal/devfixture/integrations"
 	"campfire/internal/shared/model"
 )
@@ -106,7 +107,7 @@ func TestGameMediaDeliversLateUploadsOnceThroughRealDiscordTransport(t *testing.
 	}
 
 	for _, message := range messages {
-		if message.State != model.DeliveryDelivered {
+		if message.State != notification.DeliveryDelivered {
 			t.Fatal("media message not acknowledged", message.State, message.Error)
 		}
 	}
@@ -127,7 +128,7 @@ func TestGameMediaExpiredAndOversizedUploadsExplainMissingAttachments(t *testing
 		}
 
 		var message database.IntegrationMessage
-		if err := db.ORM().Take(&message).Error; err != nil || message.State != model.DeliveryDelivered {
+		if err := db.ORM().Take(&message).Error; err != nil || message.State != notification.DeliveryDelivered {
 			t.Fatal("unavailable media was retried indefinitely", message.State, err)
 		}
 

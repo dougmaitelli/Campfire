@@ -9,7 +9,9 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -84,7 +86,7 @@ func TestServerActivityFiltersAndCursorApplyBeforePagination(t *testing.T) {
 	access := repository.ServerActivityAccess{}
 
 	for index := range 75 {
-		item := database.Notification{TargetType: model.NotificationServer, TargetID: "first", Kind: model.NotificationAlert, Severity: model.NotificationInfo, Title: fmt.Sprintf("Notice %03d", index), Body: "public guidance", CreatedAt: 100}
+		item := database.Notification{TargetType: notification.TargetServer, TargetID: "first", Kind: notification.KindAlert, Severity: notification.SeverityInfo, Title: fmt.Sprintf("Notice %03d", index), Body: "public guidance", CreatedAt: 100}
 		if err := db.ORM().Create(&item).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +120,7 @@ func TestServerActivityFiltersAndCursorApplyBeforePagination(t *testing.T) {
 		t.Fatal("invalid cursor accepted")
 	}
 
-	source := database.MonitoringAlert{ID: "source", TargetType: model.NotificationServer, TargetID: "first", Kind: model.NotificationAlert, CreatedAt: 99}
+	source := database.MonitoringAlert{ID: "source", TargetType: notification.TargetServer, TargetID: "first", Kind: notification.KindAlert, CreatedAt: 99}
 	if err := db.ORM().Create(&source).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +130,7 @@ func TestServerActivityFiltersAndCursorApplyBeforePagination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	unrelated := database.Notification{TargetType: model.NotificationServer, TargetID: "first", SourceKey: "monitoring_alert:other", Title: "Other source", CreatedAt: 200}
+	unrelated := database.Notification{TargetType: notification.TargetServer, TargetID: "first", SourceKey: "monitoring_alert:other", Title: "Other source", CreatedAt: 200}
 	if err := db.ORM().Create(&unrelated).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +165,7 @@ func TestServerActivityRedactsEvidenceAndRestrictedOperationsBeforeCounting(t *t
 		t.Fatal(err)
 	}
 
-	if err := db.ORM().Create(&database.ScheduleRun{ID: "operation", ServerID: "first", Action: model.ServerActionBackup, State: model.ExecutionSucceeded, CreatedAt: 99}).Error; err != nil {
+	if err := db.ORM().Create(&database.ScheduleRun{ID: "operation", ServerID: "first", Action: model.ServerActionBackup, State: execution.Succeeded, CreatedAt: 99}).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -296,7 +298,7 @@ func TestServerActivitySearchMatchesDisplayedGameValues(t *testing.T) {
 		}
 	}
 	// Non-game sources must retain plain-text search semantics.
-	note := database.Notification{TargetType: model.NotificationServer, TargetID: "first", Title: "Monitor guidance", Body: "Status <ready>", CreatedAt: now.Unix()}
+	note := database.Notification{TargetType: notification.TargetServer, TargetID: "first", Title: "Monitor guidance", Body: "Status <ready>", CreatedAt: now.Unix()}
 	if err := db.ORM().Create(&note).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -351,8 +353,8 @@ func TestServerActivityDeliveryStatesMatchIntegrationHistory(t *testing.T) {
 		t.Fatal("missing source activity", sources, err)
 	}
 
-	for _, state := range []model.DeliveryState{
-		model.DeliveryPending, model.DeliveryDelivered, model.DeliveryFailed,
+	for _, state := range []notification.DeliveryState{
+		notification.DeliveryPending, notification.DeliveryDelivered, notification.DeliveryFailed,
 		integrations.MessageClaimed, integrations.MessageSending, integrations.MessageReconciling,
 		integrations.MessageUncertain, integrations.MessageGlobalUncertain,
 		integrations.MessageRateLimited, integrations.MessageGlobalLimited,
@@ -470,7 +472,7 @@ func TestServerActivityDistinguishesScheduledDeliveryChecks(t *testing.T) {
 	setEnabled(false)
 	assertCheck("uncertain", true)
 
-	if err := outbox.FinishMessage(ctx, *claim, model.DeliveryDelivered, "300", "", time.Time{}, now); err != nil {
+	if err := outbox.FinishMessage(ctx, *claim, notification.DeliveryDelivered, "300", "", time.Time{}, now); err != nil {
 		t.Fatal(err)
 	}
 

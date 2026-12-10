@@ -12,7 +12,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	core "campfire/internal/campfire/integrations"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -308,7 +308,7 @@ func (r *IntegrationRepository) CheckCardMutation(ctx context.Context, claim Car
 // FinishCard atomically records the lifecycle outcome and its external reference.
 // A newly created message remains owned even if settings moved while HTTP ran;
 // the next pass cleans it up before creating in the new destination.
-func (r *IntegrationRepository) FinishCard(ctx context.Context, claim CardClaim, work core.CardWork, ref core.MessageReference, state model.DeliveryState, message string, next time.Time) error {
+func (r *IntegrationRepository) FinishCard(ctx context.Context, claim CardClaim, work core.CardWork, ref core.MessageReference, state notification.DeliveryState, message string, next time.Time) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		if state == core.MessageCredentialsBlocked || state == core.MessageDestinationBlocked {
 			connection, err := NewIntegrationRepository(tx).GetConnection(ctx, claim.Connection.ID)
@@ -336,7 +336,7 @@ func (r *IntegrationRepository) FinishCard(ctx context.Context, claim CardClaim,
 			updates["attempts"] = 0
 		}
 
-		result := tx.Model(&database.IntegrationMessage{}).Where("id = ? AND category = ? AND state IN ? AND attempts = ? AND next_attempt_at = ?", claim.ID, core.CardCategory, []model.DeliveryState{core.CardClaimed, core.CardSending}, claim.Attempts, claim.NextAttemptAt).Updates(updates)
+		result := tx.Model(&database.IntegrationMessage{}).Where("id = ? AND category = ? AND state IN ? AND attempts = ? AND next_attempt_at = ?", claim.ID, core.CardCategory, []notification.DeliveryState{core.CardClaimed, core.CardSending}, claim.Attempts, claim.NextAttemptAt).Updates(updates)
 		if err := cardFence(result); err != nil {
 			return err
 		}
@@ -356,7 +356,7 @@ func (r *IntegrationRepository) FinishCard(ctx context.Context, claim CardClaim,
 // WakeCards applies changed settings without clearing provider cooldowns or a
 // creation identity. An ambiguous creation still requires receipt recovery.
 func (r *IntegrationRepository) WakeCards(ctx context.Context, connectionID, bindingID string) error {
-	query := r.db.WithContext(ctx).Model(&database.IntegrationMessage{}).Where("category = ? AND state IN ?", core.CardCategory, []model.DeliveryState{core.CardReady, model.DeliveryFailed, core.MessageCredentialsBlocked, core.MessageDestinationBlocked})
+	query := r.db.WithContext(ctx).Model(&database.IntegrationMessage{}).Where("category = ? AND state IN ?", core.CardCategory, []notification.DeliveryState{core.CardReady, notification.DeliveryFailed, core.MessageCredentialsBlocked, core.MessageDestinationBlocked})
 	if bindingID != "" {
 		query = query.Where("binding_id = ?", bindingID)
 	} else {

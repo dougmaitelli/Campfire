@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/model"
 )
@@ -158,7 +159,7 @@ func TestAllocateDeclaredPortOnCreate(t *testing.T) {
 	}
 
 	wantTarget := "spark:" + spark.ID + " server:" + saved.ID + " 127.0.0.1:25565/tcp"
-	if len(audits) != 1 || audits[0].Outcome != model.AuditSucceeded || audits[0].Username != "admin" || audits[0].UserID == nil || audits[0].Target != wantTarget {
+	if len(audits) != 1 || audits[0].Outcome != audit.Succeeded || audits[0].Username != "admin" || audits[0].UserID == nil || audits[0].Target != wantTarget {
 		t.Fatalf("unexpected allocation audit: %+v", audits)
 	}
 }

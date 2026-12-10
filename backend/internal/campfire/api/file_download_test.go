@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/model"
 )
@@ -68,8 +69,8 @@ func TestLargeFileDownloadUsesBoundedChunksAndServerPermissions(t *testing.T) {
 		t.Fatal("download headers missing", response.Header())
 	}
 
-	assertAuditOutcome(t, f, "server.files.download", model.AuditSucceeded, "server:"+server.ID)
-	assertAuditOutcome(t, f, "server.files.download", model.AuditFailed, "server:"+server.ID)
+	assertAuditOutcome(t, f, "server.files.download", audit.Succeeded, "server:"+server.ID)
+	assertAuditOutcome(t, f, "server.files.download", audit.Failed, "server:"+server.ID)
 
 	chunks = 0
 

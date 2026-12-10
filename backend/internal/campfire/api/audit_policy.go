@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
@@ -30,7 +31,7 @@ const (
 // request before the registered handler runs.
 type auditedRoute struct {
 	http.Handler
-	action model.AuditAction
+	action audit.Action
 	mode   auditMode
 }
 
@@ -56,7 +57,7 @@ func auditTarget(r *http.Request, target string) {
 }
 
 // Only body-dispatched routes refine their action, after decoding a known operation.
-func auditOperation(r *http.Request, action model.AuditAction) {
+func auditOperation(r *http.Request, action audit.Action) {
 	if event := requestAuditEvent(r); event != nil {
 		event.Action = action
 	}
@@ -103,7 +104,7 @@ func auditFileRequest(w http.ResponseWriter, r *http.Request, operation model.Fi
 		action = "invalid"
 	}
 
-	state.event.Action = model.ResourceAuditAction("server.files", action)
+	state.event.Action = audit.ResourceAction("server.files", action)
 
 	if !state.quiet {
 		if err := state.begin(r); err != nil {
@@ -262,7 +263,7 @@ func (a *API) auditRequests(mux *http.ServeMux, next http.Handler) http.Handler 
 		}
 
 		target = auditRouteTarget(r, pattern, target)
-		event := database.AuditEvent{ID: rand.Text(), Action: route.action, Target: target, Outcome: model.AuditPending, CreatedAt: a.now().Unix()}
+		event := database.AuditEvent{ID: rand.Text(), Action: route.action, Target: target, Outcome: audit.Pending, CreatedAt: a.now().Unix()}
 
 		state := &auditRequest{event: &event, activity: a.activity, quiet: route.mode == auditQuiet || route.mode == auditFiles}
 		if !state.quiet {
@@ -282,21 +283,21 @@ func (a *API) auditRequests(mux *http.ServeMux, next http.Handler) http.Handler 
 			}
 
 			if !complete {
-				event.Outcome = model.AuditInterrupted
+				event.Outcome = audit.Interrupted
 				event.Status = http.StatusInternalServerError
-			} else if event.Outcome == model.AuditPending {
+			} else if event.Outcome == audit.Pending {
 				if recorder.writeError != nil || route.mode == auditDownload && event.Status < 400 && (!state.downloadComplete || r.Context().Err() != nil) {
-					event.Outcome = model.AuditInterrupted
+					event.Outcome = audit.Interrupted
 				} else if event.Status >= 400 {
-					event.Outcome = model.AuditFailed
+					event.Outcome = audit.Failed
 				} else if event.Status == http.StatusAccepted {
-					event.Outcome = model.AuditAccepted
+					event.Outcome = audit.Accepted
 				} else {
-					event.Outcome = model.AuditSucceeded
+					event.Outcome = audit.Succeeded
 				}
 			}
 
-			if state.quiet && event.Outcome == model.AuditSucceeded {
+			if state.quiet && event.Outcome == audit.Succeeded {
 				return
 			}
 

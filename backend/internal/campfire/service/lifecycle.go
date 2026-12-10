@@ -9,6 +9,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 	"campfire/internal/shared/validation"
@@ -163,7 +164,7 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 	defer cancel()
 
 	if err != nil {
-		if recordErr := s.Activity.finish(recordCtx, run, model.ExecutionInterrupted, "Dispatch failed; verify server state before retrying."); recordErr != nil {
+		if recordErr := s.Activity.finish(recordCtx, run, execution.Interrupted, "Dispatch failed; verify server state before retrying."); recordErr != nil {
 			return model.RuntimeStatus{}, errors.Join(err, recordErr)
 		}
 
@@ -171,7 +172,7 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 	}
 
 	if status.Busy {
-		if err := s.Activity.Store.UpdateRun(recordCtx, run.ID, model.ExecutionRunning, "", time.Now()); err != nil {
+		if err := s.Activity.Store.UpdateRun(recordCtx, run.ID, execution.Running, "", time.Now()); err != nil {
 			return model.RuntimeStatus{}, err
 		}
 	}
@@ -197,7 +198,7 @@ func (s *DeploymentService) recordObservation(ctx context.Context, id string, st
 		return err
 	}
 
-	if run.ServerID == id && run.State == model.ExecutionRunning {
+	if run.ServerID == id && run.State == execution.Running {
 		return s.Activity.observe(ctx, run, status)
 	}
 

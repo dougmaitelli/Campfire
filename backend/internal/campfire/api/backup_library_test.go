@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/devfixture"
@@ -52,7 +53,7 @@ func TestUploadedArchiveSurvivesWizardCancellationAndCreatesServer(t *testing.T)
 		t.Fatal("wizard cancellation removed archive", downloaded.Code, downloaded.Body)
 	}
 
-	assertAuditOutcome(t, f, "server.backup.download", model.AuditSucceeded, "backup:"+inspected.BackupID)
+	assertAuditOutcome(t, f, "server.backup.download", audit.Succeeded, "backup:"+inspected.BackupID)
 
 	var chunks int64
 	if err := f.db.ORM().Model(&database.AuditEvent{}).Where("action = ?", "backup.import.chunk").Count(&chunks).Error; err != nil || chunks != 0 {
@@ -60,7 +61,7 @@ func TestUploadedArchiveSurvivesWizardCancellationAndCreatesServer(t *testing.T)
 	}
 
 	expectAccess(t, outsider, "GET", endpoint, "", http.StatusForbidden)
-	assertAuditOutcome(t, f, "server.backup.download", model.AuditFailed, "backup:"+inspected.BackupID)
+	assertAuditOutcome(t, f, "server.backup.download", audit.Failed, "backup:"+inspected.BackupID)
 	expectAccess(t, outsider, "PATCH", endpoint, `{"pinned":true}`, http.StatusForbidden)
 	_, view := previewAs(t, f.admin, outsiderUser.ID)
 	expectAccess(t, view, "GET", endpoint, "", http.StatusForbidden)

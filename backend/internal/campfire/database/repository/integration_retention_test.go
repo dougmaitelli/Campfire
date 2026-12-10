@@ -8,14 +8,14 @@ import (
 
 	"campfire/internal/campfire/database"
 	core "campfire/internal/campfire/integrations"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 )
 
 func TestIntegrationRetentionPreservesWorkAndDeduplication(t *testing.T) {
 	db, store, _ := integrationStore(t)
 	now := time.Now()
 
-	states := []model.DeliveryState{model.DeliveryDelivered, model.DeliveryFailed, model.DeliveryPending, core.MessageUncertain, core.MessageCredentialsBlocked, core.MessageDestinationBlocked, core.CardReady}
+	states := []notification.DeliveryState{notification.DeliveryDelivered, notification.DeliveryFailed, notification.DeliveryPending, core.MessageUncertain, core.MessageCredentialsBlocked, core.MessageDestinationBlocked, core.CardReady}
 	for index, state := range states {
 		category := core.GameEvents
 		if state == core.CardReady {
@@ -73,7 +73,7 @@ func TestIntegrationRetentionBoundsHistoryWithEqualTimestamps(t *testing.T) {
 
 	rows := make([]database.IntegrationMessage, 10002)
 	for i := range rows {
-		rows[i] = database.IntegrationMessage{BindingID: "binding", EventID: "limit-" + strconv.Itoa(i), Category: core.GameEvents, DestinationID: "channel", Payload: json.RawMessage(`{}`), State: model.DeliveryDelivered, CreatedAt: now.Unix()}
+		rows[i] = database.IntegrationMessage{BindingID: "binding", EventID: "limit-" + strconv.Itoa(i), Category: core.GameEvents, DestinationID: "channel", Payload: json.RawMessage(`{}`), State: notification.DeliveryDelivered, CreatedAt: now.Unix()}
 	}
 
 	if err := db.ORM().CreateInBatches(rows, 500).Error; err != nil {
@@ -85,7 +85,7 @@ func TestIntegrationRetentionBoundsHistoryWithEqualTimestamps(t *testing.T) {
 	}
 
 	var live, receipts int64
-	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("state = ?", model.DeliveryDelivered).Count(&live).Error; err != nil {
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("state = ?", notification.DeliveryDelivered).Count(&live).Error; err != nil {
 		t.Fatal(err)
 	}
 

@@ -6,8 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/execution"
 
 	"gorm.io/gorm"
 )
@@ -24,7 +25,7 @@ func (r *ActivityRepository) PruneHistory(ctx context.Context, auditBefore, oper
 	more := false
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		if !auditBefore.IsZero() {
-			expired := tx.Model(&database.AuditEvent{}).Select("id").Where("created_at < ? AND outcome IN ?", auditBefore.Unix(), []model.AuditOutcome{model.AuditSucceeded, model.AuditFailed, model.AuditAccepted, model.AuditInterrupted, model.AuditCancelled, model.AuditSkipped}).Order("created_at, id").Limit(batch)
+			expired := tx.Model(&database.AuditEvent{}).Select("id").Where("created_at < ? AND outcome IN ?", auditBefore.Unix(), []audit.Outcome{audit.Succeeded, audit.Failed, audit.Accepted, audit.Interrupted, audit.Cancelled, audit.Skipped}).Order("created_at, id").Limit(batch)
 
 			result := tx.Where("id IN (?)", expired).Delete(&database.AuditEvent{})
 			if result.Error != nil {
@@ -44,7 +45,7 @@ func (r *ActivityRepository) PruneHistory(ctx context.Context, auditBefore, oper
 
 			more = more || alertResult.RowsAffected == batch
 
-			expired := tx.Model(&database.ScheduleRun{}).Select("id").Where("finished_at > 0 AND finished_at < ? AND state IN ?", operationsBefore.Unix(), []model.ExecutionState{model.ExecutionSucceeded, model.ExecutionFailed, model.ExecutionInterrupted, model.ExecutionCancelled, model.ExecutionSkipped}).Order("finished_at, id").Limit(batch)
+			expired := tx.Model(&database.ScheduleRun{}).Select("id").Where("finished_at > 0 AND finished_at < ? AND state IN ?", operationsBefore.Unix(), []execution.State{execution.Succeeded, execution.Failed, execution.Interrupted, execution.Cancelled, execution.Skipped}).Order("finished_at, id").Limit(batch)
 
 			result := tx.Where("id IN (?)", expired).Delete(&database.ScheduleRun{})
 			if result.Error != nil {

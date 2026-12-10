@@ -7,19 +7,19 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 
 	"gorm.io/gorm"
 )
 
 func monitoringAlertRecord(event events.MonitoringAlertChanged, at time.Time) database.MonitoringAlert {
-	row := database.MonitoringAlert{ID: event.ID, TargetType: event.TargetType, TargetID: event.TargetID, Code: event.Code, Kind: model.NotificationAlert, Severity: model.NotificationWarning, Title: fmt.Sprintf("%s — %s alert", event.Name, event.Code), Body: event.Body, CreatedAt: at.Unix()}
+	row := database.MonitoringAlert{ID: event.ID, TargetType: event.TargetType, TargetID: event.TargetID, Code: event.Code, Kind: notification.KindAlert, Severity: notification.SeverityWarning, Title: fmt.Sprintf("%s — %s alert", event.Name, event.Code), Body: event.Body, CreatedAt: at.Unix()}
 	if event.Code == "health" || event.Code == "quota" {
-		row.Severity = model.NotificationFailure
+		row.Severity = notification.SeverityFailure
 	}
 
 	if !event.Active {
-		row.Kind, row.Severity = model.NotificationRecovery, model.NotificationSuccess
+		row.Kind, row.Severity = notification.KindRecovery, notification.SeveritySuccess
 		row.Title = fmt.Sprintf("%s — %s recovered", event.Name, event.Code)
 		row.Body = "The " + event.Code + " condition has remained healthy for the configured recovery period."
 	}
@@ -33,7 +33,7 @@ func (*EventPublisher) monitoringAlert(_ context.Context, tx *gorm.DB, event eve
 		return false, nil
 	}
 
-	if changed.ID == "" || changed.TargetID == "" || changed.Code == "" || (changed.TargetType != model.NotificationServer && changed.TargetType != model.NotificationSpark) {
+	if changed.ID == "" || changed.TargetID == "" || changed.Code == "" || (changed.TargetType != notification.TargetServer && changed.TargetType != notification.TargetSpark) {
 		return true, ErrAccessInput
 	}
 

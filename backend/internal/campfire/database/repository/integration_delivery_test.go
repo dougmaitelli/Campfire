@@ -10,8 +10,8 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
-	"campfire/internal/shared/model"
 )
 
 func enqueueDelivery(t *testing.T, store *repository.IntegrationRepository, bindingID, eventID string) core.Message {
@@ -94,11 +94,11 @@ func TestIntegrationClaimsSerializeDestinationsAndFenceStaleCompletion(t *testin
 		t.Fatal("lost send was not recovered as uncertain", recovered, err)
 	}
 
-	if err := store.FinishMessage(t.Context(), old, model.DeliveryDelivered, "stale", "", time.Time{}, now); !errors.Is(err, repository.ErrIntegrationConflict) {
+	if err := store.FinishMessage(t.Context(), old, notification.DeliveryDelivered, "stale", "", time.Time{}, now); !errors.Is(err, repository.ErrIntegrationConflict) {
 		t.Fatal("stale worker replaced current lease", err)
 	}
 
-	if err := store.FinishMessage(t.Context(), *recovered, model.DeliveryDelivered, "receipt", "", time.Time{}, now); err != nil {
+	if err := store.FinishMessage(t.Context(), *recovered, notification.DeliveryDelivered, "receipt", "", time.Time{}, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -133,7 +133,7 @@ func TestIntegrationClaimChecksDisablingChangesAndRateScopes(t *testing.T) {
 		t.Fatal("disabled binding allowed a post", err)
 	}
 
-	if err := store.FinishMessage(t.Context(), *claim, model.DeliveryPending, "", "", now, now); err != nil {
+	if err := store.FinishMessage(t.Context(), *claim, notification.DeliveryPending, "", "", now, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -185,7 +185,7 @@ func TestIntegrationStatusAndRetryEnforceCategoryAndDestination(t *testing.T) {
 	db, store, _ := integrationStore(t)
 
 	message := enqueueDelivery(t, store, "binding", "one")
-	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", message.ID).Updates(map[string]any{"state": model.DeliveryFailed, "error": "Retry me", "next_attempt_at": 0}).Error; err != nil {
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", message.ID).Updates(map[string]any{"state": notification.DeliveryFailed, "error": "Retry me", "next_attempt_at": 0}).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -252,7 +252,7 @@ func TestStaleCredentialFailuresCannotPauseRotatedConnections(t *testing.T) {
 	}
 
 	saved, err := readIntegrationMessage(t.Context(), db, message.ID)
-	if err != nil || saved.State != model.DeliveryPending || saved.NextAttemptAt <= now.Unix() {
+	if err != nil || saved.State != notification.DeliveryPending || saved.NextAttemptAt <= now.Unix() {
 		t.Fatal("stale credentials paused a healthy connection", saved, err)
 	}
 }

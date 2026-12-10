@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"campfire/internal/campfire/audit"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
 )
@@ -10,7 +11,7 @@ import (
 // Handler builds the versioned application routes.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
-	route := func(pattern string, action model.AuditAction, handler http.HandlerFunc, mode ...auditMode) {
+	route := func(pattern string, action audit.Action, handler http.HandlerFunc, mode ...auditMode) {
 		m := auditNormal
 		if len(mode) != 0 {
 			m = mode[0]
@@ -18,10 +19,10 @@ func (a *API) Handler() http.Handler {
 
 		mux.Handle(pattern, auditedRoute{Handler: handler, action: action, mode: m})
 	}
-	platform := func(pattern string, permission model.PermissionID, action model.AuditAction, handler http.HandlerFunc, mode ...auditMode) {
+	platform := func(pattern string, permission model.PermissionID, action audit.Action, handler http.HandlerFunc, mode ...auditMode) {
 		route(pattern, action, a.platformPermission(permission, handler), mode...)
 	}
-	server := func(pattern string, permission model.PermissionID, action model.AuditAction, handler http.HandlerFunc, mode ...auditMode) {
+	server := func(pattern string, permission model.PermissionID, action audit.Action, handler http.HandlerFunc, mode ...auditMode) {
 		route(pattern, action, a.serverPermission(permission, handler), mode...)
 	}
 

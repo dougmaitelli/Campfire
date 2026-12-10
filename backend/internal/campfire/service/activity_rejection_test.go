@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 )
 
@@ -14,17 +15,17 @@ func TestExecutionRejectionsAreClassifiedInOnePlace(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		err     error
-		state   model.ExecutionState
+		state   execution.State
 		message string
 	}{
-		{"unsupported commands", errConsoleCommandsUnsupported, model.ExecutionFailed, "This game does not support console commands."},
-		{"not running", errServerNotRunning, model.ExecutionSkipped, "Server is not running; this schedule only runs while the server is running."},
-		{"offline", errSparkOffline, model.ExecutionFailed, "Spark became unavailable before dispatch."},
-		{"disabled", errSparkDisabled, model.ExecutionFailed, "Hosting Spark is disabled; execution was skipped."},
-		{"busy", ErrServerActive, model.ExecutionFailed, "Server already has an active operation; this execution was skipped."},
-		{"access denied", repository.ErrAccessDenied, model.ExecutionFailed, "Execution permission was revoked or the server was removed."},
-		{"access missing", repository.ErrAccessNotFound, model.ExecutionFailed, "Execution permission was revoked or the server was removed."},
-		{"server missing", ErrServerNotFound, model.ExecutionFailed, "Execution permission was revoked or the server was removed."},
+		{"unsupported commands", errConsoleCommandsUnsupported, execution.Failed, "This game does not support console commands."},
+		{"not running", errServerNotRunning, execution.Skipped, "Server is not running; this schedule only runs while the server is running."},
+		{"offline", errSparkOffline, execution.Failed, "Spark became unavailable before dispatch."},
+		{"disabled", errSparkDisabled, execution.Failed, "Hosting Spark is disabled; execution was skipped."},
+		{"busy", ErrServerActive, execution.Failed, "Server already has an active operation; this execution was skipped."},
+		{"access denied", repository.ErrAccessDenied, execution.Failed, "Execution permission was revoked or the server was removed."},
+		{"access missing", repository.ErrAccessNotFound, execution.Failed, "Execution permission was revoked or the server was removed."},
+		{"server missing", ErrServerNotFound, execution.Failed, "Execution permission was revoked or the server was removed."},
 		{"unknown", errors.New("connection lost"), "", ""},
 		{"no error", nil, "", ""},
 	} {
@@ -53,7 +54,7 @@ func TestExecutionRejectionsAreClassifiedInOnePlace(t *testing.T) {
 			}
 
 			if !handled {
-				if final.State != model.ExecutionDispatching || final.Message != "" {
+				if final.State != execution.Dispatching || final.Message != "" {
 					t.Fatal("unknown error modified execution", final)
 				}
 			} else if final.State != test.state || final.Message != test.message {
@@ -69,7 +70,7 @@ func TestUnknownCommandDispatchFailureRemainsInterrupted(t *testing.T) {
 	runtime.fail = true
 
 	run, err := s.RunNow(t.Context(), owner, item.ID)
-	if err != nil || run.State != model.ExecutionInterrupted || run.Message != "Dispatch failed; verify server state before retrying." {
+	if err != nil || run.State != execution.Interrupted || run.Message != "Dispatch failed; verify server state before retrying." {
 		t.Fatal("unknown dispatch failure was treated as a definite rejection", run, err)
 	}
 }

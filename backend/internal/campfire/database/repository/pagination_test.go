@@ -6,8 +6,8 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
-	"campfire/internal/shared/model"
 )
 
 func TestNumberedActivityPagesHaveMatchingFilteredTotals(t *testing.T) {
@@ -21,7 +21,7 @@ func TestNumberedActivityPagesHaveMatchingFilteredTotals(t *testing.T) {
 			target = "other"
 		}
 
-		if err := db.ORM().Create(&database.Notification{TargetType: model.NotificationServer, TargetID: target, Title: fmt.Sprintf("Notice %03d", i), CreatedAt: 100}).Error; err != nil {
+		if err := db.ORM().Create(&database.Notification{TargetType: notification.TargetServer, TargetID: target, Title: fmt.Sprintf("Notice %03d", i), CreatedAt: 100}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

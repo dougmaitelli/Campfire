@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
 	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -121,7 +122,7 @@ func (r *ServerActivityRepository) Details(ctx context.Context, serverID, key st
 		details.Crash = &crash.Record
 	case "monitoring_alert":
 		var alert database.MonitoringAlert
-		if err := db.Where("target_type = ? AND target_id = ? AND id = ?", model.NotificationServer, serverID, id).Take(&alert).Error; err != nil {
+		if err := db.Where("target_type = ? AND target_id = ? AND id = ?", notification.TargetServer, serverID, id).Take(&alert).Error; err != nil {
 			return details, err
 		}
 
@@ -166,22 +167,22 @@ func (r *ServerActivityRepository) Details(ctx context.Context, serverID, key st
 		details.Job = &job
 	case "notification":
 		var item database.Notification
-		if err := db.Where("target_type = ? AND target_id = ? AND id = ?", model.NotificationServer, serverID, id).Take(&item).Error; err != nil {
+		if err := db.Where("target_type = ? AND target_id = ? AND id = ?", notification.TargetServer, serverID, id).Take(&item).Error; err != nil {
 			return details, err
 		}
 
-		notification := &ActivityNotification{MessageID: item.ID, Name: "Campfire", Body: item.Body, Severity: string(item.Severity)}
+		notice := &ActivityNotification{MessageID: item.ID, Name: "Campfire", Body: item.Body, Severity: string(item.Severity)}
 
 		var delivery database.NotificationDelivery
 		if err := db.Where("notification_id = ?", item.ID).Take(&delivery).Error; err == nil {
-			notification.Name = "Campfire → Apprise"
-			notification.Attempts, notification.NextAttemptAt, notification.DeliveredAt = delivery.Attempts, delivery.NextAttemptAt, delivery.DeliveredAt
-			notification.Error, notification.CanRetry = delivery.Error, access.ManageNotifications && delivery.State == model.DeliveryFailed
+			notice.Name = "Campfire → Apprise"
+			notice.Attempts, notice.NextAttemptAt, notice.DeliveredAt = delivery.Attempts, delivery.NextAttemptAt, delivery.DeliveredAt
+			notice.Error, notice.CanRetry = delivery.Error, access.ManageNotifications && delivery.State == notification.DeliveryFailed
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return details, err
 		}
 
-		details.Notification = notification
+		details.Notification = notice
 	case "integration_message":
 		var row database.IntegrationMessage
 		if err := db.Where("id = ?", id).Take(&row).Error; err != nil {

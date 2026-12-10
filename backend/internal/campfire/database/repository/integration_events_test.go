@@ -10,6 +10,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/shared/model"
 
@@ -239,15 +240,15 @@ func TestConfirmedOperationResultsRoutePowerAndBackupsWithoutSecrets(t *testing.
 	store, now := repository.NewActivityRepository(db.ORM()), time.Now()
 	for _, check := range []struct {
 		action   model.ServerAction
-		state    model.ExecutionState
+		state    execution.State
 		category integrations.Category
 	}{
-		{model.ServerActionStart, model.ExecutionSucceeded, integrations.PowerEvents},
-		{model.ServerActionRestart, model.ExecutionInterrupted, integrations.PowerEvents},
-		{model.ServerActionBackup, model.ExecutionSucceeded, integrations.BackupEvents},
-		{model.ServerActionRestore, model.ExecutionFailed, integrations.BackupEvents},
+		{model.ServerActionStart, execution.Succeeded, integrations.PowerEvents},
+		{model.ServerActionRestart, execution.Interrupted, integrations.PowerEvents},
+		{model.ServerActionBackup, execution.Succeeded, integrations.BackupEvents},
+		{model.ServerActionRestore, execution.Failed, integrations.BackupEvents},
 	} {
-		run := database.ScheduleRun{ID: string(check.action), ServerID: "first", ServerName: "First", Action: check.action, State: model.ExecutionRunning, Content: "secret-command", BackupMode: model.BackupModeSavedata, CreatedAt: now.Unix()}
+		run := database.ScheduleRun{ID: string(check.action), ServerID: "first", ServerName: "First", Action: check.action, State: execution.Running, Content: "secret-command", BackupMode: model.BackupModeSavedata, CreatedAt: now.Unix()}
 		if err := store.CreateRun(t.Context(), &run); err != nil {
 			t.Fatal(err)
 		}

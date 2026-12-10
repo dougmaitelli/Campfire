@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"campfire/internal/shared/model"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/utils"
 )
 
@@ -78,19 +78,19 @@ type Binding struct {
 // Message is a durable outgoing message, independent of a personal inbox entry.
 // Payload is a provider-neutral event or versioned singleton card work.
 type Message struct {
-	ID                int64               `json:"id"`
-	BindingID         string              `json:"binding_id"`
-	EventID           string              `json:"event_id"`
-	Category          Category            `json:"category"`
-	DestinationID     string              `json:"destination_id"`
-	Payload           json.RawMessage     `json:"payload"`
-	State             model.DeliveryState `json:"state"`
-	Attempts          int                 `json:"attempts"`
-	NextAttemptAt     int64               `json:"next_attempt_at"`
-	DeliveredAt       int64               `json:"delivered_at"`
-	ExternalMessageID string              `json:"external_message_id"`
-	Error             string              `json:"error"`
-	CreatedAt         int64               `json:"created_at"`
+	ID                int64                      `json:"id"`
+	BindingID         string                     `json:"binding_id"`
+	EventID           string                     `json:"event_id"`
+	Category          Category                   `json:"category"`
+	DestinationID     string                     `json:"destination_id"`
+	Payload           json.RawMessage            `json:"payload"`
+	State             notification.DeliveryState `json:"state"`
+	Attempts          int                        `json:"attempts"`
+	NextAttemptAt     int64                      `json:"next_attempt_at"`
+	DeliveredAt       int64                      `json:"delivered_at"`
+	ExternalMessageID string                     `json:"external_message_id"`
+	Error             string                     `json:"error"`
+	CreatedAt         int64                      `json:"created_at"`
 }
 
 // Validate bounds configuration without interpreting provider-specific keys.

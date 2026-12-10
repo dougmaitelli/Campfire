@@ -7,8 +7,11 @@ import (
 	"context"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
+	"campfire/internal/campfire/notification"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/recurrence"
 	"campfire/internal/shared/model"
@@ -156,8 +159,8 @@ func Seed(ctx context.Context, tx *gorm.DB, now time.Time) ([]Server, error) {
 	}
 
 	for _, run := range []database.ScheduleRun{
-		{ID: "scheduled-run", ScheduleID: "nightly-restart", ServerID: "survival", ServerName: "Survival", UserID: 1, Username: "admin", Action: model.ServerActionRestart, Recurring: true, State: model.ExecutionSucceeded, CreatedAt: now.Add(-9 * time.Hour).Unix(), StartedAt: now.Add(-9 * time.Hour).Unix(), FinishedAt: now.Add(-9*time.Hour + time.Minute).Unix()},
-		{ID: "direct-operation", ServerID: "survival", ServerName: "Survival", UserID: 1, Username: "admin", Action: model.ServerActionStop, State: model.ExecutionSucceeded, CreatedAt: now.Add(-time.Hour).Unix(), FinishedAt: now.Add(-time.Hour).Unix()},
+		{ID: "scheduled-run", ScheduleID: "nightly-restart", ServerID: "survival", ServerName: "Survival", UserID: 1, Username: "admin", Action: model.ServerActionRestart, Recurring: true, State: execution.Succeeded, CreatedAt: now.Add(-9 * time.Hour).Unix(), StartedAt: now.Add(-9 * time.Hour).Unix(), FinishedAt: now.Add(-9*time.Hour + time.Minute).Unix()},
+		{ID: "direct-operation", ServerID: "survival", ServerName: "Survival", UserID: 1, Username: "admin", Action: model.ServerActionStop, State: execution.Succeeded, CreatedAt: now.Add(-time.Hour).Unix(), FinishedAt: now.Add(-time.Hour).Unix()},
 	} {
 		if err := repository.NewActivityRepository(tx).CreateRun(ctx, &run); err != nil {
 			return nil, err
@@ -165,16 +168,16 @@ func Seed(ctx context.Context, tx *gorm.DB, now time.Time) ([]Server, error) {
 	}
 
 	actor := int64(1)
-	if err := repository.NewActivityRepository(tx).BeginAudit(ctx, &database.AuditEvent{ID: "server-started", UserID: &actor, Username: "admin", Action: "server.start", Target: "server:survival", Outcome: model.AuditSucceeded, Status: 202, CreatedAt: now.Add(-time.Hour).Unix()}); err != nil {
+	if err := repository.NewActivityRepository(tx).BeginAudit(ctx, &database.AuditEvent{ID: "server-started", UserID: &actor, Username: "admin", Action: "server.start", Target: "server:survival", Outcome: audit.Succeeded, Status: 202, CreatedAt: now.Add(-time.Hour).Unix()}); err != nil {
 		return nil, err
 	}
 
 	inbox := repository.NewNotificationRepository(tx)
 
 	for i, item := range []database.Notification{
-		{TargetType: model.NotificationServer, TargetID: "survival", Kind: model.NotificationBackup, Severity: model.NotificationInfo, Title: "Nightly backup completed", Body: "Survival was backed up successfully. The local archive is ready to download."},
-		{TargetType: model.NotificationSpark, TargetID: "mock-offline", Kind: model.NotificationHealth, Severity: model.NotificationWarning, Title: "Offline Spark", Body: "The node is not reporting. Check its Spark connection before scheduling new work."},
-		{TargetType: model.NotificationAccount, TargetID: "1", Kind: model.NotificationSchedule, Severity: model.NotificationInfo, Title: "Nightly restart scheduled", Body: "Survival will restart daily at 03:00 UTC."},
+		{TargetType: notification.TargetServer, TargetID: "survival", Kind: notification.KindBackup, Severity: notification.SeverityInfo, Title: "Nightly backup completed", Body: "Survival was backed up successfully. The local archive is ready to download."},
+		{TargetType: notification.TargetSpark, TargetID: "mock-offline", Kind: notification.KindHealth, Severity: notification.SeverityWarning, Title: "Offline Spark", Body: "The node is not reporting. Check its Spark connection before scheduling new work."},
+		{TargetType: notification.TargetAccount, TargetID: "1", Kind: notification.KindSchedule, Severity: notification.SeverityInfo, Title: "Nightly restart scheduled", Body: "Survival will restart daily at 03:00 UTC."},
 	} {
 		item.CreatedAt = now.Add(-time.Duration(3-i) * time.Hour).Unix()
 		if err := inbox.Emit(ctx, &item, false); err != nil {

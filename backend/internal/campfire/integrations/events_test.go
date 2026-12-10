@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 )
 
@@ -65,17 +66,17 @@ func TestSubscriptionMatchingUsesTypesAndExactScalarFields(t *testing.T) {
 }
 
 func TestOperationEventsOnlyDescribeTerminalSupportedResults(t *testing.T) {
-	for _, state := range []model.ExecutionState{model.ExecutionDispatching, model.ExecutionRunning} {
+	for _, state := range []execution.State{execution.Dispatching, execution.Running} {
 		if _, ok := OperationResult("server", "op", model.ServerActionStart, state, "", time.Now()); ok {
 			t.Fatal("dispatch was advertised as complete")
 		}
 	}
 
-	if _, ok := OperationResult("server", "op", model.ServerActionCommand, model.ExecutionSucceeded, "", time.Now()); ok {
+	if _, ok := OperationResult("server", "op", model.ServerActionCommand, execution.Succeeded, "", time.Now()); ok {
 		t.Fatal("console command became a notification")
 	}
 
-	for _, state := range []model.ExecutionState{model.ExecutionSucceeded, model.ExecutionFailed, model.ExecutionInterrupted, model.ExecutionSkipped} {
+	for _, state := range []execution.State{execution.Succeeded, execution.Failed, execution.Interrupted, execution.Skipped} {
 		event, ok := OperationResult("server", "op", model.ServerActionRestore, state, "", time.Now())
 		if !ok || event.Category != BackupEvents || event.Data["state"] != string(state) || event.Type != "restore."+string(state) {
 			t.Fatal(event, ok)

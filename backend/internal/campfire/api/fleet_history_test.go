@@ -1,9 +1,9 @@
 package api_test
 
 import (
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
-	"campfire/internal/shared/model"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,7 +19,7 @@ func TestPersonalHistoryIsScopedBoundedAndBrowserOnly(t *testing.T) {
 
 	now := time.Now().Unix()
 	for i := range 52 {
-		row := database.AuditEvent{ID: fmt.Sprintf("own-%02d", i), UserID: &me.ID, Action: "server.start", CreatedAt: now + int64(i), Outcome: model.AuditSucceeded}
+		row := database.AuditEvent{ID: fmt.Sprintf("own-%02d", i), UserID: &me.ID, Action: "server.start", CreatedAt: now + int64(i), Outcome: audit.Succeeded}
 		if err := f.db.ORM().Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}

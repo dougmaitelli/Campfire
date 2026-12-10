@@ -14,9 +14,9 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	accessperm "campfire/internal/campfire/permissions"
 	fixture "campfire/internal/devfixture/integrations"
-	"campfire/internal/shared/model"
 )
 
 type fakeMessageProvider struct {
@@ -122,7 +122,7 @@ func TestDeliveryWorkerRecoversLostReceiptsWithoutDuplicatePosts(t *testing.T) {
 	}
 
 	message, err = readIntegrationMessage(t.Context(), db, id)
-	if err != nil || message.State != model.DeliveryDelivered || message.ExternalMessageID == "" || posts.Load() != 2 {
+	if err != nil || message.State != notification.DeliveryDelivered || message.ExternalMessageID == "" || posts.Load() != 2 {
 		t.Fatal("recovery reposted or failed", message, err, posts.Load())
 	}
 }
@@ -187,7 +187,7 @@ func TestDeliveryRetriesAreBoundedSanitizedAndExplicitlyRecoverable(t *testing.T
 	}
 
 	message, err := readIntegrationMessage(t.Context(), db, id)
-	if err != nil || message.State != model.DeliveryPending || message.NextAttemptAt <= time.Now().Unix() || strings.Contains(message.Error, "private-token") {
+	if err != nil || message.State != notification.DeliveryPending || message.NextAttemptAt <= time.Now().Unix() || strings.Contains(message.Error, "private-token") {
 		t.Fatal(message, err)
 	}
 
@@ -200,7 +200,7 @@ func TestDeliveryRetriesAreBoundedSanitizedAndExplicitlyRecoverable(t *testing.T
 	}
 
 	message, err = readIntegrationMessage(t.Context(), db, id)
-	if err != nil || message.State != model.DeliveryFailed || message.NextAttemptAt != 0 {
+	if err != nil || message.State != notification.DeliveryFailed || message.NextAttemptAt != 0 {
 		t.Fatal(message, err)
 	}
 
@@ -215,7 +215,7 @@ func TestDeliveryRetriesAreBoundedSanitizedAndExplicitlyRecoverable(t *testing.T
 	}
 
 	message, err = readIntegrationMessage(t.Context(), db, id)
-	if err != nil || message.State != model.DeliveryDelivered || message.Attempts != 1 {
+	if err != nil || message.State != notification.DeliveryDelivered || message.Attempts != 1 {
 		t.Fatal(message, err)
 	}
 }

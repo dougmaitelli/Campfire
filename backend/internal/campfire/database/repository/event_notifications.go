@@ -6,6 +6,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -22,12 +23,12 @@ func (p *EventPublisher) panelNotification(_ context.Context, tx *gorm.DB, event
 		alert := monitoringAlertRecord(event, at)
 		item = database.Notification{Message: event.Message, SourceKey: "monitoring_alert:" + alert.ID, TargetType: alert.TargetType, TargetID: alert.TargetID, Kind: alert.Kind, Severity: alert.Severity, Title: alert.Title, Body: alert.Body, CreatedAt: alert.CreatedAt}
 	case events.ConsoleAlertDetected:
-		severity := model.NotificationWarning
+		severity := notification.SeverityWarning
 		if event.Alert.Severity == model.LogError {
-			severity = model.NotificationFailure
+			severity = notification.SeverityFailure
 		}
 
-		item = database.Notification{SourceKey: "console_alert:" + event.Alert.ID, TargetType: model.NotificationServer, TargetID: event.ServerID, Kind: model.NotificationAlert, Severity: severity, Title: event.ServerName + ": " + event.Alert.Title, Body: event.Alert.Message, CreatedAt: at.Unix()}
+		item = database.Notification{SourceKey: "console_alert:" + event.Alert.ID, TargetType: notification.TargetServer, TargetID: event.ServerID, Kind: notification.KindAlert, Severity: severity, Title: event.ServerName + ": " + event.Alert.Title, Body: event.Alert.Message, CreatedAt: at.Unix()}
 	case events.NotificationRequested:
 		item = database.Notification{Message: event.Message, ID: event.ID, SourceKey: event.SourceKey, TargetType: event.TargetType, TargetID: event.TargetID, Kind: event.Kind, Severity: event.Severity, Title: event.Title, Body: event.Body, CreatedAt: at.Unix()}
 	default:

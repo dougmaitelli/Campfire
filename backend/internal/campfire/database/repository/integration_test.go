@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -170,12 +171,12 @@ func TestIntegrationMessagesAreImmutableDeduplicatedSnapshots(t *testing.T) {
 	payload := json.RawMessage(`{"title":"Player joined","player":"Alex"}`)
 
 	first, err := store.EnqueueMessage(ctx, "binding", "game:event-1", integrations.GameEvents, payload, now)
-	if err != nil || first.ID == 0 || first.State != model.DeliveryPending || first.Attempts != 0 {
+	if err != nil || first.ID == 0 || first.State != notification.DeliveryPending || first.Attempts != 0 {
 		t.Fatal("outgoing message was not persisted pending", first, err)
 	}
 
 	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", first.ID).
-		Updates(map[string]any{"state": model.DeliveryDelivered, "attempts": 2, "external_message_id": "sent", "delivered_at": now.Unix()}).Error; err != nil {
+		Updates(map[string]any{"state": notification.DeliveryDelivered, "attempts": 2, "external_message_id": "sent", "delivered_at": now.Unix()}).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -190,7 +191,7 @@ func TestIntegrationMessagesAreImmutableDeduplicatedSnapshots(t *testing.T) {
 	}
 
 	replayed, err := store.EnqueueMessage(ctx, binding.ID, first.EventID, integrations.GameEvents, json.RawMessage(`{"title":"Changed"}`), now.Add(time.Hour))
-	if err != nil || replayed.ID != first.ID || replayed.State != model.DeliveryDelivered || replayed.Attempts != 2 || replayed.ExternalMessageID != "sent" || replayed.DestinationID != "channel" || string(replayed.Payload) != string(payload) || replayed.CreatedAt != now.Unix() {
+	if err != nil || replayed.ID != first.ID || replayed.State != notification.DeliveryDelivered || replayed.Attempts != 2 || replayed.ExternalMessageID != "sent" || replayed.DestinationID != "channel" || string(replayed.Payload) != string(payload) || replayed.CreatedAt != now.Unix() {
 		t.Fatal("replay changed the original message or reset delivery state", replayed, err)
 	}
 
@@ -425,7 +426,7 @@ func TestIntegrationReopenPreservesExistingData(t *testing.T) {
 		t.Fatal("reopen lost persistent card identity", binding, err)
 	}
 
-	if retained, err := readIntegrationMessage(ctx, reopened, message.ID); err != nil || retained.EventID != message.EventID || retained.State != model.DeliveryPending {
+	if retained, err := readIntegrationMessage(ctx, reopened, message.ID); err != nil || retained.EventID != message.EventID || retained.State != notification.DeliveryPending {
 		t.Fatal("reopen lost the pending message", retained, err)
 	}
 }

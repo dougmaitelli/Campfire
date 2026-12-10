@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
 	"campfire/internal/shared/model"
@@ -26,7 +27,7 @@ func (*EventPublisher) auditEvent(_ context.Context, tx *gorm.DB, event events.E
 			bindings = append(bindings, net.JoinHostPort(a.BindIP, strconv.Itoa(a.Start))+"/"+string(a.Protocol))
 		}
 
-		row = database.AuditEvent{ID: rand.Text(), UserID: &event.UserID, Username: event.Username, APITokenID: event.APITokenID, Action: model.ResourceAuditAction("spark", "ports.allocate"), Target: "spark:" + event.SparkID + " server:" + event.ServerID + " " + strings.Join(bindings, ", "), Outcome: model.AuditSucceeded, CreatedAt: at.Unix()}
+		row = database.AuditEvent{ID: rand.Text(), UserID: &event.UserID, Username: event.Username, APITokenID: event.APITokenID, Action: audit.ResourceAction("spark", "ports.allocate"), Target: "spark:" + event.SparkID + " server:" + event.ServerID + " " + strings.Join(bindings, ", "), Outcome: audit.Succeeded, CreatedAt: at.Unix()}
 	case events.OperationFinished:
 		var actorID *int64
 
@@ -41,22 +42,22 @@ func (*EventPublisher) auditEvent(_ context.Context, tx *gorm.DB, event events.E
 			}
 		}
 
-		row = database.AuditEvent{ID: rand.Text(), UserID: actorID, Username: event.Username, Action: model.ResourceAuditAction("server", string(event.Action)), Target: "server:" + event.ServerID, Outcome: model.AuditOutcome(event.State), CreatedAt: at.Unix()}
+		row = database.AuditEvent{ID: rand.Text(), UserID: actorID, Username: event.Username, Action: audit.ResourceAction("server", string(event.Action)), Target: "server:" + event.ServerID, Outcome: audit.Outcome(event.State), CreatedAt: at.Unix()}
 	case events.JobStateChanged:
-		var outcome model.AuditOutcome
+		var outcome audit.Outcome
 
 		switch event.Current {
 		case model.JobCompleted:
-			outcome = model.AuditSucceeded
+			outcome = audit.Succeeded
 		case model.JobCancelled:
-			outcome = model.AuditCancelled
+			outcome = audit.Cancelled
 		case model.JobFailed:
-			outcome = model.AuditFailed
+			outcome = audit.Failed
 		default:
 			return true, nil
 		}
 
-		row = database.AuditEvent{ID: rand.Text(), Action: model.ResourceAuditAction("job."+string(event.Type), string(event.Current)), Target: "server:" + event.SourceServerID, Outcome: outcome, CreatedAt: at.Unix()}
+		row = database.AuditEvent{ID: rand.Text(), Action: audit.ResourceAction("job."+string(event.Type), string(event.Current)), Target: "server:" + event.SourceServerID, Outcome: outcome, CreatedAt: at.Unix()}
 	case events.RequestStarted:
 		row = requestAudit(event, at)
 	case events.RequestFinished:

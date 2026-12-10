@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/recurrence"
@@ -191,7 +193,7 @@ func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now t
 		}
 
 		var active int64
-		if err := tx.Model(&database.ScheduleRun{}).Where("schedule_id = ? AND state IN ?", id, []model.ExecutionState{model.ExecutionDispatching, model.ExecutionRunning}).Count(&active).Error; err != nil {
+		if err := tx.Model(&database.ScheduleRun{}).Where("schedule_id = ? AND state IN ?", id, []execution.State{execution.Dispatching, execution.Running}).Count(&active).Error; err != nil {
 			return err
 		}
 
@@ -215,7 +217,7 @@ func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now t
 			return err
 		}
 
-		run = database.ScheduleRun{ID: rand.Text(), ScheduleID: item.ID, OnlyWhenRunning: item.OnlyWhenRunning, Recurring: actor == nil && item.CronExpression != "", ServerID: item.ServerID, ServerName: server.Name, UserID: userID, Username: username, Action: item.Action, Content: item.Command, State: model.ExecutionDispatching, CreatedAt: now.Unix(), StartedAt: now.Unix()}
+		run = database.ScheduleRun{ID: rand.Text(), ScheduleID: item.ID, OnlyWhenRunning: item.OnlyWhenRunning, Recurring: actor == nil && item.CronExpression != "", ServerID: item.ServerID, ServerName: server.Name, UserID: userID, Username: username, Action: item.Action, Content: item.Command, State: execution.Dispatching, CreatedAt: now.Unix(), StartedAt: now.Unix()}
 		run.AuthorizationScopes = item.AuthorizationScopes
 
 		if item.Action == model.ServerActionBackup {
@@ -351,7 +353,7 @@ func (r *ActivityRepository) AuditPage(ctx context.Context, action, target strin
 // Pending returns a bounded batch for the single panel worker.
 func (r *ActivityRepository) Pending(ctx context.Context) ([]database.ScheduleRun, error) {
 	items := []database.ScheduleRun{}
-	err := r.db.WithContext(ctx).Where("state = ?", model.ExecutionRunning).Order("polled_at, created_at, id").Limit(100).Find(&items).Error
+	err := r.db.WithContext(ctx).Where("state = ?", execution.Running).Order("polled_at, created_at, id").Limit(100).Find(&items).Error
 
 	return items, err
 }
@@ -362,23 +364,23 @@ func (r *ActivityRepository) TouchRun(ctx context.Context, id string) error {
 }
 
 // UpdateRun transitions an execution without allowing a terminal result to be overwritten.
-func (r *ActivityRepository) UpdateRun(ctx context.Context, id string, state model.ExecutionState, message string, now time.Time) error {
+func (r *ActivityRepository) UpdateRun(ctx context.Context, id string, state execution.State, message string, now time.Time) error {
 	updates := map[string]any{"state": state, "message": message}
 	switch state {
-	case model.ExecutionRunning, model.ExecutionDispatching:
+	case execution.Running, execution.Dispatching:
 		updates["started_at"] = now.Unix()
 	default:
 		updates["finished_at"] = now.Unix()
 		updates["content"] = ""
 	}
 
-	return r.db.WithContext(ctx).Model(&database.ScheduleRun{}).Where("id = ? AND state IN ?", id, []model.ExecutionState{model.ExecutionDispatching, model.ExecutionRunning}).Updates(updates).Error
+	return r.db.WithContext(ctx).Model(&database.ScheduleRun{}).Where("id = ? AND state IN ?", id, []execution.State{execution.Dispatching, execution.Running}).Updates(updates).Error
 }
 
 // FinishRun atomically retains a terminal result and its audit record exactly once.
-func (r *ActivityRepository) FinishRun(ctx context.Context, run database.ScheduleRun, state model.ExecutionState, message string, now time.Time) error {
+func (r *ActivityRepository) FinishRun(ctx context.Context, run database.ScheduleRun, state execution.State, message string, now time.Time) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		result := tx.Model(&database.ScheduleRun{}).Where("id = ? AND state IN ?", run.ID, []model.ExecutionState{model.ExecutionDispatching, model.ExecutionRunning}).Updates(map[string]any{"state": state, "message": message, "finished_at": now.Unix(), "content": ""})
+		result := tx.Model(&database.ScheduleRun{}).Where("id = ? AND state IN ?", run.ID, []execution.State{execution.Dispatching, execution.Running}).Updates(map[string]any{"state": state, "message": message, "finished_at": now.Unix(), "content": ""})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -396,21 +398,21 @@ func (r *ActivityRepository) FinishRun(ctx context.Context, run database.Schedul
 // Recover marks uncertain in-flight operations explicitly instead of replaying mutations.
 func (r *ActivityRepository) Recover(ctx context.Context, now time.Time) error {
 	var runs []database.ScheduleRun
-	if err := r.db.WithContext(ctx).Where("state IN ?", []model.ExecutionState{model.ExecutionRunning, model.ExecutionDispatching}).Find(&runs).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where("state IN ?", []execution.State{execution.Running, execution.Dispatching}).Find(&runs).Error; err != nil {
 		return err
 	}
 
 	for _, run := range runs {
-		if err := r.FinishRun(ctx, run, model.ExecutionInterrupted, "Panel restarted; verify server state before retrying.", now); err != nil {
+		if err := r.FinishRun(ctx, run, execution.Interrupted, "Panel restarted; verify server state before retrying.", now); err != nil {
 			return err
 		}
 	}
 
 	var requests []database.AuditEvent
 
-	return r.db.WithContext(ctx).Where("outcome = ?", model.AuditPending).FindInBatches(&requests, 100, func(_ *gorm.DB, _ int) error {
+	return r.db.WithContext(ctx).Where("outcome = ?", audit.Pending).FindInBatches(&requests, 100, func(_ *gorm.DB, _ int) error {
 		for _, request := range requests {
-			request.Outcome = model.AuditInterrupted
+			request.Outcome = audit.Interrupted
 			if err := r.FinishAudit(ctx, request); err != nil {
 				return err
 			}

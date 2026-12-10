@@ -9,9 +9,9 @@ import (
 	"slices"
 	"time"
 
+	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/service"
-	"campfire/internal/shared/model"
 )
 
 // fileAudit follows one logical request or download handle, never individual
@@ -23,14 +23,14 @@ type fileAudit struct {
 	started, unavailable bool
 }
 
-func (h *fileHandler) newAudit(action model.AuditAction) *fileAudit {
+func (h *fileHandler) newAudit(action audit.Action) *fileAudit {
 	if h.server.Audit == nil {
 		return nil
 	}
 
 	return &fileAudit{server: h.server, ctx: h.ctx, event: database.AuditEvent{
 		ID: rand.Text(), Action: action, Target: "server:" + h.id,
-		Outcome: model.AuditPending, CreatedAt: time.Now().Unix(),
+		Outcome: audit.Pending, CreatedAt: time.Now().Unix(),
 	}}
 }
 
@@ -71,14 +71,14 @@ func (a *fileAudit) finish(err error, complete bool) error {
 		}
 	}
 
-	a.event.Outcome, a.event.Status = model.AuditSucceeded, 200
+	a.event.Outcome, a.event.Status = audit.Succeeded, 200
 	if err != nil {
-		a.event.Outcome, a.event.Status = model.AuditFailed, 502
+		a.event.Outcome, a.event.Status = audit.Failed, 502
 		if errors.Is(err, os.ErrPermission) {
 			a.event.Status = 403
 		}
 	} else if !complete {
-		a.event.Outcome = model.AuditInterrupted
+		a.event.Outcome = audit.Interrupted
 	}
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 3*time.Second)
