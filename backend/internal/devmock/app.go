@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"campfire/internal/campfire/app"
 	"campfire/internal/campfire/cli"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/service"
@@ -19,7 +20,7 @@ import (
 
 // Keep all startup extensions compile-checked, not just the minimal dispatcher.
 var (
-	_ cli.RuntimeBackend         = (*Runtime)(nil)
+	_ app.Runtime                = (*Runtime)(nil)
 	_ cli.EmberUpdateFetcher     = (*Runtime)(nil)
 	_ cli.SparkVersionFetcher    = (*Runtime)(nil)
 	_ cli.GameIntegrationStarter = (*Runtime)(nil)
@@ -50,7 +51,7 @@ func run(ctx context.Context, args []string, directory string, start func(contex
 	discord := mockintegrations.NewDiscord()
 	defer discord.Close()
 
-	return start(ctx, []string{"--" + settings.CampfireListen.FlagName, "127.0.0.1:8080", "--" + settings.CampfireDatabase.FlagName, filepath.Join(directory, "panel.db"), "--" + settings.CampfireData.FlagName, directory, "--" + settings.CampfireAgentListen.FlagName, ""}, cli.StartupOptions{Discord: discord.Client(), WrapHandler: discord.WrapHandler, Initialize: func(ctx context.Context, db *database.Database, auth *service.AuthService) (cli.RuntimeBackend, error) {
+	return start(ctx, []string{"--" + settings.CampfireListen.FlagName, "127.0.0.1:8080", "--" + settings.CampfireDatabase.FlagName, filepath.Join(directory, "panel.db"), "--" + settings.CampfireData.FlagName, directory, "--" + settings.CampfireAgentListen.FlagName, ""}, cli.StartupOptions{Discord: discord.Client(), WrapHandler: discord.WrapHandler, Initialize: func(ctx context.Context, db *database.Database, auth *service.AuthService) (app.Runtime, error) {
 		runtime, err := New(ctx, db.ORM(), auth)
 		if err == nil {
 			err = runtime.EnableJobExamples(ctx)

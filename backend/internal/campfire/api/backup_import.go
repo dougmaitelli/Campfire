@@ -60,6 +60,17 @@ func (a *API) authorizeArchiveSource(r *http.Request, id string) error {
 	return nil
 }
 
+func (a *API) backupImportsEnabled(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.backupImports == nil {
+			writeError(w, service.ErrDeploymentUnavailable)
+			return
+		}
+
+		next(w, r)
+	}
+}
+
 func (a *API) prepareArchive(w http.ResponseWriter, r *http.Request) {
 	if !currentUser(r).Allows(accessperm.ServersCreate) {
 		writeError(w, repository.ErrAccessDenied)
@@ -359,6 +370,10 @@ func backupImportDeadline(w http.ResponseWriter) bool {
 }
 
 func (a *API) createFromBackup(r *http.Request, input createServerInput) (model.Server, error) {
+	if a.backupImports == nil {
+		return model.Server{}, service.ErrDeploymentUnavailable
+	}
+
 	var server model.Server
 
 	err := a.backupImports.With(currentUser(r).UserID, input.BackupToken, func(upload *service.BackupUpload) error {

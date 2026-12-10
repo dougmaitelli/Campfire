@@ -18,11 +18,10 @@ import (
 	"syscall"
 	"time"
 
-	"campfire/internal/campfire/api"
+	"campfire/internal/campfire/app"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
-	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/campfire/themes"
 	"campfire/internal/campfire/webui"
@@ -209,60 +208,38 @@ func main() {
 	var handler http.Handler
 	var deliveryFixture http.Handler
 	var db *database.Database
-	var statuses *service.RuntimeStatusService
-	var copies *service.CopyService
-	var integration *integrationservice.DiscordIntegrationService
+	var panel *app.Services
 	generation := 0
+	closePanel := func() {
+		panel.Integrations.Close()
+		panel.Deployment.CloseJobs()
+		panel.Statuses.Close()
+		must(db.Close())
+	}
 	reset := func() {
-		if integration != nil {
-			integration.Close()
+		if panel != nil {
+			closePanel()
 		}
 		discordFixture.Reset()
-		if copies != nil {
-			copies.Close()
-		}
-		if statuses != nil {
-			statuses.Close()
-		}
-		if db != nil {
-			must(db.Close())
-		}
 		generation++
 		db, err = database.Open(ctx, filepath.Join(root, fmt.Sprintf("%d.db", generation)))
 		must(err)
 		auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
 		remote := seed(ctx, db, auth)
-		embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
-		embers.Updates = service.NewEmberUpdateService(embers, repository.NewEmberUpdateRepository(db.ORM()))
-		servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
-		sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), remote)
-		sparks.Updates = service.NewSparkUpdateService(sparks, nil)
-		deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: remote, Crashes: repository.NewCrashRepository(db.ORM())}
-		publisher := repository.NewEventPublisher(db.ORM(), false)
-		deployment.Games = &service.GameIntegrationService{Servers: servers, Events: service.NewGameEventService(repository.NewGameEventRepository(db.ORM(), publisher))}
-		deployment.Games.Media = service.NewGameMediaService(repository.NewGameMediaRepository(db.ORM(), publisher))
-		deployment.History = service.NewResourceHistoryService(repository.NewResourceHistoryRepository(db.ORM(), publisher), deployment)
-		deployment.Backups = service.NewBackupService(repository.NewBackupRepository(db.ORM()), deployment, nil)
-		deployment.Transfers = service.NewTransferService(repository.NewTransferRepository(db.ORM(), publisher), deployment)
-		copies = service.NewCopyService(repository.NewCopyRepository(db.ORM(), publisher), deployment)
-		deployment.Copies = copies
-		copies.Start(ctx)
-		activity := service.NewActivityService(repository.NewActivityRepository(db.ORM(), publisher), deployment, auth)
-		deployment.Activity = activity
-		notifications := service.NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, auth)
-		deployment.LogAlerts = &service.LogAlertService{Store: repository.NewLogAlertRepository(db.ORM()), Notifications: notifications}
-		statuses = service.NewRuntimeStatusService(deployment)
-		must(statuses.Collect(ctx))
-		statuses.Start(ctx)
-		integration = integrationservice.NewDiscordIntegrationService(db.ORM(), integrationservice.Secrets{Directory: filepath.Join(root, fmt.Sprintf("secrets-%d", generation))}, discord.NewClient(discordAPI.URL, discordAPI.Client())).WithCards(deployment)
-		pages := &service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment, Discord: integration}
-		integration.WithStatusPageCards(pages.StatusPageCard)
-		integration.Start(ctx)
+		panel = app.New(db, auth, app.Options{
+			Runtime:  remote,
+			StateDir: filepath.Join(root, fmt.Sprintf("state-%d", generation)),
+			Discord:  discord.NewClient(discordAPI.URL, discordAPI.Client()),
+		})
+		panel.Deployment.StartJobs(ctx)
+		must(panel.Statuses.Collect(ctx))
+		panel.Statuses.Start(ctx)
+		panel.Integrations.Start(ctx)
 		deliveryFixture = integrationfixture.DeliveryHandler(db.ORM(), fixed)
-		handler = api.New(sparks, embers, servers).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithStatusPages(pages).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithIntegrations(integration).WithDeployment(deployment).WithAuthentication(auth, origin).WithActivity(activity).WithNotifications(notifications).WithClock(func() time.Time { return fixed }).Handler()
+		handler = panel.API(origin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(func() time.Time { return fixed }).Handler()
 	}
 	reset()
-	defer func() { integration.Close(); copies.Close(); statuses.Close(); must(db.Close()) }()
+	defer closePanel()
 	files := webui.HandlerFromFS(http.NotFoundHandler(), os.DirFS("web/dist"))
 	mux := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/__test/reset" {

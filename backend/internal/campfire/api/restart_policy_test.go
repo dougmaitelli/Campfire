@@ -24,7 +24,8 @@ func TestRestartPolicyWritesOnOlderSpark(t *testing.T) {
 	peer := &reinstallConnection{connected: true}
 	sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), peer)
 	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
-	handler := authenticatedTestAPI(t, db, api.New(sparks, embers, service.NewServerService(repository.NewServerRepository(db.ORM()), embers)))
+	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers).WithSparks(sparks)
+	handler := authenticatedTestAPI(t, db, api.New(sparks, embers, servers))
 	_, _, input := serverFixture(t, handler)
 	endpoint := "/api/v1/servers"
 	send := func(method string, policy model.RestartPolicy, want int) model.Server {

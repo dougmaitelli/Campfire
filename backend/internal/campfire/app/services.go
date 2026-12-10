@@ -1,0 +1,98 @@
+// Package app constructs the panel's services without starting their workers or listeners.
+package app
+
+import (
+	"path/filepath"
+
+	"campfire/internal/campfire/api"
+	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/service"
+	"campfire/internal/campfire/service/integrations"
+	"campfire/internal/campfire/service/integrations/discord"
+)
+
+// Runtime connects the panel to its assigned Sparks.
+type Runtime interface {
+	service.SparkConnectivity
+	service.ConfigurationDispatcher
+}
+
+// Options supplies process-specific dependencies and storage settings.
+type Options struct {
+	Runtime        Runtime
+	StateDir       string
+	MaxUploadBytes int64
+	BackupStorage  service.BackupStorage
+	QueueExternal  bool
+	Discord        *discord.Client
+}
+
+// Services is the configured panel. The caller owns worker startup and shutdown.
+type Services struct {
+	Deployment    *service.DeploymentService
+	Notifications *service.NotificationService
+	Statuses      *service.RuntimeStatusService
+	Integrations  *integrations.DiscordIntegrationService
+
+	auth           *service.AuthService
+	imports        *service.BackupImports
+	pages          *service.StatusPageService
+	serverActivity *repository.ServerActivityRepository
+}
+
+// New connects the services used by both the panel executable and the browser harness.
+func New(db *database.Database, auth *service.AuthService, opts Options) *Services {
+	orm := db.ORM()
+	publisher := repository.NewEventPublisher(orm, opts.QueueExternal)
+	embers := service.NewEmberService(repository.NewEmberRepository(orm))
+	embers.Updates = service.NewEmberUpdateService(embers, repository.NewEmberUpdateRepository(orm))
+	sparks := service.NewSparkService(repository.NewSparkRepository(orm), opts.Runtime)
+	updater, _ := opts.Runtime.(service.SparkUpdater)
+	sparks.Updates = service.NewSparkUpdateService(sparks, updater)
+	servers := service.NewServerService(repository.NewServerRepository(orm), embers).WithSparks(sparks)
+	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: opts.Runtime, MaxUploadBytes: opts.MaxUploadBytes}
+	servers.WithRuntimeGuard(deployment)
+
+	deployment.Games = &service.GameIntegrationService{
+		Servers: servers,
+		Events:  service.NewGameEventService(repository.NewGameEventRepository(orm, publisher)),
+		Media:   service.NewGameMediaService(repository.NewGameMediaRepository(orm, publisher)),
+	}
+	deployment.Transfers = service.NewTransferService(repository.NewTransferRepository(orm, publisher), deployment)
+	deployment.Copies = service.NewCopyService(repository.NewCopyRepository(orm, publisher), deployment)
+	deployment.Activity = service.NewActivityService(repository.NewActivityRepository(orm, publisher), deployment, auth)
+	deployment.History = service.NewResourceHistoryService(repository.NewResourceHistoryRepository(orm, publisher), deployment)
+	notifications := service.NewNotificationService(repository.NewNotificationRepository(orm), deployment, auth)
+	deployment.History.Notifications = notifications
+	deployment.LogAlerts = &service.LogAlertService{Store: repository.NewLogAlertRepository(orm), Notifications: notifications}
+	deployment.Crashes = repository.NewCrashRepository(orm)
+
+	imports := service.NewBackupImports(opts.StateDir, service.BackupStagingCopies*deployment.UploadLimit())
+	deployment.Backups = service.NewBackupService(repository.NewBackupRepository(orm), deployment, opts.BackupStorage)
+	deployment.Backups.LibraryDirectory = imports.ArchiveDirectory()
+
+	integration := integrations.NewDiscordIntegrationService(orm, integrations.Secrets{Directory: filepath.Join(opts.StateDir, "integration-secrets")}, opts.Discord).WithCards(deployment)
+	pages := &service.StatusPageService{Store: repository.NewStatusPageRepository(orm), Deployment: deployment, Discord: integration}
+	integration.WithStatusPageCards(pages.StatusPageCard)
+
+	return &Services{
+		Deployment: deployment, Notifications: notifications, Statuses: service.NewRuntimeStatusService(deployment), Integrations: integration,
+		auth: auth, imports: imports, pages: pages, serverActivity: repository.NewServerActivityRepository(orm),
+	}
+}
+
+// API exposes the configured services over HTTP, independently of their worker lifecycle.
+func (s *Services) API(origin string) *api.API {
+	d := s.Deployment
+
+	return api.New(d.Sparks, d.Embers, d.Servers).
+		WithDeployment(d).
+		WithBackupImports(s.imports).
+		WithActivity(d.Activity).
+		WithNotifications(s.Notifications).
+		WithIntegrations(s.Integrations).
+		WithStatusPages(s.pages).
+		WithServerActivity(s.serverActivity).
+		WithAuthentication(s.auth, origin)
+}

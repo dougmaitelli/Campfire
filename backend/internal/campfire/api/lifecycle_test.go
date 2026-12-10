@@ -93,6 +93,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 	defer manager.Close()
 
 	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: &agent.ConfigurationStore{Directory: filepath.Join(directory, "servers"), Runtime: manager}}
+	servers.WithSparks(sparks).WithRuntimeGuard(deployment)
 	activity := service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, service.NewAuthService(repository.NewAuthRepository(db.ORM())))
 	deployment.Activity = activity
 	handler := authenticatedTestAPI(t, db, api.New(sparks, embers, servers).WithDeployment(deployment).WithActivity(activity))

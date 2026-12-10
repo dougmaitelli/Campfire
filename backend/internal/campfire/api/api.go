@@ -15,7 +15,6 @@ import (
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/campfire/statuspage"
 	"campfire/internal/campfire/themes"
-	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
 
@@ -88,14 +87,6 @@ func (a *API) WithAuthentication(auth *service.AuthService, origin string) *API 
 // WithDeployment enables explicit delivery of saved server configurations.
 func (a *API) WithDeployment(deployment *service.DeploymentService) *API {
 	a.deployment = deployment
-	if deployment != nil {
-		a.servers.WithRuntimeGuard(deployment)
-
-		if deployment.Backups != nil {
-			deployment.Backups.LibraryDirectory = a.backupImports.ArchiveDirectory()
-		}
-	}
-
 	return a
 }
 
@@ -105,20 +96,12 @@ func (a *API) WithAgentHub(hub *agents.Hub) *API { a.agents = hub; return a }
 // WithBackupImports places private uploads on the panel's writable state volume.
 func (a *API) WithBackupImports(imports *service.BackupImports) *API {
 	a.backupImports = imports
-	if a.deployment != nil && a.deployment.Backups != nil {
-		a.deployment.Backups.LibraryDirectory = imports.ArchiveDirectory()
-	}
-
 	return a
 }
 
 // New constructs the HTTP API with its application service.
 func New(sparks *service.SparkService, embers *service.EmberService, servers *service.ServerService) *API {
-	if servers != nil {
-		servers.WithSparks(sparks)
-	}
-
-	return &API{sparks: sparks, embers: embers, servers: servers, backupImports: service.NewBackupImports("", service.BackupStagingCopies*model.DefaultUploadLimit), now: time.Now}
+	return &API{sparks: sparks, embers: embers, servers: servers, now: time.Now}
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

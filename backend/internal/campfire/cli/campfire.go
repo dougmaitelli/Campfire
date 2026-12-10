@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/agents"
-	"campfire/internal/campfire/api"
+	"campfire/internal/campfire/app"
 	"campfire/internal/campfire/backupstorage"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
@@ -36,12 +36,6 @@ import (
 // Run starts the admin API and the dedicated agent TLS listener.
 func Run(ctx context.Context, args []string) error {
 	return RunWithOptions(ctx, args, StartupOptions{})
-}
-
-// RuntimeBackend supplies the panel's connectivity and configuration dispatch contracts.
-type RuntimeBackend interface {
-	service.SparkConnectivity
-	service.ConfigurationDispatcher
 }
 
 // EmberUpdateFetcher optionally supplies the runtime's definition source.
@@ -64,7 +58,7 @@ type GameIntegrationStarter interface {
 // The regular executable always uses the zero value; alternate applications own
 // their runtime construction rather than being imported by the panel.
 type StartupOptions struct {
-	Initialize  func(context.Context, *database.Database, *service.AuthService) (RuntimeBackend, error)
+	Initialize  func(context.Context, *database.Database, *service.AuthService) (app.Runtime, error)
 	Discord     *discord.Client
 	WrapHandler func(http.Handler) http.Handler
 }
@@ -182,7 +176,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM())).WithMFASecrets(integrationservice.Secrets{Directory: filepath.Join(stateDir, "auth-secrets")})
 
-	var runtime RuntimeBackend
+	var runtime app.Runtime
 
 	if options.Initialize != nil {
 		runtime, err = options.Initialize(ctx, db, auth)
@@ -207,10 +201,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	var hub *agents.Hub
 
-	var connectivity service.SparkConnectivity
-	if runtime != nil {
-		connectivity = runtime
-	}
+	remote := runtime
 
 	var agentTLS *tls.Config
 
@@ -223,7 +214,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		hub = agents.NewHub(repository.NewEnrollmentRepository(db.ORM()), authority)
 		defer hub.Close()
 
-		connectivity = hub
+		remote = hub
 		agentTLS = hub.TLSConfig()
 
 		var serverCA func() []byte
@@ -248,88 +239,6 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		hub.WithEnrollmentEndpoint(endpoint, serverCA)
 	}
 
-	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
-
-	embers.Updates = service.NewEmberUpdateService(embers, repository.NewEmberUpdateRepository(db.ORM()))
-	if source, ok := runtime.(EmberUpdateFetcher); ok {
-		embers.Updates.WithFetcher(source.FetchEmberUpdate)
-	}
-
-	embers.Updates.Start(ctx)
-	defer embers.Updates.Close()
-
-	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
-
-	games := &service.GameIntegrationService{Servers: servers}
-	publisher := repository.NewEventPublisher(db.ORM(), apprise != nil)
-	games.Events = service.NewGameEventService(repository.NewGameEventRepository(db.ORM(), publisher))
-	games.Media = service.NewGameMediaService(repository.NewGameMediaRepository(db.ORM(), publisher))
-	games.Events.Retention = time.Duration(eventDays) * 24 * time.Hour
-	games.Events.MaxPerServer = eventMaximum
-
-	if err := games.Events.Start(ctx); err != nil {
-		return err
-	}
-	defer games.Events.Close()
-
-	if hub != nil {
-		hub.WithGameIntegrations(games.Receive)
-		hub.WithGameMedia(games.Media.Receive)
-	}
-
-	sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), connectivity)
-
-	var sparkUpdater service.SparkUpdater
-	if hub != nil {
-		sparkUpdater = hub
-	} else if updater, ok := runtime.(service.SparkUpdater); ok {
-		sparkUpdater = updater
-	}
-
-	sparks.Updates = service.NewSparkUpdateService(sparks, sparkUpdater)
-	if source, ok := runtime.(SparkVersionFetcher); ok {
-		sparks.Updates.WithFetcher(source.LatestSparkVersion)
-	}
-
-	sparks.Updates.Start(ctx)
-
-	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, MaxUploadBytes: maxUploadBytes, Games: games}
-	transfers := service.NewTransferService(repository.NewTransferRepository(db.ORM(), publisher), deployment)
-	deployment.Transfers = transfers
-	copies := service.NewCopyService(repository.NewCopyRepository(db.ORM(), publisher), deployment)
-	deployment.Copies = copies
-
-	if hub != nil {
-		deployment.Remote = hub
-	} else if runtime != nil {
-		deployment.Remote = runtime
-	}
-
-	deployment.StartJobs(ctx)
-	defer deployment.CloseJobs()
-
-	resources := service.NewResourceHistoryService(repository.NewResourceHistoryRepository(db.ORM(), publisher), deployment)
-
-	resources.Interval, resources.Retention, err = resourceHistoryConfig(flags)
-	if err != nil {
-		return err
-	}
-
-	deployment.History = resources
-
-	if publisher, ok := runtime.(GameIntegrationStarter); ok {
-		defer publisher.StartGameIntegrations(ctx, games)()
-	}
-
-	activity := service.NewActivityService(repository.NewActivityRepository(db.ORM(), publisher), deployment, auth)
-	activity.Retention = retention
-
-	deployment.Activity = activity
-	if err := activity.Start(ctx); err != nil {
-		return fmt.Errorf("start schedules: %w", err)
-	}
-	defer activity.Close()
-
 	storageConfig, err := backupStorageConfig(flags)
 	if err != nil {
 		return err
@@ -345,52 +254,51 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		remoteBackups = objectStore
 	}
 
-	backups := service.NewBackupService(repository.NewBackupRepository(db.ORM()), deployment, remoteBackups)
-	deployment.Backups = backups
-
-	backups.Start(ctx)
-	defer backups.Close()
-
-	notifications := service.NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, auth)
-
-	notifications.Config, notifications.Apprise = alerts, apprise
-
-	deployment.LogAlerts = &service.LogAlertService{Store: repository.NewLogAlertRepository(db.ORM()), Notifications: notifications}
-	deployment.Crashes = repository.NewCrashRepository(db.ORM())
-
-	if err := notifications.Start(ctx); err != nil {
-		return fmt.Errorf("start notifications: %w", err)
-	}
-	defer notifications.Close()
-
-	resources.Notifications = notifications
-	if err := resources.Start(ctx); err != nil {
-		return fmt.Errorf("start resource history: %w", err)
-	}
-	defer resources.Close()
-
-	statuses := service.NewRuntimeStatusService(deployment)
-
-	statuses.Start(ctx)
-	defer statuses.Close()
-
-	imports := service.NewBackupImports(stateDir, service.BackupStagingCopies*deployment.UploadLimit())
-
 	discordClient := options.Discord
 	if discordClient == nil {
 		discordClient = discord.NewClient("", nil)
 	}
 
-	integration := integrationservice.NewDiscordIntegrationService(db.ORM(), integrationservice.Secrets{Directory: filepath.Join(stateDir, "integration-secrets")}, discordClient).WithCards(deployment)
+	services := app.New(db, auth, app.Options{
+		Runtime:        remote,
+		StateDir:       stateDir,
+		MaxUploadBytes: maxUploadBytes,
+		BackupStorage:  remoteBackups,
+		QueueExternal:  apprise != nil,
+		Discord:        discordClient,
+	})
+	deployment := services.Deployment
+	games := deployment.Games
+	games.Events.Retention = time.Duration(eventDays) * 24 * time.Hour
+	games.Events.MaxPerServer = eventMaximum
 
-	pages := &service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment, Discord: integration}
-	integration.WithStatusPageCards(pages.StatusPageCard)
+	if hub != nil {
+		hub.WithGameIntegrations(games.Receive)
+		hub.WithGameMedia(games.Media.Receive)
+	}
 
-	integration.Start(ctx)
-	defer integration.Close()
+	if source, ok := runtime.(EmberUpdateFetcher); ok {
+		deployment.Embers.Updates.WithFetcher(source.FetchEmberUpdate)
+	}
+
+	if source, ok := runtime.(SparkVersionFetcher); ok {
+		deployment.Sparks.Updates.WithFetcher(source.LatestSparkVersion)
+	}
+
+	resources := deployment.History
+
+	resources.Interval, resources.Retention, err = resourceHistoryConfig(flags)
+	if err != nil {
+		return err
+	}
+
+	activity := deployment.Activity
+	activity.Retention = retention
+	notifications := services.Notifications
+	notifications.Config, notifications.Apprise = alerts, apprise
 
 	themeCatalog := themes.LoadDirectory(filepath.Join(stateDir, "themes"))
-	handler := api.New(sparks, embers, servers).WithThemeCatalog(themeCatalog).WithStatusPages(pages).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithIntegrations(integration).WithBackupImports(imports).WithAgentHub(hub).WithDeployment(deployment).WithAuthentication(auth, origin).WithOIDC(provider).WithActivity(activity).WithNotifications(notifications).Handler()
+	handler := services.API(origin).WithThemeCatalog(themeCatalog).WithAgentHub(hub).WithOIDC(provider).Handler()
 
 	handler = webui.Handler(handler)
 	if options.WrapHandler != nil {
@@ -398,6 +306,63 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	}
 
 	admin := newHTTPServer(ctx, handler)
+
+	var gateway *filesftp.Server
+
+	if *sftpListen != "" {
+		keyPath := *sftpKey
+		if keyPath == "" {
+			keyPath = filepath.Join(stateDir, "sftp_host_key")
+		}
+
+		key, err := filesftp.HostKey(keyPath)
+		if err != nil {
+			return fmt.Errorf("load SFTP host identity: %w", err)
+		}
+
+		gateway = &filesftp.Server{Auth: auth, Deployment: deployment, Audit: activity.Store, HostKey: key}
+	}
+
+	deployment.Embers.Updates.Start(ctx)
+	defer deployment.Embers.Updates.Close()
+
+	if err := games.Events.Start(ctx); err != nil {
+		return err
+	}
+	defer games.Events.Close()
+
+	deployment.Sparks.Updates.Start(ctx)
+
+	deployment.StartJobs(ctx)
+	defer deployment.CloseJobs()
+
+	if publisher, ok := runtime.(GameIntegrationStarter); ok {
+		defer publisher.StartGameIntegrations(ctx, games)()
+	}
+
+	if err := activity.Start(ctx); err != nil {
+		return fmt.Errorf("start schedules: %w", err)
+	}
+	defer activity.Close()
+
+	deployment.Backups.Start(ctx)
+	defer deployment.Backups.Close()
+
+	if err := notifications.Start(ctx); err != nil {
+		return fmt.Errorf("start notifications: %w", err)
+	}
+	defer notifications.Close()
+
+	if err := resources.Start(ctx); err != nil {
+		return fmt.Errorf("start resource history: %w", err)
+	}
+	defer resources.Close()
+
+	services.Statuses.Start(ctx)
+	defer services.Statuses.Close()
+
+	services.Integrations.Start(ctx)
+	defer services.Integrations.Close()
 
 	var active []*http.Server
 
@@ -435,17 +400,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	stopped := make(chan error, len(active)+1)
 
-	if *sftpListen != "" {
-		keyPath := *sftpKey
-		if keyPath == "" {
-			keyPath = filepath.Join(stateDir, "sftp_host_key")
-		}
-
-		key, err := filesftp.HostKey(keyPath)
-		if err != nil {
-			return fmt.Errorf("load SFTP host identity: %w", err)
-		}
-
+	if gateway != nil {
 		listener, err := listenConfig.Listen(ctx, "tcp", *sftpListen)
 		if err != nil {
 			return fmt.Errorf("listen for SFTP: %w", err)
@@ -453,7 +408,6 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 		defer func() { _ = listener.Close() }()
 
-		gateway := &filesftp.Server{Auth: auth, Deployment: deployment, Audit: activity.Store, HostKey: key}
 		go func() { stopped <- gateway.Serve(ctx, listener) }()
 
 		slog.Info("Campfire SFTP listener started", "address", listener.Addr())
