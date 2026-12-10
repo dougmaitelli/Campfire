@@ -5,6 +5,7 @@ import (
 
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/secretstore"
 	setup "campfire/internal/campfire/service/integrations"
 )
 
@@ -39,7 +40,7 @@ func TestIntegrationBatchChannelSwapOnDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := setup.NewDiscordIntegrationService(db.ORM(), setup.Secrets{}, nil)
+	service := setup.NewDiscordIntegrationService(db.ORM(), secretstore.Store{}, nil)
 
 	changes := setup.ServerIntegrationChanges{Upserts: []setup.ServerIntegrationChange{
 		{ID: first.ID, Settings: setup.ServerIntegrationInput{IntegrationID: first.IntegrationID, ChannelID: "402"}},

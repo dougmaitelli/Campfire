@@ -1,4 +1,5 @@
-package integrations
+// Package secretstore stores encrypted credentials in the panel state directory.
+package secretstore
 
 import (
 	"crypto/aes"
@@ -12,21 +13,21 @@ import (
 	"strings"
 )
 
-// ErrSecretUnavailable deliberately omits paths, keys, and credential contents.
-var ErrSecretUnavailable = errors.New("integration credentials are unavailable; check the panel state directory")
+// ErrUnavailable deliberately omits paths, keys, and credential contents.
+var ErrUnavailable = errors.New("credentials are unavailable; check the panel state directory")
 
-// Secrets stores encrypted credentials separately from database configuration.
+// Store stores encrypted credentials separately from database configuration.
 // Preserve this directory, including its key, with the panel's other private state.
-type Secrets struct{ Directory string }
+type Store struct{ Directory string }
 
 // Put creates a new immutable credential reference using AES-256-GCM.
-func (s Secrets) Put(value string) (string, error) {
+func (s Store) Put(value string) (string, error) {
 	if len(value) == 0 || len(value) > 4096 || s.Directory == "" {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	if err := os.MkdirAll(s.Directory, 0700); err != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	key, err := s.key(true)
@@ -36,12 +37,12 @@ func (s Secrets) Put(value string) (string, error) {
 
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	gcm, err := cipher.NewGCMWithRandomNonce(block)
 	if err != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	ref := "secret-" + rand.Text()
@@ -49,7 +50,7 @@ func (s Secrets) Put(value string) (string, error) {
 
 	file, err := os.OpenFile(filepath.Join(s.Directory, ref), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	complete := false
@@ -64,19 +65,19 @@ func (s Secrets) Put(value string) (string, error) {
 
 	closeErr := file.Close()
 	if writeErr != nil || syncErr != nil || closeErr != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	directory, err := os.Open(s.Directory)
 	if err != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	syncErr = directory.Sync()
 
 	closeErr = directory.Close()
 	if syncErr != nil || closeErr != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	complete = true
@@ -85,9 +86,9 @@ func (s Secrets) Put(value string) (string, error) {
 }
 
 // Get authenticates both the encrypted contents and their reference.
-func (s Secrets) Get(ref string) (string, error) {
+func (s Store) Get(ref string) (string, error) {
 	if !validSecretRef(ref) {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	key, err := s.key(false)
@@ -102,59 +103,59 @@ func (s Secrets) Get(ref string) (string, error) {
 
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	gcm, err := cipher.NewGCMWithRandomNonce(block)
 	if err != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	plain, err := gcm.Open(nil, nil, data, []byte(ref))
 	if err != nil {
-		return "", ErrSecretUnavailable
+		return "", ErrUnavailable
 	}
 
 	return string(plain), nil
 }
 
 // Delete removes a retired credential without accepting paths or key-file names.
-func (s Secrets) Delete(ref string) error {
+func (s Store) Delete(ref string) error {
 	if !validSecretRef(ref) {
-		return ErrSecretUnavailable
+		return ErrUnavailable
 	}
 
 	root, err := os.OpenRoot(s.Directory)
 	if err != nil {
-		return ErrSecretUnavailable
+		return ErrUnavailable
 	}
 	defer func() { _ = root.Close() }()
 
 	if err := root.Remove(ref); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return ErrSecretUnavailable
+		return ErrUnavailable
 	}
 
 	return nil
 }
 
-func (s Secrets) key(create bool) ([]byte, error) {
+func (s Store) key(create bool) ([]byte, error) {
 	key, err := s.read("key", 32)
 	if err == nil {
 		if len(key) != 32 {
-			return nil, ErrSecretUnavailable
+			return nil, ErrUnavailable
 		}
 
 		return key, nil
 	}
 
 	if !create {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 
 	// Never silently replace a missing or damaged key for existing credentials.
 	entries, err := os.ReadDir(s.Directory)
 	if err != nil {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 
 	for _, entry := range entries {
@@ -165,12 +166,12 @@ func (s Secrets) key(create bool) ([]byte, error) {
 
 	key = make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 
 	temporary, err := os.CreateTemp(s.Directory, ".key-")
 	if err != nil {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 	defer func() { _ = os.Remove(temporary.Name()) }()
 
@@ -179,13 +180,13 @@ func (s Secrets) key(create bool) ([]byte, error) {
 
 	closeErr := temporary.Close()
 	if writeErr != nil || syncErr != nil || closeErr != nil {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 
 	// Linking publishes a complete key without replacing a concurrent creator's key.
 	if err := os.Link(temporary.Name(), filepath.Join(s.Directory, "key")); err != nil {
 		if !errors.Is(err, fs.ErrExist) {
-			return nil, ErrSecretUnavailable
+			return nil, ErrUnavailable
 		}
 
 		return s.key(false)
@@ -194,27 +195,27 @@ func (s Secrets) key(create bool) ([]byte, error) {
 	return key, nil
 }
 
-func (s Secrets) read(name string, maximum int64) ([]byte, error) {
+func (s Store) read(name string, maximum int64) ([]byte, error) {
 	root, err := os.OpenRoot(s.Directory)
 	if err != nil {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 	defer func() { _ = root.Close() }()
 
 	file, err := root.Open(name)
 	if err != nil {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 	defer func() { _ = file.Close() }()
 
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 
 	data, err := io.ReadAll(io.LimitReader(file, maximum+1))
 	if err != nil || int64(len(data)) > maximum {
-		return nil, ErrSecretUnavailable
+		return nil, ErrUnavailable
 	}
 
 	return data, nil

@@ -14,6 +14,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service/integrations/discord"
 	fixture "campfire/internal/devfixture/integrations"
 )
@@ -22,7 +23,7 @@ type testPrincipal bool
 
 func (p testPrincipal) CanManageIntegrations() bool { return bool(p) }
 
-func discordService(t *testing.T, remote http.Handler) (*database.Database, Secrets, *DiscordIntegrationService) {
+func discordService(t *testing.T, remote http.Handler) (*database.Database, secretstore.Store, *DiscordIntegrationService) {
 	t.Helper()
 
 	db, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "panel.db"))
@@ -34,7 +35,7 @@ func discordService(t *testing.T, remote http.Handler) (*database.Database, Secr
 
 	server := httptest.NewServer(remote)
 	t.Cleanup(server.Close)
-	secrets := Secrets{Directory: filepath.Join(t.TempDir(), "secrets")}
+	secrets := secretstore.Store{Directory: filepath.Join(t.TempDir(), "secrets")}
 
 	return db, secrets, NewDiscordIntegrationService(db.ORM(), secrets, discord.NewClient(server.URL, server.Client()))
 }
@@ -63,7 +64,7 @@ func TestDiscordSetupPersistsPrivateCredentialsAndRotatesThem(t *testing.T) {
 		t.Fatal("setup exposed credential material", err)
 	}
 
-	reopened := NewDiscordIntegrationService(db.ORM(), Secrets{Directory: secrets.Directory}, setup.client)
+	reopened := NewDiscordIntegrationService(db.ORM(), secretstore.Store{Directory: secrets.Directory}, setup.client)
 	if restored, err := reopened.Status(ctx, testPrincipal(true)); err != nil || !restored.Healthy {
 		t.Fatal("saved configuration could not be reopened", restored, err)
 	}
@@ -85,7 +86,7 @@ func TestDiscordSetupPersistsPrivateCredentialsAndRotatesThem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := secrets.Get(previous.CredentialRef); !errors.Is(err, ErrSecretUnavailable) {
+	if _, err := secrets.Get(previous.CredentialRef); !errors.Is(err, secretstore.ErrUnavailable) {
 		t.Fatal("retired token was not removed", err)
 	}
 

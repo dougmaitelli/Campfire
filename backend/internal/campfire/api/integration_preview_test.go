@@ -10,6 +10,7 @@ import (
 
 	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
 )
@@ -40,7 +41,7 @@ func TestDiscordPreviewPreservesInviteWhenGuildDiscoveryFails(t *testing.T) {
 	}))
 	defer remote.Close()
 
-	setup := integrations.NewDiscordIntegrationService(db.ORM(), integrations.Secrets{Directory: t.TempDir()}, discord.NewClient(remote.URL, remote.Client()))
+	setup := integrations.NewDiscordIntegrationService(db.ORM(), secretstore.Store{Directory: t.TempDir()}, discord.NewClient(remote.URL, remote.Client()))
 	admin := authenticatedTestAPI(t, db, api.New(nil, nil, nil).WithIntegrations(setup))
 	response := request(admin, "POST", "/api/v1/integrations/discord/preview", `{"token":"private-token"}`)
 

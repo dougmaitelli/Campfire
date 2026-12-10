@@ -7,6 +7,7 @@ import (
 	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -93,7 +94,7 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	deployment.Backups = service.NewBackupService(repository.NewBackupRepository(orm), deployment, opts.BackupStorage)
 	deployment.Backups.LibraryDirectory = imports.ArchiveDirectory()
 
-	integration := integrations.NewDiscordIntegrationService(orm, integrations.Secrets{Directory: filepath.Join(opts.StateDir, "integration-secrets")}, opts.Discord).WithCards(deployment)
+	integration := integrations.NewDiscordIntegrationService(orm, secretstore.Store{Directory: filepath.Join(opts.StateDir, "integration-secrets")}, opts.Discord).WithCards(deployment)
 	pages := &service.StatusPageService{Store: repository.NewStatusPageRepository(orm), Deployment: deployment, Discord: integration}
 	integration.WithStatusPageCards(pages.StatusPageCard)
 

@@ -12,6 +12,7 @@ import (
 
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service/integrations/discord"
 	fixture "campfire/internal/devfixture/integrations"
 )
@@ -25,7 +26,7 @@ func TestDiscordFailureKeepsCancellationRetryableAndMissingCredentialsBlocked(t 
 	}
 
 	var failure *core.DeliveryFailure
-	if !errors.As(discordDeliveryFailure(ErrSecretUnavailable), &failure) || !failure.Blocked || !failure.Global || !failure.Permanent {
+	if !errors.As(discordDeliveryFailure(secretstore.ErrUnavailable), &failure) || !failure.Blocked || !failure.Global || !failure.Permanent {
 		t.Fatal("missing saved credentials did not pause delivery", failure)
 	}
 }

@@ -160,7 +160,7 @@ func writeError(w http.ResponseWriter, err error) {
 		status, err = http.StatusConflict, repository.ErrIntegrationConflict
 	case errors.Is(err, repository.ErrIntegrationDisabled):
 		status, message = http.StatusConflict, err.Error()
-	case errors.Is(err, integrationservice.ErrSecretUnavailable):
+	case errors.Is(err, integrationservice.ErrCredentialsUnavailable):
 		status, message = http.StatusServiceUnavailable, err.Error()
 	case errors.Is(err, service.ErrSparkReinstall):
 		status, message = http.StatusConflict, err.Error()

@@ -9,6 +9,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/secretstore"
 	service "campfire/internal/campfire/service/integrations"
 	fixture "campfire/internal/devfixture/integrations"
 	"campfire/internal/shared/model"
@@ -22,7 +23,7 @@ func (mockAdministrator) CanManageIntegrations() bool { return true }
 
 // Seed exercises normal setup and credential storage against the fake provider.
 func (d *Discord) Seed(ctx context.Context, db *gorm.DB, secretsDirectory string) error {
-	setup := service.NewDiscordIntegrationService(db, service.Secrets{Directory: secretsDirectory}, d.Client())
+	setup := service.NewDiscordIntegrationService(db, secretstore.Store{Directory: secretsDirectory}, d.Client())
 
 	status, err := setup.Status(ctx, mockAdministrator{})
 	if err != nil || status.Configured {

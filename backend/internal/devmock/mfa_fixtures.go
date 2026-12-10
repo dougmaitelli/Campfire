@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
-	"campfire/internal/campfire/service/integrations"
 
 	"gorm.io/gorm"
 )
@@ -34,7 +34,7 @@ func (r *Runtime) EnableMFAExamples(ctx context.Context, auth *service.AuthServi
 		return err
 	}
 
-	secrets := integrations.Secrets{Directory: filepath.Join(directory, "auth-secrets")}
+	secrets := secretstore.Store{Directory: filepath.Join(directory, "auth-secrets")}
 
 	ref, err := secrets.Put(MockMFASecret)
 	if err != nil {

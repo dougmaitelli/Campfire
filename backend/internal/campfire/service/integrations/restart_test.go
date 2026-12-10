@@ -15,6 +15,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service/integrations/discord"
 	fixture "campfire/internal/devfixture/integrations"
 )
@@ -89,7 +90,7 @@ func TestIntegrationRestartRecoversReceiptsCredentialsAndPendingCleanup(t *testi
 
 		t.Cleanup(func() { _ = db.Close() })
 
-		setup := NewDiscordIntegrationService(db.ORM(), Secrets{Directory: filepath.Join(root, "integration-secrets")}, discord.NewClient(remote.URL, remote.Client())).WithCards(source)
+		setup := NewDiscordIntegrationService(db.ORM(), secretstore.Store{Directory: filepath.Join(root, "integration-secrets")}, discord.NewClient(remote.URL, remote.Client())).WithCards(source)
 
 		return db, setup, repository.NewIntegrationRepository(db.ORM())
 	}

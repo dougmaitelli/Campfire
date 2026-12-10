@@ -16,6 +16,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	integrationmodel "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service/integrations/discord"
 
 	"gorm.io/gorm"
@@ -24,13 +25,16 @@ import (
 // ErrIntegrationInput reports safe, actionable setup errors.
 var ErrIntegrationInput = errors.New("invalid integration settings")
 
+// ErrCredentialsUnavailable is safe to report when saved Discord credentials cannot be accessed.
+var ErrCredentialsUnavailable = errors.New("integration credentials are unavailable; check the panel state directory")
+
 // Principal provides the authorization boundary without importing the parent service package.
 type Principal interface{ CanManageIntegrations() bool }
 
 // DiscordIntegrationService manages the initial singleton Discord connection.
 type DiscordIntegrationService struct {
 	db       *gorm.DB
-	secrets  Secrets
+	secrets  secretstore.Store
 	client   *discord.Client
 	delivery *DeliveryWorker
 	cards    *CardWorker
@@ -58,7 +62,7 @@ type DiscordIntegrationStatus struct {
 }
 
 // NewDiscordIntegrationService keeps provider transport separate from persistence.
-func NewDiscordIntegrationService(db *gorm.DB, secrets Secrets, client *discord.Client) *DiscordIntegrationService {
+func NewDiscordIntegrationService(db *gorm.DB, secrets secretstore.Store, client *discord.Client) *DiscordIntegrationService {
 	provider := &discordProvider{secrets: secrets, client: client, media: repository.NewGameMediaRepository(db)}
 	store := repository.NewIntegrationRepository(db)
 
@@ -148,7 +152,12 @@ func (s *DiscordIntegrationService) token(connection integrationmodel.Connection
 		return "", ErrIntegrationInput
 	}
 
-	return s.secrets.Get(connection.CredentialRef)
+	token, err := s.secrets.Get(connection.CredentialRef)
+	if err != nil {
+		return "", ErrCredentialsUnavailable
+	}
+
+	return token, nil
 }
 
 func discordStatus(connection integrationmodel.Connection, access *discord.Access) DiscordIntegrationStatus {
@@ -281,7 +290,7 @@ func (s *DiscordIntegrationService) Save(ctx context.Context, p Principal, input
 	if previous.ID == "" || strings.TrimSpace(input.Token) != "" {
 		createdSecret, err = s.secrets.Put(token)
 		if err != nil {
-			return DiscordIntegrationStatus{}, err
+			return DiscordIntegrationStatus{}, ErrCredentialsUnavailable
 		}
 
 		next.CredentialRef = createdSecret

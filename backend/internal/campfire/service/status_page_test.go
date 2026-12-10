@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/secretstore"
 	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/campfire/statuspage"
@@ -53,7 +54,7 @@ func TestStatusPageCardEditsSameDiscordMessageAsObservationsChangeAndExpire(t *t
 	}))
 	defer server.Close()
 
-	bot := integrationservice.NewDiscordIntegrationService(db.ORM(), integrationservice.Secrets{Directory: t.TempDir()}, discord.NewClient(server.URL, server.Client()))
+	bot := integrationservice.NewDiscordIntegrationService(db.ORM(), secretstore.Store{Directory: t.TempDir()}, discord.NewClient(server.URL, server.Client()))
 
 	admin := Principal{Admin: true}
 	if _, err := bot.Save(ctx, admin, integrationservice.DiscordIntegrationInput{Enabled: true, GuildID: "200", Token: fixture.DiscordToken}); err != nil {

@@ -9,12 +9,13 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/shared/model"
 )
 
 type discordProvider struct {
-	secrets Secrets
+	secrets secretstore.Store
 	client  *discord.Client
 	media   *repository.GameMediaRepository
 }
@@ -24,7 +25,7 @@ func discordDeliveryFailure(err error) error {
 		return nil
 	}
 
-	if errors.Is(err, ErrSecretUnavailable) {
+	if errors.Is(err, secretstore.ErrUnavailable) {
 		return &core.DeliveryFailure{Message: "Integration credentials are unavailable. Check the panel state directory and saved bot connection.", Permanent: true, Blocked: true, Global: true}
 	}
 

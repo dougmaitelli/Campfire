@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	integrationmodel "campfire/internal/campfire/integrations"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/secretstore"
 	fixture "campfire/internal/devfixture/integrations"
 	"campfire/internal/shared/model"
 )
@@ -93,7 +94,7 @@ func TestRemovingConnectionCascadesBindingsAndRetiresCredentialsOffline(t *testi
 		}
 	}
 
-	if _, err := secrets.Get(connections[0].CredentialRef); !errors.Is(err, ErrSecretUnavailable) {
+	if _, err := secrets.Get(connections[0].CredentialRef); !errors.Is(err, secretstore.ErrUnavailable) {
 		t.Fatal("removed token remains available", err)
 	}
 

@@ -15,6 +15,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -33,7 +34,7 @@ func TestDiscordIntegrationAPIUsesAdminBoundaryAndRedactsCredentials(t *testing.
 	remote := httptest.NewServer(fixture.DiscordHandler())
 	defer remote.Close()
 
-	setup := integrations.NewDiscordIntegrationService(db.ORM(), integrations.Secrets{Directory: filepath.Join(t.TempDir(), "credentials")}, discord.NewClient(remote.URL, remote.Client()))
+	setup := integrations.NewDiscordIntegrationService(db.ORM(), secretstore.Store{Directory: filepath.Join(t.TempDir(), "credentials")}, discord.NewClient(remote.URL, remote.Client()))
 	panel := api.New(nil, nil, nil).WithIntegrations(setup)
 	admin := authenticatedTestAPI(t, db, panel)
 	expectAccess(t, admin, "GET", "/api/v1/integrations/discord", "", http.StatusOK)
@@ -118,7 +119,7 @@ func TestServerDiscordIntegrationAPIEnforcesResourceAndSourceGrants(t *testing.T
 	remote := httptest.NewServer(fixture.DiscordHandler())
 	defer remote.Close()
 
-	setup := integrations.NewDiscordIntegrationService(f.db.ORM(), integrations.Secrets{Directory: filepath.Join(t.TempDir(), "credentials")}, discord.NewClient(remote.URL, remote.Client()))
+	setup := integrations.NewDiscordIntegrationService(f.db.ORM(), secretstore.Store{Directory: filepath.Join(t.TempDir(), "credentials")}, discord.NewClient(remote.URL, remote.Client()))
 	servers := service.NewServerService(repository.NewServerRepository(f.db.ORM()), nil)
 	panel := api.New(nil, nil, servers).WithIntegrations(setup).WithDeployment(&service.DeploymentService{Servers: servers})
 	admin := authenticatedTestAPI(t, f.db, panel)

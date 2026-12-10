@@ -22,8 +22,8 @@ import (
 	"campfire/internal/campfire/backupstorage"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
-	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
 	filesftp "campfire/internal/campfire/sftp"
 	"campfire/internal/campfire/themes"
@@ -174,7 +174,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	stateDir := stateDirectory(*dbSource, *dataDir)
 
-	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM())).WithMFASecrets(integrationservice.Secrets{Directory: filepath.Join(stateDir, "auth-secrets")})
+	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM())).WithMFASecrets(secretstore.Store{Directory: filepath.Join(stateDir, "auth-secrets")})
 
 	var runtime app.Runtime
 

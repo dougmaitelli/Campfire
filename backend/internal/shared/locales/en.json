@@ -29,6 +29,7 @@
     "auth.input": "use a username of %d–%d letters, numbers, dots, dashes or underscores; password requirements: %s",
     "auth.local_disabled": "local login is disabled; sign in with OIDC",
     "auth.mfa_required": "enter an authenticator code or recovery code",
+    "auth.mfa_storage": "authenticator credentials are unavailable; check the panel state directory",
     "auth.not_configured": "administrator authentication is not configured",
     "auth.rate": "too many attempts. Try again in one minute",
     "auth.verification_failed": "verification failed; check your credentials and use a fresh authenticator code or an unused recovery code",

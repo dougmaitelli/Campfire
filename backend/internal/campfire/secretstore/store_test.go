@@ -1,4 +1,4 @@
-package integrations
+package secretstore
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 
 func TestSecretsEncryptAuthenticateAndSurviveReopen(t *testing.T) {
 	directory := t.TempDir()
-	store := Secrets{Directory: directory}
+	store := Store{Directory: directory}
 	value := "a-private-bot-credential"
 
 	ref, err := store.Put(value)
@@ -31,7 +31,7 @@ func TestSecretsEncryptAuthenticateAndSurviveReopen(t *testing.T) {
 		}
 	}
 
-	if read, err := (Secrets{Directory: directory}).Get(ref); err != nil || read != value {
+	if read, err := (Store{Directory: directory}).Get(ref); err != nil || read != value {
 		t.Fatal("reopened store lost the credential", err)
 	}
 
@@ -44,15 +44,15 @@ func TestSecretsEncryptAuthenticateAndSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.Get(other); !errors.Is(err, ErrSecretUnavailable) {
+	if _, err := store.Get(other); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("ciphertext was accepted under a different reference", err)
 	}
 
-	if _, err := store.Get("../key"); !errors.Is(err, ErrSecretUnavailable) {
+	if _, err := store.Get("../key"); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("path-like credential reference was accepted", err)
 	}
 
-	if err := store.Delete("key"); !errors.Is(err, ErrSecretUnavailable) {
+	if err := store.Delete("key"); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("credential deletion accepted the encryption key", err)
 	}
 
@@ -60,13 +60,13 @@ func TestSecretsEncryptAuthenticateAndSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.Get(ref); !errors.Is(err, ErrSecretUnavailable) {
+	if _, err := store.Get(ref); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("deleted credential remained readable", err)
 	}
 }
 
 func TestSecretsDoNotReplaceMissingOrDamagedKeys(t *testing.T) {
-	store := Secrets{Directory: t.TempDir()}
+	store := Store{Directory: t.TempDir()}
 
 	ref, err := store.Put("secret")
 	if err != nil {
@@ -77,17 +77,17 @@ func TestSecretsDoNotReplaceMissingOrDamagedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.Put("replacement"); !errors.Is(err, ErrSecretUnavailable) {
+	if _, err := store.Put("replacement"); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("missing key was replaced while credentials still existed", err)
 	}
 
-	if _, err := store.Get(ref); !errors.Is(err, ErrSecretUnavailable) {
+	if _, err := store.Get(ref); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("missing key was not reported safely", err)
 	}
 }
 
 func TestSecretsConcurrentInitialWritersShareOneKey(t *testing.T) {
-	store := Secrets{Directory: t.TempDir()}
+	store := Store{Directory: t.TempDir()}
 	refs := make(chan string, 8)
 
 	var writers sync.WaitGroup

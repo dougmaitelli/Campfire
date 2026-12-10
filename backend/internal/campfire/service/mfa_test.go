@@ -11,7 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
-	"campfire/internal/campfire/service/integrations"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/shared/model"
 )
 
@@ -24,7 +24,7 @@ func mfaFixture(t *testing.T) (*AuthService, *database.Database, string) {
 	}
 
 	t.Cleanup(func() { _ = db.Close() })
-	auth := NewAuthService(repository.NewAuthRepository(db.ORM())).WithMFASecrets(integrations.Secrets{Directory: t.TempDir()})
+	auth := NewAuthService(repository.NewAuthRepository(db.ORM())).WithMFASecrets(secretstore.Store{Directory: t.TempDir()})
 	now := time.Unix(1900000000, 0)
 	auth.now = func() time.Time { return now }
 

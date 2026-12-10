@@ -29,6 +29,7 @@
     "auth.input": "Use um nome de usuário de %d a %d letras, números, pontos, hífens ou sublinhados. Requisitos da senha: %s.",
     "auth.local_disabled": "O login local está desativado. Entre com OIDC.",
     "auth.mfa_required": "Insira um código do autenticador ou um código de recuperação.",
+    "auth.mfa_storage": "As credenciais do autenticador estão indisponíveis. Verifique o diretório de estado do painel.",
     "auth.not_configured": "A autenticação do administrador não está configurada.",
     "auth.rate": "Muitas tentativas. Tente novamente em um minuto.",
     "auth.verification_failed": "Falha na verificação. Confira suas credenciais e use um novo código do autenticador ou um código de recuperação ainda não utilizado.",

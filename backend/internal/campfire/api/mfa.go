@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
 
 	"github.com/skip2/go-qrcode"
@@ -28,6 +29,11 @@ func (a *API) mfaStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeMFAError(w http.ResponseWriter, err error) {
+	if errors.Is(err, secretstore.ErrUnavailable) {
+		writeMessage(w, http.StatusServiceUnavailable, localizedError("auth.mfa_storage"), nil)
+		return
+	}
+
 	if errors.Is(err, service.ErrAuthentication) || errors.Is(err, repository.ErrMFARequired) || errors.Is(err, service.ErrMFACode) {
 		writeMessage(w, http.StatusBadRequest, verificationFailed, nil)
 		return
