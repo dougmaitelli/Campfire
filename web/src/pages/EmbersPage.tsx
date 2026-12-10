@@ -27,14 +27,15 @@ import { useResourceSelection } from "../routing/useResourceSelection";
 
 export function EmbersPage() {
   const { t } = useTranslation();
-  const { items, loading, error, refresh, upsert } = useCollection(listEmbers);
+  const { items, loading, error, canConfirmMissing, refresh, upsert } =
+    useCollection(listEmbers);
   const hasGameArt = items.some((ember) => ember.artUrl);
   const [importing, setImporting] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const { selected: editing, select: setEditing } = useResourceSelection(
     items,
-    !loading && !error,
+    canConfirmMissing,
   );
   const checks = useCollection(listEmberUpdates);
   const [busy, setBusy] = useState<string | null>(null);

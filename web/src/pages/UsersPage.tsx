@@ -31,7 +31,7 @@ export function UsersPage() {
   );
   const { selected: editing, select: setEditing } = useResourceSelection(
     users.items,
-    !users.loading && !users.error,
+    users.canConfirmMissing,
   );
   const links = useResourceLinks();
   const [open, setOpen] = useState(false);

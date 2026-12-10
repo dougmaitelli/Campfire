@@ -31,9 +31,10 @@ const UPDATE_STATUS_REQUEST_TIMEOUT_MS = 10000;
 export function SparksPage() {
   const { t } = useTranslation();
   const confirmation = useConfirmation();
-  const { sparks, loading, error, refresh, addSpark } = useSparks();
+  const { sparks, loading, error, canConfirmMissing, refresh, addSpark } =
+    useSparks();
   const { selected: selectedDetails, select: setDetails } =
-    useResourceSelection(sparks, !loading && !error);
+    useResourceSelection(sparks, canConfirmMissing);
   const monitoring = useMonitoring();
   const details = selectedDetails
     ? (sparks.find((spark) => spark.id === selectedDetails.id) ??

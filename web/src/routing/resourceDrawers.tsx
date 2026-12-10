@@ -59,7 +59,7 @@ export function InspectUser({ id, onClose }: InspectionProps) {
   const roles = useCollection(listRoles);
   const auth = useAuthentication();
   const user = users.items.find((item) => String(item.id) === id);
-  useCloseMissing(!users.loading && !users.error && !user, onClose);
+  useCloseMissing(users.canConfirmMissing && !user, onClose);
   if (!user || roles.loading || roles.error)
     return (
       <InspectionState error={users.error ?? roles.error} onClose={onClose} />
@@ -83,7 +83,7 @@ export function InspectUser({ id, onClose }: InspectionProps) {
 export function InspectRole({ id, onClose }: InspectionProps) {
   const roles = useCollection(listRoles);
   const role = roles.items.find((item) => String(item.id) === id);
-  useCloseMissing(!roles.loading && !roles.error && !role, onClose);
+  useCloseMissing(roles.canConfirmMissing && !role, onClose);
   if (!role) return <InspectionState error={roles.error} onClose={onClose} />;
   return (
     <RoleDrawer
@@ -100,7 +100,7 @@ export function InspectRole({ id, onClose }: InspectionProps) {
 export function InspectEmber({ id, onClose }: InspectionProps) {
   const embers = useCollection(listEmbers);
   const ember = embers.items.find((item) => item.id === id);
-  useCloseMissing(!embers.loading && !embers.error && !ember, onClose);
+  useCloseMissing(embers.canConfirmMissing && !ember, onClose);
   if (!ember) return <InspectionState error={embers.error} onClose={onClose} />;
   return (
     <ImportEmberDrawer
@@ -115,7 +115,7 @@ export function InspectSchedule({ id, onClose }: InspectionProps) {
   const schedules = useCollection(listSchedules);
   const servers = useCollection(listServers);
   const schedule = schedules.items.find((item) => item.id === id);
-  useCloseMissing(!schedules.loading && !schedules.error && !schedule, onClose);
+  useCloseMissing(schedules.canConfirmMissing && !schedule, onClose);
   if (!schedule || servers.loading || servers.error)
     return (
       <InspectionState

@@ -58,7 +58,7 @@ export function RolesPage() {
   const roles = useCollection(listRoles);
   const { selected: editing, select: setEditing } = useResourceSelection(
     roles.items,
-    !roles.loading && !roles.error,
+    roles.canConfirmMissing,
   );
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);

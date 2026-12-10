@@ -291,6 +291,38 @@ for (const permissions of [
   });
 }
 
+for (const entry of ["deep link", "inspection drawer"] as const) {
+  test(`schedule ${entry} survives a failed first read and opens on recovery`, async ({
+    page,
+  }) => {
+    await login(page);
+    await openScreen(page, "dashboard", "Overview");
+    const row = page
+      .getByRole("table", { name: "Upcoming schedules" })
+      .getByRole("row")
+      .filter({ hasText: "Nightly restart" });
+    await expect(row).toBeVisible();
+    let offline = true;
+    await page.route("**/api/v1/schedules", (route) =>
+      offline ? route.abort("connectionfailed") : route.continue(),
+    );
+
+    if (entry === "deep link") await page.goto("/#schedules/nightly-restart");
+    else await row.getByRole("cell").nth(2).click();
+    await expect(
+      page.getByText("Connection to Campfire interrupted. Retrying…"),
+    ).toBeVisible();
+    if (entry === "deep link")
+      await expect(page).toHaveURL(/#schedules\/nightly-restart$/);
+    else await expect(page.getByRole("dialog")).toBeVisible();
+
+    offline = false;
+    await expect(
+      page.getByRole("dialog", { name: "Nightly restart", exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+}
+
 test("a schedule without server access cannot be opened through a direct link", async ({
   page,
 }) => {

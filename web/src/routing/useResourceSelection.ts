@@ -6,7 +6,7 @@ import { getRoute, type PageID } from "./routeRegistry";
 // Resource drawers share their selection with the URL, including browser history.
 export function useResourceSelection<T extends { id: string | number }>(
   items: T[],
-  loaded: boolean,
+  canConfirmMissing: boolean,
 ) {
   const route = useCurrentRoute();
   const [path, search = ""] = route.split("?");
@@ -28,9 +28,9 @@ export function useResourceSelection<T extends { id: string | number }>(
   }
   const selected = items.find((item) => String(item.id) === id) ?? null;
   useEffect(() => {
-    if (loaded && id && !selected)
+    if (canConfirmMissing && id && !selected)
       replaceCurrentRoute(`${page ?? ""}${suffix}`, route);
-  }, [loaded, id, selected, page, route, suffix]);
+  }, [canConfirmMissing, id, selected, page, route, suffix]);
   const select = useCallback(
     (next: T | null) => {
       const path =

@@ -61,7 +61,7 @@ export function SchedulesPage() {
   const schedules = useCollection(listSchedules, 10000);
   const { selected: details, select: setDetails } = useResourceSelection(
     schedules.items,
-    !schedules.loading && !schedules.error,
+    schedules.canConfirmMissing,
   );
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);

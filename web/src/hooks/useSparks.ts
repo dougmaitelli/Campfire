@@ -8,6 +8,7 @@ const SPARK_REQUEST_TIMEOUT_MS = 10000;
 
 export function useSparks() {
   const [sparks, setSparks] = useState<Spark[]>([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
@@ -22,6 +23,7 @@ export function useSparks() {
       .then((result) => {
         if (!controller.signal.aborted) {
           setSparks(result);
+          setHasLoaded(true);
           setError(null);
         }
       })
@@ -77,5 +79,12 @@ export function useSparks() {
     setError(null);
   }, []);
 
-  return { sparks, loading, error, refresh, addSpark };
+  return {
+    sparks,
+    loading,
+    error,
+    canConfirmMissing: hasLoaded && !loading && error === null,
+    refresh,
+    addSpark,
+  };
 }

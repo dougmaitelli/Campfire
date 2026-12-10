@@ -102,6 +102,7 @@ export function useCollection<T extends { id: string | number }>(
     items,
     loading,
     hasLoaded,
+    canConfirmMissing: hasLoaded && !loading && cause === null,
     error,
     connectionError,
     refresh,
