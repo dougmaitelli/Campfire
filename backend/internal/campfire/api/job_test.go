@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -201,5 +202,49 @@ func TestManageRetainedJobWithoutDeployment(t *testing.T) {
 		if response.Code != http.StatusAccepted || json.Unmarshal(response.Body.Bytes(), &progress) != nil || progress.ID != job.ID || progress.Status != change.status || progress.Waiting == nil || len(progress.Waiting) != 0 {
 			t.Fatal(change.action, response.Code, response.Body)
 		}
+	}
+}
+
+func TestTransferCutoverAndCleanupPermitRecoveryButNotCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		status model.JobStatus
+		step   model.JobStep
+	}{
+		{model.JobFailed, model.JobCommitting},
+		{model.JobFailed, model.JobCleanup},
+		{model.JobPending, model.JobCommitting},
+	} {
+		t.Run(string(tc.status)+"/"+string(tc.step), func(t *testing.T) {
+			f := newAccessFixture(t)
+			store := repository.NewJobRepository(f.db.ORM())
+			job := database.ServerJob{ID: string(tc.status) + "-" + string(tc.step), Type: model.JobTransfer, SourceServerID: "server", TargetServerID: "server", Status: tc.status, Step: tc.step}
+			if err := f.db.ORM().Create(&job).Error; err != nil {
+				t.Fatal(err)
+			}
+			resp := request(f.admin, "GET", "/api/v1/jobs?status="+string(tc.status), "")
+			var page struct {
+				Items []struct {
+					ID     string `json:"id"`
+					Retry  bool   `json:"can_retry"`
+					Cancel bool   `json:"can_cancel"`
+				} `json:"items"`
+			}
+			wantRetry := tc.status == model.JobFailed
+			if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &page) != nil || len(page.Items) != 1 || page.Items[0].ID != job.ID || page.Items[0].Cancel || page.Items[0].Retry != wantRetry {
+				t.Fatalf("unexpected history actions: %d %s", resp.Code, resp.Body)
+			}
+			if err := store.Change(t.Context(), job.ID, true); !errors.Is(err, repository.ErrJobState) {
+				t.Fatalf("cancel at %s: %v", tc.step, err)
+			}
+			if wantRetry {
+				expectAccess(t, f.admin, "POST", "/api/v1/jobs/"+job.ID+"/retry", "{}", http.StatusAccepted)
+			} else if err := store.Change(t.Context(), job.ID, false); !errors.Is(err, repository.ErrJobState) {
+				t.Fatalf("retry of pending job: %v", err)
+			}
+			got, err := store.Get(t.Context(), job.ID)
+			if err != nil || got.Step != tc.step || (wantRetry && got.Status != model.JobRunning) || (!wantRetry && got.Status != tc.status) {
+				t.Fatalf("checkpoint after action: %+v, %v", got, err)
+			}
+		})
 	}
 }

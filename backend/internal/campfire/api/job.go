@@ -33,7 +33,8 @@ func (a *API) publicJob(r *http.Request, job repository.JobHistory) (jobProgress
 		item.WaitingForSparks = a.sparks.JobWaitingFor(job.ServerJob)
 	}
 
-	if !job.Active() {
+	retry, cancel := job.CanRetry(), job.CanCancel()
+	if !retry && !cancel {
 		return item, nil
 	}
 
@@ -62,8 +63,8 @@ func (a *API) publicJob(r *http.Request, job repository.JobHistory) (jobProgress
 		}
 	}
 
-	item.CanRetry = canManage && job.Status == model.JobFailed
-	item.CanCancel = canManage && job.Status != model.JobCancelling && job.Step != model.JobCleanup && (job.Type != model.JobTransfer || job.Step != model.JobCommitting)
+	item.CanRetry = canManage && retry
+	item.CanCancel = canManage && cancel
 
 	return item, nil
 }

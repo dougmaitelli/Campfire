@@ -37,6 +37,17 @@ func (j ServerJob) Active() bool {
 	return j.Status != model.JobCompleted && j.Status != model.JobCancelled
 }
 
+// CanRetry reports whether the worker is paused at a failed checkpoint.
+func (j ServerJob) CanRetry() bool {
+	return j.Status == model.JobFailed
+}
+
+// CanCancel excludes cleanup and transfer cutover, where rollback is no longer safe.
+func (j ServerJob) CanCancel() bool {
+	return j.Active() && j.Status != model.JobCancelling && j.Step != model.JobCleanup &&
+		(j.Type != model.JobTransfer || j.Step != model.JobCommitting)
+}
+
 // OperationID is stable for acknowledgement replays and changes on a new attempt.
 func (j ServerJob) OperationID(operation string) string {
 	return fmt.Sprintf("%s-%s-%d", j.ID, operation, j.Attempt)

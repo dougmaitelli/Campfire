@@ -147,13 +147,13 @@ func (r *JobRepository) Change(ctx context.Context, id string, cancel bool) erro
 			return err
 		}
 
-		if !job.Active() {
-			return ErrJobState
-		}
-
 		changes := map[string]any{"error": ""}
 
 		if cancel {
+			if !job.CanCancel() {
+				return ErrJobState
+			}
+
 			// Pending jobs have never dispatched runtime commands. The status CAS
 			// fences a worker trying to start, so cancellation needs no connection.
 			if job.Status == model.JobPending {
@@ -164,13 +164,9 @@ func (r *JobRepository) Change(ctx context.Context, id string, cancel bool) erro
 				return store.Finish(ctx, job, true)
 			}
 
-			if job.Status == model.JobCancelling || job.Step == model.JobCleanup || job.Type == model.JobTransfer && job.Step == model.JobCommitting {
-				return ErrJobState
-			}
-
 			changes["status"] = model.JobCancelling
 		} else {
-			if job.Status != model.JobFailed {
+			if !job.CanRetry() {
 				return ErrJobState
 			}
 
