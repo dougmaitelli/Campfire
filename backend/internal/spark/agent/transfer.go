@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"os"
 
 	"campfire/internal/shared/model"
 )
@@ -15,15 +14,13 @@ func (s *ConfigurationStore) Job(ctx context.Context, id string, request model.J
 		return model.JobResult{}, errors.New("invalid transfer placement")
 	}
 
-	if errors.Is(err, os.ErrNotExist) && request.Operation == model.JobOperationDiscard {
-		return model.JobResult{ID: request.ID, ServerID: request.ServerID, State: model.JobStateAbsent}, nil
-	}
-
-	if errors.Is(err, os.ErrNotExist) && request.Operation == model.JobOperationRelease {
-		return model.JobResult{ID: request.ID, ServerID: request.ServerID, State: model.JobStateReleased}, nil
-	}
-
-	if isDeploymentReadError(err) {
+	if errors.Is(err, errDeploymentMissing) {
+		switch request.Operation {
+		case model.JobOperationDiscard:
+			return model.JobResult{ID: request.ID, ServerID: request.ServerID, State: model.JobStateAbsent}, nil
+		case model.JobOperationRelease:
+			return model.JobResult{ID: request.ID, ServerID: request.ServerID, State: model.JobStateReleased}, nil
+		}
 		return model.JobResult{}, errors.New("deliver server configuration before transferring")
 	}
 

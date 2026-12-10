@@ -111,12 +111,14 @@ func (s *ConfigurationStore) Files(ctx context.Context, id string, request model
 
 	// Archive custody outlives game configuration. Only the authenticated panel
 	// may address these immutable backup operations, never arbitrary game files.
-	if errors.Is(err, os.ErrNotExist) && s.Runtime != nil && (request.Operation == model.FileOperationBackupList || request.Operation == model.FileOperationBackupRead || request.Operation == model.FileOperationBackupDelete) {
-		return s.Runtime.Files(ctx, model.Deployment{ServerID: request.ServerID}, request)
-	}
-
-	if isDeploymentReadError(err) {
+	if errors.Is(err, errDeploymentMissing) {
+		if s.Runtime != nil && (request.Operation == model.FileOperationBackupList || request.Operation == model.FileOperationBackupRead || request.Operation == model.FileOperationBackupDelete) {
+			return s.Runtime.Files(ctx, model.Deployment{ServerID: request.ServerID}, request)
+		}
 		return model.FileResult{}, &model.FileError{Code: model.FileNotFound, Message: "Install the server before managing its files."}
+	}
+	if errors.Is(err, errDeploymentUnreadable) {
+		return model.FileResult{}, model.FileProblem(model.FileIO, err)
 	}
 
 	if errors.Is(err, errDeploymentPlacement) {
@@ -148,7 +150,7 @@ func (s *ConfigurationStore) Action(ctx context.Context, id string, request mode
 
 func (s *ConfigurationStore) action(ctx context.Context, id string, request model.RuntimeRequest, capabilities []string) (model.RuntimeStatus, error) {
 	deployment, err := s.savedDeployment(id, request.ServerID)
-	if errors.Is(err, os.ErrNotExist) && (request.Action == model.ServerActionStatus || request.Action == model.ServerActionDelete) {
+	if errors.Is(err, errDeploymentMissing) && (request.Action == model.ServerActionStatus || request.Action == model.ServerActionDelete) {
 		checker, ok := s.Runtime.(interface {
 			ConfirmServerAbsent(context.Context, string) error
 		})
@@ -166,12 +168,8 @@ func (s *ConfigurationStore) action(ctx context.Context, id string, request mode
 		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateDeleted}, nil
 	}
 
-	if errors.Is(err, os.ErrNotExist) && request.Action == model.ServerActionMetrics {
+	if errors.Is(err, errDeploymentMissing) && request.Action == model.ServerActionMetrics {
 		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled, Metrics: &model.ResourceUsage{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled, ContainerError: "Deliver configuration before collecting usage.", DiskError: "Deliver configuration before collecting usage."}}, nil
-	}
-
-	if isDeploymentReadError(err) {
-		return model.RuntimeStatus{}, errors.New("deliver server configuration first")
 	}
 
 	if err != nil {
@@ -273,7 +271,7 @@ func (s *ConfigurationStore) RestoreRuntimeMonitors(id string) error {
 		}
 
 		deployment, err := s.savedDeployment(id, strings.TrimSuffix(entry.Name(), ".json"))
-		if isDeploymentReadError(err) {
+		if errors.Is(err, errDeploymentMissing) || errors.Is(err, errDeploymentUnreadable) {
 			return err
 		}
 

@@ -12,18 +12,22 @@ import (
 var (
 	errInvalidServerIdentity = errors.New("invalid server identity")
 	errDeploymentPlacement   = errors.New("configuration placement mismatch")
+	errDeploymentMissing     = errors.New("deliver server configuration first")
+	errDeploymentUnreadable  = errors.New("cannot read saved server configuration")
 )
 
-// savedDeployment leaves read errors intact: only a missing file permits operations
-// such as reading retained backups without a deployment.
+// Only a missing configuration permits absence fallbacks. Never send host paths to the panel.
 func (s *ConfigurationStore) savedDeployment(sparkID, serverID string) (model.Deployment, error) {
 	if !utils.IsValidResourceID(sparkID) || !utils.IsValidResourceID(serverID) {
 		return model.Deployment{}, errInvalidServerIdentity
 	}
 
 	data, err := os.ReadFile(filepath.Join(s.Directory, sparkID, serverID+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return model.Deployment{}, errDeploymentMissing
+	}
 	if err != nil {
-		return model.Deployment{}, err
+		return model.Deployment{}, errDeploymentUnreadable
 	}
 
 	return decodePlacedDeployment(data, sparkID, serverID)
@@ -40,9 +44,4 @@ func decodePlacedDeployment(data []byte, sparkID, serverID string) (model.Deploy
 	}
 
 	return deployment, nil
-}
-
-func isDeploymentReadError(err error) bool {
-	_, ok := errors.AsType[*os.PathError](err)
-	return ok
 }

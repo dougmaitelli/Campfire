@@ -15,12 +15,8 @@ import (
 
 func (s *ConfigurationStore) streamConsole(ctx context.Context, id, server string, emit func(model.ConsoleEvent) error) error {
 	deployment, err := s.savedDeployment(id, server)
-	if errors.Is(err, errInvalidServerIdentity) {
+	if errors.Is(err, errInvalidServerIdentity) || errors.Is(err, errDeploymentMissing) || errors.Is(err, errDeploymentUnreadable) {
 		return err
-	}
-
-	if isDeploymentReadError(err) {
-		return errors.New("deliver server configuration first")
 	}
 
 	if err != nil {
@@ -160,7 +156,9 @@ func (s *consoleStreams) open(ctx context.Context, node string, frame protocol.C
 
 		if ctx.Err() == nil {
 			event := model.ConsoleEvent{End: true}
-			if err != nil {
+			if errors.Is(err, errDeploymentUnreadable) {
+				event.Error = errDeploymentUnreadable.Error()
+			} else if err != nil {
 				event.Error = "Console unavailable or interrupted. Reconnecting…"
 			}
 
