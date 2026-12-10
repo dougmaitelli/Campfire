@@ -38,8 +38,8 @@ func TestCopyCreationReservationsAndCancellationAreAtomic(t *testing.T) {
 	}
 
 	copies := repository.NewCopyRepository(db.ORM())
-	create := func(store *repository.ServerRepository, emberStore *repository.EmberRepository, input model.ServerConfiguration) (model.Server, error) {
-		return service.NewServerService(store, service.NewEmberService(emberStore)).Create(ctx, input)
+	create := func(stores repository.ServerCreationStores, input model.ServerConfiguration) (model.Server, error) {
+		return service.NewServerService(stores.Servers, service.NewEmberService(stores.Embers)).Create(ctx, input)
 	}
 
 	target, err := copies.Create(ctx, source, ember, configuration, true, true, nil, create)
@@ -94,8 +94,8 @@ func TestCopyCreationReservationsAndCancellationAreAtomic(t *testing.T) {
 	configuration.Name, configuration.Ports = "Rolled back copy", nil
 	failure := errors.New("creation interrupted")
 
-	_, err = copies.Create(ctx, source, ember, configuration, false, true, nil, func(store *repository.ServerRepository, emberStore *repository.EmberRepository, input model.ServerConfiguration) (model.Server, error) {
-		created, err := create(store, emberStore, input)
+	_, err = copies.Create(ctx, source, ember, configuration, false, true, nil, func(stores repository.ServerCreationStores, input model.ServerConfiguration) (model.Server, error) {
+		created, err := create(stores, input)
 		if err != nil {
 			return created, err
 		}

@@ -76,6 +76,20 @@ func NewServerService(store ServerStore, embers *EmberService) *ServerService {
 	return &ServerService{store: store, embers: embers}
 }
 
+// withCreationStores preserves the configured services but binds their database reads
+// and writes to the same transaction as the new server's reservations.
+func (s ServerService) withCreationStores(stores repository.ServerCreationStores) ServerService {
+	embers := *s.embers
+	embers.store = stores.Embers
+	s.store, s.embers = stores.Servers, &embers
+	if s.sparks != nil {
+		sparks := *s.sparks
+		sparks.store = stores.Sparks
+		s.sparks = &sparks
+	}
+	return s
+}
+
 // Create validates configuration and reserves resources on the selected Spark.
 func (s *ServerService) Create(ctx context.Context, input model.ServerConfiguration) (model.Server, error) {
 	return s.CreateOwned(ctx, input, 0)

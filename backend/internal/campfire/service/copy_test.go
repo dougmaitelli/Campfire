@@ -15,6 +15,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/protocol"
 )
 
 type copyDocker struct {
@@ -310,6 +311,7 @@ func newCopyFixture(t *testing.T) (*transferFixture, *CopyService, *copyDocker) 
 	f.target.Docker = &copyDocker{states: make(map[string]string)}
 	d := f.service.Deployment
 	d.Sparks = NewSparkService(repository.NewSparkRepository(f.db.ORM()), f.router)
+	d.Servers.WithSparks(d.Sparks)
 	d.Backups = NewBackupService(repository.NewBackupRepository(f.db.ORM()), d, nil)
 	s := NewCopyService(repository.NewCopyRepository(f.db.ORM()), d)
 	d.Copies = s
@@ -455,6 +457,59 @@ func TestCopyRunningSourcePreservesFilesAndState(t *testing.T) {
 				if strings.Contains(strings.Join(call, " "), "-install") {
 					t.Fatal("copy ran installer", call)
 				}
+			}
+		})
+	}
+}
+
+type copyDestinationPeer struct {
+	*transferRouter
+	restartPolicy bool
+}
+
+func (p copyDestinationPeer) SparkFeatures(id string) (int, string, []string) {
+	if !p.Connected(id) {
+		return 0, "", nil
+	}
+	if id == "target" && !p.restartPolicy {
+		return protocol.ProtocolVersion, "prior", nil
+	}
+	return protocol.ProtocolVersion, "current", []string{protocol.CapabilityRestartPolicy}
+}
+
+func TestSettingsOnlyCopyChecksDestinationRestartPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		policy                     model.RestartPolicy
+		supported, offline, reject bool
+	}{
+		{name: "unsupported destination", policy: model.RestartNever, reject: true},
+		{name: "supported destination", policy: model.RestartNever, supported: true},
+		{name: "offline destination", policy: model.RestartNever, offline: true},
+		{name: "default on older destination", policy: model.RestartUnlessStopped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, copies, _ := newCopyFixture(t)
+			f.router.targetOffline = tc.offline
+			copies.Deployment.Sparks.connectivity = copyDestinationPeer{f.router, tc.supported}
+			input := f.server.ServerConfiguration
+			input.Name, input.SparkID, input.Ports, input.RestartPolicy = "Settings copy", "target", f.ports, tc.policy
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			saved, err := copies.Create(ctx, f.server.ID, input, 1, false, false, nil)
+			if tc.reject {
+				if !errors.Is(err, ErrInvalidServer) {
+					t.Fatalf("expected unsupported restart policy to reject the copy, got %v", err)
+				}
+				servers, err := copies.Deployment.Servers.List(ctx)
+				if err != nil || len(servers) != 1 || servers[0].ID != f.server.ID {
+					t.Fatalf("failed copy changed the server list: %+v, %v", servers, err)
+				}
+				return
+			}
+			if err != nil || saved.RestartPolicy != tc.policy || saved.SparkID != "target" {
+				t.Fatalf("copy did not preserve the restart policy on its destination: %+v, %v", saved, err)
 			}
 		})
 	}

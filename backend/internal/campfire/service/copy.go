@@ -139,8 +139,9 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 		}
 	}
 
-	return s.Store.Create(ctx, source, ember, input, quick, files, policy, func(store *repository.ServerRepository, emberStore *repository.EmberRepository, configuration model.ServerConfiguration) (model.Server, error) {
-		target, err := NewServerService(store, NewEmberService(emberStore)).CreateOwned(ctx, configuration, ownerID)
+	return s.Store.Create(ctx, source, ember, input, quick, files, policy, func(stores repository.ServerCreationStores, configuration model.ServerConfiguration) (model.Server, error) {
+		creator := s.Deployment.Servers.withCreationStores(stores)
+		target, err := creator.CreateOwned(ctx, configuration, ownerID)
 		if err != nil {
 			return model.Server{}, err
 		}

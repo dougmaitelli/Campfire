@@ -27,6 +27,9 @@ source file-read access.
 
 A settings-only copy remains **Not installed** and can be created while the source
 is running or its Spark is offline.
+The destination follows the same restart-policy rules as a new server: a connected
+Spark must support a non-default policy; an offline Spark is checked when it
+receives the configuration.
 
 For a file copy, the source must be installed and online when submitted, but may
 be running or stopped. A running source stays running. The destination remains

@@ -49,9 +49,16 @@ func (r *CopyRepository) Policy(ctx context.Context, id string) (model.BackupPol
 	return NewBackupRepository(r.db).Policy(ctx, id)
 }
 
+// ServerCreationStores keeps all reads and writes for the new server in the copy transaction.
+type ServerCreationStores struct {
+	Servers *ServerRepository
+	Embers  *EmberRepository
+	Sparks  *SparkRepository
+}
+
 // Create validates the source snapshot and creates the server, policy, and job
 // in one serialized reservation transaction. Quick suggestions use all servers.
-func (r *CopyRepository) Create(ctx context.Context, source model.Server, ember model.Ember, input model.ServerConfiguration, quick, files bool, policy *model.BackupPolicy, create func(*ServerRepository, *EmberRepository, model.ServerConfiguration) (model.Server, error)) (model.Server, error) {
+func (r *CopyRepository) Create(ctx context.Context, source model.Server, ember model.Ember, input model.ServerConfiguration, quick, files bool, policy *model.BackupPolicy, create func(ServerCreationStores, model.ServerConfiguration) (model.Server, error)) (model.Server, error) {
 	var target model.Server
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
@@ -59,9 +66,9 @@ func (r *CopyRepository) Create(ctx context.Context, source model.Server, ember 
 			return err
 		}
 
-		store := &ServerRepository{db: tx}
+		stores := ServerCreationStores{Servers: NewServerRepository(tx), Embers: NewEmberRepository(tx), Sparks: NewSparkRepository(tx)}
 
-		current, err := store.Get(ctx, source.ID)
+		current, err := stores.Servers.Get(ctx, source.ID)
 		if err != nil {
 			return err
 		}
@@ -70,7 +77,7 @@ func (r *CopyRepository) Create(ctx context.Context, source model.Server, ember 
 			return ErrJobState
 		}
 
-		currentEmber, err := NewEmberRepository(tx).Get(ctx, source.EmberID)
+		currentEmber, err := stores.Embers.Get(ctx, source.EmberID)
 		if err != nil {
 			return err
 		}
@@ -86,7 +93,7 @@ func (r *CopyRepository) Create(ctx context.Context, source model.Server, ember 
 			}
 		}
 
-		target, err = create(store, NewEmberRepository(tx), input)
+		target, err = create(stores, input)
 		if err != nil {
 			return err
 		}
