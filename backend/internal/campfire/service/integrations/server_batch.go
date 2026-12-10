@@ -21,6 +21,8 @@ import (
 type ServerIntegrationChange struct {
 	ID       string                 `json:"id"`
 	Settings ServerIntegrationInput `json:"settings"`
+
+	updateOnly bool // A single-destination PUT must not recreate a deleted binding.
 }
 
 // ServerIntegrationChanges applies only the wizard's edits, preserving entries
@@ -78,7 +80,7 @@ func (s *DiscordIntegrationService) prepareIntegration(ctx context.Context, serv
 		}
 
 		result.previous = &previous
-	} else if !errors.Is(err, repository.ErrIntegrationNotFound) {
+	} else if change.updateOnly || !errors.Is(err, repository.ErrIntegrationNotFound) {
 		return result, err
 	}
 

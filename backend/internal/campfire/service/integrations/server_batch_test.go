@@ -4,10 +4,13 @@ import (
 	"errors"
 	"testing"
 
+	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/permissions"
 	fixture "campfire/internal/devfixture/integrations"
+
+	"gorm.io/gorm"
 )
 
 func bindingInput(value core.Binding) ServerIntegrationInput {
@@ -75,6 +78,38 @@ func TestIntegrationBatchRetriesCommittedCreatesAndRemovals(t *testing.T) {
 
 	if err := setup.RemoveServerIntegration(t.Context(), binding.ServerID, original, permissions.All()); err != nil {
 		t.Fatal("completed delete was not idempotent", err)
+	}
+}
+
+func TestSingleDestinationUpdateDoesNotRecreateDeletedBinding(t *testing.T) {
+	db, setup, store, id := deliveryService(t, fixture.DiscordHandler())
+	ctx := t.Context()
+	binding := cardBinding(t, store, id)
+	input := bindingInput(binding)
+	input.Enabled = false
+
+	// Commit another operator's deletion just after the update reads its binding.
+	deleted := false
+	if err := db.ORM().Callback().Query().After("gorm:query").Register("delete-read-destination", func(tx *gorm.DB) {
+		row, ok := tx.Statement.Dest.(*database.ServerIntegration)
+		if !deleted && ok && row.ID == id {
+			if err := store.DeleteBinding(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			deleted = true
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The in-flight update and a subsequent retry must both report not found.
+	for range 2 {
+		if _, err := setup.SaveServerSettings(ctx, binding.ServerID, id, permissions.All(), input); !errors.Is(err, repository.ErrIntegrationNotFound) {
+			t.Fatalf("update of deleted binding: got %v, want not found", err)
+		}
+		if _, err := store.GetBinding(ctx, id); !errors.Is(err, repository.ErrIntegrationNotFound) {
+			t.Fatalf("deleted binding after update: got %v, want not found", err)
+		}
 	}
 }
 

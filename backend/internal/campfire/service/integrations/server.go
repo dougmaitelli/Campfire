@@ -296,18 +296,13 @@ func validateServerSettings(input ServerIntegrationInput, permissions []model.Pe
 // SaveServerSettings never deploys game-server configuration. Disabling remains
 // possible during a Discord outage, without discarding subscriptions or card identity.
 func (s *DiscordIntegrationService) SaveServerSettings(ctx context.Context, serverID, bindingID string, permissions []model.PermissionID, input ServerIntegrationInput) (ServerIntegrationSettings, error) {
-	if err := s.requireServerIntegration(ctx, serverID, permissions); err != nil {
-		return ServerIntegrationSettings{}, err
-	}
-
-	if bindingID == "" {
-		bindingID = rand.Text()
-	} else if _, _, err := serverBinding(ctx, repository.NewIntegrationRepository(s.db), serverID, bindingID); err != nil {
-		return ServerIntegrationSettings{}, err
+	change := ServerIntegrationChange{ID: bindingID, Settings: input, updateOnly: bindingID != ""}
+	if change.ID == "" {
+		change.ID = rand.Text()
 	}
 
 	values, err := s.SaveServerIntegrationChanges(ctx, serverID, permissions, ServerIntegrationChanges{
-		Upserts: []ServerIntegrationChange{{ID: bindingID, Settings: input}},
+		Upserts: []ServerIntegrationChange{change},
 	})
 	if err != nil {
 		return ServerIntegrationSettings{}, err
