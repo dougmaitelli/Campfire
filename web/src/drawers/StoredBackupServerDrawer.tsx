@@ -2,11 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { serverOptions, type ServerOptions } from "../api/access";
 import { listServers, type Server } from "../api/servers";
-import {
-  cancelBackupImport,
-  prepareStoredBackup,
-  type BackupImport,
-} from "../api/backupImports";
+import { prepareStoredBackup } from "../api/backupImports";
+import { StagedServerBackup } from "./stagedServerBackup";
 import { Drawer } from "../components/layout/Drawer";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { ServerDrawer } from "./ServerDrawer";
@@ -24,21 +21,22 @@ export function StoredBackupServerDrawer({
 }) {
   const { t } = useTranslation();
   const [prepared, setPrepared] = useState<{
-    backup: BackupImport;
+    backup: StagedServerBackup;
     options: ServerOptions;
     servers: Server[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const token = useRef<string | null>(null);
+  const staged = useRef<StagedServerBackup | null>(null);
   const [cancelling, setCancelling] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     void Promise.all([
       prepareStoredBackup(archiveID, controller.signal).then((backup) => {
+        const draft = new StagedServerBackup(backup);
         if (controller.signal.aborted)
-          void cancelBackupImport(backup.token).catch(() => undefined);
-        else token.current = backup.token;
-        return backup;
+          void draft.release().catch(() => undefined);
+        else staged.current = draft;
+        return draft;
       }),
       serverOptions(controller.signal),
       listServers(controller.signal),
@@ -57,18 +55,18 @@ export function StoredBackupServerDrawer({
       });
     return () => {
       controller.abort();
-      if (token.current) {
-        void cancelBackupImport(token.current).catch(() => undefined);
-        token.current = null;
+      if (staged.current) {
+        void staged.current.release().catch(() => undefined);
+        staged.current = null;
       }
     };
   }, [archiveID]);
   async function cancel() {
-    if (token.current) {
+    if (staged.current) {
       setCancelling(true);
       try {
-        await cancelBackupImport(token.current);
-        token.current = null;
+        await staged.current.release();
+        staged.current = null;
       } catch (cause) {
         setError(
           cause instanceof Error
@@ -87,12 +85,12 @@ export function StoredBackupServerDrawer({
         server={null}
         backup={prepared.backup}
         sparks={prepared.options.sparks}
-        embers={[prepared.backup.ember]}
+        embers={[prepared.backup.preview.ember]}
         s3Configured={prepared.options.s3_available}
         servers={prepared.servers}
         onClose={() => {
           // The server wizard releases the staged import on cancel or success.
-          token.current = null;
+          staged.current = null;
           onClose();
         }}
         onSaved={onSaved}

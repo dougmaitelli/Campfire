@@ -5,7 +5,7 @@ import type { Server } from "../web/src/api/servers";
 import type { CatalogBackupResponse } from "../web/src/api/backups";
 import type { FileResult } from "../web/src/api/files";
 import { login, openScreen } from "./screens";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 async function portableBackup(page: Page, mode: "full" | "savedata") {
   const session = await readAuthenticatedSession(
@@ -32,6 +32,52 @@ async function portableBackup(page: Page, mode: "full" | "savedata") {
     mimeType: "application/gzip",
     buffer: await response.body(),
   };
+}
+
+// Let the panel commit creation, but hold its response until the route that
+// staged the backup has unmounted. All publication, restore and cleanup are real.
+async function createWhileLeaving(
+  page: Page,
+  wizard: Locator,
+): Promise<Server> {
+  const calls: string[] = [];
+  let token: string;
+  await page.route("**/api/v1/servers", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    token = route.request().postDataJSON().backup_token;
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    const server: Server = await response.json();
+    page.on("response", (reply) => {
+      const path = new URL(reply.url()).pathname;
+      if (path === `/api/v1/servers/${server.id}/backup-imports/${token}`)
+        calls.push(`publish ${reply.status()}`);
+      if (
+        path === `/api/v1/servers/${server.id}/actions` &&
+        reply.request().postDataJSON()?.action === "restore"
+      )
+        calls.push(`restore ${reply.status()}`);
+    });
+    await page.goBack();
+    await expect(wizard).toHaveCount(0);
+    await route.fulfill({ response });
+  });
+  const created = page.waitForResponse(
+    (reply) =>
+      reply.url().endsWith("/api/v1/servers") &&
+      reply.request().method() === "POST",
+  );
+  const released = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/api/v1/backup-imports/${token}`) &&
+      response.request().method() === "DELETE",
+  );
+  await wizard
+    .getByRole("button", { name: "Create server", exact: true })
+    .click();
+  expect((await released).status()).toBe(204);
+  expect(calls).toEqual(["publish 201", "restore 202"]);
+  return (await created).json();
 }
 
 test("portable backups upload into an existing catalog before a separate restore", async ({
@@ -132,18 +178,23 @@ for (const mode of ["full", "savedata"] as const) {
     ]) {
       await drawer.getByRole("button", { name, exact: true }).click();
     }
-    const created = page.waitForResponse(
-      (response) =>
-        response.url().endsWith("/api/v1/servers") &&
-        response.request().method() === "POST",
-    );
-    await drawer
-      .getByRole("button", { name: "Create server", exact: true })
-      .click();
-    const response = await created;
-    expect(response.ok()).toBeTruthy();
-    const server = (await response.json()) as Server;
-    await expect(drawer).toHaveCount(0);
+    let server: Server;
+    if (mode === "savedata") {
+      server = await createWhileLeaving(page, drawer);
+    } else {
+      const created = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/v1/servers") &&
+          response.request().method() === "POST",
+      );
+      await drawer
+        .getByRole("button", { name: "Create server", exact: true })
+        .click();
+      const response = await created;
+      expect(response.ok()).toBeTruthy();
+      server = await response.json();
+      await expect(drawer).toHaveCount(0);
+    }
     const status = await page.request.get(
       `/api/v1/servers/${server.id}/status`,
     );
@@ -258,16 +309,8 @@ test("the backup library keeps completed uploads and creates a server without co
   ]) {
     await wizard.getByRole("button", { name, exact: true }).click();
   }
-  const created = page.waitForResponse(
-    (response) =>
-      response.url().endsWith("/api/v1/servers") &&
-      response.request().method() === "POST",
-  );
-  await wizard
-    .getByRole("button", { name: "Create server", exact: true })
-    .click();
-  expect((await created).ok()).toBeTruthy();
-  await expect(wizard).toHaveCount(0);
+  await createWhileLeaving(page, wizard);
+  await page.goForward();
   await expect(row).toContainText("No server");
   const after = await page.request.get(href!);
   expect(after.ok()).toBeTruthy();

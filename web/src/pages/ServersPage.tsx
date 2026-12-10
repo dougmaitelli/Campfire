@@ -34,7 +34,7 @@ import { ServerTableRow } from "../components/servers/ServerTableRow";
 import { ServerQuickControls } from "../components/servers/ServerQuickControls";
 import { PortGroups } from "../components/network/PortGroups";
 import { BackupImportDrawer } from "../drawers/BackupImportDrawer";
-import { cancelBackupImport, type BackupImport } from "../api/backupImports";
+import { StagedServerBackup } from "../drawers/stagedServerBackup";
 
 const SERVER_LIST_REFRESH_INTERVAL_MS = 10000;
 
@@ -82,10 +82,10 @@ export function ServersPage() {
   const hasGameArt = servers.items.some((server) => server.ember_art_url);
   const [open, setOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [backup, setBackup] = useState<BackupImport | undefined>();
+  const [backup, setBackup] = useState<StagedServerBackup>();
   // A route change can unmount the wizard without its Cancel button being pressed.
   const releaseStagedBackup = useEffectEvent(() => {
-    if (backup) void cancelBackupImport(backup.token).catch(() => undefined);
+    if (backup) void backup.release().catch(() => undefined);
   });
   useEffect(() => () => releaseStagedBackup(), []);
   const [search, setSearch] = useState("");
@@ -442,7 +442,7 @@ export function ServersPage() {
         <BackupImportDrawer
           onClose={() => setImportOpen(false)}
           onReady={(next) => {
-            setBackup(next);
+            setBackup(new StagedServerBackup(next));
             setDraftOptions({ ...options, embers: [next.ember] });
             setImportOpen(false);
             setOpen(true);

@@ -4,6 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ServerDrawer } from "../../src/drawers/ServerDrawer";
 import { BackupImportDrawer } from "../../src/drawers/BackupImportDrawer";
+import { StagedServerBackup } from "../../src/drawers/stagedServerBackup";
 import {
   beginBackupImport,
   cancelBackupImport,
@@ -215,7 +216,7 @@ test("development effect cleanup keeps the backup token alive until explicit can
   render(
     <StrictMode>
       <ServerDrawer
-        backup={backup}
+        backup={new StagedServerBackup(backup)}
         server={null}
         sparks={[]}
         embers={[backup.ember]}
@@ -305,7 +306,7 @@ test("retrying backup recovery saves edited settings on the already-created serv
   );
   render(
     <ServerDrawer
-      backup={prepared}
+      backup={new StagedServerBackup(prepared)}
       server={null}
       sparks={[
         {

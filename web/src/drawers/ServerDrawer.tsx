@@ -87,11 +87,8 @@ import {
 
 import { AccessGrantFields } from "../components/forms/AccessGrantFields";
 import { AccessGrantLabel } from "../components/forms/AccessGrantLabel";
-import {
-  cancelBackupImport,
-  publishBackupImport,
-  type BackupImport,
-} from "../api/backupImports";
+import { publishBackupImport } from "../api/backupImports";
+import type { StagedServerBackup } from "./stagedServerBackup";
 import { serverAction, ServerAction } from "../api/runtime";
 import { IndeterminateProgress } from "../components/status/IndeterminateProgress";
 import { ServerIntegrationsStep } from "../components/servers/ServerIntegrationsStep";
@@ -104,7 +101,7 @@ import { ChangeIndicator } from "../components/status/ChangeIndicator";
 
 interface ServerDrawerProps {
   copy?: CopyTemplate | undefined;
-  backup?: BackupImport | undefined;
+  backup?: StagedServerBackup | undefined;
   s3Configured: boolean;
   runtimeRestricted?: boolean;
   applyRevision?: boolean;
@@ -121,7 +118,7 @@ interface ServerDrawerProps {
 
 export function ServerDrawer({
   copy,
-  backup,
+  backup: stagedBackup,
   s3Configured,
   runtimeRestricted = false,
   applyRevision = false,
@@ -135,6 +132,7 @@ export function ServerDrawer({
   onClose: closeDrawer,
   onSaved,
 }: ServerDrawerProps) {
+  const backup = stagedBackup?.preview;
   const { t } = useTranslation();
   const links = useResourceLinks();
   const session = useAuthentication().session;
@@ -260,11 +258,11 @@ export function ServerDrawer({
   const busy = operation !== null;
   const importedBackupName = useRef<string | null>(null);
   async function cancel() {
-    if (backup) {
+    if (stagedBackup) {
       setOperation("cancel");
       setError(null);
       try {
-        await cancelBackupImport(backup.token);
+        await stagedBackup.release();
       } catch (cause) {
         setError(
           cause instanceof Error
@@ -439,7 +437,10 @@ export function ServerDrawer({
 
   const backupTimingReady =
     !!server || !createSchedule || scheduleSaved || backupTiming.valid;
-  async function finish() {
+  function finish() {
+    return stagedBackup ? stagedBackup.submit(save) : save();
+  }
+  async function save() {
     if (submitting.current) return;
     if (portError) {
       setError(portError);
@@ -629,7 +630,7 @@ export function ServerDrawer({
         });
       }
       onSaved(saved);
-      if (backup) void cancelBackupImport(backup.token).catch(() => undefined);
+      if (stagedBackup) void stagedBackup.release().catch(() => undefined);
       closeDrawer();
     } catch (cause) {
       setError(
