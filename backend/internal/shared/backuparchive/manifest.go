@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"slices"
 	"strings"
 
 	"campfire/internal/shared/model"
@@ -85,6 +86,30 @@ func (m Manifest) Validate() error {
 		}
 
 		seen[name] = true
+	}
+
+	return nil
+}
+
+// ValidateCapturedRoots checks a validated manifest against the names in the tar.
+// Portable archives can imply a directory with a child entry; format 1 requires
+// an explicit entry for every captured root.
+func (m Manifest) ValidateCapturedRoots(seen map[string]bool) error {
+	for _, item := range m.Paths {
+		found := seen[item.Path]
+		if !found && m.Format == Format {
+			prefix := item.Path + "/"
+			for name := range seen {
+				if strings.HasPrefix(name, prefix) {
+					found = true
+					break
+				}
+			}
+		}
+
+		if found == slices.Contains(m.Missing, item.Path) {
+			return validation.New("backup.archive.missing_save_root")
+		}
 	}
 
 	return nil
@@ -204,20 +229,8 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 		}
 	}
 
-	for _, item := range manifest.Paths {
-		found := seen[item.Path]
-		for name := range seen {
-			found = found || strings.HasPrefix(name, item.Path+"/")
-		}
-
-		missing := false
-		for _, name := range manifest.Missing {
-			missing = missing || name == item.Path
-		}
-
-		if found == missing {
-			return manifest, validation.New("backup.archive.missing_save_root")
-		}
+	if err := manifest.ValidateCapturedRoots(seen); err != nil {
+		return manifest, err
 	}
 
 	if n, err := io.Copy(io.Discard, io.LimitReader(compressed, model.FileLimit)); err != nil || n == model.FileLimit {

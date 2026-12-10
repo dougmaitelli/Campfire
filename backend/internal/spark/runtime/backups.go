@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -604,11 +603,8 @@ func extractBackup(ctx context.Context, input io.Reader, directory string, limit
 		}
 	}
 
-	for _, item := range manifest.Paths {
-		missing := slices.Contains(manifest.Missing, item.Path)
-		if item.Required && !seen[item.Path] || missing && seen[item.Path] || !missing && !seen[item.Path] {
-			return errors.New("backup is missing a captured save-data root")
-		}
+	if err := manifest.ValidateCapturedRoots(seen); err != nil {
+		return err
 	}
 
 	// Consume the gzip footer to verify its checksum; reject excessive trailing data.

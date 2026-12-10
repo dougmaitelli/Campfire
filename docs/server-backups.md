@@ -112,6 +112,8 @@ after starting it or completing a restore with restart selected.
 
 Each archive records its type and selected paths. Restoring an older backup uses
 that snapshot's paths even if the Ember has changed.
+A portable save-data backup can represent a selected directory by the files under
+it; only an empty directory needs its own archive entry.
 
 Keep enough host space for the current game directory and a staged replacement
 at the same time. Save-data restores also stage the installed files they preserve.

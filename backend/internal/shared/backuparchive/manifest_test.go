@@ -113,4 +113,9 @@ func TestPortableImportRejectsUnsafeOrInconsistentArchives(t *testing.T) {
 	if _, err := Inspect(t.Context(), bytes.NewReader(archiveFixture(t, manifest))); err == nil {
 		t.Fatal("accepted missing required save data")
 	}
+
+	manifest.Paths = append(manifest.Paths, model.SavedataPath{Path: "worlds"})
+	if _, err := Inspect(t.Context(), bytes.NewReader(archiveFixture(t, manifest, &tar.Header{Name: "worlds/save.dat", Typeflag: tar.TypeReg}))); err == nil {
+		t.Fatal("a similarly named directory satisfied a missing required root")
+	}
 }

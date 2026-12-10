@@ -61,7 +61,8 @@ func TestImportedPortableBackupRestoresUninstalledServer(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			data, err := devfixture.Archive(map[string]string{model.BackupMetadataName: string(metadata), "world/": "", "world/save.dat": "saved world"}, time.Now())
+			// The tar contains the save file but no explicit header for its root.
+			data, err := devfixture.Archive(map[string]string{model.BackupMetadataName: string(metadata), "world/save.dat": "saved world"}, time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
