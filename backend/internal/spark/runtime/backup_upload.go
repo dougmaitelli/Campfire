@@ -51,6 +51,16 @@ type backupUpload struct {
 	touched time.Time
 }
 
+// expireBackupUploads is called with the entry locked.
+func (e *entry) expireBackupUploads(now time.Time) {
+	for id, upload := range e.backupUploads {
+		if now.Sub(upload.touched) >= time.Hour {
+			upload.buffer.Close()
+			delete(e.backupUploads, id)
+		}
+	}
+}
+
 // Called with the runtime entry locked. Publication is immutable and follows
 // complete archive validation; uploads never enter the game-data directory.
 func (m *Manager) uploadBackup(ctx context.Context, e *entry, q model.FileRequest) (model.FileResult, error) {
@@ -72,13 +82,7 @@ func (m *Manager) uploadBackup(ctx context.Context, e *entry, q model.FileReques
 		e.backupUploads = make(map[string]*backupUpload)
 	}
 
-	for id, upload := range e.backupUploads {
-		if time.Since(upload.touched) > time.Hour {
-			upload.buffer.Close()
-
-			delete(e.backupUploads, id)
-		}
-	}
+	e.expireBackupUploads(time.Now())
 
 	if q.Operation == model.FileOperationBackupUploadBegin {
 		limit := model.DefaultUploadLimit

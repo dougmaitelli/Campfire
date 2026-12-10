@@ -240,6 +240,8 @@ A Spark that advertises only the legacy updater (`spark.self-update.v1`) can sti
 
 Remote updates require a connected Spark supporting the selected action and use
 the current panel's bundled package, not an independently selected release.
+If a backup upload is active, both **Update** and **Force update** are refused.
+Finish or cancel the upload before retrying. Abandoned uploads expire after an hour of inactivity.
 Updating preserves credentials, configuration, game files, and backups; game
 containers keep running. Preserve the Spark data directory across service and
 host restarts.

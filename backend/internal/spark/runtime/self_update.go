@@ -30,13 +30,13 @@ func (m *Manager) CanUpdate() error {
 
 	for _, entry := range entries {
 		entry.mu.Lock()
-		entry.files.ExpireUploads(time.Now())
+		entry.expireUploads(time.Now())
 		err := entry.drainFolderWalk(ctx)
-		busy := err != nil || entry.searching || entry.Status.Busy || entry.files.ActiveUploads() || m.fileOperations.Active(entry.Status.ServerID)
+		busy := err != nil || entry.searching || entry.Status.Busy || entry.files.ActiveUploads() || len(entry.backupUploads) > 0 || m.fileOperations.Active(entry.Status.ServerID)
 		entry.mu.Unlock()
 
 		if busy {
-			return errors.New("wait for server operations and file uploads before updating Spark")
+			return errors.New("wait for server operations and uploads before updating Spark")
 		}
 	}
 

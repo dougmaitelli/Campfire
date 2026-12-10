@@ -2,8 +2,7 @@ package runtime
 
 import "time"
 
-// Staged uploads may outlive their SFTP connection. Release their disk space
-// and descriptors even if this server never receives another file request.
+// Release idle uploads even if this server never receives another request.
 func (m *Manager) watchIdleUploads() {
 	ticks := time.NewTicker(time.Minute)
 	defer ticks.Stop()
@@ -29,8 +28,13 @@ func (m *Manager) expireIdleUploads(now time.Time) {
 
 	for _, e := range entries {
 		if e.mu.TryLock() {
-			e.files.ExpireUploads(now)
+			e.expireUploads(now)
 			e.mu.Unlock()
 		}
 	}
+}
+
+func (e *entry) expireUploads(now time.Time) {
+	e.files.ExpireUploads(now)
+	e.expireBackupUploads(now)
 }
