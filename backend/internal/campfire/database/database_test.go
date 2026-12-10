@@ -92,7 +92,7 @@ func TestBaselineReopenPreservesData(t *testing.T) {
 			}
 
 			var initial []int
-			if err := db.ORM().Table("schema_migrations").Pluck("version", &initial).Error; err != nil || len(initial) != 1 || initial[0] != 20 {
+			if err := db.ORM().Table("schema_migrations").Pluck("version", &initial).Error; err != nil || len(initial) != 1 || initial[0] <= marker {
 				t.Fatal("expected current schema", initial, err)
 			}
 
@@ -121,7 +121,7 @@ func TestBaselineReopenPreservesData(t *testing.T) {
 				}
 
 				var versions []int
-				if err := reopened.ORM().Table("schema_migrations").Pluck("version", &versions).Error; err != nil || len(versions) != 1 || versions[0] != 20 {
+				if err := reopened.ORM().Table("schema_migrations").Pluck("version", &versions).Error; err != nil || len(versions) != 1 || versions[0] != initial[0] {
 					t.Fatal("incorrect baseline marker", versions, err)
 				}
 

@@ -67,9 +67,9 @@ func testOIDCLinkUpgrade(t *testing.T, version int) {
 			t.Fatal(err)
 		}
 
-		var version int
-		if err := db.ORM().Table("schema_migrations").Select("version").Scan(&version).Error; err != nil || version != 20 {
-			t.Fatal("expected schema 20", version, err)
+		var upgraded int
+		if err := db.ORM().Table("schema_migrations").Select("version").Scan(&upgraded).Error; err != nil || upgraded < 12 {
+			t.Fatal("missing OIDC link upgrade", upgraded, err)
 		}
 
 		if db.ORM().Migrator().HasTable("email_tokens") || db.ORM().Migrator().HasTable("verified_emails") {

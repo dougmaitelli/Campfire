@@ -23,10 +23,6 @@ type Spark struct {
 	EnrollmentExpiresAt int64   `gorm:"not null;default:0"`
 }
 
-type schemaMigration struct {
-	Version int `gorm:"primaryKey;autoIncrement:false"`
-}
-
 // Role defines platform or server permissions. Built-in roles cannot be changed.
 type Role struct {
 	ID          int64            `gorm:"primaryKey;autoIncrement" json:"id"`
