@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,8 +28,10 @@ func (transferQuota) Prepare(context.Context, string, int64) error { return nil 
 func (transferQuota) Verify(context.Context, string, int64) error  { return nil }
 
 type transferDocker struct {
-	mu    sync.Mutex
-	state string
+	mu              sync.Mutex
+	state           string
+	image           string
+	registryOffline bool
 }
 
 func (d *transferDocker) Run(_ context.Context, _ io.Reader, args ...string) (string, error) {
@@ -36,6 +39,15 @@ func (d *transferDocker) Run(_ context.Context, _ io.Reader, args ...string) (st
 	defer d.mu.Unlock()
 
 	switch args[0] {
+	case "image":
+		if args[1] == "inspect" && args[len(args)-1] != d.image {
+			return "no such image", errors.New("missing image")
+		}
+	case "pull":
+		if d.registryOffline {
+			return "", errors.New("registry unavailable")
+		}
+		d.image = args[1]
 	case "inspect":
 		if d.state == "" {
 			return "no such object", errors.New("missing")
@@ -47,6 +59,9 @@ func (d *transferDocker) Run(_ context.Context, _ io.Reader, args ...string) (st
 
 		return d.state, nil
 	case "create":
+		if !slices.Contains(args, d.image) {
+			return "", errors.New("runtime image not present")
+		}
 		d.state = "created"
 	case "start":
 		d.state = "running"
@@ -111,6 +126,13 @@ func TestTransferCanQueueBeforeTheFirstConfigurationAcknowledgement(t *testing.T
 	job, err := f.service.Begin(t.Context(), fresh.ID, "target", f.ports)
 	if err != nil || !job.Active || job.ServerID != fresh.ID {
 		t.Fatal("valid unsynchronized server could not queue a transfer", job, err)
+	}
+
+	f.target.Docker.(*transferDocker).registryOffline = true
+	startTestRunner(t, transferRunner(f.service))
+	waitTransfer(t, f.service, job.ID, model.TransferPhaseComplete)
+	if status := waitIdleReservationStatus(t, d, fresh.ID); status.State != model.RuntimeStateNotInstalled {
+		t.Fatalf("transferring an uninstalled server changed its installation state: %+v", status)
 	}
 }
 
@@ -189,6 +211,45 @@ func TestTransferChecksumFailureRecopiesWithoutChangingPlacement(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(f.target.Directory, f.server.ID, "data", "world.bin"))
 	if err != nil || !bytes.Equal(data, f.world) {
 		t.Fatal("re-copied world changed", err)
+	}
+}
+
+func TestTransferRetriesMissingRuntimeImageBeforeChangingPlacement(t *testing.T) {
+	f := newTransferFixture(t)
+	ctx := t.Context()
+	target := f.target.Docker.(*transferDocker)
+	target.registryOffline = true
+
+	job, err := f.service.Begin(ctx, f.server.ID, "target", f.ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestRunner(t, transferRunner(f.service))
+
+	failed := waitTransfer(t, f.service, job.ID, model.TransferPhaseFailed)
+	if failed.ResumePhase != model.TransferPhaseImporting || !strings.Contains(failed.Error, f.server.Image) {
+		t.Fatal("missing image did not leave a retryable import failure", failed)
+	}
+	server, err := f.service.Deployment.Servers.Get(ctx, f.server.ID)
+	if err != nil || server.SparkID != "source" {
+		t.Fatal("failed import changed placement", server.SparkID, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.target.Directory, server.ID, "data", "world.bin")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("failed import published the destination world", err)
+	}
+
+	target.mu.Lock()
+	target.registryOffline = false
+	target.mu.Unlock()
+	if err := f.service.Store.Retry(ctx, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitTransfer(t, f.service, job.ID, model.TransferPhaseComplete)
+	if _, err := f.service.Deployment.Action(ctx, server.ID, model.ServerActionStart); err != nil {
+		t.Fatal(err)
+	}
+	if status := waitIdleReservationStatus(t, f.service.Deployment, server.ID); status.State != model.RuntimeStateRunning {
+		t.Fatal("destination could not start with its transferred files and runtime image", status)
 	}
 }
 
@@ -418,6 +479,8 @@ func waitTransfer(t *testing.T, s *TransferService, id string, phase model.Trans
 func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 	f := newTransferFixture(t)
 	ctx := context.Background()
+	target := f.target.Docker.(*transferDocker)
+	target.image, target.registryOffline = f.server.Image, true
 
 	item, err := f.service.Begin(ctx, f.server.ID, "target", f.ports)
 	if err != nil {

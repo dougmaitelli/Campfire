@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -248,7 +249,7 @@ func (m *Manager) removeTransferStage(ctx context.Context, stage string) error {
 	return os.RemoveAll(stage)
 }
 
-func (m *Manager) importTransfer(ctx context.Context, d model.Deployment, t *localTransfer) (result error) {
+func (m *Manager) importTransfer(ctx context.Context, d model.Deployment, e *entry, t *localTransfer) (result error) {
 	if err := m.backupStopped(ctx, d.ServerID); err != nil {
 		return err
 	}
@@ -308,6 +309,14 @@ func (m *Manager) importTransfer(ctx context.Context, d model.Deployment, t *loc
 	if installed {
 		if err := configure(data, d); err != nil {
 			return err
+		}
+
+		// Start uses --pull=never. Keep a cached image or fetch it before publishing the import.
+		image := d.Configuration.Image
+		if _, err := m.Docker.Run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image); err != nil {
+			if err := m.pullImage(ctx, e, image); err != nil {
+				return fmt.Errorf("prepare destination runtime image %s: %w", image, err)
+			}
 		}
 	}
 

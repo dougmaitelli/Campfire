@@ -51,6 +51,10 @@ permissions; ordinary server operation access is not enough.
    Container ports and protocols stay unchanged. Ensure the destination firewall
    allows the selected ports.
 4. Choose **Transfer server**. The server stays stopped throughout the transfer.
+   For an installed server, the destination uses its cached runtime image or pulls
+   it before placement changes. If the pull fails, the server stays assigned to
+   the source. Fix registry access and retry the same job. A server that has not
+   been installed does not need the image to transfer.
 5. After completion, check its placement and start it when ready. The server's
    explicit **Public game address** override is preserved; an inherited address
    follows the destination Spark's default public host and mapped primary port.

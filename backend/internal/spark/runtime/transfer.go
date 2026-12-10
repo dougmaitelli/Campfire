@@ -450,7 +450,7 @@ func (m *Manager) launchTransfer(d model.Deployment, e *entry, t *localTransfer,
 			if work.ArchiveFormat == "backup" {
 				err = m.publishJobBackup(ctx, d, &work)
 			} else {
-				err = m.importTransfer(ctx, d, &work)
+				err = m.importTransfer(ctx, d, e, &work)
 				m.folderSizes.Invalidate(d.ServerID, ".")
 			}
 		} else {

@@ -172,15 +172,19 @@ func TestSparseSaveBackupTransferAndFileWrites(t *testing.T) {
 	if err := os.WriteFile(target.transferArchive(d.ServerID, job.ID), archive, 0600); err != nil {
 		t.Fatal(err)
 	}
+	targetEntry, err := target.load(d.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// The fallback has no native accounting. Its logical limit
 	// must continue to protect a destination importing the very same archive.
 	target.Quota = nil
-	if err := target.importTransfer(t.Context(), d, job); err == nil {
+	if err := target.importTransfer(t.Context(), d, targetEntry, job); err == nil {
 		t.Fatal("unmanaged destination accepted an over-allocation save")
 	}
 
 	target.Quota = nativeQuota
-	if err := target.importTransfer(t.Context(), d, job); err != nil {
+	if err := target.importTransfer(t.Context(), d, targetEntry, job); err != nil {
 		t.Fatal(err)
 	}
 
