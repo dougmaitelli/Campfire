@@ -71,10 +71,6 @@
     min-width: 7rem;
   }
 
-  & .checkbox-field {
-    margin: 0;
-  }
-
   & :where(tbody tr + tr) > td {
     border-top: var(--border-width) solid var(--border);
   }

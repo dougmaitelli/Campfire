@@ -220,7 +220,7 @@ export function ScheduleDrawer({
         </>
       }
     >
-      <div className="panel-content">
+      <div className="panel-content form-stack">
         {confirmation.dialog}
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
         <FormField label={t("common.name")}>

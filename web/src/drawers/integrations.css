@@ -16,13 +16,9 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.integration-form > .integration-identity {
-  margin-bottom: 16px;
-}
 .integration-test {
   border-top: var(--border-width) solid var(--border);
   padding-top: 16px;
-  margin-top: 20px;
 }
 .integration-test summary {
   cursor: pointer;

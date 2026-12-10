@@ -79,18 +79,20 @@ export function InputDialog({
         }}
       >
         <p id={`${id}-description`}>{description}</p>
-        <FormField label={<>{label}</>}>
-          <TextInput
-            id={`${id}-input`}
-            value={value}
-            required
-            disabled={busy}
-            onChange={(event) => setValue(event.target.value)}
-          />
-        </FormField>
-        {options?.(busy)}
-        {busy && busyContent}
-        {error && <InlineMessage role="alert">{error}</InlineMessage>}
+        <div className="form-stack">
+          <FormField label={<>{label}</>}>
+            <TextInput
+              id={`${id}-input`}
+              value={value}
+              required
+              disabled={busy}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </FormField>
+          {options?.(busy)}
+          {busy && busyContent}
+          {error && <InlineMessage role="alert">{error}</InlineMessage>}
+        </div>
         <div className="confirm-dialog-actions">
           <Button
             type="button"

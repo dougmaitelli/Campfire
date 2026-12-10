@@ -90,7 +90,7 @@ export function JobList({
   }
   return (
     <section
-      className="server-jobs server-jobs-global"
+      className="server-jobs"
       aria-label={t("common.jobs")}
       aria-busy={loading}
     >

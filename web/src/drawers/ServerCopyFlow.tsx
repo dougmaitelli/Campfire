@@ -110,7 +110,7 @@ export function ServerCopyFlow({
         </Button>
       }
     >
-      <div className="panel-content">
+      <div className="panel-content form-stack">
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
         {serverNeedsEmberReview(template.server) && (
           <InlineMessage tone="info">

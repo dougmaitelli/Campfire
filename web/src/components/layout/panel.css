@@ -58,12 +58,11 @@
 .panel-content {
   padding: 8px 20px 16px;
   flex: 1;
-
-  & > p {
-    font-size: 13px;
-    color: var(--muted);
-    line-height: 1.6;
-  }
+}
+:where(.panel-content > p) {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
 }
 .panel-content-area {
   display: flex;

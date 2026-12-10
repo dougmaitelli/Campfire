@@ -4,6 +4,21 @@ import type { Role } from "../web/src/api/access";
 import type { Server } from "../web/src/api/servers";
 import { login, openServerTab, openScreen, inspectServer } from "./screens";
 
+test("short desktop navigation scrolls without moving the account controls", async ({
+  page,
+}) => {
+  await login(page);
+  await page.setViewportSize({ width: 1024, height: 600 });
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const last = nav.getByRole("link").last();
+  const account = page.locator(".sidebar-footer .account-trigger:visible");
+  await expect(account).toBeInViewport({ ratio: 1 });
+  await last.focus();
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+  expect(await nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(account).toBeInViewport({ ratio: 1 });
+});
+
 test("overview and server lists poll one aggregate runtime endpoint", async ({
   page,
 }) => {

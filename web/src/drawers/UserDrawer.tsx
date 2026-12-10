@@ -278,7 +278,7 @@ export function UserDrawer({
         </>
       }
     >
-      <div className="panel-content">
+      <div className="panel-content form-stack">
         {confirmation.dialog}
         {factorPromptOpen && (
           <InputDialog

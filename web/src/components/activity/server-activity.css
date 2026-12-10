@@ -9,10 +9,10 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  align-items: flex-start;
-}
-.activity-details > :not(button, a) {
-  width: 100%;
+
+  & > :is(button, a) {
+    align-self: flex-start;
+  }
 }
 .activity-destination {
   display: block;
@@ -29,7 +29,6 @@
 .activity-field-filter > .form-field {
   width: 220px;
   min-width: 0;
-  margin: 0;
 }
 .activity-actions {
   margin-top: 16px;

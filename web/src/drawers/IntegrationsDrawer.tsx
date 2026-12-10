@@ -252,7 +252,7 @@ export function IntegrationsDrawer({ onClose }: { onClose: () => void }) {
               />
             </>
           ) : (
-            <>
+            <div className="form-stack">
               <h3>
                 {t(
                   mode === "add"
@@ -283,7 +283,7 @@ export function IntegrationsDrawer({ onClose }: { onClose: () => void }) {
                   }}
                 />
               )}
-            </>
+            </div>
           )}
         </div>
       </Drawer>

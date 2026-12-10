@@ -30,7 +30,6 @@
     grid-template-rows: subgrid;
     grid-row: 1 / span 4;
     min-width: 0;
-    margin: 0;
     align-items: start;
   }
 

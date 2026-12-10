@@ -25,13 +25,7 @@
   }
 
   & .navigation {
-    min-height: 0;
-    overflow-y: auto;
     margin-bottom: 24px;
-  }
-
-  & .sidebar-footer {
-    flex-shrink: 0;
   }
 }
 

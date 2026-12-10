@@ -25,7 +25,10 @@ export function EmberCompatibilityPreview({
         <p role="status">{t("importEmberDrawer.checkingCompatibility")}</p>
       )}
       {preview && (
-        <section aria-label={t("importEmberDrawer.compatibilityPreview")}>
+        <section
+          className="form-stack form-stack-compact"
+          aria-label={t("importEmberDrawer.compatibilityPreview")}
+        >
           <h3>
             {preview.errors.length > 0
               ? t("importEmberDrawer.definitionNeedsChanges")

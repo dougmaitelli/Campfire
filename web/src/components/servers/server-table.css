@@ -19,10 +19,6 @@
   display: none;
 }
 
-.server-game-state-row .game-state-readings {
-  margin: 0;
-}
-
 @container (width > 48rem) {
   .server-table
     tbody
@@ -131,10 +127,6 @@
 
     & tbody td.game-state-inline-cell:not(:empty) {
       display: block;
-
-      & .game-state-readings {
-        margin: 0;
-      }
     }
 
     & .server-placement .row-description {

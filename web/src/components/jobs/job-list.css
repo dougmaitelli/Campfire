@@ -1,15 +1,6 @@
 .server-jobs {
   display: grid;
   gap: 16px;
-  padding-block-start: 12px;
-
-  &.server-jobs-global {
-    padding-block-start: 0;
-  }
-
-  & > .button {
-    justify-self: start;
-  }
 }
 
 .jobs-table {

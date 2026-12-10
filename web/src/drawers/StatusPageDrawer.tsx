@@ -136,14 +136,14 @@ export function StatusPageDrawer({
       }
     >
       <form
-        className="panel-content"
+        className="panel-content form-stack"
         id={formID}
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
-        <Fieldset disabled={busy || deleting}>
+        <Fieldset className="form-stack" disabled={busy || deleting}>
           <FormField label={t("statusPages.title")}>
             <TextInput
               required

@@ -7,8 +7,4 @@
     var(--appearance-panel-border-color, var(--border));
   border-radius: var(--appearance-panel-radius, 0px);
   box-shadow: var(--appearance-panel-shadow, none);
-
-  & + .content-panel {
-    margin-top: 24px;
-  }
 }

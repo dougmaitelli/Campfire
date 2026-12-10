@@ -187,7 +187,7 @@ export function BackupImportDrawer({
         </Button>
       }
     >
-      <div className="panel-content">
+      <div className="panel-content form-stack">
         <FormField label={t("backupImports.archive")}>
           <TextInput
             type="file"

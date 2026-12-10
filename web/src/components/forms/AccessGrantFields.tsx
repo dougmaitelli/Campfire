@@ -33,7 +33,7 @@ export function AccessGrantFields({
   const [roleID, setRoleID] = useState(subjectRoles[0]?.id ?? 0);
   const [accessID, setAccessID] = useState(accessRoles[0]?.id ?? 0);
   return (
-    <>
+    <div className="form-stack">
       <p className="field-help">
         {t("accessGrantFields.grantAccessToIndividualUsersOrEveryoneWithARole")}
       </p>
@@ -147,6 +147,6 @@ export function AccessGrantFields({
       >
         {t("accessGrantFields.addAccess")}
       </Button>
-    </>
+    </div>
   );
 }

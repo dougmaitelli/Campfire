@@ -1096,7 +1096,7 @@ export function ServerFileBrowser({
           </PrerequisiteNote>
         )}
         {editor ? (
-          <>
+          <div className="form-stack">
             <FormField label={<>{editor.path}</>}>
               <Textarea
                 id="server-file-content"
@@ -1115,7 +1115,7 @@ export function ServerFileBrowser({
                 {t("serverFileBrowser.unsavedChanges")}
               </p>
             )}
-          </>
+          </div>
         ) : (
           <>
             <div className="file-navigation-bar">

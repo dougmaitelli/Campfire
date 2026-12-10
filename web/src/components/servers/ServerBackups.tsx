@@ -314,48 +314,50 @@ export function ServerBackups({ server }: { server: Server }) {
               });
             }}
           >
-            <p className="field-help backup-restore-name">
-              {t("serverBackups.restoreArchive", {
-                backupName: backupDisplayName(restore),
-              })}
-            </p>
-            <p>
-              {t(
-                restoreRunning
-                  ? "serverBackups.restoreRunning"
-                  : "serverBackups.restoreStopped",
-              )}
-            </p>
-            {restoreRunning &&
-              (canOperate ? (
-                <CheckboxField
-                  checked={restartAfterRestore}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setRestartAfterRestore(event.target.checked)
-                  }
-                >
-                  {t("serverBackups.restartAfterRestore")}
-                </CheckboxField>
-              ) : (
-                <InlineMessage tone="warning">
-                  {t("serverBackups.restoreNeedsOperate")}
-                </InlineMessage>
-              ))}
-            {(restorePhase !== null || status?.busy) && (
-              <InlineMessage tone="info">
-                {status?.busy && status.work_progress ? (
-                  <WorkProgress
-                    progress={status.work_progress}
-                    operationID={status.operation_id}
-                  />
-                ) : restorePhase ? (
-                  t(restoreProgressKeys[restorePhase])
-                ) : (
-                  status?.progress
+            <div className="confirm-dialog-fields form-stack">
+              <p className="field-help backup-restore-name">
+                {t("serverBackups.restoreArchive", {
+                  backupName: backupDisplayName(restore),
+                })}
+              </p>
+              <p>
+                {t(
+                  restoreRunning
+                    ? "serverBackups.restoreRunning"
+                    : "serverBackups.restoreStopped",
                 )}
-              </InlineMessage>
-            )}
+              </p>
+              {restoreRunning &&
+                (canOperate ? (
+                  <CheckboxField
+                    checked={restartAfterRestore}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setRestartAfterRestore(event.target.checked)
+                    }
+                  >
+                    {t("serverBackups.restartAfterRestore")}
+                  </CheckboxField>
+                ) : (
+                  <InlineMessage tone="warning">
+                    {t("serverBackups.restoreNeedsOperate")}
+                  </InlineMessage>
+                ))}
+              {(restorePhase !== null || status?.busy) && (
+                <InlineMessage tone="info">
+                  {status?.busy && status.work_progress ? (
+                    <WorkProgress
+                      progress={status.work_progress}
+                      operationID={status.operation_id}
+                    />
+                  ) : restorePhase ? (
+                    t(restoreProgressKeys[restorePhase])
+                  ) : (
+                    status?.progress
+                  )}
+                </InlineMessage>
+              )}
+            </div>
           </ConfirmDialog>
         )}
         {importOpen && (

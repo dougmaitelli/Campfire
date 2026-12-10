@@ -103,10 +103,6 @@
   & > .button {
     gap: 0.75rem;
   }
-
-  & .form-field {
-    margin: 0;
-  }
 }
 
 .authentication-description,

@@ -10,6 +10,7 @@ dialog[data-covered-modal]::backdrop {
   max-height: calc(100dvh - 32px);
   padding: 28px;
   overflow: auto;
+  overflow-wrap: anywhere;
   border: var(--appearance-panel-border-width, var(--border-width))
     var(--appearance-panel-border-style, solid)
     var(--appearance-panel-border-color, var(--border));
@@ -106,7 +107,11 @@ dialog[data-covered-modal]::backdrop {
   color: var(--danger);
 }
 
-:where(.confirm-dialog > p) {
+.confirm-dialog-fields {
+  margin-block-start: 16px;
+}
+
+:where(.confirm-dialog > p, .confirm-dialog-fields > p) {
   margin: 16px 0 0;
   color: var(--muted);
   font-size: 14px;

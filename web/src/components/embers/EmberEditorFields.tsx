@@ -78,7 +78,7 @@ export function EditorGroup({
   children: ReactNode;
 }) {
   return (
-    <section className="ember-editor-group" aria-label={title}>
+    <section className="ember-editor-group form-stack" aria-label={title}>
       <h4>{title}</h4>
       {description && <p className="field-help">{description}</p>}
       {children}

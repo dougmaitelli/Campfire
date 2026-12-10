@@ -201,6 +201,7 @@ export function Wizard({
           {step.title}
         </h3>
         <Fieldset
+          className="form-stack"
           disabled={busy}
           onChangeCapture={invalidateCurrentStep}
           onClickCapture={(event) => {

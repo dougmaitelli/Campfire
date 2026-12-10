@@ -10,13 +10,11 @@
   min-width: 0;
 }
 .ember-editor-group {
-  margin-block: 24px;
   border-top: var(--border-width) solid var(--border);
   padding-top: 20px;
 }
 .ember-editor-group > h4 {
   font-size: 15px;
-  margin: 0 0 16px;
   font-weight: 600;
 }
 .ember-code {

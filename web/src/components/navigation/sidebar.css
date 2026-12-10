@@ -67,6 +67,8 @@
 :where(.sidebar) .navigation {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
   gap: 6px;
   margin-top: 32px;
 }
@@ -89,6 +91,10 @@
     width: 20px;
     height: 20px;
     flex-shrink: 0;
+  }
+
+  &:focus-visible {
+    outline-offset: calc(-1 * var(--focus-width));
   }
 
   &:hover {
@@ -120,6 +126,7 @@
 }
 
 :where(.sidebar) .sidebar-footer {
+  flex-shrink: 0;
   margin-top: auto;
   padding: 24px 12px 0;
   color: var(--muted);

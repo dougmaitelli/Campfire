@@ -64,7 +64,7 @@ export function CronField({
     }
   }
   return (
-    <Fieldset className="cron-field" disabled={disabled}>
+    <Fieldset className="form-stack" disabled={disabled}>
       <FormField label={t("cronField.cronSchedule")}>
         <TextInput
           id={`${id}-expression`}

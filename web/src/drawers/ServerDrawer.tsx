@@ -896,7 +896,7 @@ export function ServerDrawer({
                 </Select>
               </FormField>
               {copy && canPerformServer(copy.server, "copyFiles", session) && (
-                <div>
+                <div className="form-stack form-stack-compact">
                   <CheckboxField
                     aria-describedby="copy-files-help"
                     checked={copyFiles}
@@ -1091,7 +1091,7 @@ export function ServerDrawer({
             ["cpu_limit", "memory_mb", "disk_mb", "ports"] as const
           ).some((key) => !!changes?.fields[key]),
           content: (
-            <Fieldset disabled={runtimeRestricted}>
+            <Fieldset className="form-stack" disabled={runtimeRestricted}>
               <p className="field-help">
                 <Trans
                   i18nKey="serverDrawer.reserveCapacityOnSetTheResourcesAllocatedToThisServer"
@@ -1103,60 +1103,54 @@ export function ServerDrawer({
                   }}
                 />
               </p>
-              <FormField
-                label={t("serverDrawer.cpuCores")}
-                change={changes?.fields.cpu_limit}
-              >
-                <CpuField
-                  id="server-cpu"
-                  min={ResourceLimits.ServerMinCPU}
-                  value={value.cpu_limit}
-                  onValueChange={(cpu_limit) =>
-                    setValue({ ...value, cpu_limit })
-                  }
-                />
-              </FormField>
-              <div className="server-form-grid">
-                <div>
-                  <FormField
-                    label={t("common.memory")}
-                    change={changes?.fields.memory_mb}
-                  >
-                    <DataAmountField
-                      id="server-memory"
-                      allowedUnits={["MiB", "GiB"]}
-                      unitLabel={t("common.memoryUnit")}
-                      min={ResourceLimits.MinMemoryMiB}
-                      max={ResourceLimits.MaxMemoryMiB}
-                      value={value.memory_mb}
-                      onValueChange={(memory_mb) =>
-                        setValue({ ...value, memory_mb })
-                      }
-                    />
-                  </FormField>
-                </div>
-                <div>
-                  <FormField
-                    label={t("common.disk")}
-                    change={changes?.fields.disk_mb}
-                    description={t(
-                      "serverDrawer.use0ForUnlimitedHardLimitsRequireDiskQuotaSupport",
-                    )}
-                  >
-                    <DataAmountField
-                      id="server-disk"
-                      unitLabel={t("common.diskUnit")}
-                      min={0}
-                      max={ResourceLimits.MaxDiskMiB}
-                      value={value.disk_mb}
-                      onValueChange={(disk_mb) =>
-                        setValue({ ...value, disk_mb })
-                      }
-                    />
-                  </FormField>
-                </div>
+              <div className="form-grid">
+                <FormField
+                  label={t("serverDrawer.cpuCores")}
+                  change={changes?.fields.cpu_limit}
+                >
+                  <CpuField
+                    id="server-cpu"
+                    min={ResourceLimits.ServerMinCPU}
+                    value={value.cpu_limit}
+                    onValueChange={(cpu_limit) =>
+                      setValue({ ...value, cpu_limit })
+                    }
+                  />
+                </FormField>
+                <FormField
+                  label={t("common.memory")}
+                  change={changes?.fields.memory_mb}
+                >
+                  <DataAmountField
+                    id="server-memory"
+                    allowedUnits={["MiB", "GiB"]}
+                    unitLabel={t("common.memoryUnit")}
+                    min={ResourceLimits.MinMemoryMiB}
+                    max={ResourceLimits.MaxMemoryMiB}
+                    value={value.memory_mb}
+                    onValueChange={(memory_mb) =>
+                      setValue({ ...value, memory_mb })
+                    }
+                  />
+                </FormField>
+                <FormField
+                  label={t("common.disk")}
+                  change={changes?.fields.disk_mb}
+                  description={t(
+                    "serverDrawer.use0ForUnlimitedHardLimitsRequireDiskQuotaSupport",
+                  )}
+                >
+                  <DataAmountField
+                    id="server-disk"
+                    unitLabel={t("common.diskUnit")}
+                    min={0}
+                    max={ResourceLimits.MaxDiskMiB}
+                    value={value.disk_mb}
+                    onValueChange={(disk_mb) => setValue({ ...value, disk_mb })}
+                  />
+                </FormField>
               </div>
-              <h4 className="server-drawer-heading">
+              <h4>
                 {t("serverDrawer.portMappings")}
                 {changes?.fields.ports && <ChangeIndicator change="changed" />}
               </h4>
@@ -1415,7 +1409,10 @@ export function ServerDrawer({
                       </p>
                     )}
                     {!server ? (
-                      <Fieldset disabled={scheduleSaved}>
+                      <Fieldset
+                        className="form-stack form-stack-compact"
+                        disabled={scheduleSaved}
+                      >
                         <legend>{t("backupAutomation.title")}</legend>
                         <CheckboxField
                           checked={createSchedule}
@@ -1521,11 +1518,7 @@ export function ServerDrawer({
                   <p role="status">{t("serverDrawer.loadingAccess")}</p>
                 ) : (
                   <>
-                    {(admin || server) && (
-                      <h4 className="server-drawer-heading">
-                        {t("serverDrawer.owner")}
-                      </h4>
-                    )}
+                    {(admin || server) && <h4>{t("serverDrawer.owner")}</h4>}
                     {admin ? (
                       <FormField
                         label={t("serverDrawer.owner")}
@@ -1561,9 +1554,7 @@ export function ServerDrawer({
                         </ResourceLink>
                       </p>
                     ) : null}
-                    <h4 className="server-drawer-heading">
-                      {t("serverDrawer.accessGrants")}
-                    </h4>
+                    <h4>{t("serverDrawer.accessGrants")}</h4>
                     <AccessGrantFields
                       users={access.subject_users.filter(
                         (user) => user.id !== ownerID,
@@ -1675,9 +1666,7 @@ export function ServerDrawer({
               )}
               {canShare && access && (
                 <>
-                  <h4 className="server-drawer-heading">
-                    {t("serverDrawer.access")}
-                  </h4>
+                  <h4>{t("serverDrawer.access")}</h4>
                   <p>
                     <Trans
                       i18nKey="serverDrawer.owner2"

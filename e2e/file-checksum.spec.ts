@@ -35,3 +35,20 @@ test("verify a file's SHA-256 locally without fetching its contents", async ({
   await dialog.getByRole("button", { name: "Close" }).click();
   expect(requests).toEqual(["checksum"]);
 });
+
+test("checksum heading wraps a long filename on mobile", async ({ page }) => {
+  await login(page);
+  await openServerTab(page, "files", "Files");
+  const filename = "a".repeat(180) + ".txt";
+  await selectFileAction(page, "eula.txt", "Rename");
+  const rename = page.getByRole("dialog", { name: "Rename", exact: true });
+  await rename.getByRole("textbox").fill(filename);
+  await rename.getByRole("button", { name: "Rename", exact: true }).click();
+  await page.setViewportSize({ width: 375, height: 700 });
+  await selectFileAction(page, filename, "Checksum");
+  const dialog = page.getByRole("dialog", { name: `Checksum for ${filename}` });
+  await expect(dialog.getByRole("heading")).toContainText(filename);
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
+    0,
+  );
+});

@@ -130,15 +130,11 @@
     width: 100%;
     height: var(--control-height);
   }
-  & .checkbox-field {
-    margin-top: 8px;
-  }
   & .file-match-excerpt {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  & [role="status"]:not(:empty),
-  & ul {
+  & > * + :not(:empty) {
     margin-block: 8px 0;
   }
   & ul {

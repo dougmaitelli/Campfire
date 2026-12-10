@@ -2,8 +2,4 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 20px 16px;
-
-  & > .form-field {
-    margin-bottom: 0;
-  }
 }

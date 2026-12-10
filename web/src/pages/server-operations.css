@@ -10,8 +10,8 @@
   margin-bottom: 4px;
 }
 
-.server-operations > .page-header + .game-state-readings {
-  margin-block-start: 0;
+.server-operations > .game-state-readings {
+  margin-block-end: 8px;
 }
 
 .server-operations .page-header-title {

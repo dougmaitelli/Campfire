@@ -84,100 +84,102 @@ export function FileConflictDialog({
         });
       }}
     >
-      {conflict.message && (
-        <InlineMessage tone="warning">{conflict.message}</InlineMessage>
-      )}
-      <p>
-        {conflict.kind === FileKind.Directory
-          ? t("fileExtraction.incomingDirectory")
-          : t("fileUploads.incoming", { size: formatBytes(conflict.size) })}
-      </p>
-      {conflict.existing && (
-        <p>
-          {conflict.existing.kind === FileKind.File
-            ? t("fileUploads.existing", {
-                size: formatBytes(conflict.existing.size),
-                modified: new Date(
-                  conflict.existing.modified_at,
-                ).toLocaleString(formattingLocale()),
-              })
-            : conflict.kind === FileKind.Directory &&
-                conflict.existing.kind === FileKind.Directory
-              ? t("fileExtraction.existingDirectory")
-              : t("fileUploads.existingNotFile")}
-        </p>
-      )}
-      {conflict.duplicate && <p>{t("fileUploads.duplicateInBatch")}</p>}
-      <Fieldset className="file-conflict-actions">
-        <legend>
-          {t(
-            conflict.kind === FileKind.Directory
-              ? "fileExtraction.directoryAction"
-              : "fileUploads.conflictAction",
-          )}
-        </legend>
-        {presented.map((value) => (
-          <RadioField
-            key={value}
-            name="file-conflict-action"
-            value={value}
-            checked={action === value}
-            disabled={!actions.includes(value)}
-            onChange={() => setAction(value)}
-          >
-            {value === ExtractionAction.Merge
-              ? t("fileExtraction.merge")
-              : value === ExtractionAction.Extract
-                ? t("fileExtraction.saveIncoming")
-                : t(`fileUploads.${value}`)}
-          </RadioField>
-        ))}
-      </Fieldset>
-      {action === ExtractionAction.Merge && (
-        <p>{t("fileExtraction.mergeDescription")}</p>
-      )}
-      {action === ExtractionAction.Overwrite && (
-        <InlineMessage tone="warning">
-          {t("fileUploads.overwriteWarning")}
-        </InlineMessage>
-      )}
-      {action === ExtractionAction.Rename && (
-        <FormField
-          label={t(
-            conflict.kind === FileKind.Directory
-              ? "serverFileBrowser.newFolderName"
-              : "fileUploads.newName",
-          )}
-          error={invalidName ? t("fileUploads.chooseUnusedName") : undefined}
-        >
-          <TextInput
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </FormField>
-      )}
-      {conflict.expiresAt && (
-        <p>
-          {t("fileExtraction.conflictExpiry", {
-            time: new Date(conflict.expiresAt).toLocaleTimeString(
-              formattingLocale(),
-            ),
-          })}
-        </p>
-      )}
-      {hasRemainingConflicts && (
-        <CheckboxField
-          checked={applyToAll}
-          onChange={(event) => setApplyToAll(event.target.checked)}
-        >
-          {t("fileUploads.applyToAll")}
-        </CheckboxField>
-      )}
-      {hasRemainingConflicts &&
-        applyToAll &&
-        action === ExtractionAction.Rename && (
-          <p>{t("fileUploads.automaticNames")}</p>
+      <div className="confirm-dialog-fields form-stack">
+        {conflict.message && (
+          <InlineMessage tone="warning">{conflict.message}</InlineMessage>
         )}
+        <p>
+          {conflict.kind === FileKind.Directory
+            ? t("fileExtraction.incomingDirectory")
+            : t("fileUploads.incoming", { size: formatBytes(conflict.size) })}
+        </p>
+        {conflict.existing && (
+          <p>
+            {conflict.existing.kind === FileKind.File
+              ? t("fileUploads.existing", {
+                  size: formatBytes(conflict.existing.size),
+                  modified: new Date(
+                    conflict.existing.modified_at,
+                  ).toLocaleString(formattingLocale()),
+                })
+              : conflict.kind === FileKind.Directory &&
+                  conflict.existing.kind === FileKind.Directory
+                ? t("fileExtraction.existingDirectory")
+                : t("fileUploads.existingNotFile")}
+          </p>
+        )}
+        {conflict.duplicate && <p>{t("fileUploads.duplicateInBatch")}</p>}
+        <Fieldset className="file-conflict-actions">
+          <legend>
+            {t(
+              conflict.kind === FileKind.Directory
+                ? "fileExtraction.directoryAction"
+                : "fileUploads.conflictAction",
+            )}
+          </legend>
+          {presented.map((value) => (
+            <RadioField
+              key={value}
+              name="file-conflict-action"
+              value={value}
+              checked={action === value}
+              disabled={!actions.includes(value)}
+              onChange={() => setAction(value)}
+            >
+              {value === ExtractionAction.Merge
+                ? t("fileExtraction.merge")
+                : value === ExtractionAction.Extract
+                  ? t("fileExtraction.saveIncoming")
+                  : t(`fileUploads.${value}`)}
+            </RadioField>
+          ))}
+        </Fieldset>
+        {action === ExtractionAction.Merge && (
+          <p>{t("fileExtraction.mergeDescription")}</p>
+        )}
+        {action === ExtractionAction.Overwrite && (
+          <InlineMessage tone="warning">
+            {t("fileUploads.overwriteWarning")}
+          </InlineMessage>
+        )}
+        {action === ExtractionAction.Rename && (
+          <FormField
+            label={t(
+              conflict.kind === FileKind.Directory
+                ? "serverFileBrowser.newFolderName"
+                : "fileUploads.newName",
+            )}
+            error={invalidName ? t("fileUploads.chooseUnusedName") : undefined}
+          >
+            <TextInput
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </FormField>
+        )}
+        {conflict.expiresAt && (
+          <p>
+            {t("fileExtraction.conflictExpiry", {
+              time: new Date(conflict.expiresAt).toLocaleTimeString(
+                formattingLocale(),
+              ),
+            })}
+          </p>
+        )}
+        {hasRemainingConflicts && (
+          <CheckboxField
+            checked={applyToAll}
+            onChange={(event) => setApplyToAll(event.target.checked)}
+          >
+            {t("fileUploads.applyToAll")}
+          </CheckboxField>
+        )}
+        {hasRemainingConflicts &&
+          applyToAll &&
+          action === ExtractionAction.Rename && (
+            <p>{t("fileUploads.automaticNames")}</p>
+          )}
+      </div>
     </ConfirmDialog>
   );
 }

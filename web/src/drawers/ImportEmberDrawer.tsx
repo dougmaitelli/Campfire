@@ -376,9 +376,11 @@ export function ImportEmberDrawer({
         }
       >
         {ember && initialPreview && (
-          <details>
+          <details className="panel-leading">
             <summary>{t("emberCatalog.compareInstalled")}</summary>
-            <pre>{JSON.stringify(ember, null, 2)}</pre>
+            <pre className="ember-preview-definition">
+              {JSON.stringify(ember, null, 2)}
+            </pre>
           </details>
         )}
         <div className="ember-editor-mode">
@@ -449,11 +451,11 @@ export function ImportEmberDrawer({
         void submit(event);
       }}
     >
-      <div className="panel-content">
+      <div className="panel-content form-stack">
         {(error ?? previewError) && (
           <InlineMessage role="alert">{error ?? previewError}</InlineMessage>
         )}
-        <Fieldset disabled={busy}>
+        <Fieldset className="form-stack" disabled={busy}>
           {!ember && (
             <input
               ref={fileRef}

@@ -1,5 +1,45 @@
 import { test, expect, screenshot } from "./fixtures";
-import { login, openScreen } from "./screens";
+import { login, openScreen, openServerEditor } from "./screens";
+
+for (const kind of ["Server", "Spark"] as const) {
+  test(`${kind} resource inputs share a row when wide and stack on mobile`, async ({
+    page,
+  }) => {
+    await login(page);
+    const drawer = page.getByRole("dialog");
+    if (kind === "Server") {
+      await openServerEditor(page);
+      await drawer.getByRole("button", { name: "Next: Variables" }).click();
+      await drawer
+        .getByRole("button", { name: "Next: Resources & ports" })
+        .click();
+    } else {
+      await openScreen(page, "sparks", "Sparks");
+      await page.getByRole("button", { name: "+ Add Spark" }).click();
+      await drawer.getByLabel("Name", { exact: true }).fill("Test node");
+      await drawer
+        .getByRole("button", { name: "Next: Resources & networking" })
+        .click();
+    }
+    const inputs = ["CPU cores", "Memory", "Disk"].map((name) =>
+      drawer.getByRole("spinbutton", { name, exact: true }),
+    );
+    const tops = () =>
+      Promise.all(inputs.map(async (input) => (await input.boundingBox())!.y));
+    expect(new Set(await tops()).size).toBe(1);
+    await page.setViewportSize({ width: 320, height: 844 });
+    const [cpu, memory, disk] = await tops();
+    expect(memory).toBeGreaterThan(cpu!);
+    expect(disk).toBeGreaterThan(memory!);
+    for (const input of inputs.slice(1)) {
+      await input.fill("1024");
+      await expect(input).toHaveValue("1024");
+      expect(
+        await input.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+    }
+  });
+}
 
 test("drawer Save actions disable until required fields are provided", async ({
   page,
@@ -178,4 +218,31 @@ test("server page actions open the transfer drawer", async ({ page }) => {
     transfer.getByRole("heading", { name: "Transfer history", exact: true }),
   ).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(1);
+});
+
+test("Spark re-enrollment warning is distinct from ordinary panel copy", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/sparks/mock-europe/enrollment", (route) =>
+    route.fulfill({
+      json: { token: "test-enrollment", expires_at: "2026-10-22T12:15:00Z" },
+    }),
+  );
+  await login(page);
+  await openScreen(page, "sparks", "Sparks");
+  await page.getByRole("button", { name: "View details for Europe" }).click();
+  await page.getByRole("button", { name: "Actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Re-enroll", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Re-enroll Europe?" })
+    .getByRole("button", { name: /continue/i })
+    .click();
+  const panel = page.getByRole("dialog", { name: /Re-enroll Spark/ });
+  const warning = panel.getByText(/replaces the existing Spark credentials/i);
+  const prose = panel.getByText(/run this on a Linux/i);
+  await expect(warning).toBeVisible();
+  await expect(warning).not.toHaveCSS(
+    "color",
+    await prose.evaluate((el) => getComputedStyle(el).color),
+  );
 });

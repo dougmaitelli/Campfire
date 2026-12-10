@@ -188,7 +188,7 @@ export function DiscordConnectionForm({
   return (
     <form
       id={formID}
-      className="integration-form"
+      className="form-stack"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -292,7 +292,7 @@ export function DiscordConnectionForm({
           }}
         >
           <summary>{t("integrations.testTitle")}</summary>
-          <div className="integration-test-fields">
+          <div className="integration-test-fields form-stack">
             <p className="field-help">
               {t(
                 current.enabled
