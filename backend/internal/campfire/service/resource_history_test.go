@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -187,6 +188,95 @@ func TestResourceJobsCancelInFlightCollection(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("history jobs did not stop")
+	}
+}
+
+func TestResourceHistoryCompletedBuckets(t *testing.T) {
+	activity, _, _, _ := activityFixture(t)
+	history := activity.deployment.History
+	ctx := t.Context()
+	base := time.Now().Truncate(5 * time.Minute).Add(-time.Hour).Unix()
+
+	// A later sample ensures both samples from the excluded bucket are compacted.
+	for i, offset := range []int64{0, 310, 600, 680, 900} {
+		at := base + offset
+		usage := model.ResourceUsage{CPUPercent: new(float64(i + 1)), MemoryBytes: new(int64((i + 1) * 100))}
+		server := database.ServerResourceSample{ServerID: "game", SparkID: "node", CollectedAt: at, ReceivedAt: at, Usage: usage}
+
+		spark := database.SparkResourceSample{SparkID: "node", CollectedAt: at, ReceivedAt: at, Usage: usage}
+		if err := history.Store.Save(ctx, []database.ServerResourceSample{server}, []database.SparkResourceSample{spark}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	read := func(id string, to int64) model.ResourceHistory {
+		t.Helper()
+
+		h, err := history.History(ctx, id == "node", id, base+1, to, 2)
+		if err != nil || h.From != base || h.To != base+600 || h.IntervalSeconds != 300 || len(h.Samples) != 2 {
+			t.Fatalf("%s history ending at %d: %+v, %v", id, to, h, err)
+		}
+
+		for i, p := range h.Samples {
+			if p.CollectedAt != base+int64(i)*300 || p.SampleCount != 1 || p.Usage.CPUPercent == nil || *p.Usage.CPUPercent != float64(i+1) || p.Usage.MemoryBytes == nil || *p.Usage.MemoryBytes != int64((i+1)*100) {
+				t.Fatalf("%s bucket %d contains wrong measurements: %+v", id, i, p)
+			}
+		}
+
+		return h
+	}
+
+	raw := make(map[string]model.ResourceHistory)
+	for _, id := range []string{"game", "node"} {
+		raw[id] = read(id, base+650)
+	}
+
+	if err := history.Store.Rollup(ctx, base+900); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{"game", "node"} {
+		exact, partial := read(id, base+600), read(id, base+650)
+		if !reflect.DeepEqual(raw[id], partial) || !reflect.DeepEqual(exact, partial) {
+			t.Fatalf("%s history changed across rollup or upper bounds: raw %+v, rolled %+v, exact %+v", id, raw[id], partial, exact)
+		}
+	}
+}
+
+func TestResourceHistoryToleratedFutureEnd(t *testing.T) {
+	activity, _, _, _ := activityFixture(t)
+	history := activity.deployment.History
+
+	for {
+		open := time.Now().Truncate(5 * time.Minute).Unix()
+		next := open + 300
+
+		at := database.ServerResourceSample{ServerID: "game", SparkID: "node", CollectedAt: open, ReceivedAt: open, Usage: model.ResourceUsage{CPUPercent: new(float64(25))}}
+		if err := history.Store.Save(t.Context(), []database.ServerResourceSample{at}, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		current, err := history.History(t.Context(), false, "game", open, next, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		future, err := history.History(t.Context(), false, "game", next, next, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if time.Now().Unix() >= next {
+			continue // The bucket closed while querying; test the new open bucket.
+		}
+
+		for _, h := range []model.ResourceHistory{current, future} {
+			if h.From != open || h.To != open || h.Samples == nil || len(h.Samples) != 0 {
+				t.Fatalf("future end included open bucket: %+v", h)
+			}
+		}
+
+		break
 	}
 }
 

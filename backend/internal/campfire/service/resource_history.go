@@ -341,8 +341,9 @@ func (s *ResourceHistoryService) latestUsage(ctx context.Context, id string) (mo
 
 // History bounds display buckets while merging weighted rollups and the raw tail.
 func (s *ResourceHistoryService) History(ctx context.Context, spark bool, id string, from, to int64, limit int) (model.ResourceHistory, error) {
+	now := time.Now()
 	if to == 0 {
-		to = time.Now().Unix()
+		to = now.Unix()
 	}
 
 	if from == 0 {
@@ -353,14 +354,24 @@ func (s *ResourceHistoryService) History(ctx context.Context, spark bool, id str
 		limit = 240
 	}
 
-	if from < 0 || to < from || to > time.Now().Add(5*time.Minute).Unix() || to-from > int64((365*24*time.Hour).Seconds()) || limit < 1 || limit > MaxResourceHistoryPoints {
+	if from < 0 || to < from || to > now.Add(5*time.Minute).Unix() || to-from > int64((365*24*time.Hour).Seconds()) || limit < 1 || limit > MaxResourceHistoryPoints {
 		return model.ResourceHistory{}, ErrResourceHistoryInput
 	}
 
-	from = from / repository.ResourceBucketSeconds * repository.ResourceBucketSeconds
-	interval := (to - from + int64(limit)) / int64(limit)
-	interval = max(repository.ResourceBucketSeconds, (interval+repository.ResourceBucketSeconds-1)/repository.ResourceBucketSeconds*repository.ResourceBucketSeconds)
-	points, err := s.Store.History(ctx, spark, id, from, to, interval, limit)
+	const bucket = repository.ResourceBucketSeconds
 
-	return model.ResourceHistory{From: from, To: to, IntervalSeconds: interval, Samples: points}, err
+	to = min(to, now.Unix()) / bucket * bucket
+	from = min(from/bucket*bucket, to)
+	buckets := (to - from) / bucket
+	interval := max(1, (buckets+int64(limit)-1)/int64(limit)) * bucket
+	history := model.ResourceHistory{From: from, To: to, IntervalSeconds: interval, Samples: []model.ResourceSample{}}
+
+	if from == to {
+		return history, nil
+	}
+
+	points, err := s.Store.History(ctx, spark, id, from, to, interval, limit)
+	history.Samples = points
+
+	return history, err
 }

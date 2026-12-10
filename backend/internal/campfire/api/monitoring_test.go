@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/service"
@@ -28,6 +29,13 @@ func TestMonitoringReadsStoredSamplesAndRevokesAccess(t *testing.T) {
 	}
 
 	endpoint := "/api/v1/servers/" + server.ID
+	end := time.Now().Truncate(5 * time.Minute).Unix()
+	at := end - 600
+
+	past := database.SparkResourceSample{SparkID: server.SparkID, CollectedAt: at, ReceivedAt: at, Usage: model.ResourceUsage{CPUPercent: new(float64(50)), MemoryBytes: new(int64(512))}}
+	if err := f.history.Store.Save(t.Context(), nil, []database.SparkResourceSample{past}); err != nil {
+		t.Fatal(err)
+	}
 
 	f.runtime.metrics = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
 		if q.Action != "metrics" || q.OperationID != "" {
@@ -84,10 +92,11 @@ func TestMonitoringReadsStoredSamplesAndRevokesAccess(t *testing.T) {
 	expectAccess(t, member, "GET", endpoint+"/metrics/history", "", http.StatusOK)
 	expectAccess(t, member, "GET", endpoint+"/metrics/history?limit=1001", "", http.StatusBadRequest)
 	expectAccess(t, member, "GET", "/api/v1/sparks/"+server.SparkID+"/metrics/history", "", http.StatusForbidden)
-	response = request(f.admin, "GET", "/api/v1/sparks/"+server.SparkID+"/metrics/history", "")
+	sparkHistory := "/api/v1/sparks/" + server.SparkID + "/metrics/history"
+	response = request(f.admin, "GET", fmt.Sprintf("%s?from=%d&to=%d", sparkHistory, at, end), "")
 
 	var history model.ResourceHistory
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &history) != nil || len(history.Samples) != 1 || history.Samples[0].Usage.CPUPercent == nil || *history.Samples[0].Usage.CPUPercent != 125 {
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &history) != nil || len(history.Samples) != 1 || history.Samples[0].Usage.CPUPercent == nil || *history.Samples[0].Usage.CPUPercent != 50 || history.Samples[0].Usage.MemoryBytes == nil || *history.Samples[0].Usage.MemoryBytes != 512 {
 		t.Fatal("Spark aggregate history missing", response.Code, response.Body)
 	}
 
@@ -113,6 +122,13 @@ func TestMonitoringReadsStoredSamplesAndRevokesAccess(t *testing.T) {
 
 	if len(usage) != 2 || usage["memory_bytes"] == nil {
 		t.Fatal("history must contain only CPU and memory measurements", usage)
+	}
+
+	response = request(f.admin, "GET", fmt.Sprintf("%s?from=%d&to=%d", sparkHistory, at, at+1), "")
+
+	history = model.ResourceHistory{}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &history) != nil || history.From != at || history.To != at || history.Samples == nil || len(history.Samples) != 0 {
+		t.Fatal("partial bucket must serialize as an empty sample array", response.Code, response.Body)
 	}
 
 	if f.runtime.calls.Load() != before {

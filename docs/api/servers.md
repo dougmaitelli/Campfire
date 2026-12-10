@@ -20,6 +20,8 @@ Paths are relative to `/api/v1`. Use the `id` from the server inventory wherever
 
 CPU and memory history defaults to the last 24 hours and up to 240 points. Request up to 1,000 points across at most 365 days. The result has `from`, `to`, `interval_seconds`, and `samples`. Each sample includes `collected_at`, counts of measurements, and `usage.cpu_percent` and `usage.memory_bytes`, which can be null.
 
+The returned `from` is inclusive and `to` is exclusive. Both are rounded down to five-minute boundaries. History excludes the current, unfinished bucket: a request ending at 10:02 returns data before 10:00, even before compaction. If no bucket is covered, `from` equals `to` and `samples` is empty. Use `/metrics` for the latest reading.
+
 In `GET /monitoring`, `servers[].game.secondary_fields` optionally lists state field IDs for console details. Other readings are primary. This hint does not remove any values from `game.state`.
 
 Current disk readings include `disk_bytes` and `disk_quota_enforced`.

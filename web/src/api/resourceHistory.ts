@@ -33,7 +33,7 @@ export async function readResourceHistory(
     !Number.isSafeInteger(value.from) ||
     value.from < 0 ||
     !Number.isSafeInteger(value.to) ||
-    value.to <= value.from ||
+    value.to < value.from ||
     !Number.isSafeInteger(value.interval_seconds) ||
     value.interval_seconds < 1 ||
     !Array.isArray(value.samples)

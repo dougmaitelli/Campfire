@@ -137,6 +137,14 @@ test("history requests use bounded ranges and preserve missing measurements", as
   ).rejects.toThrow("Unexpected resource history response");
 });
 
+test("history accepts an empty window with no completed bucket", async () => {
+  const empty = { from: 300, to: 300, interval_seconds: 300, samples: [] };
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(empty));
+  await expect(
+    readResourceHistory("one/two", 0, new AbortController().signal),
+  ).resolves.toEqual(empty);
+});
+
 test("list bounds allow the exact limit and reject an oversized response", async () => {
   await expect(readJSONArray<number>(Response.json([]), 0)).resolves.toEqual(
     [],

@@ -168,7 +168,7 @@ func (r *ResourceHistoryRepository) Latest(ctx context.Context, ids []string) (m
 	return result, nil
 }
 
-// History combines persisted rollups and the unrolled raw tail.
+// History combines rollups and raw samples in the bucket-aligned range [from, to).
 func (r *ResourceHistoryRepository) History(ctx context.Context, spark bool, id string, from, to, interval int64, limit int) ([]model.ResourceSample, error) {
 	return r.bucketHistory(ctx, spark, id, from, to, interval, limit)
 }

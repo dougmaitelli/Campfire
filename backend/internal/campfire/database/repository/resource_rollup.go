@@ -188,7 +188,7 @@ func (r *ResourceHistoryRepository) bucketHistory(ctx context.Context, spark boo
 	}
 
 	points := []model.ResourceSample{}
-	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+	err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		slot := fmt.Sprintf("CAST((bucket_start - %d) / %d AS BIGINT)", from, interval)
 		selection := make([]string, 0, 1+len(resourceSumColumns)+len(resourceMaxColumns))
 		selection = append(selection, fmt.Sprintf("%s * %d + %d AS bucket_start", slot, interval, from))
@@ -202,7 +202,7 @@ func (r *ResourceHistoryRepository) bucketHistory(ctx context.Context, spark boo
 		}
 
 		var rolled []database.ResourceAggregate
-		if err := tx.Table(table.bucket).Select(selection).Where(table.key+" = ? AND bucket_start >= ? AND bucket_start <= ? AND latest_at <= ?", id, from, to, to).Group(slot).Order("bucket_start").Limit(limit).Scan(&rolled).Error; err != nil {
+		if err := tx.Table(table.bucket).Select(selection).Where(table.key+" = ? AND bucket_start >= ? AND bucket_start < ?", id, from, to).Group(slot).Order("bucket_start").Limit(limit).Scan(&rolled).Error; err != nil {
 			return err
 		}
 
@@ -213,7 +213,7 @@ func (r *ResourceHistoryRepository) bucketHistory(ctx context.Context, spark boo
 		}
 
 		var raw []resourceRawRow
-		if err := resourceRawQuery(tx, table).Where(table.key+" = ? AND collected_at >= ? AND collected_at <= ?", id, from, to).Order("collected_at").Limit(2049).Find(&raw).Error; err != nil {
+		if err := resourceRawQuery(tx, table).Where(table.key+" = ? AND collected_at >= ? AND collected_at < ?", id, from, to).Order("collected_at").Limit(2049).Find(&raw).Error; err != nil {
 			return err
 		}
 

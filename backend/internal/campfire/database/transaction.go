@@ -1,6 +1,10 @@
 package database
 
-import "gorm.io/gorm"
+import (
+	"database/sql"
+
+	"gorm.io/gorm"
+)
 
 const transactionLockKey = 1128353094 // CAMF namespace, stable across panel processes.
 
@@ -41,4 +45,15 @@ func Transaction(db *gorm.DB, fn func(*gorm.DB) error) error {
 
 		return fn(tx)
 	})
+}
+
+// ReadSnapshot gives a read-only operation a consistent view across queries.
+// PostgreSQL readers do not take the advisory lock shared by writers. SQLite's
+// driver selects the transaction mode from the DSN, not per-transaction options.
+func ReadSnapshot(db *gorm.DB, fn func(*gorm.DB) error) error {
+	if db.Name() == "postgres" {
+		return db.Transaction(fn, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	}
+
+	return db.Transaction(fn)
 }

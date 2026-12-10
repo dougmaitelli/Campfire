@@ -116,7 +116,7 @@ func TestResourceRollupWeightedAveragesPeaksAndRawTail(t *testing.T) {
 	saveResourcePoint(t, store, base+620, nil, nil, nil)
 	saveResourcePoint(t, store, base+1810, new(float64(90)), new(int64(900)), new(int64(9)))
 
-	before, err := store.History(t.Context(), false, "game", base, base+1900, 600, 10)
+	before, err := store.History(t.Context(), false, "game", base, base+2100, 600, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestResourceRollupWeightedAveragesPeaksAndRawTail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	after, err := store.History(t.Context(), false, "game", base, base+1900, 600, 10)
+	after, err := store.History(t.Context(), false, "game", base, base+2100, 600, 10)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		a, _ := json.Marshal(before)
 		b, _ := json.Marshal(after)
@@ -154,7 +154,7 @@ func TestResourceRollupWeightedAveragesPeaksAndRawTail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	repeated, err := store.History(t.Context(), false, "game", base, base+1900, 600, 10)
+	repeated, err := store.History(t.Context(), false, "game", base, base+2100, 600, 10)
 	if err != nil || !reflect.DeepEqual(after, repeated) {
 		t.Fatal("repeated rollup double counted history", err)
 	}
@@ -165,7 +165,7 @@ func TestResourceRollupWeightedAveragesPeaksAndRawTail(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	late, err := store.History(t.Context(), true, "node", base, base+1900, 600, 10)
+	late, err := store.History(t.Context(), true, "node", base, base+2100, 600, 10)
 	if err != nil || late[0].SampleCount != 5 || math.Abs(*late[0].Usage.CPUPercent-52) > 0.001 {
 		t.Fatal("late sample was not merged exactly once", late, err)
 	}
@@ -186,7 +186,7 @@ func TestResourceHistoryRetentionIndexesAndCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	points, err := store.History(t.Context(), false, "game", base, base+1300, 300, 10)
+	points, err := store.History(t.Context(), false, "game", base, base+1500, 300, 10)
 	if err != nil || len(points) != 2 || points[0].CollectedAt != base+600 {
 		t.Fatal("retention removed the wrong history", points, err)
 	}
@@ -298,7 +298,7 @@ func TestResourceRollupKeepsLatestAndRollsBackAtomically(t *testing.T) {
 		t.Fatal("latest old sample was deleted", latest, err)
 	}
 
-	points, err := store.History(t.Context(), false, "game", base, base+1000, 300, 10)
+	points, err := store.History(t.Context(), false, "game", base, base+900, 300, 10)
 	if err != nil || len(points) != 1 || points[0].SampleCount != 2 || *points[0].Usage.CPUPercent != 15 {
 		t.Fatal("retained latest row was double counted", points, err)
 	}

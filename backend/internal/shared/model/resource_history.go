@@ -33,7 +33,7 @@ type ResourceTarget struct {
 	DiskMB    int64   `json:"disk_mb"`
 }
 
-// ResourceHistory is a bounded series of real samples, with missing values kept null.
+// ResourceHistory covers completed storage buckets in [From, To), with missing values kept null.
 type ResourceHistory struct {
 	From            int64            `json:"from"`
 	To              int64            `json:"to"`
