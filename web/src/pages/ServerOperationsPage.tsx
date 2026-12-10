@@ -3,6 +3,7 @@ import {
   RuntimeErrorCode,
   OperationState,
   ServerAction,
+  ServerTab,
   RuntimeState,
 } from "../contracts/domains";
 import i18n from "../i18n";
@@ -162,7 +163,8 @@ export function ServerOperationsPage({
     !status?.busy &&
     !installAttempted &&
     !retryUpdate &&
-    activeTab !== "activity";
+    activeTab !== ServerTab.Activity &&
+    activeTab !== ServerTab.Backups;
   const canOperate = !showInstallEmpty && canPerformServer(server, "operate");
   useEffect(() => {
     const controller = new AbortController();
@@ -460,7 +462,15 @@ export function ServerOperationsPage({
       {server &&
         (showInstallEmpty ? (
           <div className="server-install-empty">
-            <ServerInstallationCard server={server} action={installAction} />
+            <ServerInstallationCard
+              server={server}
+              action={installAction}
+              backupsHref={
+                allowedTabs.includes(ServerTab.Backups)
+                  ? links.server(server.id, ServerTab.Backups)
+                  : undefined
+              }
+            />
           </div>
         ) : (
           <>

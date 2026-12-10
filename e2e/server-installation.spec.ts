@@ -186,4 +186,11 @@ test("view-only users can read Activity before installation without an install a
   await expect(
     page.getByRole("button", { name: "Install", exact: true }),
   ).toBeHidden();
+  await page.goto("/#servers/survival/backups");
+  await expect(
+    page.getByRole("region", { name: "Activity", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("table", { name: "Server backups" })).toHaveCount(
+    0,
+  );
 });

@@ -129,10 +129,12 @@ Hidden variable values, including passwords and tokens, are included for exact
 recreation. Treat downloaded archives as sensitive credentials and store them
 privately. Import previews do not show hidden values.
 
-To recover into an existing server, choose **Upload backup** in its **Backups**
-tab. After upload and validation, the archive appears in that server's catalog.
-Stop the server, then choose **Restore**. Its current settings, ownership, and
-access grants remain in place. A full restore replaces its game filesystem;
+To recover into an existing server, open its **Backups** tab. If the server has
+not been installed, choose **Backups** on the **Ready to install** card instead
+of running the installer. Choose **Restore** on a portable archive in the catalog,
+or **Upload backup** first if the archive is on your computer.
+Restoring preserves the server’s settings, ownership, and access grants.
+A full restore replaces its game filesystem;
 a save-data restore replaces only the paths captured in the archive.
 
 To recreate a server, choose **Create from backup** in an existing portable archive's

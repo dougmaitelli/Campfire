@@ -128,6 +128,64 @@ test("portable backups upload into an existing catalog before a separate restore
   expect(await status.json()).toMatchObject({ state: "stopped" });
 });
 
+test("restore a portable backup into an existing server before its first install", async ({
+  page,
+  baseURL,
+}) => {
+  await login(page);
+  const archive = await portableBackup(page, "full");
+  const { csrf_token } = await readAuthenticatedSession(
+    await page.request.get("/api/v1/auth/session"),
+  );
+  const source: Server = await (
+    await page.request.get("/api/v1/servers/survival")
+  ).json();
+  const created = await page.request.post("/api/v1/servers", {
+    headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },
+    data: {
+      name: "Recovery target",
+      spark_id: source.spark_id,
+      ember_id: source.ember_id,
+      image: source.image,
+      memory_mb: source.memory_mb,
+      cpu_limit: source.cpu_limit,
+      ports: source.ports.map((port) => ({ ...port, host_port: 25580 })),
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const server: Server = await created.json();
+  await page.goto(`/#servers/${server.id}/console`);
+  const card = page.getByRole("region", { name: "Ready to install" });
+  await card.getByRole("link", { name: "Backups", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`#servers/${server.id}/backups$`));
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Upload backup", exact: true })
+    .click();
+  const upload = page.getByRole("dialog", { name: "Upload backup" });
+  await upload.getByLabel("Backup archive").setInputFiles(archive);
+  await upload
+    .getByRole("button", { name: "Upload backup", exact: true })
+    .click();
+  await expect(upload).toBeHidden();
+  await page
+    .getByRole("table", { name: "Server backups" })
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  const restore = page.getByRole("dialog", {
+    name: "Restore backup for Recovery target?",
+  });
+  await restore.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(
+    page.getByText("Backup restored. The server is stopped.", { exact: true }),
+  ).toBeVisible();
+  expect(
+    await (
+      await page.request.get(`/api/v1/servers/${server.id}/status`)
+    ).json(),
+  ).toMatchObject({ state: "stopped" });
+});
+
 for (const mode of ["full", "savedata"] as const) {
   test(`create from a ${mode} backup restores a new stopped server`, async ({
     page,

@@ -3,15 +3,18 @@ import { useTranslation } from "react-i18next";
 import type { Server } from "../../api/servers";
 import { formatBytes, BYTES_PER_MEBIBYTE } from "../../utils/formatBytes";
 import { GameArt } from "../media/GameArt";
+import { ButtonLink } from "../forms/Button";
 import { NavigationIcon } from "../navigation/NavigationIcon";
 import "./server-installation-card.css";
 
 export function ServerInstallationCard({
   server,
   action,
+  backupsHref,
 }: {
   server: Server;
   action?: ReactNode;
+  backupsHref: string | undefined;
 }) {
   const { t, i18n } = useTranslation();
   return (
@@ -75,6 +78,12 @@ export function ServerInstallationCard({
         </div>
       </dl>
       {action}
+      {backupsHref && (
+        <ButtonLink href={backupsHref} variant="secondary">
+          <NavigationIcon name="backups" />
+          {t("common.backups")}
+        </ButtonLink>
+      )}
     </section>
   );
 }
