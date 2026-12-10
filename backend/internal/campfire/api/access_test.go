@@ -123,16 +123,18 @@ func newAccessFixtureWithAudit(t *testing.T, audit bool) *accessFixture {
 	imports := service.NewBackupImports(t.TempDir(), service.BackupStagingCopies*model.DefaultUploadLimit)
 	deployment.Backups.LibraryDirectory = imports.ArchiveDirectory()
 
-	panel := api.New(sparks, embers, servers).WithStatusPages(&service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment}).WithBackupImports(imports).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithDeployment(deployment)
+	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
+	recovery := &service.BackupRecoveryService{Sessions: imports, Backups: deployment.Backups, Embers: embers, Servers: servers, Access: auth.Access()}
+	panel := api.New(sparks, embers, servers).WithStatusPages(&service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment}).WithBackupImports(recovery).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithDeployment(deployment)
 	panel.WithGameData(games.Events.Store, games.Media.Store, games.StateLabels)
 	panel.WithJobs(repository.NewJobRepository(db.ORM()))
 	if audit {
-		panel.WithActivity(service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, service.NewAuthService(repository.NewAuthRepository(db.ORM()))))
+		panel.WithActivity(service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, auth))
 	}
 
 	admin := authenticatedTestAPI(t, db, panel)
 
-	return &accessFixture{t, db, service.NewAuthService(repository.NewAuthRepository(db.ORM())), admin, panel.Handler(), dispatch, history, games, service.NewRuntimeStatusService(deployment)}
+	return &accessFixture{t, db, auth, admin, panel.Handler(), dispatch, history, games, service.NewRuntimeStatusService(deployment)}
 }
 
 func (f *accessFixture) user(name string, role int64) (database.User, http.Handler) {

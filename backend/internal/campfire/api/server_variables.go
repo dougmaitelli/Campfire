@@ -46,7 +46,7 @@ func editorEmberConfiguration(server model.Server, ember model.Ember) (model.Ser
 func editorEmbers(embers []model.Ember) []model.Ember {
 	result := slices.Clone(embers)
 	for i := range result {
-		result[i].Variables = slices.DeleteFunc(slices.Clone(result[i].Variables), func(v model.Variable) bool { return v.Hidden })
+		result[i] = serverview.EditorEmber(result[i])
 	}
 
 	return result

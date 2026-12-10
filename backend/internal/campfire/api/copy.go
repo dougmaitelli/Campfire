@@ -54,7 +54,7 @@ func (a *API) copyTemplate(w http.ResponseWriter, r *http.Request) {
 		Server model.Server       `json:"server"`
 		Ember  model.Ember        `json:"ember"`
 		Policy model.BackupPolicy `json:"policy"`
-	}{serverview.Visible(server, ember), editorEmbers([]model.Ember{ember})[0], policy})
+	}{serverview.Visible(server, ember), serverview.EditorEmber(ember), policy})
 }
 
 type copyServerInput struct {
@@ -94,7 +94,7 @@ func (a *API) createCopy(w http.ResponseWriter, r *http.Request, input copyServe
 		return
 	}
 
-	ownerID, err := a.serverCreationOwner(r, input.OwnerUserID, input.SparkID)
+	ownerID, err := a.access.ServerCreationOwner(r.Context(), currentUser(r), input.OwnerUserID, input.SparkID)
 	if err != nil {
 		writeError(w, err)
 		return

@@ -41,7 +41,7 @@ type API struct {
 	serverActivity *repository.ServerActivityRepository
 	notifications  *service.NotificationService
 	integrations   *integrationservice.DiscordIntegrationService
-	backupImports  *service.BackupImports
+	backupImports  *service.BackupRecoveryService
 	statusPages    *service.StatusPageService
 	now            func() time.Time
 }
@@ -118,8 +118,8 @@ func (a *API) WithDeployment(deployment *service.DeploymentService) *API {
 // WithAgentHub enables remote node enrollment and connection status.
 func (a *API) WithAgentHub(hub *agents.Hub) *API { a.agents = hub; return a }
 
-// WithBackupImports places private uploads on the panel's writable state volume.
-func (a *API) WithBackupImports(imports *service.BackupImports) *API {
+// WithBackupImports enables archive staging, preview and recovery.
+func (a *API) WithBackupImports(imports *service.BackupRecoveryService) *API {
 	a.backupImports = imports
 	return a
 }

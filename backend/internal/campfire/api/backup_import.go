@@ -1,10 +1,8 @@
 package api
 
 import (
-	"campfire/internal/shared/validation"
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,15 +16,6 @@ import (
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
-
-type backupImportPreview struct {
-	Token         string                    `json:"token"`
-	BackupID      string                    `json:"backup_id,omitempty"`
-	Mode          model.BackupMode          `json:"mode"`
-	Configuration model.ServerConfiguration `json:"configuration"`
-	Ember         model.Ember               `json:"ember"`
-	ImportEmber   bool                      `json:"import_ember"`
-}
 
 // Source access is checked again when using a prepared receipt, not just when
 // its preview was opened. The receipt is never an alternate authorization grant.
@@ -83,7 +72,7 @@ func (a *API) prepareArchive(w http.ResponseWriter, r *http.Request) {
 
 	id := r.PathValue("backupID")
 
-	row, err := a.deployment.Backups.Store.ByID(r.Context(), id)
+	row, err := a.backupImports.Backups.Store.ByID(r.Context(), id)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -92,12 +81,12 @@ func (a *API) prepareArchive(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), service.BackupImportTimeout)
 	defer cancel()
 
-	token, err := a.backupImports.Prepare(ctx, currentUser(r).UserID, row, func(ctx context.Context, offset int64) (model.FileResult, error) {
+	token, err := a.backupImports.Sessions.Prepare(ctx, currentUser(r).UserID, row, func(ctx context.Context, offset int64) (model.FileResult, error) {
 		if err := a.authorizeArchiveSource(r.WithContext(ctx), id); err != nil {
 			return model.FileResult{}, err
 		}
 
-		return a.deployment.Backups.ReadArchive(ctx, id, offset)
+		return a.backupImports.Backups.ReadArchive(ctx, id, offset)
 	})
 	if err != nil {
 		writeFileError(w, err)
@@ -105,18 +94,8 @@ func (a *API) prepareArchive(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !a.writeBackupPreview(w, r, token) {
-		a.backupImports.Cancel(currentUser(r).UserID, token)
+		a.backupImports.Sessions.Cancel(currentUser(r).UserID, token)
 	}
-}
-
-func backupHasHiddenOverrides(ember model.Ember, configuration model.ServerConfiguration) bool {
-	for _, variable := range ember.Variables {
-		if value, exists := configuration.Variables[variable.Name]; variable.Hidden && exists && value != variable.Default {
-			return true
-		}
-	}
-
-	return false
 }
 
 func (a *API) authorizeBackupUpload(r *http.Request, target string) error {
@@ -124,26 +103,7 @@ func (a *API) authorizeBackupUpload(r *http.Request, target string) error {
 		return service.ErrDeploymentUnavailable
 	}
 
-	if target == "" {
-		if !currentUser(r).Allows(accessperm.ServersCreate) {
-			return repository.ErrAccessDenied
-		}
-
-		return nil
-	}
-
-	permissions, err := a.access.ServerPermissions(r.Context(), currentUser(r), target)
-	if err != nil {
-		return err
-	}
-
-	for _, permission := range permissions {
-		if permission == accessperm.ServerBackupsCreate {
-			return nil
-		}
-	}
-
-	return repository.ErrAccessDenied
+	return a.backupImports.AuthorizeUpload(r.Context(), currentUser(r), target)
 }
 
 func (a *API) beginBackupImport(w http.ResponseWriter, r *http.Request) {
@@ -173,13 +133,13 @@ func (a *API) beginBackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := a.backupImports.Begin(currentUser(r).UserID, input.ServerID, input.Size, a.deployment.UploadLimit())
+	token, err := a.backupImports.Sessions.Begin(currentUser(r).UserID, input.ServerID, input.Size, a.deployment.UploadLimit())
 	if err != nil {
 		writeFileError(w, err)
 		return
 	}
 
-	_ = a.backupImports.With(currentUser(r).UserID, token, func(upload *service.BackupUpload) error {
+	_ = a.backupImports.Sessions.With(currentUser(r).UserID, token, func(upload *service.BackupUpload) error {
 		upload.OriginalName = input.Name
 		upload.LibraryOnly = input.StoreOnly
 
@@ -197,7 +157,7 @@ func (a *API) chunkBackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := a.backupImports.With(currentUser(r).UserID, r.PathValue("token"), func(upload *service.BackupUpload) error {
+	err := a.backupImports.Sessions.With(currentUser(r).UserID, r.PathValue("token"), func(upload *service.BackupUpload) error {
 		if err := a.authorizeBackupUpload(r, upload.Target); err != nil {
 			return err
 		}
@@ -213,23 +173,8 @@ func (a *API) chunkBackupImport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) cancelBackupImport(w http.ResponseWriter, r *http.Request) {
-	a.backupImports.Cancel(currentUser(r).UserID, r.PathValue("token"))
+	a.backupImports.Sessions.Cancel(currentUser(r).UserID, r.PathValue("token"))
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (a *API) backupImportEmber(ctx context.Context, source model.Ember) (model.Ember, bool, error) {
-	embers, err := a.embers.List(ctx)
-	if err != nil {
-		return model.Ember{}, false, err
-	}
-
-	for _, ember := range embers {
-		if model.EmberHash(ember) == model.EmberHash(source) {
-			return ember, false, nil
-		}
-	}
-
-	return source, true, nil
 }
 
 func (a *API) inspectBackupImport(w http.ResponseWriter, r *http.Request) {
@@ -241,60 +186,11 @@ func (a *API) writeBackupPreview(w http.ResponseWriter, r *http.Request, token s
 		return false
 	}
 
-	var preview backupImportPreview
-
 	ctx, cancel := context.WithTimeout(r.Context(), service.BackupImportTimeout)
 	defer cancel()
 
-	err := a.backupImports.With(currentUser(r).UserID, token, func(upload *service.BackupUpload) error {
-		if err := a.authorizeBackupUpload(r, upload.Target); err != nil {
-			return err
-		}
-
-		if err := a.authorizeImportSource(r.WithContext(ctx), upload); err != nil {
-			return err
-		}
-
-		if err := upload.Inspect(ctx); err != nil {
-			return err
-		}
-
-		// Panel/library uploads are durable here. Existing-server uploads remain
-		// temporary until published into that server's Spark backup store.
-		if upload.Target == "" {
-			if _, err := upload.Store(ctx, a.deployment.Backups); err != nil {
-				return err
-			}
-		}
-
-		definition := upload.Manifest.Definition
-
-		ember, missing, err := a.backupImportEmber(ctx, definition.Ember)
-		if err != nil {
-			return err
-		}
-
-		if upload.Target == "" && !upload.LibraryOnly && missing && !currentUser(r).Allows(accessperm.EmbersManage) {
-			return model.FileProblem(model.FileInvalid, validation.New("backup.import.ember_required"))
-		}
-
-		if upload.Target == "" && !upload.LibraryOnly && !currentUser(r).Allows(accessperm.EmbersManage) && backupHasHiddenOverrides(ember, definition.Configuration) {
-			return model.FileProblem(model.FileInvalid, validation.New("backup.import.hidden_overrides"))
-		}
-
-		configuration := definition.Configuration
-		configuration.EmberID = ember.ID
-
-		configuration.Variables = maps.Clone(configuration.Variables)
-		for _, variable := range ember.Variables {
-			if variable.Hidden {
-				delete(configuration.Variables, variable.Name)
-			}
-		}
-
-		preview = backupImportPreview{Token: token, BackupID: upload.BackupID, Mode: upload.Manifest.Mode, Configuration: configuration, Ember: editorEmbers([]model.Ember{ember})[0], ImportEmber: missing}
-
-		return nil
+	preview, err := a.backupImports.Preview(ctx, currentUser(r), token, func(id string) error {
+		return a.authorizeArchiveSource(r.WithContext(ctx), id)
 	})
 	if err != nil {
 		writeFileError(w, err)
@@ -318,7 +214,7 @@ func (a *API) publishBackupImport(w http.ResponseWriter, r *http.Request) {
 
 	var name string
 
-	err := a.backupImports.With(currentUser(r).UserID, token, func(upload *service.BackupUpload) error {
+	err := a.backupImports.Sessions.With(currentUser(r).UserID, token, func(upload *service.BackupUpload) error {
 		authorize := func() error {
 			principal, err := a.requestPrincipal(r.WithContext(ctx))
 			if err != nil {
@@ -374,72 +270,7 @@ func (a *API) createFromBackup(r *http.Request, input createServerInput) (model.
 		return model.Server{}, service.ErrDeploymentUnavailable
 	}
 
-	var server model.Server
-
-	err := a.backupImports.With(currentUser(r).UserID, input.BackupToken, func(upload *service.BackupUpload) error {
-		if err := a.authorizeImportSource(r, upload); err != nil {
-			return err
-		}
-
-		if upload.CreatedServer != "" {
-			var err error
-
-			server, err = a.servers.Get(r.Context(), upload.CreatedServer)
-
-			return err
-		}
-
-		if upload.Target != "" || upload.Manifest.Definition == nil {
-			return repository.ErrAccessDenied
-		}
-
-		definition := upload.Manifest.Definition
-
-		ember, missing, err := a.backupImportEmber(r.Context(), definition.Ember)
-		if err != nil {
-			return err
-		}
-
-		if !currentUser(r).Allows(accessperm.EmbersManage) && backupHasHiddenOverrides(ember, definition.Configuration) {
-			return repository.ErrAccessDenied
-		}
-
-		if missing {
-			if !currentUser(r).Allows(accessperm.EmbersManage) {
-				return repository.ErrAccessDenied
-			}
-
-			ember, err = a.embers.Import(r.Context(), definition.Ember)
-			if err != nil {
-				return err
-			}
-		}
-
-		input.EmberID = ember.ID
-
-		input.Variables = maps.Clone(input.Variables)
-		if input.Variables == nil {
-			input.Variables = make(map[string]string)
-		}
-
-		for _, variable := range ember.Variables {
-			if variable.Hidden {
-				original := definition.Configuration.Variables[variable.Name]
-				if supplied, ok := input.Variables[variable.Name]; ok && supplied != original {
-					return repository.ErrAccessDenied
-				}
-
-				input.Variables[variable.Name] = original
-			}
-		}
-
-		server, err = a.createOwnedServer(r, input)
-		if err == nil {
-			upload.CreatedServer, upload.Target = server.ID, server.ID
-		}
-
-		return err
+	return a.backupImports.CreateServer(r.Context(), currentUser(r), input.BackupToken, input.ServerConfiguration, input.OwnerUserID, input.AllocatePortMappings, func(id string) error {
+		return a.authorizeArchiveSource(r, id)
 	})
-
-	return server, err
 }

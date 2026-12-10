@@ -1,0 +1,239 @@
+package service
+
+import (
+	"context"
+	"maps"
+	"slices"
+
+	"campfire/internal/campfire/database/repository"
+	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverview"
+	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
+)
+
+// BackupRecoveryService inspects account-bound backup receipts and provisions their recovery targets.
+type BackupRecoveryService struct {
+	Sessions *BackupImports
+	Backups  *BackupService
+	Embers   *EmberService
+	Servers  *ServerService
+	Access   *AccessService
+}
+
+// BackupImportPreview is the editor-safe view of an inspected backup.
+type BackupImportPreview struct {
+	Token         string                    `json:"token"`
+	BackupID      string                    `json:"backup_id,omitempty"`
+	Mode          model.BackupMode          `json:"mode"`
+	Configuration model.ServerConfiguration `json:"configuration"`
+	Ember         model.Ember               `json:"ember"`
+	ImportEmber   bool                      `json:"import_ember"`
+}
+
+// AuthorizeUpload checks creation access for a new server or backup access on an existing one.
+func (s *BackupRecoveryService) AuthorizeUpload(ctx context.Context, principal Principal, target string) error {
+	if s == nil || s.Backups == nil {
+		return ErrDeploymentUnavailable
+	}
+
+	if target == "" {
+		if principal.Allows(accessperm.ServersCreate) {
+			return nil
+		}
+
+		return repository.ErrAccessDenied
+	}
+
+	actions, err := s.Access.ServerPermissions(ctx, principal, target)
+	if err != nil {
+		return err
+	}
+
+	if !slices.Contains(actions, accessperm.ServerBackupsCreate) {
+		return repository.ErrAccessDenied
+	}
+
+	return nil
+}
+
+// A prepared receipt identifies a source, but is never itself a grant to read it.
+func (u *BackupUpload) authorizeSource(authorize func(string) error) error {
+	if !u.FromLibrary {
+		return nil
+	}
+
+	if authorize == nil {
+		return repository.ErrAccessDenied
+	}
+
+	return authorize(u.BackupID)
+}
+
+func (s *BackupRecoveryService) matchEmber(ctx context.Context, source model.Ember) (model.Ember, bool, error) {
+	embers, err := s.Embers.List(ctx)
+	if err != nil {
+		return model.Ember{}, false, err
+	}
+
+	hash := model.EmberHash(source)
+	for _, ember := range embers {
+		if model.EmberHash(ember) == hash {
+			return ember, false, nil
+		}
+	}
+
+	return source, true, nil
+}
+
+func recoveryRestriction(principal Principal, ember model.Ember, missing bool, configuration model.ServerConfiguration) string {
+	if principal.Allows(accessperm.EmbersManage) {
+		return ""
+	}
+
+	if missing {
+		return "backup.import.ember_required"
+	}
+
+	for _, variable := range ember.Variables {
+		if value, exists := configuration.Variables[variable.Name]; variable.Hidden && exists && value != variable.Default {
+			return "backup.import.hidden_overrides"
+		}
+	}
+
+	return ""
+}
+
+// Preview inspects the receipt and retains untargeted archives even if they cannot be used to create a server.
+func (s *BackupRecoveryService) Preview(ctx context.Context, principal Principal, token string, authorizeSource func(string) error) (BackupImportPreview, error) {
+	var preview BackupImportPreview
+	if s == nil || s.Sessions == nil {
+		return preview, ErrDeploymentUnavailable
+	}
+
+	err := s.Sessions.With(principal.UserID, token, func(upload *BackupUpload) error {
+		if err := s.AuthorizeUpload(ctx, principal, upload.Target); err != nil {
+			return err
+		}
+
+		if err := upload.authorizeSource(authorizeSource); err != nil {
+			return err
+		}
+
+		if err := upload.Inspect(ctx); err != nil {
+			return err
+		}
+		// Existing-server uploads stay temporary until published to that server's Spark.
+		if upload.Target == "" {
+			if _, err := upload.Store(ctx, s.Backups); err != nil {
+				return err
+			}
+		}
+
+		definition := upload.Manifest.Definition
+
+		ember, missing, err := s.matchEmber(ctx, definition.Ember)
+		if err != nil {
+			return err
+		}
+
+		configuration := definition.Configuration
+		if upload.Target == "" && !upload.LibraryOnly {
+			if reason := recoveryRestriction(principal, ember, missing, configuration); reason != "" {
+				return model.FileProblem(model.FileInvalid, validation.New(reason))
+			}
+		}
+
+		configuration.EmberID = ember.ID
+
+		configuration.Variables = maps.Clone(configuration.Variables)
+		for _, variable := range ember.Variables {
+			if variable.Hidden {
+				delete(configuration.Variables, variable.Name)
+			}
+		}
+
+		preview = BackupImportPreview{Token: token, BackupID: upload.BackupID, Mode: upload.Manifest.Mode, Configuration: configuration, Ember: serverview.EditorEmber(ember), ImportEmber: missing}
+
+		return nil
+	})
+
+	return preview, err
+}
+
+// CreateServer rechecks archive access before creating a server or returning the result of an earlier attempt.
+func (s *BackupRecoveryService) CreateServer(ctx context.Context, principal Principal, token string, input model.ServerConfiguration, requestedOwner int64, allocate []int, authorizeSource func(string) error) (model.Server, error) {
+	var server model.Server
+	if s == nil || s.Sessions == nil {
+		return server, ErrDeploymentUnavailable
+	}
+
+	err := s.Sessions.With(principal.UserID, token, func(upload *BackupUpload) error {
+		if err := upload.authorizeSource(authorizeSource); err != nil {
+			return err
+		}
+
+		if upload.createdServer != "" {
+			var err error
+
+			server, err = s.Servers.Get(ctx, upload.createdServer)
+
+			return err
+		}
+
+		definition := upload.Manifest.Definition
+		if upload.Target != "" || definition == nil {
+			return repository.ErrAccessDenied
+		}
+
+		ember, missing, err := s.matchEmber(ctx, definition.Ember)
+		if err != nil {
+			return err
+		}
+
+		if recoveryRestriction(principal, ember, missing, definition.Configuration) != "" {
+			return repository.ErrAccessDenied
+		}
+
+		if missing {
+			ember, err = s.Embers.Import(ctx, definition.Ember)
+			if err != nil {
+				return err
+			}
+		}
+
+		input.EmberID = ember.ID
+
+		input.Variables = maps.Clone(input.Variables)
+		for _, variable := range ember.Variables {
+			if !variable.Hidden {
+				continue
+			}
+
+			original := definition.Configuration.Variables[variable.Name]
+			if supplied, ok := input.Variables[variable.Name]; ok && supplied != original {
+				return repository.ErrAccessDenied
+			}
+
+			if input.Variables == nil {
+				input.Variables = make(map[string]string)
+			}
+
+			input.Variables[variable.Name] = original
+		}
+
+		owner, err := s.Access.ServerCreationOwner(ctx, principal, requestedOwner, input.SparkID)
+		if err != nil {
+			return err
+		}
+
+		server, err = s.Servers.CreateOwned(ctx, input, owner, allocate...)
+		if err == nil {
+			upload.createdServer, upload.Target = server.ID, server.ID
+		}
+
+		return err
+	})
+
+	return server, err
+}

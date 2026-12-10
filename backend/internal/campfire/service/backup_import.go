@@ -54,7 +54,7 @@ type BackupUpload struct {
 	Target        string
 	Manifest      backuparchive.Manifest
 	Name          string
-	CreatedServer string
+	createdServer string
 	published     bool
 	closed        bool
 	store         *BackupImports

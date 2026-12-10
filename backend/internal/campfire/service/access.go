@@ -444,6 +444,33 @@ func (s *AccessService) Owner(ctx context.Context, id int64) (database.User, err
 	return user, err
 }
 
+// ServerCreationOwner resolves the requested owner and checks destination provisioning access.
+func (s *AccessService) ServerCreationOwner(ctx context.Context, principal Principal, requestedOwner int64, sparkID string) (int64, error) {
+	ownerID := principal.UserID
+	if requestedOwner != 0 {
+		if !principal.Admin {
+			return 0, repository.ErrAccessDenied
+		}
+
+		ownerID = requestedOwner
+	}
+
+	if _, err := s.Owner(ctx, ownerID); err != nil {
+		return 0, err
+	}
+
+	allowed, err := s.CanProvision(ctx, principal, sparkID)
+	if err != nil {
+		return 0, err
+	}
+
+	if !allowed {
+		return 0, repository.ErrAccessDenied
+	}
+
+	return ownerID, nil
+}
+
 // ServerAccess returns the current owner and explicit collaborator grants.
 func (s *AccessService) ServerAccess(ctx context.Context, id string) (*database.User, []database.ServerAccessGrant, error) {
 	owner, err := s.store.Owner(ctx, id)

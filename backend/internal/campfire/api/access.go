@@ -7,6 +7,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverview"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
@@ -427,5 +428,5 @@ func (a *API) serverEditor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	proposal, managedChanges := editorEmberConfiguration(server, ember)
-	writeJSON(w, http.StatusOK, editorOptions{Sparks: []model.Spark{spark}, Embers: editorEmbers([]model.Ember{ember}), S3Available: a.deployment != nil && a.deployment.Backups != nil && a.deployment.Backups.Remote != nil, EmberConfiguration: &proposal, EmberManagedChanges: managedChanges})
+	writeJSON(w, http.StatusOK, editorOptions{Sparks: []model.Spark{spark}, Embers: []model.Ember{serverview.EditorEmber(ember)}, S3Available: a.deployment != nil && a.deployment.Backups != nil && a.deployment.Backups.Remote != nil, EmberConfiguration: &proposal, EmberManagedChanges: managedChanges})
 }

@@ -39,7 +39,7 @@ type Services struct {
 	Integrations  *integrations.DiscordIntegrationService
 
 	auth           *service.AuthService
-	imports        *service.BackupImports
+	imports        *service.BackupRecoveryService
 	pages          *service.StatusPageService
 	logAlerts      *repository.LogAlertRepository
 	serverActivity *repository.ServerActivityRepository
@@ -105,7 +105,7 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 		Games:          games,
 		Integrations:   integration,
 		auth:           auth,
-		imports:        imports,
+		imports:        &service.BackupRecoveryService{Sessions: imports, Backups: deployment.Backups, Embers: embers, Servers: servers, Access: auth.Access()},
 		pages:          pages,
 		logAlerts:      logAlerts,
 		serverActivity: repository.NewServerActivityRepository(orm),

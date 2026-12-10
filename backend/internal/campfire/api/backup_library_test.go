@@ -108,6 +108,11 @@ func TestUploadedArchiveSurvivesWizardCancellationAndCreatesServer(t *testing.T)
 		t.Fatal("creation retry changed identity", repeated.Code, repeated.Body)
 	}
 
+	// The same account's create-only token cannot reuse the successful receipt
+	// without current download access to its source archive.
+	_, createOnly := createTestAPIToken(t, f.admin, `["servers.create"]`)
+	expectAccess(t, bearerAPI(f.panel, createOnly), "POST", "/api/v1/servers", string(input), http.StatusForbidden)
+
 	expectAccess(t, f.admin, "DELETE", "/api/v1/backup-imports/"+source.Token, "", http.StatusNoContent)
 
 	downloaded = request(owner, "GET", endpoint, "")

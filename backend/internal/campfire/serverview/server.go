@@ -1,7 +1,17 @@
 // Package serverview projects saved server configuration for panel clients.
 package serverview
 
-import "campfire/internal/shared/model"
+import (
+	"slices"
+
+	"campfire/internal/shared/model"
+)
+
+// EditorEmber omits hidden variable definitions and their defaults from server editors.
+func EditorEmber(ember model.Ember) model.Ember {
+	ember.Variables = slices.DeleteFunc(slices.Clone(ember.Variables), func(v model.Variable) bool { return v.Hidden })
+	return ember
+}
 
 // Visible exposes readable configuration without hidden Ember variables.
 func Visible(server model.Server, ember model.Ember) model.Server {
