@@ -11,7 +11,6 @@ import (
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/campfire/statuspage"
-	"campfire/internal/shared/model"
 )
 
 // WithStatusPages enables administrator publications and their anonymous read endpoint.
@@ -50,12 +49,7 @@ func (a *API) saveStatusPage(w http.ResponseWriter, r *http.Request) {
 
 	id := r.PathValue("pageID")
 
-	action := "status-page.update"
-	if id == "" {
-		action = "status-page.create"
-	}
-
-	auditDetail(r, model.AuditAction(action), "status-page:"+safeAuditIdentifier(id))
+	auditTarget(r, "status-page:"+safeAuditIdentifier(id))
 
 	page, err := a.statusPages.Save(r.Context(), currentUser(r), id, input)
 	if err != nil {
@@ -63,7 +57,7 @@ func (a *API) saveStatusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "", "status-page:"+page.ID)
+	auditTarget(r, "status-page:"+page.ID)
 
 	code := http.StatusOK
 	if id == "" {
@@ -73,7 +67,7 @@ func (a *API) saveStatusPage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, page)
 }
 func (a *API) deleteStatusPage(w http.ResponseWriter, r *http.Request) {
-	auditDetail(r, "status-page.delete", "status-page:"+safeAuditIdentifier(r.PathValue("pageID")))
+	auditTarget(r, "status-page:"+safeAuditIdentifier(r.PathValue("pageID")))
 
 	if err := a.statusPages.Delete(r.Context(), currentUser(r), r.PathValue("pageID")); err != nil {
 		writeError(w, err)
@@ -128,7 +122,7 @@ func (a *API) retryStatusPageCard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := r.PathValue("pageID")
-	auditDetail(r, "status-page.discord.retry", "status-page:"+safeAuditIdentifier(id))
+	auditTarget(r, "status-page:"+safeAuditIdentifier(id))
 
 	if err := a.statusPages.Store.RetryDiscordCard(r.Context(), id); err != nil {
 		writeError(w, err)

@@ -77,6 +77,10 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if !auditFileRequest(w, r, body.Operation) {
+			return
+		}
+
 		// Recursive 000 must be intentional, not the zero value of a missing field.
 		if body.Recursive && (body.Operation != model.FileOperationChmod || body.Mode == nil || *body.Mode > 0777) {
 			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("file.operation.recursive_permissions")))
@@ -85,10 +89,6 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	input := body.command()
-
-	if r.Method == http.MethodPost && !auditFileRequest(w, r, input.Operation) {
-		return
-	}
 
 	if err := normalizeFileRequest(&input); err != nil {
 		writeFileError(w, err)

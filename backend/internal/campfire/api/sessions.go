@@ -19,7 +19,7 @@ func (a *API) authRevokeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "auth.session.revoke", "session:"+r.PathValue("id"))
+	auditTarget(r, "session:"+r.PathValue("id"))
 
 	if current {
 		a.setSessionCookie(w, r, "", 0)
@@ -34,6 +34,5 @@ func (a *API) authRevokeOtherSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "auth.sessions.revoke_others", "")
 	w.WriteHeader(http.StatusNoContent)
 }

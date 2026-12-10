@@ -47,6 +47,5 @@ func (a *API) dismissLogAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, model.ResourceAuditAction("server", "log-alert.dismiss"), "server:"+r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }

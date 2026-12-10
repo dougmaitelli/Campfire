@@ -91,7 +91,7 @@ func (a *API) updateArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.backup.update", backupEditTarget(archive.ServerID, item, input))
+	auditTarget(r, backupEditTarget(archive.ServerID, item, input))
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, item)
 }
@@ -108,7 +108,6 @@ func (a *API) deleteArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.backup.delete", "backup:"+r.PathValue("backupID"))
 	writeJSON(w, http.StatusAccepted, map[string]string{"state": "deleting"})
 }
 

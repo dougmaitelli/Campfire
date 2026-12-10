@@ -59,3 +59,5 @@ After a copy, follow the new server's `/jobs` endpoint to track file work. After
 | `GET /audit`    | `audit.view` | Newest-first page of audit events. Optional `action` and `target` filters match exact values. |
 
 Each event has a stable `id`, `username`, `action`, `target`, `outcome`, HTTP `status`, and Unix-second `created_at`. `api_token_id` identifies the personal token when applicable. To retrieve one server's records, filter by `target=server:<id>`. See [Read audit history by page](/Campfire/api/guide/#read-audit-history-by-page) for the request and pagination behavior.
+
+Use the same `action` filter for successful and denied attempts. For example, `action=server.update` finds configuration changes and rejected attempts to make them. When an endpoint dispatches several operations, failures before the body can be decoded use the route action (for example, `server.action`); once identified, the operation has its own action (such as `server.restart`). Previously recorded events keep their original action names.

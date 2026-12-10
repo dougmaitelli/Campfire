@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"campfire/internal/campfire/service"
-	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
 
@@ -26,7 +25,7 @@ func (a *API) createSpark(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Location", "/api/v1/sparks/"+spark.ID)
-	auditDetail(r, "spark.create", "spark:"+spark.ID)
+	auditTarget(r, "spark:"+spark.ID)
 	writeJSON(w, http.StatusCreated, spark)
 }
 
@@ -56,7 +55,6 @@ func (a *API) pruneSpark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "spark.prune", "spark:"+r.PathValue("id"))
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -67,6 +65,10 @@ func (a *API) updateSparkClient(w http.ResponseWriter, r *http.Request) {
 	}
 	if !decodeRequest(w, r, &input, 1024) {
 		return
+	}
+
+	if input.Force {
+		auditOperation(r, "spark.force-update")
 	}
 
 	if a.sparks.Updates == nil {
@@ -81,11 +83,9 @@ func (a *API) updateSparkClient(w http.ResponseWriter, r *http.Request) {
 	}
 
 	operation := a.sparks.Updates.Update
-	action := model.ResourceAuditAction("spark", "update")
 
 	if input.Force {
 		operation = a.sparks.Updates.Reinstall
-		action = "spark.force-update"
 	}
 
 	if err := operation(r.Context(), r.PathValue("id"), input.Version); err != nil {
@@ -93,7 +93,6 @@ func (a *API) updateSparkClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, action, "spark:"+r.PathValue("id"))
 	writeJSON(w, http.StatusAccepted, map[string]string{"version": input.Version})
 }
 
@@ -118,7 +117,6 @@ func (a *API) deleteSpark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "spark.delete", "spark:"+r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 

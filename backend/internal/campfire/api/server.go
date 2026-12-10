@@ -75,7 +75,7 @@ func (a *API) createServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.create", "server:"+server.ID)
+	auditTarget(r, "server:"+server.ID)
 	a.writeServer(w, r, http.StatusCreated, server)
 }
 
@@ -141,7 +141,7 @@ func (a *API) applyServerEmber(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.ember.apply", "server:"+server.ID+" ember:"+input.ExpectedEmberID+" -> "+server.EmberID)
+	auditTarget(r, "server:"+server.ID+" ember:"+input.ExpectedEmberID+" -> "+server.EmberID)
 	a.writeServer(w, r, http.StatusOK, server)
 }
 
@@ -231,6 +231,8 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	auditOperation(r, model.ResourceAuditAction("server", string(input.Action)))
+
 	if input.Mode != "" && (input.Action != model.ServerActionReinstall || (input.Mode != model.ReinstallKeep && input.Mode != model.ReinstallClean)) {
 		writeError(w, service.ErrInvalidServer)
 		return
@@ -251,8 +253,6 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, service.ErrInvalidServer)
 		return
 	}
-
-	auditDetail(r, model.ResourceAuditAction("server", string(input.Action)), "server:"+r.PathValue("id"))
 
 	var err error
 

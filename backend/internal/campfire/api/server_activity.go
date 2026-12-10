@@ -263,6 +263,5 @@ func (a *API) retryActivityNotification(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	auditDetail(r, "notification.retry", "server:"+r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }

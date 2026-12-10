@@ -77,7 +77,7 @@ func (a *API) saveDiscordIntegration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "integration.discord.save", "integrations:discord")
+	auditTarget(r, "integrations:discord")
 	writeDiscordStatus(w, status)
 }
 
@@ -97,7 +97,7 @@ func (a *API) removeDiscordIntegration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "integration.discord.remove", "integrations:discord")
+	auditTarget(r, "integrations:discord")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -114,6 +114,6 @@ func (a *API) testDiscordIntegration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "integration.discord.test", "integrations:discord")
+	auditTarget(r, "integrations:discord")
 	w.WriteHeader(http.StatusNoContent)
 }

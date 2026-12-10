@@ -50,8 +50,6 @@ func (a *API) fetchEmberUpdate(w http.ResponseWriter, r *http.Request, download 
 		return
 	}
 
-	auditDetail(r, "ember.check-update", "ember:"+r.PathValue("id"))
-
 	if download {
 		if item.Error != "" {
 			writeError(w, validation.Detail(service.ErrInvalidEmber, "diagnostic.cause", item.Diagnostic))

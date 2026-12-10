@@ -53,7 +53,7 @@ func (a *API) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "user.create", "user:"+strconv.FormatInt(user.ID, 10))
+	auditTarget(r, "user:"+strconv.FormatInt(user.ID, 10))
 	writeJSON(w, http.StatusCreated, user)
 }
 
@@ -92,7 +92,6 @@ func (a *API) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "user.update", "user:"+strconv.FormatInt(user.ID, 10))
 	writeJSON(w, http.StatusOK, user)
 }
 
@@ -145,7 +144,7 @@ func (a *API) saveRole(w http.ResponseWriter, r *http.Request, id int64) {
 		status = http.StatusCreated
 	}
 
-	auditDetail(r, "role.save", "role:"+strconv.FormatInt(role.ID, 10))
+	auditTarget(r, "role:"+strconv.FormatInt(role.ID, 10))
 	writeJSON(w, status, role)
 }
 
@@ -314,7 +313,7 @@ func (a *API) transferServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "", "server:"+r.PathValue("id")+" user:"+strconv.FormatInt(input.UserID, 10))
+	auditTarget(r, "server:"+r.PathValue("id")+" user:"+strconv.FormatInt(input.UserID, 10))
 
 	if err := a.access.TransferOwner(r.Context(), r.PathValue("id"), input.UserID); err != nil {
 		writeError(w, err)

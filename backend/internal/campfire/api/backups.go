@@ -65,7 +65,7 @@ func (a *API) updateBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.backup.update", backupEditTarget(r.PathValue("id"), item, input))
+	auditTarget(r, backupEditTarget(r.PathValue("id"), item, input))
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, item)
 }
@@ -223,7 +223,6 @@ func (a *API) saveBackupPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.backup.policy", "server:"+r.PathValue("id"))
 	writeJSON(w, http.StatusOK, input)
 }
 
@@ -243,6 +242,6 @@ func (a *API) deleteBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.backup.delete", "server:"+r.PathValue("id")+" backup:"+r.PathValue("name")+" storage:"+string(location))
+	auditTarget(r, "server:"+r.PathValue("id")+" backup:"+r.PathValue("name")+" storage:"+string(location))
 	writeJSON(w, http.StatusAccepted, map[string]string{"state": "deleting"})
 }

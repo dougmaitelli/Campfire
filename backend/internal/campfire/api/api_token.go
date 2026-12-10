@@ -36,7 +36,7 @@ func (a *API) createAPIToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "token.create", "token:"+strconv.FormatInt(item.ID, 10))
+	auditTarget(r, "token:"+strconv.FormatInt(item.ID, 10))
 	writeJSON(w, http.StatusCreated, map[string]any{"token": item, "secret": secret})
 }
 
@@ -51,6 +51,5 @@ func (a *API) revokeAPIToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "token.revoke", "token:"+strconv.FormatInt(id, 10))
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -47,7 +47,7 @@ func TestAuditLogicalFileActionsAndSensitiveMetadata(t *testing.T) {
 	}
 
 	var noise int64
-	if err := f.db.ORM().Model(&database.AuditEvent{}).Where("action LIKE ? OR action = ?", "server.files.%", "post.server").Count(&noise).Error; err != nil || noise != 0 {
+	if err := f.db.ORM().Model(&database.AuditEvent{}).Where("action LIKE ? OR action = ?", "server.files.%", "server.files").Count(&noise).Error; err != nil || noise != 0 {
 		t.Fatal("routine file requests generated audit noise", noise, err)
 	}
 

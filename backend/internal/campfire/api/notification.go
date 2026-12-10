@@ -110,7 +110,7 @@ func (a *API) testNotification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "notification.test", "notification:"+strconv.FormatInt(id, 10))
+	auditTarget(r, "notification:"+strconv.FormatInt(id, 10))
 	writeJSON(w, http.StatusAccepted, map[string]any{"notification_id": id, "apprise_queued": a.notifications.Apprise != nil})
 }
 
@@ -120,6 +120,6 @@ func (a *API) retryNotificationDeliveries(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	auditDetail(r, "notification.retry-deliveries", "notifications")
+	auditTarget(r, "notifications")
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -171,7 +171,7 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 
 			principal, preview, err = a.browserPrincipal(r, session)
 			if err == nil && preview != nil && !previewRequest(r) {
-				auditDetail(r, "auth.view_as.read_only", fmt.Sprintf("user:%d", principal.UserID))
+				auditTarget(r, fmt.Sprintf("user:%d reason:view_as_read_only", principal.UserID))
 				writeMessage(w, http.StatusForbidden, previewReadOnly, nil)
 
 				return

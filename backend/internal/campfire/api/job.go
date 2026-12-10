@@ -206,11 +206,6 @@ func (a *API) changeJob(w http.ResponseWriter, r *http.Request, cancel bool) {
 		return
 	}
 
-	action := "retry"
-	if cancel {
-		action = "cancel"
-	}
-
-	auditDetail(r, model.ResourceAuditAction("server.job", action), "server:"+job.TargetServerID)
+	auditTarget(r, "server:"+job.TargetServerID)
 	writeJSON(w, http.StatusAccepted, item)
 }

@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
@@ -57,7 +56,6 @@ func (a *API) beginMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "auth.mfa.enroll.begin", "")
 	writeJSON(w, http.StatusOK, struct {
 		service.MFAEnrollment
 		QRCode string `json:"qr_code"`
@@ -77,7 +75,6 @@ func (a *API) removeMFADevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "auth.mfa.device.remove", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -95,7 +92,6 @@ func (a *API) confirmMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "auth.mfa.enroll.complete", "")
 	writeJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes})
 }
 
@@ -113,7 +109,6 @@ func (a *API) disableMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "auth.mfa.disable", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -134,6 +129,5 @@ func (a *API) adminResetMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "user.mfa.reset", "user:"+strconv.FormatInt(id, 10))
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -30,41 +30,35 @@ func auditTestAPI(t *testing.T) (*API, *database.Database) {
 }
 
 func TestQuietAuditPoliciesRetainFailures(t *testing.T) {
-	for _, route := range []string{
-		"PUT /api/v1/notifications/{notificationID}/read", "POST /api/v1/notifications/read-all",
-		"POST /api/v1/schedules/preview", "POST /api/v1/embers/preview", "POST /api/v1/integrations/discord/preview",
-		"POST /api/v1/backup-imports/{token}/chunks",
-	} {
-		t.Run(route, func(t *testing.T) {
-			a, db := auditTestAPI(t)
-			status := http.StatusOK
-			mux := http.NewServeMux()
-			mux.HandleFunc(route, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
-			handler := a.auditRequests(mux, mux)
-			method, path, _ := strings.Cut(route, " ")
-			path = strings.ReplaceAll(strings.ReplaceAll(path, "{notificationID}", "1"), "{token}", "private-upload-token")
+	a, db := auditTestAPI(t)
+	status := http.StatusOK
+	mux := http.NewServeMux()
+	mux.Handle("POST /api/v1/backup-imports/{token}/chunks", auditedRoute{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }),
+		action:  "backup.import.chunk",
+		mode:    auditQuiet,
+	})
+	handler := a.auditRequests(mux, mux)
 
-			for _, code := range []int{200, 403, 500} {
-				status = code
+	for _, code := range []int{200, 403, 500} {
+		status = code
 
-				handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), method, path, nil))
-			}
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "POST", "/api/v1/backup-imports/private-upload-token/chunks", nil))
+	}
 
-			var rows []database.AuditEvent
-			if err := db.ORM().Find(&rows).Error; err != nil {
-				t.Fatal(err)
-			}
+	var rows []database.AuditEvent
+	if err := db.ORM().Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
 
-			if len(rows) != 2 {
-				t.Fatalf("expected failures only, got %+v", rows)
-			}
+	if len(rows) != 2 {
+		t.Fatalf("expected failures only, got %+v", rows)
+	}
 
-			for _, row := range rows {
-				if row.Outcome != model.AuditFailed || strings.Contains(row.Target, "private-upload-token") {
-					t.Fatal(row)
-				}
-			}
-		})
+	for _, row := range rows {
+		if row.Action != "backup.import.chunk" || row.Outcome != model.AuditFailed || strings.Contains(row.Target, "private-upload-token") {
+			t.Fatal(row)
+		}
 	}
 }
 
@@ -78,7 +72,7 @@ func TestFileAuditFailsClosedOnlyAtLogicalBoundaries(t *testing.T) {
 
 			called := false
 			mux := http.NewServeMux()
-			mux.HandleFunc("POST /api/v1/servers/{id}/files", func(w http.ResponseWriter, r *http.Request) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if !auditFileRequest(w, r, operation) {
 					return
 				}
@@ -87,6 +81,7 @@ func TestFileAuditFailsClosedOnlyAtLogicalBoundaries(t *testing.T) {
 
 				w.WriteHeader(http.StatusOK)
 			})
+			mux.Handle("POST /api/v1/servers/{id}/files", auditedRoute{Handler: handler, action: "server.files", mode: auditFiles})
 
 			response := httptest.NewRecorder()
 			a.auditRequests(mux, mux).ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), "POST", "/api/v1/servers/game/files", nil))
@@ -117,7 +112,7 @@ func TestDownloadAuditCompletionAndWriteFailures(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			a, db := auditTestAPI(t)
 			mux := http.NewServeMux()
-			mux.HandleFunc("GET /api/v1/backups/{backupID}", func(w http.ResponseWriter, r *http.Request) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if mode == "denied" {
 					w.WriteHeader(403)
 					return
@@ -133,6 +128,7 @@ func TestDownloadAuditCompletionAndWriteFailures(t *testing.T) {
 					auditDownloadComplete(r)
 				}
 			})
+			mux.Handle("GET /api/v1/backups/{backupID}", auditedRoute{Handler: handler, action: "server.backup.download", mode: auditDownload})
 
 			var w http.ResponseWriter = httptest.NewRecorder()
 			if mode == "write-error" || mode == "short-write" {
@@ -191,13 +187,5 @@ func TestSensitiveAuditRouteTargets(t *testing.T) {
 		if got := auditRouteTarget(httptest.NewRequestWithContext(t.Context(), method, tc.path, nil), tc.pattern, tc.target); got != tc.want {
 			t.Fatal(got, tc.want)
 		}
-
-		if auditPolicy(tc.pattern).action == "" {
-			t.Fatal("missing semantic action", tc.pattern)
-		}
-	}
-
-	if auditPolicy("POST /api/v1/embers/preview-url").quiet {
-		t.Fatal("remote URL preview must remain audited")
 	}
 }

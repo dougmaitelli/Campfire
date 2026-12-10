@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
@@ -80,7 +79,7 @@ func (a *API) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	a.oidcFlowCookie(w, r, "")
 
 	if err != nil {
-		if event, ok := r.Context().Value(auditKey{}).(*database.AuditEvent); ok {
+		if event := requestAuditEvent(r); event != nil {
 			event.Outcome = model.AuditFailed
 		}
 
@@ -96,7 +95,7 @@ func (a *API) oidcCallback(w http.ResponseWriter, r *http.Request) {
 
 	session, token, err := a.oidc.Complete(ctx, cookie.Value, r.URL.Query().Get("state"), r.URL.Query().Get("code"))
 	if err != nil {
-		if event, ok := r.Context().Value(auditKey{}).(*database.AuditEvent); ok {
+		if event := requestAuditEvent(r); event != nil {
 			event.Outcome = model.AuditFailed
 		}
 

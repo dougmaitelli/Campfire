@@ -113,7 +113,7 @@ func (a *API) createCopy(w http.ResponseWriter, r *http.Request, input copyServe
 	}
 
 	w.Header().Set("Location", "/api/v1/servers/"+server.ID)
-	auditDetail(r, "server.copy", "server:"+server.ID)
+	auditTarget(r, "server:"+server.ID)
 	a.writeServer(w, r, http.StatusCreated, server)
 }
 

@@ -29,7 +29,7 @@ func (a *API) addSSHKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "ssh-key.add", "ssh-key:"+strconv.FormatInt(key.ID, 10))
+	auditTarget(r, "ssh-key:"+strconv.FormatInt(key.ID, 10))
 	writeJSON(w, http.StatusCreated, key)
 }
 func (a *API) revokeSSHKey(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +43,6 @@ func (a *API) revokeSSHKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "ssh-key.revoke", "ssh-key:"+strconv.FormatInt(id, 10))
+	auditTarget(r, "ssh-key:"+strconv.FormatInt(id, 10))
 	w.WriteHeader(http.StatusNoContent)
 }

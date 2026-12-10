@@ -273,10 +273,14 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 
 	const password = "private-password-for-new-account A1!"
 	expectAccess(t, admin, "POST", "/api/v1/users", `{"username":"created","email":"created@example.test","password":"`+password+`","role_id":3}`, http.StatusCreated)
+	expectAccess(t, admin, "POST", "/api/v1/users", `{`, http.StatusBadRequest)
+	expectAccess(t, ownerHandler, "POST", "/api/v1/users", `{`, http.StatusForbidden)
+	expectAccess(t, ownerHandler, "POST", "/api/v1/servers/"+server.ID+"/actions", `{"action":"private-unknown-action"}`, http.StatusBadRequest)
 	expectAccess(t, ownerHandler, "POST", "/api/v1/servers/"+server.ID+"/console", `{"command":"private-console-input"}`, http.StatusOK)
 	expectAccess(t, ownerHandler, "POST", "/api/v1/servers/"+server.ID+"/files", `{"operation":"write","path":"secret.txt","data":"cHJpdmF0ZS1maWxl","revision":"absent"}`, http.StatusOK)
 	token, tokenSecret := createTestAPIToken(t, ownerHandler, `["server.view","server.console.write"]`)
 	expectAccess(t, bearerAPI(panel.Handler(), tokenSecret), "POST", "/api/v1/servers/"+server.ID+"/console", `{"command":"private-token-command"}`, http.StatusOK)
+	expectAccess(t, bearerAPI(panel.Handler(), tokenSecret), "POST", "/api/v1/servers/"+server.ID+"/actions", `{"action":"reinstall"}`, http.StatusForbidden)
 
 	_, restricted := createTestAPIToken(t, admin, `["audit.view"]`)
 	for _, path := range []string{"/api/v1/schedules", "/api/v1/schedules/executions"} {
@@ -297,7 +301,7 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 		t.Fatal(response.Code, response.Body)
 	}
 
-	for _, secret := range []string{command, password, tokenSecret, "private-token-command", "private-console-input", "cHJpdmF0ZS1maWxl", "private-invalid-password", "pbkdf2"} {
+	for _, secret := range []string{command, password, tokenSecret, "private-token-command", "private-console-input", "cHJpdmF0ZS1maWxl", "private-invalid-password", "private-unknown-action", "pbkdf2"} {
 		if strings.Contains(response.Body.String(), secret) {
 			t.Fatal("audit retained secret", secret)
 		}
@@ -310,7 +314,23 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 
 	var completed, denied, login, tokenActor bool
 
+	userCreation := map[int]model.AuditOutcome{}
+
+	var invalidServerAction, deniedReinstall bool
+
 	for _, event := range events {
+		if event.Action == "user.create" {
+			userCreation[event.Status] = event.Outcome
+		}
+
+		if event.Action == "server.action" && event.Status == http.StatusBadRequest && event.Outcome == model.AuditFailed {
+			invalidServerAction = true
+		}
+
+		if event.Action == "server.reinstall" && event.Status == http.StatusForbidden && event.Outcome == model.AuditFailed && event.APITokenID == token.ID {
+			deniedReinstall = true
+		}
+
 		if event.Target == "server:"+server.ID && event.Outcome == "succeeded" && event.UserID != nil && *event.UserID == owner.ID && event.APITokenID == token.ID {
 			tokenActor = true
 		}
@@ -332,6 +352,14 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 		t.Fatal("audit missing completed, denied, login or token actor event", completed, denied, login, tokenActor)
 	}
 
+	if userCreation[http.StatusCreated] != model.AuditSucceeded || userCreation[http.StatusBadRequest] != model.AuditFailed || userCreation[http.StatusForbidden] != model.AuditFailed {
+		t.Fatalf("user.create audit outcomes by status: %v", userCreation)
+	}
+
+	if !invalidServerAction || !deniedReinstall {
+		t.Fatalf("missing server action audit: invalid=%t, denied reinstall=%t", invalidServerAction, deniedReinstall)
+	}
+
 	expectAccess(t, ownerHandler, "PUT", "/api/v1/servers/"+server.ID, configJSON(t, input), http.StatusOK)
 
 	response = request(admin, "GET", "/api/v1/audit?page_size=100&target=server:"+server.ID, "")
@@ -350,7 +378,7 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 			t.Fatal("target filter leaked another resource")
 		}
 
-		if event.Action == "put.server" {
+		if event.Action == "server.update" {
 			configurationEdit = true
 		}
 	}

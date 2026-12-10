@@ -38,6 +38,5 @@ func (a *API) updateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "user.profile.update", "")
 	writeJSON(w, http.StatusOK, user)
 }

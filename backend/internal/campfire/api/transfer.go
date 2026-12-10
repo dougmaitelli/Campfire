@@ -36,8 +36,6 @@ func (a *API) beginTransfer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.transfer", "server:"+item.ServerID)
-
 	job, err := a.jobs.HistoryItem(r.Context(), item.ID)
 	if err != nil {
 		writeError(w, err)

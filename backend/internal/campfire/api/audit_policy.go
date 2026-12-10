@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,76 +17,21 @@ import (
 	"campfire/internal/shared/model"
 )
 
-// Policies describe logical actions, not HTTP verbs. Quiet requests retain failures
-// but do not require an audit write before routine polling or private UI changes.
-type requestAuditPolicy struct {
-	action                 model.AuditAction
-	quiet, files, download bool
-}
+type auditMode uint8
 
-func auditPolicy(pattern string) requestAuditPolicy {
-	switch pattern {
-	case "POST /api/v1/status-pages":
-		return requestAuditPolicy{action: "status-page.create"}
-	case "POST /api/v1/status-pages/discord/preview":
-		return requestAuditPolicy{action: "status-page.discord.preview", quiet: true}
-	case "POST /api/v1/status-pages/{pageID}/discord/card/retry":
-		return requestAuditPolicy{action: "status-page.discord.retry"}
-	case "PUT /api/v1/status-pages/{pageID}":
-		return requestAuditPolicy{action: "status-page.update"}
-	case "DELETE /api/v1/status-pages/{pageID}":
-		return requestAuditPolicy{action: "status-page.delete"}
-	case "GET /api/v1/backups/{backupID}", "GET /api/v1/servers/{id}/backups/{name}":
-		return requestAuditPolicy{action: "server.backup.download", download: true}
-	case "GET /api/v1/servers/{id}/files/download":
-		return requestAuditPolicy{action: "server.files.download", download: true}
-	case "POST /api/v1/servers/{id}/files":
-		return requestAuditPolicy{files: true}
-	case "PUT /api/v1/notifications/{notificationID}/read", "POST /api/v1/notifications/read-all":
-		return requestAuditPolicy{action: "notification.read", quiet: true}
-	case "POST /api/v1/schedules/preview":
-		return requestAuditPolicy{action: "schedule.preview", quiet: true}
-	case "POST /api/v1/embers/preview":
-		return requestAuditPolicy{action: "ember.preview", quiet: true}
-	case "POST /api/v1/integrations/discord/preview":
-		return requestAuditPolicy{action: "integration.discord.preview", quiet: true}
-	case "POST /api/v1/backup-imports/{token}/chunks":
-		return requestAuditPolicy{action: "backup.import.chunk", quiet: true}
-	case "POST /api/v1/backup-imports":
-		return requestAuditPolicy{action: "backup.import.begin"}
-	case "POST /api/v1/backup-imports/{token}/inspect":
-		return requestAuditPolicy{action: "backup.import.inspect"}
-	case "DELETE /api/v1/backup-imports/{token}":
-		return requestAuditPolicy{action: "backup.import.cancel"}
-	case "POST /api/v1/backups/{backupID}/prepare":
-		return requestAuditPolicy{action: "backup.prepare"}
-	case "POST /api/v1/embers/preview-url":
-		return requestAuditPolicy{action: "ember.preview-url"}
-	case "POST /api/v1/servers/{id}/console/snippets":
-		return requestAuditPolicy{action: "server.console.snippet.create"}
-	case "DELETE /api/v1/servers/{id}/console/snippets/{snippet}":
-		return requestAuditPolicy{action: "server.console.snippet.delete"}
-	case "POST /api/v1/servers/{id}/console":
-		return requestAuditPolicy{action: "server.command"}
-	case "POST /api/v1/servers/{id}/access/grants":
-		return requestAuditPolicy{action: "server.access.grant"}
-	case "DELETE /api/v1/servers/{id}/access/grants/{grantID}":
-		return requestAuditPolicy{action: "server.access.revoke"}
-	case "POST /api/v1/servers/{id}/members":
-		return requestAuditPolicy{action: "server.member.add"}
-	case "DELETE /api/v1/servers/{id}/members/{userID}":
-		return requestAuditPolicy{action: "server.member.remove"}
-	case "PUT /api/v1/servers/{id}/owner":
-		return requestAuditPolicy{action: "server.owner.transfer"}
-	case "POST /api/v1/sparks/{id}/access/grants":
-		return requestAuditPolicy{action: "spark.access.grant"}
-	case "DELETE /api/v1/sparks/{id}/access/grants/{grantID}":
-		return requestAuditPolicy{action: "spark.access.revoke"}
-	case "PUT /api/v1/sparks/{id}/roles":
-		return requestAuditPolicy{action: "spark.roles.set"}
-	}
+const (
+	auditNormal auditMode = iota
+	auditQuiet
+	auditFiles
+	auditDownload
+)
 
-	return requestAuditPolicy{}
+// The mux exposes this declaration even when authentication rejects the
+// request before the registered handler runs.
+type auditedRoute struct {
+	http.Handler
+	action model.AuditAction
+	mode   auditMode
 }
 
 type auditRequestKey struct{}
@@ -91,6 +39,38 @@ type auditRequest struct {
 	event                            *database.AuditEvent
 	activity                         *service.ActivityService
 	started, quiet, downloadComplete bool
+}
+
+func requestAuditEvent(r *http.Request) *database.AuditEvent {
+	if state, ok := r.Context().Value(auditRequestKey{}).(*auditRequest); ok {
+		return state.event
+	}
+
+	return nil
+}
+
+func auditTarget(r *http.Request, target string) {
+	if event := requestAuditEvent(r); event != nil {
+		event.Target = target
+	}
+}
+
+// Only body-dispatched routes refine their action, after decoding a known operation.
+func auditOperation(r *http.Request, action model.AuditAction) {
+	if event := requestAuditEvent(r); event != nil {
+		event.Action = action
+	}
+}
+
+func auditActor(r *http.Request, principal service.Principal) {
+	if event := requestAuditEvent(r); event != nil {
+		if principal.UserID != 0 {
+			event.UserID = &principal.UserID
+		}
+
+		event.Username = principal.Username
+		event.APITokenID = principal.APITokenID
+	}
 }
 
 func (s *auditRequest) begin(r *http.Request) error {
@@ -123,7 +103,7 @@ func auditFileRequest(w http.ResponseWriter, r *http.Request, operation model.Fi
 		action = "invalid"
 	}
 
-	auditDetail(r, model.ResourceAuditAction("server.files", action), "")
+	state.event.Action = model.ResourceAuditAction("server.files", action)
 
 	if !state.quiet {
 		if err := state.begin(r); err != nil {
@@ -201,7 +181,7 @@ func auditGrantTarget(r *http.Request, kind string, input service.AccessGrantInp
 	}
 
 	target += " access_role:" + strconv.FormatInt(input.AccessRoleID, 10)
-	auditDetail(r, "", target)
+	auditTarget(r, target)
 }
 
 func safeAuditIdentifier(value string) string {
@@ -212,4 +192,132 @@ func safeAuditIdentifier(value string) string {
 	}
 
 	return value
+}
+
+type auditWriter struct {
+	http.ResponseWriter
+	status     int
+	writeError error
+}
+
+func (w *auditWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+		w.ResponseWriter.WriteHeader(status)
+	}
+}
+
+func (w *auditWriter) Write(data []byte) (int, error) {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+
+	n, err := w.ResponseWriter.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+
+	if err != nil {
+		w.writeError = err
+	}
+
+	return n, err
+}
+
+func (w *auditWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (a *API) auditRequests(mux *http.ServeMux, next http.Handler) http.Handler {
+	if a.activity == nil {
+		return next
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler, pattern := mux.Handler(r)
+
+		route, matched := handler.(auditedRoute)
+		if !matched && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			route.action = "request.unmatched"
+		}
+
+		if route.action == "" || route.mode == auditDownload && r.Method != http.MethodGet {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		target := "api"
+
+		if matched && len(parts) >= 3 {
+			for _, kind := range []string{"servers", "sparks", "embers", "users", "roles", "schedules", "auth", "executions", "tokens", "backups", "status-pages"} {
+				if parts[2] == kind {
+					target = strings.TrimSuffix(kind, "s")
+				}
+			}
+		}
+
+		if len(parts) >= 4 && target != "auth" && target != "api" && len(parts[3]) <= 128 && strings.IndexFunc(parts[3], func(r rune) bool {
+			return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-", r)
+		}) == -1 {
+			target += ":" + parts[3]
+		}
+
+		target = auditRouteTarget(r, pattern, target)
+		event := database.AuditEvent{ID: rand.Text(), Action: route.action, Target: target, Outcome: model.AuditPending, CreatedAt: a.now().Unix()}
+
+		state := &auditRequest{event: &event, activity: a.activity, quiet: route.mode == auditQuiet || route.mode == auditFiles}
+		if !state.quiet {
+			if err := state.begin(r); err != nil {
+				writeMessage(w, http.StatusServiceUnavailable, auditUnavailable, nil)
+				return
+			}
+		}
+
+		recorder := &auditWriter{ResponseWriter: w}
+		complete := false
+
+		defer func() {
+			event.Status = recorder.status
+			if event.Status == 0 {
+				event.Status = http.StatusOK
+			}
+
+			if !complete {
+				event.Outcome = model.AuditInterrupted
+				event.Status = http.StatusInternalServerError
+			} else if event.Outcome == model.AuditPending {
+				if recorder.writeError != nil || route.mode == auditDownload && event.Status < 400 && (!state.downloadComplete || r.Context().Err() != nil) {
+					event.Outcome = model.AuditInterrupted
+				} else if event.Status >= 400 {
+					event.Outcome = model.AuditFailed
+				} else if event.Status == http.StatusAccepted {
+					event.Outcome = model.AuditAccepted
+				} else {
+					event.Outcome = model.AuditSucceeded
+				}
+			}
+
+			if state.quiet && event.Outcome == model.AuditSucceeded {
+				return
+			}
+
+			if !state.started {
+				if err := state.begin(r); err != nil {
+					slog.Error("record failed audit request", "id", event.ID, "error", err)
+					return
+				}
+			}
+
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+			defer cancel()
+
+			if err := a.activity.Store.FinishAudit(ctx, event); err != nil {
+				slog.Error("finish audit event", "id", event.ID, "error", err)
+			}
+		}()
+
+		ctx := context.WithValue(r.Context(), auditRequestKey{}, state)
+		next.ServeHTTP(recorder, r.WithContext(ctx))
+
+		complete = true
+	})
 }

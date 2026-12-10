@@ -1,180 +1,15 @@
 package api
 
 import (
-	"context"
-	"crypto/rand"
-	"io"
-	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
-	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/recurrence"
-	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
-
-type auditKey struct{}
-
-func auditDetail(r *http.Request, action model.AuditAction, target string) {
-	if event, ok := r.Context().Value(auditKey{}).(*database.AuditEvent); ok {
-		if action != "" {
-			event.Action = action
-		}
-
-		if target != "" {
-			event.Target = target
-		}
-	}
-}
-
-func auditActor(r *http.Request, principal service.Principal) {
-	if event, ok := r.Context().Value(auditKey{}).(*database.AuditEvent); ok {
-		if principal.UserID != 0 {
-			event.UserID = &principal.UserID
-		}
-
-		event.Username = principal.Username
-		event.APITokenID = principal.APITokenID
-	}
-}
-
-type auditWriter struct {
-	http.ResponseWriter
-	status     int
-	writeError error
-}
-
-func (w *auditWriter) WriteHeader(status int) {
-	if w.status == 0 {
-		w.status = status
-		w.ResponseWriter.WriteHeader(status)
-	}
-}
-func (w *auditWriter) Write(data []byte) (int, error) {
-	if w.status == 0 {
-		w.WriteHeader(http.StatusOK)
-	}
-
-	n, err := w.ResponseWriter.Write(data)
-	if err == nil && n != len(data) {
-		err = io.ErrShortWrite
-	}
-
-	if err != nil {
-		w.writeError = err
-	}
-
-	return n, err
-}
-func (w *auditWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-func (a *API) auditRequests(mux *http.ServeMux, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, pattern := mux.Handler(r)
-		policy := auditPolicy(pattern)
-
-		policy.download = policy.download && r.Method == http.MethodGet
-		if a.activity == nil || (r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions) && !policy.download && pattern != "GET /api/v1/auth/oidc/callback" {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-		target := "api"
-
-		if len(parts) >= 3 {
-			for _, kind := range []string{"servers", "sparks", "embers", "users", "roles", "schedules", "auth", "executions", "tokens", "backups", "status-pages"} {
-				if parts[2] == kind {
-					target = strings.TrimSuffix(kind, "s")
-				}
-			}
-		}
-
-		if len(parts) >= 4 && target != "auth" && target != "api" && len(parts[3]) <= 128 && strings.IndexFunc(parts[3], func(r rune) bool {
-			return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-", r)
-		}) == -1 {
-			target += ":" + parts[3]
-		}
-
-		action := strings.ToLower(r.Method) + "." + strings.Split(target, ":")[0]
-		if target == "auth" && len(parts) >= 4 {
-			for _, name := range []string{"login", "setup", "logout", "oidc"} {
-				if parts[3] == name {
-					action = "auth." + name
-				}
-			}
-		}
-
-		if policy.action != "" {
-			action = string(policy.action)
-		}
-
-		target = auditRouteTarget(r, pattern, target)
-		event := database.AuditEvent{ID: rand.Text(), Action: model.AuditAction(action), Target: target, Outcome: model.AuditPending, CreatedAt: a.now().Unix()}
-
-		state := &auditRequest{event: &event, activity: a.activity, quiet: policy.quiet || policy.files}
-		if !state.quiet {
-			if err := state.begin(r); err != nil {
-				writeMessage(w, http.StatusServiceUnavailable, auditUnavailable, nil)
-				return
-			}
-		}
-
-		recorder := &auditWriter{ResponseWriter: w}
-		complete := false
-
-		defer func() {
-			event.Status = recorder.status
-			if event.Status == 0 {
-				event.Status = http.StatusOK
-			}
-
-			if !complete {
-				event.Outcome = model.AuditInterrupted
-				event.Status = http.StatusInternalServerError
-			} else if event.Outcome == model.AuditPending {
-				if recorder.writeError != nil || policy.download && event.Status < 400 && (!state.downloadComplete || r.Context().Err() != nil) {
-					event.Outcome = model.AuditInterrupted
-				} else if event.Status >= 400 {
-					event.Outcome = model.AuditFailed
-				} else if event.Status == http.StatusAccepted {
-					event.Outcome = model.AuditAccepted
-				} else {
-					event.Outcome = model.AuditSucceeded
-				}
-			}
-
-			if state.quiet && event.Outcome == model.AuditSucceeded {
-				return
-			}
-
-			if !state.started {
-				if err := state.begin(r); err != nil {
-					slog.Error("record failed audit request", "id", event.ID, "error", err)
-					return
-				}
-			}
-
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
-			defer cancel()
-
-			if err := a.activity.Store.FinishAudit(ctx, event); err != nil {
-				slog.Error("finish audit event", "id", event.ID, "error", err)
-			}
-		}()
-
-		ctx := context.WithValue(r.Context(), auditKey{}, &event)
-		ctx = context.WithValue(ctx, auditRequestKey{}, state)
-		next.ServeHTTP(recorder, r.WithContext(ctx))
-
-		complete = true
-	})
-}
 
 func (a *API) listSchedules(w http.ResponseWriter, r *http.Request) {
 	p := currentUser(r)
@@ -241,7 +76,7 @@ func (a *API) saveSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "schedule.save", "schedule:"+item.ID)
+	auditTarget(r, "schedule:"+item.ID)
 
 	status := http.StatusOK
 	if id == "" {
@@ -257,7 +92,6 @@ func (a *API) deleteSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "schedule.delete", "schedule:"+r.PathValue("scheduleID"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -280,7 +114,7 @@ func (a *API) setScheduleEnabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "schedule.toggle", "schedule:"+item.ID)
+	auditTarget(r, "schedule:"+item.ID)
 	writeJSON(w, http.StatusOK, item)
 }
 
@@ -291,7 +125,7 @@ func (a *API) runSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "schedule.run", "server:"+run.ServerID)
+	auditTarget(r, "server:"+run.ServerID)
 	writeJSON(w, http.StatusAccepted, run)
 }
 
@@ -345,7 +179,7 @@ func (a *API) retryExecution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "schedule.retry", "server:"+run.ServerID)
+	auditTarget(r, "server:"+run.ServerID)
 	writeJSON(w, http.StatusAccepted, run)
 }
 

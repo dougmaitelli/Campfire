@@ -51,7 +51,7 @@ func (a *API) importEmber(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Location", "/api/v1/embers/"+ember.ID)
-	auditDetail(r, "ember.import", "ember:"+ember.ID)
+	auditTarget(r, "ember:"+ember.ID)
 	writeJSON(w, http.StatusCreated, ember)
 }
 
@@ -123,6 +123,5 @@ func (a *API) deleteEmber(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "ember.delete", "ember:"+r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }

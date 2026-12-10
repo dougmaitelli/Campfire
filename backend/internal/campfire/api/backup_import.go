@@ -251,7 +251,7 @@ func (a *API) publishBackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "backup.import", "server:"+id)
+	auditTarget(r, "server:"+id)
 	writeJSON(w, http.StatusCreated, map[string]string{"name": name})
 }
 

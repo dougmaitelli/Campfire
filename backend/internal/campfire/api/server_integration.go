@@ -64,7 +64,6 @@ func (a *API) retryServerDiscordCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "server.integration.discord.card.retry", "server:"+r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -125,7 +124,6 @@ func (a *API) retryServerDiscordMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	auditDetail(r, "server.integration.discord.retry", "server:"+r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -176,8 +174,6 @@ func (a *API) saveServerDiscordIntegration(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	auditDetail(r, "server.integration.discord.save", "server:"+r.PathValue("id"))
-
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
 		status = http.StatusCreated
@@ -203,7 +199,6 @@ func (a *API) saveServerDiscordIntegrationChanges(w http.ResponseWriter, r *http
 		return
 	}
 
-	auditDetail(r, "server.integration.discord.save", "server:"+r.PathValue("id"))
 	writeJSON(w, http.StatusOK, settings)
 }
 
@@ -245,6 +240,5 @@ func (a *API) removeServerDiscordIntegration(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	auditDetail(r, "server.integration.discord.remove", "server:"+r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }

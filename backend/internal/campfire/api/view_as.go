@@ -111,7 +111,7 @@ func (a *API) startViewAs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "auth.view_as.start", fmt.Sprintf("user:%d", input.UserID))
+	auditTarget(r, fmt.Sprintf("user:%d", input.UserID))
 	a.setViewAsCookie(w, r, session, input.UserID)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -129,7 +129,7 @@ func (a *API) stopViewAs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditDetail(r, "auth.view_as.stop", fmt.Sprintf("user:%d", viewAsTarget(r, session)))
+	auditTarget(r, fmt.Sprintf("user:%d", viewAsTarget(r, session)))
 	a.setViewAsCookie(w, r, session, 0)
 	w.WriteHeader(http.StatusNoContent)
 }
