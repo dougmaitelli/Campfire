@@ -13,6 +13,7 @@ import { useTranslation, Trans } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
 import { useResourceLinks } from "../routing/useResourceLinks";
 import { useResourceInspection } from "../routing/ResourceInspection";
+import { canAccessPage } from "../routing/routeRegistry";
 import { ContentPanel } from "../components/layout/ContentPanel";
 import { ContentState } from "../components/layout/ContentState";
 import { OverviewEmptyState } from "../components/overview/OverviewEmptyState";
@@ -150,8 +151,8 @@ export function DashboardPage() {
         sparkCount={
           monitor.snapshot ? (monitor.snapshot.sparks?.length ?? 0) : undefined
         }
-        canManageSparks={canPerformPlatform(auth.session, "manageSparks")}
-        canManageEmbers={canPerformPlatform(auth.session, "manageEmbers")}
+        canOpenSparks={canAccessPage(auth.session, "sparks")}
+        canOpenEmbers={canAccessPage(auth.session, "embers")}
         canCreateServers={canPerformPlatform(auth.session, "createServers")}
       />
     );

@@ -1,11 +1,10 @@
 import { useTranslation } from "react-i18next";
 import { navigation } from "../../routing/navigation";
-import { routeRegistry } from "../../routing/routeRegistry";
+import { canAccessPage } from "../../routing/routeRegistry";
 import type { NavigationItem } from "../../routing/navigation";
 import { NavigationIcon } from "./NavigationIcon";
 import { CampfireMark } from "./CampfireMark";
 import { useAuthentication } from "../../hooks/useAuthentication";
-import { canPerformPlatform } from "../../permissions";
 import { AccountMenu } from "./AccountMenu";
 import { Button } from "../forms/Button";
 import { formatVersion } from "../../utils/formatVersion";
@@ -61,8 +60,7 @@ export function Sidebar({
           .filter(
             (item) =>
               item.id !== "notifications" &&
-              (canPerformPlatform(auth.session, "administration") ||
-                !routeRegistry[item.id].adminOnly),
+              canAccessPage(auth.session, item.id),
           )
           .map((item) => (
             <a

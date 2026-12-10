@@ -2,6 +2,8 @@ import { test, expect, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { Role } from "../web/src/api/access";
 import type { Server } from "../web/src/api/servers";
+import type { MonitoringSnapshot } from "../web/src/api/monitoring";
+import { Permission } from "../web/src/contracts/permissions";
 import { login, openServerTab, openScreen, inspectServer } from "./screens";
 
 test("short desktop navigation scrolls without moving the account controls", async ({
@@ -17,6 +19,61 @@ test("short desktop navigation scrolls without moving the account controls", asy
   await expect(last).toBeInViewport({ ratio: 0.99 });
   await expect(account).toBeInViewport({ ratio: 1 });
 });
+
+for (const admin of [true, false]) {
+  test(`empty dashboard setup links respect page access (admin: ${admin})`, async ({
+    page,
+  }) => {
+    await login(page, admin ? "admin" : "viewer");
+    if (!admin) {
+      await page.route("**/api/v1/auth/session", async (route) => {
+        const response = await route.fetch();
+        const session = await readAuthenticatedSession(response);
+        await route.fulfill({
+          response,
+          json: {
+            ...session,
+            permissions: [
+              Permission.SparksManage,
+              Permission.EmbersManage,
+              Permission.ServersCreate,
+            ],
+          },
+        });
+      });
+    }
+    await page.route("**/api/v1/servers", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await page.route("**/api/v1/monitoring", async (route) => {
+      const response = await route.fetch();
+      const snapshot = (await response.json()) as MonitoringSnapshot;
+      await route.fulfill({
+        response,
+        json: { ...snapshot, servers: [], sparks: [] },
+      });
+    });
+    await page.reload();
+
+    const main = page.getByRole("main");
+    if (admin) {
+      await expect(
+        main.getByRole("link", { name: "Add Spark" }),
+      ).toHaveAttribute("href", "#sparks");
+      await expect(
+        main.getByRole("link", { name: "Import an Ember" }),
+      ).toHaveAttribute("href", "#embers");
+    } else {
+      await expect(main.getByText(/Ask an administrator/)).toBeVisible();
+      await expect(
+        main.locator('a[href="#sparks"], a[href="#embers"]'),
+      ).toHaveCount(0);
+      await expect(
+        main.getByRole("link", { name: "Go to servers" }),
+      ).toHaveAttribute("href", "#servers");
+    }
+  });
+}
 
 test("overview and server lists poll one aggregate runtime endpoint", async ({
   page,

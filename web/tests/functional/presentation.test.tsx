@@ -217,12 +217,12 @@ test("resource details scale configured memory and disk and preserve unlimited l
   expect(screen.queryByText("0 B")).toBeNull();
 });
 
-test("overview setup reflects existing Sparks and management permissions", () => {
+test("overview setup reflects existing Sparks and accessible setup pages", () => {
   const view = render(
     <OverviewEmptyState
       sparkCount={0}
-      canManageSparks
-      canManageEmbers
+      canOpenSparks
+      canOpenEmbers
       canCreateServers
     />,
   );
@@ -237,8 +237,8 @@ test("overview setup reflects existing Sparks and management permissions", () =>
   view.rerender(
     <OverviewEmptyState
       sparkCount={1}
-      canManageSparks
-      canManageEmbers
+      canOpenSparks
+      canOpenEmbers
       canCreateServers
     />,
   );
@@ -248,8 +248,8 @@ test("overview setup reflects existing Sparks and management permissions", () =>
   view.rerender(
     <OverviewEmptyState
       sparkCount={undefined}
-      canManageSparks={false}
-      canManageEmbers={false}
+      canOpenSparks={false}
+      canOpenEmbers={false}
       canCreateServers={false}
     />,
   );

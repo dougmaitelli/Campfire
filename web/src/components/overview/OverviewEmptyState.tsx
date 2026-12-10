@@ -6,18 +6,18 @@ import "./overview-empty-state.css";
 
 export function OverviewEmptyState({
   sparkCount,
-  canManageSparks,
-  canManageEmbers,
+  canOpenSparks,
+  canOpenEmbers,
   canCreateServers,
 }: {
   sparkCount: number | undefined;
-  canManageSparks: boolean;
-  canManageEmbers: boolean;
+  canOpenSparks: boolean;
+  canOpenEmbers: boolean;
   canCreateServers: boolean;
 }) {
   const { t } = useTranslation();
   const hasSpark = sparkCount !== undefined && sparkCount > 0;
-  const canSetUp = canManageSparks || canManageEmbers;
+  const canSetUp = canOpenSparks || canOpenEmbers;
   return (
     <section
       className="overview-empty-state"
@@ -59,7 +59,7 @@ export function OverviewEmptyState({
                 )}
               </p>
             </div>
-            {canManageSparks && (
+            {canOpenSparks && (
               <ArrowLink href="#sparks">
                 {t(
                   hasSpark
@@ -75,7 +75,7 @@ export function OverviewEmptyState({
               <h3>{t("overviewEmptyState.importEmber")}</h3>
               <p>{t("overviewEmptyState.emberDescription")}</p>
             </div>
-            {canManageEmbers && (
+            {canOpenEmbers && (
               <ArrowLink href="#embers">
                 {t("overviewEmptyState.importEmber")}
               </ArrowLink>

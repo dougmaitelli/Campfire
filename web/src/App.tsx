@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { ResourceInspectionProvider } from "./routing/ResourceInspection";
-import { routeRegistry } from "./routing/routeRegistry";
+import { canAccessPage, routeRegistry } from "./routing/routeRegistry";
 import { DashboardLayout } from "./components/layout/DashboardLayout";
 import { EmptyPage } from "./pages/EmptyPage";
 import { ContentState } from "./components/layout/ContentState";
@@ -12,7 +12,6 @@ import {
   AuthenticationProvider,
   useAuthentication,
 } from "./hooks/useAuthentication";
-import { canPerformPlatform } from "./permissions";
 import { ConnectionStatusProvider } from "./components/status/ConnectionStatus";
 
 const PublicStatusPage = lazy(() =>
@@ -61,10 +60,8 @@ function ManagementApp() {
   const { t } = useTranslation();
   const page = useCurrentPage();
   const auth = useAuthentication();
-  const route = routeRegistry[page.id];
-  const Page = route.Page;
-  const allowed =
-    canPerformPlatform(auth.session, "administration") || !route.adminOnly;
+  const { Page } = routeRegistry[page.id];
+  const allowed = canAccessPage(auth.session, page.id);
 
   return (
     <NotificationsProvider key={auth.session?.user_id}>

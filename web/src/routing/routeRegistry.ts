@@ -1,4 +1,8 @@
-import type { AdminResourceOperation } from "../permissions";
+import type { AuthState } from "../contracts/auth";
+import {
+  canPerformPlatform,
+  type AdminResourceOperation,
+} from "../permissions";
 import { ResourceKind, ServerTab } from "../contracts/domains";
 import { lazy, type ComponentType } from "react";
 
@@ -149,6 +153,16 @@ export const routeRegistry = {
 } satisfies Record<string, RouteDefinition>;
 
 export type PageID = keyof typeof routeRegistry;
+
+export function canAccessPage(
+  session: AuthState | null,
+  page: PageID,
+): boolean {
+  return (
+    !routeRegistry[page].adminOnly ||
+    canPerformPlatform(session, "administration")
+  );
+}
 
 export function getRoute(id: string): RouteDefinition | undefined {
   return Object.hasOwn(routeRegistry, id)
