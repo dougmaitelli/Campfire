@@ -6,7 +6,9 @@
 }
 
 .resource-comparison > :last-child,
-.resource-comparison > :last-child :is(.port-pill, .port-group-address, .port-group-target) {
+.resource-comparison
+  > :last-child
+  :is(.port-pill, .port-group-address, .port-group-target) {
   color: var(--accent);
 }
 

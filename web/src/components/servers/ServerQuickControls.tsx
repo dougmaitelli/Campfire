@@ -46,7 +46,7 @@ export function ServerQuickControls({
     setAction(next);
     onError(null);
     try {
-      onStatus(await serverAction(id, next));
+      onStatus(await serverAction(id, { action: next }));
     } catch (cause) {
       onError(
         t("serverQuickControls.failed", {

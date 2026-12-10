@@ -108,8 +108,18 @@ func (c RuntimeConfiguration) RunningResources() *RunningResources {
 	return &RunningResources{CPULimit: c.CPULimit, MemoryMB: c.MemoryMB, Ports: append([]ServerPort{}, c.Ports...)}
 }
 
+// RuntimeEvidence is Spark-to-panel data, consumed before exposing status to clients.
+type RuntimeEvidence struct {
+	LogObservation *LogObservation `json:"log_observation,omitempty"`
+	Crashes        []CrashRecord   `json:"crashes,omitempty"`
+}
+
+// ForPanel removes all transport-only evidence, including future fields in RuntimeEvidence.
+func (s RuntimeStatus) ForPanel() RuntimeStatus { s.RuntimeEvidence = RuntimeEvidence{}; return s }
+
 // RuntimeStatus reports observed state and the latest asynchronous operation.
 type RuntimeStatus struct {
+	RuntimeEvidence
 	RunningResources    *RunningResources      `json:"running_resources,omitempty"`
 	ContainerAbsent     bool                   `json:"container_absent,omitempty"` // inspected, not inferred from a missing deployment
 	ActiveRevision      string                 `json:"active_revision,omitempty"`  // observed running container, not staged configuration
@@ -135,8 +145,6 @@ type RuntimeStatus struct {
 	DiskQuotaErrorCode  RuntimeErrorCode       `json:"disk_quota_error_code,omitempty"`
 	Logs                string                 `json:"logs,omitempty"`
 	Metrics             *ResourceUsage         `json:"metrics,omitempty"`
-	LogObservation      *LogObservation        `json:"log_observation,omitempty"`
 	LogMonitorError     string                 `json:"log_monitor_error,omitempty"`
-	Crashes             []CrashRecord          `json:"crashes,omitempty"`
 	CrashMonitorError   string                 `json:"crash_monitor_error,omitempty"`
 }

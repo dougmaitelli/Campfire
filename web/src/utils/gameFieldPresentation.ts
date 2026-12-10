@@ -1,6 +1,6 @@
 import i18n from "../i18n";
 import type en from "../i18n/locales/en.json";
-import type { GameState } from "../api/gameState";
+import type { GameState, GameStateScalar } from "../api/gameState";
 import type { GameFieldLabels } from "../api/gameFields";
 
 export interface PresentedGameField {
@@ -82,7 +82,7 @@ function valueText(
 }
 
 function scalarText(
-  value: unknown,
+  value: GameStateScalar | undefined,
   translate: TranslateGameField,
   numbers: Intl.NumberFormat,
 ): string | undefined {

@@ -1,20 +1,18 @@
 import { RequestTimeout } from "../config/policies";
-import { isWorkProgress } from "./workProgress";
-import { isEnumValue } from "../utils/validation";
 import {
-  FileKind,
-  FileOperation,
   CompressionState,
   ExtractionState,
   ExtractionOutcomeStatus,
+  FileKind,
+  FileOperation,
 } from "../contracts/domains";
 import i18n from "../i18n";
 import { apiFetch, readJSON, apiJSON } from "./client";
-import type {
-  FileEntry,
-  FileRequest,
-  FileResult,
-  ExtractionStatus,
+import {
+  UnknownArchiveState,
+  type FileEntry,
+  type FileRequest,
+  type FileResult,
 } from "./fileTypes";
 export type {
   FileEntry,
@@ -29,21 +27,20 @@ export type {
 
 export const fileLimit = 1024 * 1024;
 export const fileTransferLimit = 100 * 1024 ** 3;
+const compressionStates = new Set(Object.values(CompressionState));
+const extractionStates = new Set(Object.values(ExtractionState));
+const extractionOutcomes = new Set(Object.values(ExtractionOutcomeStatus));
 
 export async function uploadLimit(
   id: string,
   signal: AbortSignal,
 ): Promise<number> {
-  const body = await readJSON(
+  const body = await readJSON<{ max_upload_bytes: number }>(
     await apiFetch(`/api/v1/servers/${encodeURIComponent(id)}/files/limits`, {
       signal,
     }),
   );
   if (
-    typeof body !== "object" ||
-    body === null ||
-    !("max_upload_bytes" in body) ||
-    typeof body.max_upload_bytes !== "number" ||
     !Number.isSafeInteger(body.max_upload_bytes) ||
     body.max_upload_bytes < fileLimit ||
     body.max_upload_bytes > fileTransferLimit
@@ -107,128 +104,6 @@ export function canOpenFile(entry: FileEntry): boolean {
     "ttf",
   ]).has(fileExtension(entry.name));
 }
-function isEntry(value: unknown): value is FileEntry {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "name" in value &&
-    typeof value.name === "string" &&
-    "kind" in value &&
-    isEnumValue(FileKind, value.kind) &&
-    (!("match" in value) ||
-      (typeof value.match === "object" &&
-        value.match !== null &&
-        "line" in value.match &&
-        typeof value.match.line === "number" &&
-        Number.isSafeInteger(value.match.line) &&
-        value.match.line > 0 &&
-        "excerpt" in value.match &&
-        typeof value.match.excerpt === "string")) &&
-    "size" in value &&
-    (!("folder_bytes" in value) ||
-      (typeof value.folder_bytes === "number" &&
-        Number.isSafeInteger(value.folder_bytes) &&
-        value.folder_bytes >= 0)) &&
-    (!("size_partial" in value) || typeof value.size_partial === "boolean") &&
-    typeof value.size === "number" &&
-    Number.isSafeInteger(value.size) &&
-    "modified_at" in value &&
-    typeof value.modified_at === "string" &&
-    Number.isFinite(Date.parse(value.modified_at))
-  );
-}
-
-function isExtraction(value: unknown): value is ExtractionStatus {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  if (
-    typeof v.id !== "string" ||
-    !v.id ||
-    typeof v.version !== "number" ||
-    !Number.isSafeInteger(v.version) ||
-    v.version < 0 ||
-    !isEnumValue(ExtractionState, v.state) ||
-    typeof v.expires_at !== "string" ||
-    !Number.isFinite(Date.parse(v.expires_at)) ||
-    typeof v.pending_conflicts !== "number" ||
-    !Number.isSafeInteger(v.pending_conflicts) ||
-    v.pending_conflicts < 0 ||
-    typeof v.remaining_entries !== "number" ||
-    !Number.isSafeInteger(v.remaining_entries) ||
-    v.remaining_entries < v.pending_conflicts ||
-    !Array.isArray(v.outcomes) ||
-    !v.outcomes.every(isOutcome) ||
-    ("work_progress" in v && !isWorkProgress(v.work_progress)) ||
-    ("message" in v && typeof v.message !== "string")
-  )
-    return false;
-  if (v.pending_conflicts === 0) return !("conflict" in v);
-  if (typeof v.conflict !== "object" || v.conflict === null) return false;
-  const conflict = v.conflict as Record<string, unknown>;
-  return (
-    typeof conflict.id === "string" &&
-    conflict.id.length > 0 &&
-    typeof conflict.path === "string" &&
-    typeof conflict.destination === "string" &&
-    (conflict.kind === FileKind.File || conflict.kind === FileKind.Directory) &&
-    typeof conflict.size === "number" &&
-    Number.isSafeInteger(conflict.size) &&
-    conflict.size >= 0 &&
-    (!("existing" in conflict) || isEntry(conflict.existing)) &&
-    (!("changed" in conflict) || typeof conflict.changed === "boolean") &&
-    (!("protected" in conflict) || typeof conflict.protected === "boolean")
-  );
-}
-function isOutcome(
-  value: unknown,
-): value is ExtractionStatus["outcomes"][number] {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "path" in value &&
-    typeof value.path === "string" &&
-    "destination" in value &&
-    typeof value.destination === "string" &&
-    "status" in value &&
-    isEnumValue(ExtractionOutcomeStatus, value.status) &&
-    (!("message" in value) || typeof value.message === "string")
-  );
-}
-function isCompression(value: unknown): boolean {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "id" in value &&
-    typeof value.id === "string" &&
-    "state" in value &&
-    isEnumValue(CompressionState, value.state) &&
-    (!("message" in value) || typeof value.message === "string") &&
-    (!("work_progress" in value) || isWorkProgress(value.work_progress))
-  );
-}
-function isResult(value: unknown): value is FileResult {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "server_id" in value &&
-    typeof value.server_id === "string" &&
-    "path" in value &&
-    typeof value.path === "string" &&
-    value.path.startsWith("/") &&
-    (!("refresh_after_ms" in value) ||
-      (typeof value.refresh_after_ms === "number" &&
-        Number.isSafeInteger(value.refresh_after_ms) &&
-        value.refresh_after_ms > 0)) &&
-    (!("incomplete" in value) || typeof value.incomplete === "boolean") &&
-    (!("entries" in value) ||
-      (Array.isArray(value.entries) && value.entries.every(isEntry))) &&
-    (!("data" in value) || typeof value.data === "string") &&
-    (!("revision" in value) || typeof value.revision === "string") &&
-    (!("upload_id" in value) || typeof value.upload_id === "string") &&
-    (!("compression" in value) || isCompression(value.compression)) &&
-    (!("extraction" in value) || isExtraction(value.extraction))
-  );
-}
 
 export async function manageFiles(
   id: string,
@@ -244,7 +119,7 @@ export async function manageFiles(
           input.operation === FileOperation.Copy
         ? RequestTimeout.Default
         : RequestTimeout.Read;
-  const body = await readJSON(
+  const body = await readJSON<FileResult | null>(
     await apiJSON(`/api/v1/servers/${encodeURIComponent(id)}/files`, input, {
       method: "POST",
       signal: signal
@@ -253,8 +128,9 @@ export async function manageFiles(
     }),
   );
   if (
-    !isResult(body) ||
-    body.server_id !== id ||
+    body?.server_id !== id ||
+    typeof body.path !== "string" ||
+    (body.entries !== undefined && !Array.isArray(body.entries)) ||
     (input.operation === FileOperation.List && !body.path.endsWith("/")) ||
     (input.operation === FileOperation.Checksum &&
       (body.path !== input.path ||
@@ -281,17 +157,39 @@ export async function manageFiles(
         body.entries?.some(
           (entry) =>
             entry.kind !== FileKind.File ||
-            entry.name.includes("\\\\") ||
+            entry.name.includes("\\") ||
             entry.name
               .split("/")
               .some((part) => !part || part === "." || part === ".."),
-        ))) ||
-    (input.operation.startsWith("compress.") &&
-      (!body.compression || body.compression.id !== input.compression?.id)) ||
-    (input.operation.startsWith("extract.") &&
-      (!body.extraction || body.extraction.id !== input.extraction?.id))
+        )))
   )
     throw new Error(i18n.t("files.unexpectedFileResponse"));
+  if (input.operation.startsWith("compress.")) {
+    const status = body.compression;
+    if (!status || status.id !== input.compression?.id)
+      throw new Error(i18n.t("files.unexpectedFileResponse"));
+    if (!compressionStates.has(status.state))
+      throw new UnknownArchiveState(i18n.t("fileCompression.unconfirmed"));
+  }
+  if (input.operation.startsWith("extract.")) {
+    const status = body.extraction;
+    if (!status || status.id !== input.extraction?.id)
+      throw new Error(i18n.t("files.unexpectedFileResponse"));
+    if (!extractionStates.has(status.state))
+      throw new UnknownArchiveState(
+        i18n.t("fileExtraction.completionUnconfirmed"),
+      );
+    if (
+      !Array.isArray(status.outcomes) ||
+      status.outcomes.some(
+        (row: (typeof status.outcomes)[number] | null) =>
+          !row || !extractionOutcomes.has(row.status),
+      )
+    )
+      throw new UnknownArchiveState(
+        i18n.t("fileExtraction.completionUnconfirmed"),
+      );
+  }
   return body;
 }
 

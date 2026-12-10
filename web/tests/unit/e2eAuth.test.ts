@@ -1,6 +1,6 @@
 import { expect, expectTypeOf, test, vi } from "vitest";
 import { readAuthenticatedSession } from "../../../e2e/auth";
-import type { AuthState } from "../../src/api/auth";
+import { authenticatedSession } from "../fixtures";
 
 function response(body: unknown, status = 200) {
   return {
@@ -11,12 +11,9 @@ function response(body: unknown, status = 200) {
 }
 
 test("E2E session setup preserves the canonical session and requires its token", async () => {
-  const body: AuthState = {
-    authenticated: true,
-    setup_required: false,
+  const body = {
+    ...authenticatedSession,
     csrf_token: "test-csrf-token",
-    user_id: 2,
-    admin: false,
     view_as: { admin_user_id: 1, admin_username: "admin", admin_name: "Admin" },
   };
   const session = await readAuthenticatedSession(response(body));
@@ -27,12 +24,13 @@ test("E2E session setup preserves the canonical session and requires its token",
 test.each([
   null,
   {},
-  { authenticated: false, csrf_token: "test-csrf-token" },
-  { authenticated: "true", csrf_token: "test-csrf-token" },
+  { ...authenticatedSession, authenticated: false },
+  { ...authenticatedSession, authenticated: "true" },
   { authenticated: true },
-  { authenticated: true, csrf_token: "" },
-  { authenticated: true, csrf_token: null },
-  { authenticated: true, csrf_token: 1 },
+  { ...authenticatedSession, csrf_token: "" },
+  { ...authenticatedSession, csrf_token: null },
+  { ...authenticatedSession, csrf_token: 1 },
+  { ...authenticatedSession, user_id: 0 },
 ])(
   "E2E session setup rejects missing authentication or token: %j",
   async (body) => {

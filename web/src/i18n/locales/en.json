@@ -192,8 +192,7 @@
     "unavailableChannel": "#{{channel}} (missing permissions)",
     "sendTest": "Send test message",
     "sent": "Test message sent.",
-    "failed": "Unable to update integrations.",
-    "unexpectedResponse": "Unexpected integration response."
+    "failed": "Unable to update integrations."
   },
   "backupImports": {
     "create": "Create from backup",
@@ -207,6 +206,8 @@
     "validating": "Validating backup…",
     "publishing": "Sending backup to Spark…",
     "creating": "Creating the server and preparing its backup for restoration…",
+    "cancelling": "Cancelling backup import…",
+    "cancelFailed": "Unable to cancel the backup import. Try again.",
     "invalidResponse": "Unexpected backup import response.",
     "failed": "Unable to import backup.",
     "uploadNotice": "The archive will be added to this server’s backups. Restore it when the server is stopped; its current settings stay unchanged.",
@@ -300,15 +301,7 @@
     "loadFailed": "Unable to load resource history."
   },
   "access": {
-    "unexpectedAccessResponse": "Unexpected access response.",
-    "unexpectedRoleListResponse": "Unexpected role list response.",
-    "unexpectedRoleResponse": "Unexpected role response.",
-    "unexpectedServerAccessOptionsResponse": "Unexpected server access options response.",
-    "unexpectedServerAccessResponse": "Unexpected server access response.",
-    "unexpectedServerOptionsResponse": "Unexpected server options response.",
-    "unexpectedSparkAccessResponse": "Unexpected Spark access response.",
-    "unexpectedUserListResponse": "Unexpected user list response.",
-    "unexpectedUserResponse": "Unexpected user response."
+    "unexpectedServerOptionsResponse": "Unexpected server options response."
   },
   "accessGrantFields": {
     "accessLevel": "Access level",
@@ -344,8 +337,7 @@
   },
   "activity": {
     "unexpectedActivityResponse": "Unexpected activity response.",
-    "unexpectedSchedulePreviewResponse": "Unexpected schedule preview response.",
-    "unexpectedScheduleResponse": "Unexpected schedule response."
+    "unexpectedSchedulePreviewResponse": "Unexpected schedule preview response."
   },
   "apiTokensDrawer": {
     "allowedIPs": "Allowed IPs (optional)",
@@ -403,8 +395,7 @@
     "unauthenticated": "Unauthenticated"
   },
   "auth": {
-    "unexpectedAuthenticationResponse": "Unexpected authentication response.",
-    "unexpectedOpenIDConnectResponse": "Unexpected OIDC response."
+    "unexpectedAuthenticationResponse": "Unexpected authentication response."
   },
   "authenticationPage": {
     "aHomeForYourGameServers": "A home for your game servers.",
@@ -445,9 +436,6 @@
     "formatHint": "mm/dd/yyyy, --:-- --"
   },
   "backups": {
-    "unexpectedBackupCatalogEntry": "Unexpected backup catalog entry.",
-    "unexpectedBackupCatalogResponse": "Unexpected backup catalog response.",
-    "unexpectedBackupPolicyResponse": "Unexpected backup policy response.",
     "unexpectedBackupResponse": "Unexpected backup response."
   },
   "backupsPage": {
@@ -475,6 +463,9 @@
   "client": {
     "expectedJSONFromButReceivedAnUnexpectedResponseHTTPCheck": "Expected JSON from {{path}}, but received an unexpected response (HTTP {{responseStatus}}, {{contentType}}). Check the deployed backend and reverse proxy.",
     "missingContentType": "missing Content-Type",
+    "unexpectedStatus": "Expected HTTP {{expectedStatus}}, but received HTTP {{responseStatus}}.",
+    "expectedArray": "Expected a list in the API response.",
+    "tooManyRows": "The API list exceeds the limit of {{maxRows}} entries.",
     "unableToCompleteTheRequest": "Unable to complete the request."
   },
   "editableList": {
@@ -687,13 +678,6 @@
   "drawerDeleteButton": {
     "deleting": "Deleting…"
   },
-  "embers": {
-    "unexpectedCompatibilityPreviewResponse": "Unexpected compatibility preview response.",
-    "unexpectedEmberImportResponse": "Unexpected Ember import response.",
-    "unexpectedEmberListResponse": "Unexpected Ember list response.",
-    "unexpectedEmberUpdateResponse": "Unexpected Ember update response.",
-    "unexpectedEmberUpdatesResponse": "Unexpected Ember updates response."
-  },
   "emberCatalog": {
     "game": "Game",
     "title": "Browse official catalog",
@@ -759,8 +743,7 @@
     "viewConsole": "View console",
     "dismiss": "Dismiss",
     "dismissFailed": "Unable to dismiss this issue.",
-    "settingsFailed": "Unable to load server settings.",
-    "unexpectedResponse": "Unexpected log alert response."
+    "settingsFailed": "Unable to load server settings."
   },
   "emberEditor": {
     "primaryPort": "Primary game port",
@@ -965,11 +948,6 @@
   },
   "monitoring": {
     "unexpectedMonitoringResponse": "Unexpected monitoring response."
-  },
-  "notifications": {
-    "unexpectedNotificationResponse": "Unexpected notification response.",
-    "unexpectedNotificationStatus": "Unexpected notification status.",
-    "unexpectedUnreadCount": "Unexpected unread count."
   },
   "notificationsPage": {
     "healthAndResourceAlertsRecoveriesAndMessagesForYourAccount": "Health and resource alerts, recoveries, and messages for your account.",
@@ -1227,9 +1205,9 @@
     "created": "Created",
     "waiting": "Waiting",
     "waitingForSparks": "Waiting for {{sparks}} to connect.",
-    "unexpectedResponse": "Unexpected server jobs response.",
     "unableToLoad": "Unable to load server jobs.",
     "unableToChange": "Unable to update the job.",
+    "unexpectedResponse": "Unexpected server job response.",
     "empty": "No jobs yet.",
     "exporting": "Preparing source archive",
     "importing": "Validating and importing",
@@ -1244,8 +1222,7 @@
     "saved": "Saved",
     "diskQuotaEnforcementIsUnavailableOnThisSpark": "Disk quota enforcement is unavailable on this Spark.",
     "editServer": "Edit server",
-    "serverDetailsAndConfiguration": "Server details and configuration.",
-    "unexpectedServerDetailsResponse": "Unexpected server details response."
+    "serverDetailsAndConfiguration": "Server details and configuration."
   },
   "backupAutomation": {
     "title": "Scheduled backups",
@@ -1463,7 +1440,6 @@
     "diskAvailable": "{{value}} available",
     "logs": "Recent Spark logs",
     "searchLogs": "Search Spark logs",
-    "invalid": "Unexpected history or diagnostics response.",
     "failed": "Could not read the snapshot.",
     "status": {
       "connected": "Connected",
@@ -1520,7 +1496,6 @@
     "copyDestination": "Destination path",
     "copyHelp": "Copy {{name}} to a new path. Include the new name; existing items will not be overwritten.",
     "copyName": "Copy of {{name}}",
-
     "fileType": "Type",
     "folderType": "Folder",
     "specialType": "Special file",
@@ -1633,7 +1608,6 @@
     "thisServerSSparkNodeIsNotRunningTheLatest": "This server’s Spark node is not running the latest version. <a/>",
     "unableToLoadServer": "Unable to load server.",
     "unableToRunServerAction": "Unable to run server action.",
-    "unexpectedServerResponse": "Unexpected server response.",
     "youHaveReadOnlyAccessToThisServerConsoleFiles": "You can view this server's overview. Additional permissions are required for its console, files, and backups."
   },
   "serverReview": {
@@ -1644,7 +1618,6 @@
     "startupCommand": "Startup command"
   },
   "servers": {
-    "unexpectedServerListResponse": "Unexpected server list response.",
     "unexpectedServerResponse": "Unexpected server response."
   },
   "serversPage": {
@@ -1705,7 +1678,6 @@
   },
   "serverTerminal": {
     "snippets": "Saved snippets",
-    "invalidLibrary": "Invalid console command data.",
     "emptySnippets": "No matching snippets",
     "saveSnippet": "Save command as snippet",
     "deleteSnippet": "Delete snippet: {{name}}",
@@ -1879,12 +1851,6 @@
     "reviewTheseSettingsBeforeSaving": "Review these settings before saving.",
     "serverCreationAccess": "Server creation access"
   },
-  "sparks": {
-    "unexpectedEnrollmentResponse": "Unexpected enrollment response.",
-    "unexpectedResponseWhileAddingTheSpark": "Unexpected response while adding the Spark.",
-    "unexpectedResponseWhileLoadingSparks": "Unexpected response while loading Sparks.",
-    "unexpectedResponseWhileUpdatingTheSpark": "Unexpected response while updating the Spark."
-  },
   "sparksPage": {
     "forceUpdate": "Force update",
     "forceUpdateTitle": "Force update Spark · {{name}}?",
@@ -1894,7 +1860,6 @@
     "pruneDescription": "Remove leftover Campfire installer containers, containers for deleted servers, unused images tracked by Campfire, and unused volumes labeled for Campfire. Running and stopped game servers, game files, backups, and other applications’ resources are preserved. Finish active server operations and transfers first.",
     "pruneResult": "Cleanup complete. Containers removed: {{containers}}. Images removed: {{images}}. Volumes removed: {{volumes}}.",
     "pruneFailed": "Unable to prune Spark resources.",
-    "invalidPruneResult": "Unexpected Spark cleanup response.",
     "addSpark": "+ Add Spark",
     "continueToReEnrollment": "Continue to re-enrollment",
     "count_one": "{{count}} Spark",
@@ -1946,9 +1911,6 @@
     "selectAll": "Select all items",
     "selectEntry": "Select {{name}}",
     "clearSelection": "Clear selection"
-  },
-  "tokens": {
-    "unexpectedAPITokenResponse": "Unexpected API token response."
   },
   "useAuthentication": {
     "authenticationProviderIsMissing": "Authentication provider is missing.",
@@ -2038,7 +2000,6 @@
     "allTypes": "All event types",
     "apply": "Apply filters",
     "clear": "Clear filters",
-    "unexpectedResponse": "Unexpected game event response.",
     "invalidRange": "Choose a valid time range with the start before the end.",
     "occurred": "Occurred"
   },
@@ -2156,7 +2117,6 @@
     "unknownDevice": "Unknown browser / device",
     "unknownTime": "Unavailable",
     "empty": "No active sessions.",
-    "unexpectedResponse": "Unexpected session response.",
     "loadFailed": "Unable to load sessions.",
     "updateFailed": "Unable to update sessions."
   },

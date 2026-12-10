@@ -1,12 +1,7 @@
-import { apiJSON, readJSON, API_READ_TIMEOUT_MS } from "./client";
-import {
-  JobType,
-  JobStatus,
-  JobStep,
-  type JobAction,
-} from "../contracts/domains";
-import { isRecord, isEnumValue } from "../utils/validation";
 import i18n from "../i18n";
+import { apiJSON, readJSON, expectStatus, API_READ_TIMEOUT_MS } from "./client";
+import type { JobType, JobStatus } from "../contracts/domains";
+import { type JobAction } from "../contracts/domains";
 import { readPage, pageQuery, type Page } from "./pagination";
 
 import type { ServerJob } from "../contracts/jobs";
@@ -15,44 +10,6 @@ export type { ServerJob } from "../contracts/jobs";
 export interface JobFilter {
   type?: JobType | undefined;
   status?: JobStatus | undefined;
-}
-
-export function isJob(value: unknown): value is ServerJob {
-  return (
-    isRecord(value) &&
-    isEnumValue(JobType, value.type) &&
-    isEnumValue(JobStatus, value.status) &&
-    isEnumValue(JobStep, value.step) &&
-    [
-      "id",
-      "source_server_id",
-      "target_server_id",
-      "source_spark_id",
-      "target_spark_id",
-      "source_name",
-      "target_name",
-      "source_spark_name",
-      "target_spark_name",
-      "error",
-    ].every((key) => typeof value[key] === "string") &&
-    ["transferred_bytes", "total_bytes", "created_at", "updated_at"].every(
-      (key) =>
-        typeof value[key] === "number" &&
-        Number.isSafeInteger(value[key]) &&
-        value[key] >= 0,
-    ) &&
-    (value.finished_at === null ||
-      (typeof value.finished_at === "number" &&
-        Number.isSafeInteger(value.finished_at) &&
-        value.finished_at >= 0)) &&
-    typeof value.can_retry === "boolean" &&
-    typeof value.can_cancel === "boolean" &&
-    Array.isArray(value.waiting_for_sparks) &&
-    value.waiting_for_sparks.every(
-      (id: unknown) =>
-        id === value.source_spark_id || id === value.target_spark_id,
-    )
-  );
 }
 
 export async function listJobs(
@@ -68,20 +25,21 @@ export async function listJobs(
   const path = serverID
     ? `/api/v1/servers/${encodeURIComponent(serverID)}/jobs`
     : "/api/v1/jobs";
-  return readPage(`${path}?${query}`, signal, isJob);
+  return readPage<ServerJob>(`${path}?${query}`, signal);
 }
 
 export async function changeJob(
   id: string,
   action: JobAction,
 ): Promise<ServerJob> {
-  const value = await readJSON(
-    await apiJSON(
-      `/api/v1/jobs/${encodeURIComponent(id)}/${action}`,
-      {},
-      { method: "POST", signal: AbortSignal.timeout(API_READ_TIMEOUT_MS) },
-    ),
+  const response = await apiJSON(
+    `/api/v1/jobs/${encodeURIComponent(id)}/${action}`,
+    {},
+    { method: "POST", signal: AbortSignal.timeout(API_READ_TIMEOUT_MS) },
   );
-  if (!isJob(value)) throw new Error(i18n.t("serverJobs.unexpectedResponse"));
-  return value;
+  const job = await readJSON<ServerJob | null>(
+    await expectStatus(response, 202),
+  );
+  if (job?.id !== id) throw new Error(i18n.t("serverJobs.unexpectedResponse"));
+  return job;
 }

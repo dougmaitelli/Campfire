@@ -356,7 +356,7 @@ test("Operations links copy and transfer progress with retry and cancellation", 
   });
   await page.route("**/api/v1/jobs/current-copy/retry", async (route) => {
     job = { ...job, status: JobStatus.Running, can_retry: false, error: "" };
-    await route.fulfill({ json: job });
+    await route.fulfill({ status: 202, json: job });
   });
   await history.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(history.getByRole("alert")).toHaveCount(0);
@@ -367,7 +367,7 @@ test("Operations links copy and transfer progress with retry and cancellation", 
       can_retry: false,
       can_cancel: false,
     };
-    await route.fulfill({ json: job });
+    await route.fulfill({ status: 202, json: job });
   });
   await history.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(history.getByText("Cancelled", { exact: true })).toBeVisible();

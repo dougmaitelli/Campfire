@@ -81,7 +81,7 @@ export function SparkDiagnostics({
               {d.protocol} · {d.version}
             </DetailItem>
           )}
-          {d.live && (
+          {d.status === "connected" && (
             <>
               <DetailItem label={t("fleet.observed")}>
                 {new Date(d.live.clock_ms).toLocaleString(formattingLocale())}

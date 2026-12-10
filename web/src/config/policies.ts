@@ -31,13 +31,7 @@ export const GameLimits = {
   StateFreshSeconds: 60,
   MediaBytes: 25 * 1024 * 1024,
   MediaNameLength: 128,
-  MediaIDLength: 64,
-  Players: 1000000,
   Fields: 32,
-  FieldNameLength: 64,
-  FieldLabelLength: 128,
-  FieldStringLength: 1024,
-  FieldListItems: 64,
 } as const;
 export const IntegrationLimits = { CardFields: 32 } as const;
 export const StatusPagePolling = { RetrySeconds: 10, MaxSeconds: 60 } as const;

@@ -192,8 +192,7 @@
     "unavailableChannel": "#{{channel}} (sem as permissões necessárias)",
     "sendTest": "Enviar mensagem de teste",
     "sent": "Mensagem de teste enviada.",
-    "failed": "Não foi possível atualizar as integrações.",
-    "unexpectedResponse": "Resposta de integração inesperada."
+    "failed": "Não foi possível atualizar as integrações."
   },
   "backupImports": {
     "create": "Criar a partir de backup",
@@ -207,6 +206,8 @@
     "validating": "Validando backup…",
     "publishing": "Enviando backup ao Spark…",
     "creating": "Criando o servidor e preparando o backup para restauração…",
+    "cancelling": "Cancelando a importação do backup…",
+    "cancelFailed": "Não foi possível cancelar a importação do backup. Tente novamente.",
     "invalidResponse": "Resposta de importação de backup inesperada.",
     "failed": "Não foi possível importar o backup.",
     "uploadNotice": "O arquivo será adicionado aos backups deste servidor. Restaure-o com o servidor parado; as configurações atuais serão mantidas.",
@@ -300,15 +301,7 @@
     "loadFailed": "Não foi possível carregar o histórico de recursos."
   },
   "access": {
-    "unexpectedAccessResponse": "Resposta de acesso inesperada.",
-    "unexpectedRoleListResponse": "Resposta de lista de funções inesperada.",
-    "unexpectedRoleResponse": "Resposta de função inesperada.",
-    "unexpectedServerAccessOptionsResponse": "Resposta de opções de acesso ao servidor inesperada.",
-    "unexpectedServerAccessResponse": "Resposta de acesso ao servidor inesperada.",
-    "unexpectedServerOptionsResponse": "Resposta de opções do servidor inesperada.",
-    "unexpectedSparkAccessResponse": "Resposta de acesso ao Spark inesperada.",
-    "unexpectedUserListResponse": "Resposta de lista de usuários inesperada.",
-    "unexpectedUserResponse": "Resposta de usuário inesperada."
+    "unexpectedServerOptionsResponse": "Resposta de opções do servidor inesperada."
   },
   "accessGrantFields": {
     "accessLevel": "Nível de acesso",
@@ -344,8 +337,7 @@
   },
   "activity": {
     "unexpectedActivityResponse": "Resposta de atividade inesperada.",
-    "unexpectedSchedulePreviewResponse": "Resposta de prévia do agendamento inesperada.",
-    "unexpectedScheduleResponse": "Resposta de agendamento inesperada."
+    "unexpectedSchedulePreviewResponse": "Resposta de prévia do agendamento inesperada."
   },
   "apiTokensDrawer": {
     "allowedIPs": "IPs permitidos (opcional)",
@@ -403,8 +395,7 @@
     "unauthenticated": "Não autenticado"
   },
   "auth": {
-    "unexpectedAuthenticationResponse": "Resposta de autenticação inesperada.",
-    "unexpectedOpenIDConnectResponse": "Resposta de OIDC inesperada."
+    "unexpectedAuthenticationResponse": "Resposta de autenticação inesperada."
   },
   "authenticationPage": {
     "aHomeForYourGameServers": "Um lar para seus servidores de jogos.",
@@ -445,9 +436,6 @@
     "formatHint": "dd/mm/aaaa, --:--"
   },
   "backups": {
-    "unexpectedBackupCatalogEntry": "Entrada inesperada no catálogo de backups.",
-    "unexpectedBackupCatalogResponse": "Resposta inesperada do catálogo de backups.",
-    "unexpectedBackupPolicyResponse": "Resposta inesperada da política de backup.",
     "unexpectedBackupResponse": "Resposta de backup inesperada."
   },
   "backupsPage": {
@@ -475,6 +463,9 @@
   "client": {
     "expectedJSONFromButReceivedAnUnexpectedResponseHTTPCheck": "Era esperado JSON de {{path}}, mas a resposta foi inesperada (HTTP {{responseStatus}}, {{contentType}}). Verifique o backend implantado e o proxy reverso.",
     "missingContentType": "Content-Type ausente",
+    "unexpectedStatus": "Era esperado HTTP {{expectedStatus}}, mas foi recebido HTTP {{responseStatus}}.",
+    "expectedArray": "Era esperada uma lista na resposta da API.",
+    "tooManyRows": "A lista da API excede o limite de {{maxRows}} entradas.",
     "unableToCompleteTheRequest": "Não foi possível concluir a solicitação."
   },
   "editableList": {
@@ -687,13 +678,6 @@
   "drawerDeleteButton": {
     "deleting": "Excluindo…"
   },
-  "embers": {
-    "unexpectedCompatibilityPreviewResponse": "Resposta de prévia de compatibilidade inesperada.",
-    "unexpectedEmberImportResponse": "Resposta de importação de Ember inesperada.",
-    "unexpectedEmberListResponse": "Resposta de lista de Embers inesperada.",
-    "unexpectedEmberUpdateResponse": "Resposta de atualização de Ember inesperada.",
-    "unexpectedEmberUpdatesResponse": "Resposta de atualizações de Embers inesperada."
-  },
   "emberCatalog": {
     "game": "Jogo",
     "title": "Explorar catálogo oficial",
@@ -759,8 +743,7 @@
     "viewConsole": "Ver console",
     "dismiss": "Dispensar",
     "dismissFailed": "Não foi possível dispensar este problema.",
-    "settingsFailed": "Não foi possível carregar as configurações do servidor.",
-    "unexpectedResponse": "Resposta de alerta de log inesperada."
+    "settingsFailed": "Não foi possível carregar as configurações do servidor."
   },
   "emberEditor": {
     "primaryPort": "Porta principal do jogo",
@@ -965,11 +948,6 @@
   },
   "monitoring": {
     "unexpectedMonitoringResponse": "Resposta de monitoramento inesperada."
-  },
-  "notifications": {
-    "unexpectedNotificationResponse": "Resposta de notificação inesperada.",
-    "unexpectedNotificationStatus": "Estado de notificação inesperado.",
-    "unexpectedUnreadCount": "Contagem de não lidas inesperada."
   },
   "notificationsPage": {
     "healthAndResourceAlertsRecoveriesAndMessagesForYourAccount": "Alertas de disponibilidade e recursos, recuperações e mensagens para sua conta.",
@@ -1227,9 +1205,9 @@
     "created": "Criado em",
     "waiting": "Aguardando",
     "waitingForSparks": "Aguardando a conexão de {{sparks}}.",
-    "unexpectedResponse": "Resposta de tarefas do servidor inesperada.",
     "unableToLoad": "Não foi possível carregar as tarefas do servidor.",
     "unableToChange": "Não foi possível atualizar a tarefa.",
+    "unexpectedResponse": "Resposta de tarefa do servidor inesperada.",
     "empty": "Ainda não há tarefas.",
     "exporting": "Preparando arquivo de origem",
     "importing": "Validando e importando",
@@ -1244,8 +1222,7 @@
     "saved": "Salvo",
     "diskQuotaEnforcementIsUnavailableOnThisSpark": "A imposição de cota de disco não está disponível neste Spark.",
     "editServer": "Editar servidor",
-    "serverDetailsAndConfiguration": "Detalhes e configuração do servidor.",
-    "unexpectedServerDetailsResponse": "Resposta de detalhes do servidor inesperada."
+    "serverDetailsAndConfiguration": "Detalhes e configuração do servidor."
   },
   "backupAutomation": {
     "title": "Backups agendados",
@@ -1463,7 +1440,6 @@
     "diskAvailable": "{{value}} disponíveis",
     "logs": "Logs recentes do Spark",
     "searchLogs": "Buscar nos logs do Spark",
-    "invalid": "Resposta de histórico ou diagnóstico inesperada.",
     "failed": "Não foi possível ler o registro.",
     "status": {
       "connected": "Conectado",
@@ -1520,7 +1496,6 @@
     "copyDestination": "Caminho de destino",
     "copyHelp": "Copie {{name}} para um novo caminho. Inclua o novo nome; itens existentes não serão sobrescritos.",
     "copyName": "Cópia de {{name}}",
-
     "fileType": "Tipo",
     "folderType": "Pasta",
     "specialType": "Arquivo especial",
@@ -1633,7 +1608,6 @@
     "thisServerSSparkNodeIsNotRunningTheLatest": "O nó Spark deste servidor não está executando a versão mais recente. <a/>",
     "unableToLoadServer": "Não foi possível carregar o servidor.",
     "unableToRunServerAction": "Não foi possível executar a ação do servidor.",
-    "unexpectedServerResponse": "Resposta do servidor inesperada.",
     "youHaveReadOnlyAccessToThisServerConsoleFiles": "Você pode visualizar a visão geral deste servidor. São necessárias permissões adicionais para acessar o console, os arquivos e os backups."
   },
   "serverReview": {
@@ -1644,7 +1618,6 @@
     "startupCommand": "Comando de inicialização"
   },
   "servers": {
-    "unexpectedServerListResponse": "Resposta de lista de servidores inesperada.",
     "unexpectedServerResponse": "Resposta do servidor inesperada."
   },
   "serversPage": {
@@ -1705,7 +1678,6 @@
   },
   "serverTerminal": {
     "snippets": "Comandos salvos",
-    "invalidLibrary": "Dados de comandos do console inválidos.",
     "emptySnippets": "Nenhum comando correspondente",
     "saveSnippet": "Salvar comando como atalho",
     "deleteSnippet": "Excluir atalho: {{name}}",
@@ -1716,7 +1688,6 @@
     "sentAt": "Enviado em",
     "use": "Usar comando",
     "replaceDraft": "Substituir o comando não enviado?",
-
     "search": "Buscar no console",
     "noResults": "Nenhuma correspondência",
     "matchCount": "{{current}} / {{total}}",
@@ -1880,12 +1851,6 @@
     "reviewTheseSettingsBeforeSaving": "Revise estas configurações antes de salvar.",
     "serverCreationAccess": "Acesso à criação de servidores"
   },
-  "sparks": {
-    "unexpectedEnrollmentResponse": "Resposta de cadastro inesperada.",
-    "unexpectedResponseWhileAddingTheSpark": "Resposta inesperada ao adicionar o Spark.",
-    "unexpectedResponseWhileLoadingSparks": "Resposta inesperada ao carregar os Sparks.",
-    "unexpectedResponseWhileUpdatingTheSpark": "Resposta inesperada ao atualizar o Spark."
-  },
   "sparksPage": {
     "forceUpdate": "Forçar atualização",
     "forceUpdateTitle": "Forçar atualização do Spark {{name}}?",
@@ -1895,7 +1860,6 @@
     "pruneDescription": "Remova contêineres de instalação remanescentes do Campfire, contêineres de servidores excluídos, imagens não utilizadas rastreadas pelo Campfire e volumes não utilizados com o rótulo do Campfire. Servidores de jogos em execução e parados, arquivos de jogos, backups e recursos de outros aplicativos são mantidos. Conclua primeiro as operações e transferências em andamento.",
     "pruneResult": "Limpeza concluída. Contêineres removidos: {{containers}}. Imagens removidas: {{images}}. Volumes removidos: {{volumes}}.",
     "pruneFailed": "Não foi possível limpar os recursos do Spark.",
-    "invalidPruneResult": "Resposta de limpeza do Spark inesperada.",
     "addSpark": "+ Adicionar Spark",
     "continueToReEnrollment": "Continuar para novo cadastro",
     "count_one": "{{count}} Spark",
@@ -1947,9 +1911,6 @@
     "selectAll": "Selecionar todos os itens",
     "selectEntry": "Selecionar {{name}}",
     "clearSelection": "Limpar seleção"
-  },
-  "tokens": {
-    "unexpectedAPITokenResponse": "Resposta de token de API inesperada."
   },
   "useAuthentication": {
     "authenticationProviderIsMissing": "Provedor de autenticação ausente.",
@@ -2039,7 +2000,6 @@
     "allTypes": "Todos os tipos de evento",
     "apply": "Aplicar filtros",
     "clear": "Limpar filtros",
-    "unexpectedResponse": "Resposta de evento de jogo inesperada.",
     "invalidRange": "Escolha um intervalo válido com o início anterior ao fim.",
     "occurred": "Ocorrido em"
   },
@@ -2157,7 +2117,6 @@
     "unknownDevice": "Navegador / dispositivo desconhecido",
     "unknownTime": "Indisponível",
     "empty": "Nenhuma sessão ativa.",
-    "unexpectedResponse": "Resposta de sessão inesperada.",
     "loadFailed": "Não foi possível carregar as sessões.",
     "updateFailed": "Não foi possível atualizar as sessões."
   },

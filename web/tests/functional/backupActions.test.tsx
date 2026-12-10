@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { BackupMetadataActions } from "../../src/components/servers/BackupMetadataActions";
 import type { ActionMenuItem } from "../../src/components/forms/ActionMenu";
-import { BackupState } from "../../src/contracts/domains";
+import { BackupMode, BackupState } from "../../src/contracts/domains";
 import type { Backup } from "../../src/api/backups";
 
 vi.mock("../../src/components/forms/ActionMenu", () => ({
@@ -27,6 +27,8 @@ const backup: Backup = {
   name: "snapshot.tar.gz",
   display_name: "Saved world",
   pinned: false,
+  portable: true,
+  mode: BackupMode.Full,
   size: 123,
   modified_at: "2026-11-17T12:00:00Z",
   local: true,

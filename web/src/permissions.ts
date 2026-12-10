@@ -1,10 +1,11 @@
+import type { AuthenticatedSession } from "./contracts/auth";
 import { Permission } from "./contracts/permissions";
 import { ServerAction } from "./contracts/domains";
 
-interface Principal {
-  admin?: boolean;
+interface Principal extends Partial<
+  Pick<AuthenticatedSession, "admin" | "view_as">
+> {
   permissions?: readonly Permission[];
-  view_as?: unknown;
 }
 
 interface ServerSubject {

@@ -1,17 +1,12 @@
-import { expect, test } from "vitest";
-import { isPage, pageQuery } from "../../src/api/pagination";
+import { expect, test, vi } from "vitest";
+import { validPageBounds, pageQuery, readPage } from "../../src/api/pagination";
 import { pageFixture } from "../pageFixture";
 
-const string = (value: unknown): value is string => typeof value === "string";
-
-test("the shared reader validates the complete numbered-page contract", () => {
-  expect(isPage(pageFixture(["one"]), string)).toBe(true);
-  expect(isPage(pageFixture([], 3, 0), string)).toBe(true);
-  expect(isPage({ items: [], next: "cursor" }, string)).toBe(false);
-  expect(isPage({ ...pageFixture([1]) }, string)).toBe(false);
+test("the shared reader checks numbered-page bounds", () => {
+  expect(validPageBounds(pageFixture(["one"]))).toBe(true);
+  expect(validPageBounds(pageFixture([], 3, 0))).toBe(true);
   for (const changes of [
     { page: 0 },
-    { page: "1" },
     { page: 1.5 },
     { page_size: 0 },
     { page_size: 101 },
@@ -22,13 +17,26 @@ test("the shared reader validates the complete numbered-page contract", () => {
   ]) {
     const value = pageFixture(["one"]);
     expect(
-      isPage(
-        { ...value, pagination: { ...value.pagination, ...changes } },
-        string,
-      ),
+      validPageBounds({
+        ...value,
+        pagination: { ...value.pagination, ...changes },
+      }),
     ).toBe(false);
   }
-  expect(isPage(pageFixture(["one", "two"], 1, 2, 1), string)).toBe(false);
+  expect(validPageBounds(pageFixture(["one", "two"], 1, 2, 1))).toBe(false);
+});
+
+test.each([
+  null,
+  { ...pageFixture([]), items: "x" },
+  { ...pageFixture([]), items: { length: 0 } },
+  { items: [] },
+  { pagination: pageFixture([]).pagination },
+])("rejects an invalid page envelope before rendering: %j", async (body) => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(body));
+  await expect(
+    readPage("/api/v1/audit", new AbortController().signal),
+  ).rejects.toThrow();
 });
 
 test("all numbered history requests use the same size and query names", () => {

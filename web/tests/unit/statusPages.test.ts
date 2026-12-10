@@ -35,12 +35,23 @@ test.each([1, 5, 10, 60])(
   },
 );
 
+test.each([undefined, null, -1, 1.5, "12", Number.MAX_SAFE_INTEGER + 1])(
+  "public freshness rejects an invalid collection or observation time: %s",
+  async (timestamp) => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    for (const page of [
+      { ...valid, collected_at: timestamp },
+      { ...valid, entries: [{ ...valid.entries[0], observed_at: timestamp }] },
+    ]) {
+      fetch.mockResolvedValueOnce(Response.json(page));
+      await expect(
+        readPublicStatusPage("community", new AbortController().signal),
+      ).rejects.toThrow();
+    }
+  },
+);
+
 test.each([
-  { ...valid, collected_at: undefined },
-  { ...valid, collected_at: -1 },
-  { ...valid, collected_at: 1.5 },
-  { ...valid, collected_at: "12" },
-  { ...valid, collected_at: null },
   { ...valid, poll_seconds: 0 },
   { ...valid, poll_seconds: -1 },
   { ...valid, poll_seconds: 0.5 },
@@ -48,22 +59,6 @@ test.each([
   { ...valid, poll_seconds: "5" },
   { ...valid, poll_seconds: null },
   { ...valid, entries: [{ ...valid.entries[0], state: "running" }] },
-  {
-    ...valid,
-    entries: [{ ...valid.entries[0], game_state: { updated_at: -1 } }],
-  },
-  {
-    ...valid,
-    entries: [
-      {
-        ...valid.entries[0],
-        game_state: { updated_at: 1, state: { players: -1 } },
-      },
-    ],
-  },
-  { ...valid, entries: [{ ...valid.entries[0], art_url: 123 }] },
-  { ...valid, entries: [{ ...valid.entries[0], game_address: [] }] },
-  { ...valid, entries: [{ ...valid.entries[0], observed_at: -1 }] },
   { ...valid, entries: Array.from({ length: 51 }, () => valid.entries[0]) },
 ])(
   "public response rejects invalid availability metadata %#",

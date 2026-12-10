@@ -1,17 +1,23 @@
 import {
+  BrowserPublicationStatus,
   ExtractionState,
   ExtractionOutcomeStatus,
   FileOperation,
   FileKind,
 } from "../../src/contracts/domains";
 import { expect, test, vi } from "vitest";
-import { manageFiles, type ExtractionStatus } from "../../src/api/files";
+import {
+  manageFiles,
+  type ExtractionStatus,
+  type FileRequest,
+} from "../../src/api/files";
+import { extractArchive } from "../../src/components/files/extractArchive";
 
 // Browser-only statuses must not become valid server extraction outcomes.
 // @ts-expect-error Uploads are a distinct publication protocol.
-const uploadOutcome: ExtractionOutcomeStatus = "uploaded";
+export const uploadOutcome: ExtractionOutcomeStatus = "uploaded";
 // @ts-expect-error Unconfirmed is derived in the UI, never sent by Spark.
-const uncertainOutcome: ExtractionOutcomeStatus = "unconfirmed";
+export const uncertainOutcome: ExtractionOutcomeStatus = "unconfirmed";
 
 const base = { server_id: "game", path: "/existing/" };
 const operation: ExtractionStatus = {
@@ -30,79 +36,8 @@ const request = {
   extraction: { id: "operation" },
 };
 
-test.each([
-  undefined,
-  null,
-  {},
-  { ...operation, id: "other-operation" },
-  { ...operation, version: -1 },
-  { ...operation, version: 0.5 },
-  ...["unknown", ["completed"], 0, null, {}].map((state) => ({
-    ...operation,
-    state,
-  })),
-  { ...operation, expires_at: "invalid" },
-  { ...operation, pending_conflicts: -1 },
-  { ...operation, remaining_entries: -1 },
-  { ...operation, pending_conflicts: 1, remaining_entries: 0 },
-  { ...operation, outcomes: null },
-  ...[uploadOutcome, uncertainOutcome].map((status) => ({
-    ...operation,
-    outcomes: [{ path: "a", destination: "existing/a", status }],
-  })),
-  ...["unknown", ["extracted"], 0, null, {}].map((status) => ({
-    ...operation,
-    outcomes: [{ path: "a", destination: "existing/a", status }],
-  })),
-  {
-    ...operation,
-    outcomes: [{ path: 3, destination: "existing/a", status: "extracted" }],
-  },
-  {
-    ...operation,
-    outcomes: [
-      { path: "a", destination: "existing/a", status: "failed", message: null },
-    ],
-  },
-  {
-    ...operation,
-    pending_conflicts: 1,
-    remaining_entries: 1,
-    conflict: {
-      id: "conflict",
-      path: "a",
-      destination: "existing/a",
-      kind: "unsupported",
-      size: 3,
-    },
-  },
-  {
-    ...operation,
-    pending_conflicts: 1,
-    remaining_entries: 1,
-    conflict: {
-      id: "conflict",
-      path: "a",
-      destination: "existing/a",
-      kind: "file",
-      size: -1,
-    },
-  },
-  {
-    ...operation,
-    pending_conflicts: 1,
-    remaining_entries: 1,
-    conflict: {
-      id: "conflict",
-      path: "a",
-      destination: "existing/a",
-      kind: "file",
-      size: 1,
-      existing: { kind: "file" },
-    },
-  },
-])(
-  "rejects malformed extraction operation snapshots %#",
+test.each([undefined, null, {}, { ...operation, id: "other-operation" }])(
+  "requires the requested extraction ID %#",
   async (extraction) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json({
@@ -128,6 +63,16 @@ test.each(Object.values(ExtractionOutcomeStatus))(
     };
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(body));
     await expect(manageFiles("game", request)).resolves.toEqual(body);
+  },
+);
+
+test.each([{}, [{ path: "a", destination: "a", status: "uploaded" }]])(
+  "does not report completion for an unrecognized extraction outcome: %j",
+  async (outcomes) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ ...base, extraction: { ...operation, outcomes } }),
+    );
+    await expect(manageFiles("game", request)).rejects.toThrow();
   },
 );
 
@@ -176,4 +121,35 @@ test("accepts empty completion and live conflict snapshots", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(body));
     await expect(manageFiles("game", request)).resolves.toEqual(body);
   }
+});
+
+test("an unknown extraction state with no remaining entries is unconfirmed", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+    const input: FileRequest = JSON.parse(String(init?.body));
+    if (input.operation === FileOperation.Stat)
+      return Response.json({ error: "Not found" }, { status: 404 });
+    return Response.json({
+      ...base,
+      extraction: { ...operation, id: input.extraction!.id, state: "unknown" },
+    });
+  });
+  await expect(
+    extractArchive({
+      id: "game",
+      source: request.path,
+      destination: request.destination,
+      directory: "/",
+      resolve: vi.fn(),
+      signal: new AbortController().signal,
+    }),
+  ).resolves.toMatchObject({
+    state: BrowserPublicationStatus.Unconfirmed,
+    outcomes: [
+      {
+        name: request.path,
+        target: request.destination,
+        status: BrowserPublicationStatus.Unconfirmed,
+      },
+    ],
+  });
 });

@@ -2,6 +2,13 @@ package model
 
 // VisibleServer exposes readable configuration without hidden Ember variables.
 func VisibleServer(server Server, ember Ember) Server {
+	if server.Permissions == nil {
+		server.Permissions = []PermissionID{}
+	}
+	if server.Ports == nil {
+		server.Ports = []ServerPort{}
+	}
+
 	variables := make(map[string]string)
 	types := make(map[string]VariableType)
 

@@ -50,16 +50,10 @@ export function connectConsole(
   });
   stream.addEventListener("output", (event: MessageEvent<string>) => {
     try {
-      const value: unknown = JSON.parse(event.data);
-      if (
-        typeof value === "object" &&
-        value !== null &&
-        "content" in value &&
-        typeof value.content === "string" &&
-        value.content.length > 0
-      ) {
+      const { content } = JSON.parse(event.data) as { content: string };
+      if (content.length > 0) {
         onOutput(
-          preserveTimestamps ? value.content : timestamps.format(value.content),
+          preserveTimestamps ? content : timestamps.format(content),
           false,
         );
       }

@@ -241,6 +241,7 @@ for (const failed of ["stop", "start"] as const) {
         await page.request.get("/api/v1/servers/survival/status")
       ).json();
       await route.fulfill({
+        status: 202,
         json: {
           ...observed,
           operation_id: `failed-${failed}`,

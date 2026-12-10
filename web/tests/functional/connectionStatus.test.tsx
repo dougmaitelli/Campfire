@@ -110,6 +110,7 @@ beforeEach(() => {
       return Response.json({
         sample_interval_seconds: 10,
         collected_at: 1792800000,
+        allocated: { cpu_limit: 0, memory_mb: 0, disk_mb: 0 },
         incomplete: false,
         servers: [],
       });

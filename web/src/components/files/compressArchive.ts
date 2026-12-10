@@ -7,7 +7,10 @@ import type { WorkProgress } from "../../api/workProgress";
 import { CompressionState, FileOperation } from "../../contracts/domains";
 import i18n from "../../i18n";
 import { operationDelay } from "./operationDelay";
-import { publicationUnconfirmed } from "./publication";
+import {
+  archiveAcknowledgementLost,
+  publicationUnconfirmed,
+} from "./publication";
 
 const terminal = (status: CompressionStatus) =>
   isCompressionTerminal(status.state);
@@ -56,7 +59,7 @@ export async function compressArchive({
     try {
       latest = await request(FileOperation.CompressStart, signal);
     } catch (cause) {
-      if (signal.aborted || !publicationUnconfirmed(cause)) throw cause;
+      if (signal.aborted || !archiveAcknowledgementLost(cause)) throw cause;
       latest = await request(FileOperation.CompressStatus, signal);
     }
     while (!terminal(latest)) {

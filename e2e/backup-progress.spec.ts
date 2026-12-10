@@ -1,6 +1,6 @@
 import { test, expect, screenshot } from "./fixtures";
 import type { RuntimeStatus } from "../web/src/api/runtime";
-import type { CatalogBackup } from "../web/src/api/backups";
+import type { CatalogBackupResponse } from "../web/src/api/backups";
 import { BackupState, WorkPhase } from "../web/src/contracts/domains";
 import { login, mockServerStatus, openScreen } from "./screens";
 
@@ -87,7 +87,7 @@ test("catalog polling replaces synchronization measurements across navigation", 
   let input = 1024;
   await page.route("**/api/v1/backups", async (route) => {
     const response = await route.fetch();
-    const rows = (await response.json()) as CatalogBackup[];
+    const rows = (await response.json()) as CatalogBackupResponse[];
     const first = rows[0];
     if (!first) throw new Error("Missing backup fixture");
     rows[0] = {

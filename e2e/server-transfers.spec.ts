@@ -47,7 +47,7 @@ test("transfer history shows copy progress and cancellation on desktop and mobil
       status: JobStatus.Cancelled,
       can_cancel: false,
     };
-    await route.fulfill({ json: current });
+    await route.fulfill({ status: 202, json: current });
   });
   const activity = await openServerOperations(page, "Creative");
   await expect(
@@ -101,7 +101,7 @@ test("failed transfer history allows retry without losing its copy progress", as
       can_retry: false,
       error: "",
     };
-    await route.fulfill({ json: current });
+    await route.fulfill({ status: 202, json: current });
   });
   const drawer = await openServerJob(page, "creative", current.id);
   const active = drawer.getByRole("row", {

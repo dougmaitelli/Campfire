@@ -2,7 +2,7 @@ import { test, expect, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import type { Server } from "../web/src/api/servers";
-import type { CatalogBackup } from "../web/src/api/backups";
+import type { CatalogBackupResponse } from "../web/src/api/backups";
 import type { FileResult } from "../web/src/api/files";
 import { login, openScreen } from "./screens";
 import type { Page } from "@playwright/test";
@@ -68,7 +68,7 @@ test("portable backups upload into an existing catalog before a separate restore
   ).toHaveCount(1);
   const catalogResponse = await page.request.get("/api/v1/backups");
   expect(catalogResponse.ok()).toBeTruthy();
-  const catalog = (await catalogResponse.json()) as CatalogBackup[];
+  const catalog = (await catalogResponse.json()) as CatalogBackupResponse[];
   expect(catalog.every((item) => Boolean(item.server_id))).toBe(true);
   const imported = catalog.filter(
     (item) =>
@@ -169,7 +169,7 @@ test("the backup library keeps completed uploads and creates a server without co
   // stored bytes, permissions, and all mutation requests still use the real API.
   await page.route("**/api/v1/backups", async (route) => {
     const response = await route.fetch();
-    const entries = (await response.json()) as CatalogBackup[];
+    const entries = (await response.json()) as CatalogBackupResponse[];
     await route.fulfill({
       response,
       json: entries.map((entry) =>

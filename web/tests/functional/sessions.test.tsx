@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SessionsDrawer } from "../../src/drawers/SessionsDrawer";
 import { AuthenticationProvider } from "../../src/hooks/useAuthentication";
+import { authenticatedSession } from "../fixtures";
 import type { LoginSession } from "../../src/api/sessions";
 
 const sessions: LoginSession[] = [
@@ -50,11 +51,7 @@ function setup(fail = false, listed: LoginSession[] = sessions) {
           ? Response.json({ error: "Try again" }, { status: 400 })
           : new Response(null, { status: 204 });
       if (path.endsWith("/auth/sessions")) return Response.json(listed);
-      return Response.json({
-        authenticated: true,
-        setup_required: false,
-        csrf_token: "csrf",
-      });
+      return Response.json(authenticatedSession);
     },
   );
   vi.stubGlobal("fetch", fetchMock);

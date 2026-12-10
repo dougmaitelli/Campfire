@@ -9,6 +9,7 @@ import { listSchedules, type Schedule } from "../../src/api/activity";
 import { listServers, type Server } from "../../src/api/servers";
 import { APIError } from "../../src/api/client";
 import {
+  BackupMode,
   BackupState,
   RuntimeState,
   ScheduleAction,
@@ -67,6 +68,8 @@ const backup: CatalogBackup = {
   id: "archive",
   display_name: "Nightly archive",
   pinned: false,
+  portable: true,
+  mode: BackupMode.Full,
   name: "nightly.tar.gz",
   size: 100,
   modified_at: "2026-10-25T00:00:00Z",
@@ -75,6 +78,8 @@ const backup: CatalogBackup = {
   state: BackupState.Available,
   can_download: false,
   can_edit: false,
+  can_delete: false,
+  can_create_server: false,
   server_id: server.id,
   server_name: server.name,
   local_spark_id: "node",

@@ -256,10 +256,25 @@ export function ServerDrawer({
       ports: defaultPorts(spark, ember, servers),
     };
   });
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<"save" | "cancel" | null>(null);
+  const busy = operation !== null;
   const importedBackupName = useRef<string | null>(null);
-  function onClose() {
-    if (backup) void cancelBackupImport(backup.token);
+  async function cancel() {
+    if (backup) {
+      setOperation("cancel");
+      setError(null);
+      try {
+        await cancelBackupImport(backup.token);
+      } catch (cause) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : t("backupImports.cancelFailed"),
+        );
+        setOperation(null);
+        return;
+      }
+    }
     closeDrawer();
   }
   const [error, setError] = useState<string | null>(null);
@@ -444,7 +459,7 @@ export function ServerDrawer({
       return;
     }
     submitting.current = true;
-    setBusy(true);
+    setOperation("save");
     setError(null);
     try {
       // Send only writable configuration fields, never status or display metadata.
@@ -608,14 +623,14 @@ export function ServerDrawer({
           saved.id,
           backup.token,
         );
-        await serverAction(
-          saved.id,
-          ServerAction.Restore,
-          importedBackupName.current,
-        );
+        await serverAction(saved.id, {
+          action: ServerAction.Restore,
+          backup: importedBackupName.current,
+        });
       }
       onSaved(saved);
-      onClose();
+      if (backup) void cancelBackupImport(backup.token).catch(() => undefined);
+      closeDrawer();
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -624,7 +639,7 @@ export function ServerDrawer({
       );
     } finally {
       submitting.current = false;
-      setBusy(false);
+      setOperation(null);
     }
   }
   return (
@@ -1731,9 +1746,9 @@ export function ServerDrawer({
                 : i18n.t("serverDrawer.chooseWhereItRunsWhatItHostsAndWhoHas")
           }
           busy={busy}
-          onClose={onClose}
+          onClose={() => void cancel()}
           footerLeft={
-            <Button type="button" disabled={busy} onClick={onClose}>
+            <Button type="button" disabled={busy} onClick={() => void cancel()}>
               {i18n.t("common.cancel")}
             </Button>
           }
@@ -1749,7 +1764,13 @@ export function ServerDrawer({
         >
           {backup && busy && (
             <div className="panel-content">
-              <IndeterminateProgress label={t("backupImports.creating")} />
+              <IndeterminateProgress
+                label={t(
+                  operation === "cancel"
+                    ? "backupImports.cancelling"
+                    : "backupImports.creating",
+                )}
+              />
             </div>
           )}
           {copy && createdServer ? (

@@ -14,7 +14,10 @@ import {
 import i18n from "../../i18n";
 import type { FileOutcome } from "./fileOutcomes";
 import { reservedFileNames, statDestination } from "./fileDestinations";
-import { publicationUnconfirmed } from "./publication";
+import {
+  archiveAcknowledgementLost,
+  publicationUnconfirmed,
+} from "./publication";
 import { operationDelay as delay } from "./operationDelay";
 import type { ResolveFileConflict } from "./fileConflicts";
 import type { WorkProgress } from "../../api/workProgress";
@@ -147,7 +150,7 @@ export async function extractArchive({
     try {
       status = await request(FileOperation.ExtractStart);
     } catch (cause) {
-      if (!publicationUnconfirmed(cause) || signal.aborted) throw cause;
+      if (signal.aborted || !archiveAcknowledgementLost(cause)) throw cause;
       // Recover by known ID, never by starting the extraction again.
       status = await request(
         FileOperation.ExtractStatus,
@@ -208,7 +211,7 @@ export async function extractArchive({
         try {
           status = await request(FileOperation.ExtractResolve, decision);
         } catch (cause) {
-          if (!publicationUnconfirmed(cause) || signal.aborted) throw cause;
+          if (signal.aborted || !archiveAcknowledgementLost(cause)) throw cause;
           // Repeating this exact conflict token/decision is idempotent. A
           // restart or missing operation is an error, never an implicit restart.
           status = await request(

@@ -5,7 +5,7 @@ import {
   DiskAccounting,
   RuntimeState,
 } from "../../src/contracts/domains";
-import { isResourceUsage, type ResourceUsage } from "../../src/api/monitoring";
+import type { ResourceUsage } from "../../src/api/monitoring";
 import { ResourceTiles } from "../../src/components/metrics/ResourceTiles";
 import { SparksTable } from "../../src/components/sparks/SparksTable";
 import type { Spark } from "../../src/api/sparks";
@@ -26,16 +26,6 @@ const usage: ResourceUsage = {
   disk_quota_error: "",
 };
 const options = { cpuLimit: 1, memoryMB: 8, diskMB: 8, elapsed: 0 };
-
-test("accounting metadata is optional for older Sparks and validated when present", () => {
-  expect(isResourceUsage(usage)).toBe(true);
-  for (const method of Object.values(DiskAccounting)) {
-    expect(isResourceUsage({ ...usage, disk_accounting: method })).toBe(true);
-  }
-  for (const method of [null, "", "allocated", 1, {}]) {
-    expect(isResourceUsage({ ...usage, disk_accounting: method })).toBe(false);
-  }
-});
 
 test("current disk readings distinguish native counters, scans, and mixed totals", () => {
   const view = render(<ResourceTiles {...options} usage={usage} />);
@@ -89,7 +79,7 @@ test.each([
     const table = (reading: ResourceUsage) => (
       <SparksTable
         sparks={[spark]}
-        monitoring={[{ ...spark, usage: reading }]}
+        monitoring={[{ ...spark, allocated: spark, usage: reading }]}
         elapsed={0}
         loading={false}
         error={null}

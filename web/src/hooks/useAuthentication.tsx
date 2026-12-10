@@ -34,17 +34,13 @@ export function AuthenticationProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
-  const accept = useCallback((next: AuthState) => {
+  const accept = useCallback((next: AuthState | null) => {
     generation.current += 1;
-    setCSRFToken(next.csrf_token ?? "");
+    setCSRFToken(next?.authenticated ? next.csrf_token : "");
     void i18n.changeLanguage(
-      resolvePanelLanguage(next.authenticated ? next.language : undefined),
+      resolvePanelLanguage(next?.authenticated ? next.language : undefined),
     );
-    setSession((previous) => ({
-      ...next,
-      local_login: next.local_login ?? previous?.local_login ?? true,
-      oidc_enabled: next.oidc_enabled ?? previous?.oidc_enabled ?? false,
-    }));
+    setSession(next);
     setError(null);
   }, []);
   const load = useCallback(
@@ -75,7 +71,7 @@ export function AuthenticationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     const expired = () => {
-      accept({ authenticated: false, setup_required: false });
+      accept(null);
       void load(AbortSignal.timeout(API_READ_TIMEOUT_MS));
     };
     window.addEventListener(BrowserEvent.Unauthenticated, expired);
@@ -100,7 +96,7 @@ export function AuthenticationProvider({ children }: { children: ReactNode }) {
   }
   async function signOut() {
     await logout();
-    accept({ authenticated: false, setup_required: false });
+    accept(null);
     await load(AbortSignal.timeout(API_READ_TIMEOUT_MS));
   }
   async function reload() {

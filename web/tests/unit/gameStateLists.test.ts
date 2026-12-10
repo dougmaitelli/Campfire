@@ -1,39 +1,8 @@
 import { expect, test } from "vitest";
-import { isGameStateView } from "../../src/api/gameState";
-import { isGameEvent } from "../../src/api/gameEvents";
-import { GameLimits } from "../../src/config/policies";
 import {
   gameStateFieldIDs,
   presentGameFields,
 } from "../../src/utils/gameFieldPresentation";
-
-const base = { updated_at: 1 };
-
-test.each([
-  ["names", ["Alex", "Sam"], true],
-  ["empty", [], true],
-  ["mixed scalars", ["Alex", 0, false], true],
-  ["maximum items", Array(GameLimits.FieldListItems).fill("Alex"), true],
-  ["too many items", Array(GameLimits.FieldListItems + 1).fill("Alex"), false],
-  ["maximum string bytes", ["a".repeat(1024)], true],
-  ["too many UTF-8 bytes", ["界".repeat(342)], false],
-  ["nested list", [["Alex"]], false],
-  ["object", [{ name: "Alex" }], false],
-  ["null item", [null], false],
-  ["null list", null, false],
-  ["infinity", [Infinity], false],
-  ["NaN", [NaN], false],
-])("state list validation: %s", (_, value, valid) => {
-  expect(
-    isGameStateView({
-      ...base,
-      state: {
-        fields: { player_names: value },
-        field_labels: { player_names: "Online players" },
-      },
-    }),
-  ).toBe(valid);
-});
 
 test("list fields preserve order, labels, scalar formatting, and empty versus missing", () => {
   const state = {
@@ -79,23 +48,4 @@ test("list fields preserve order, labels, scalar formatting, and empty versus mi
       key === "gameState.emptyList" ? "Empty list" : key,
     )[0]?.value,
   ).toBe("Empty list");
-});
-
-test("event data remains scalar-only", () => {
-  const event = {
-    id: 1,
-    server_id: "server",
-    spark_id: "spark",
-    event_id: "one",
-    type: "player.joined",
-    title: "Joined",
-    occurred_at: "2026-10-24T00:00:00Z",
-    received_at: 1,
-  };
-  expect(isGameEvent({ ...event, data: { player: "Alex" } }, "server")).toBe(
-    true,
-  );
-  expect(isGameEvent({ ...event, data: { player: ["Alex"] } }, "server")).toBe(
-    false,
-  );
 });

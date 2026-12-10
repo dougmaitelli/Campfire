@@ -1,18 +1,24 @@
-import { isEnumValue } from "../utils/validation";
 import {
-  RuntimeState,
-  RuntimeErrorCode,
   ServerAction,
-  OperationState,
-  type ReinstallMode,
+  type RuntimeState,
+  type RuntimeErrorCode,
+  type OperationState,
   type LifecycleAction,
+  type ReinstallMode,
 } from "../contracts/domains";
-import i18n from "../i18n";
-import { apiFetch, readJSON, API_REQUEST_TIMEOUT_MS, apiJSON } from "./client";
+import type { ServerPort } from "./servers";
+import type { ResourceUsage } from "./monitoring";
+import type { WorkProgress } from "./workProgress";
 import type { BackupMode } from "./backups";
-import { isWorkProgress, type WorkProgress } from "./workProgress";
-
-import { isServerPort, type ServerPort } from "./servers";
+import {
+  apiFetch,
+  apiJSON,
+  expectStatus,
+  readJSON,
+  readJSONArray,
+  API_REQUEST_TIMEOUT_MS,
+} from "./client";
+import i18n from "../i18n";
 
 export { ServerAction };
 
@@ -22,32 +28,20 @@ interface RunningResources {
   disk_mb?: number;
   ports: ServerPort[];
 }
-function isRunningResources(value: unknown): value is RunningResources {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "cpu_limit" in value &&
-    typeof value.cpu_limit === "number" &&
-    "memory_mb" in value &&
-    typeof value.memory_mb === "number" &&
-    (!("disk_mb" in value) || typeof value.disk_mb === "number") &&
-    "ports" in value &&
-    Array.isArray(value.ports) &&
-    value.ports.every(isServerPort)
-  );
-}
-
 export interface RuntimeStatus {
-  steamcmd?: boolean;
-  game_update_available?: boolean;
-  update_incomplete?: boolean;
   server_id: string;
   state: RuntimeState;
   ready: boolean;
   busy: boolean;
   file_system_busy: boolean;
-  restart_required?: boolean;
   running_resources?: RunningResources;
+  active_revision?: string;
+  verified_disk_mb?: number;
+  container_absent?: boolean;
+  steamcmd?: boolean;
+  game_update_available?: boolean;
+  update_incomplete?: boolean;
+  restart_required?: boolean;
   progress?: string;
   work_progress?: WorkProgress;
   error?: string;
@@ -56,70 +50,25 @@ export interface RuntimeStatus {
   operation_state?: OperationState;
   error_code?: RuntimeErrorCode;
   logs?: string;
+  metrics?: ResourceUsage;
   log_monitor_error?: string;
   crash_monitor_error?: string;
   disk_quota_enforced: boolean;
   disk_quota_error?: string;
   disk_quota_error_code?: RuntimeErrorCode;
 }
-
-function isRuntimeStatus(value: unknown): value is RuntimeStatus {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "server_id" in value &&
-    typeof value.server_id === "string" &&
-    "state" in value &&
-    isEnumValue(RuntimeState, value.state) &&
-    "ready" in value &&
-    typeof value.ready === "boolean" &&
-    "busy" in value &&
-    typeof value.busy === "boolean" &&
-    "file_system_busy" in value &&
-    typeof value.file_system_busy === "boolean" &&
-    (!("update_incomplete" in value) ||
-      typeof value.update_incomplete === "boolean") &&
-    (!("game_update_available" in value) ||
-      typeof value.game_update_available === "boolean") &&
-    (!("steamcmd" in value) || typeof value.steamcmd === "boolean") &&
-    (!("running_resources" in value) ||
-      isRunningResources(value.running_resources)) &&
-    (!("restart_required" in value) ||
-      typeof value.restart_required === "boolean") &&
-    "disk_quota_enforced" in value &&
-    typeof value.disk_quota_enforced === "boolean" &&
-    [
-      "progress",
-      "error",
-      "operation_id",
-      "logs",
-      "disk_quota_error",
-      "log_monitor_error",
-      "crash_monitor_error",
-    ].every(
-      (key) => !(key in value) || typeof Reflect.get(value, key) === "string",
-    ) &&
-    (!("work_progress" in value) || isWorkProgress(value.work_progress)) &&
-    (!("operation" in value) || isEnumValue(ServerAction, value.operation)) &&
-    (!("error_code" in value) ||
-      isEnumValue(RuntimeErrorCode, value.error_code)) &&
-    (!("disk_quota_error_code" in value) ||
-      isEnumValue(RuntimeErrorCode, value.disk_quota_error_code)) &&
-    (!("operation_state" in value) ||
-      isEnumValue(OperationState, value.operation_state))
-  );
-}
-
 async function readStatus(
   response: Response,
   id: string,
+  expectedStatus = 200,
 ): Promise<RuntimeStatus> {
-  const result = await readJSON(response);
-  if (!isRuntimeStatus(result) || result.server_id !== id)
+  const status = await readJSON<RuntimeStatus | null>(
+    await expectStatus(response, expectedStatus),
+  );
+  if (status?.server_id !== id)
     throw new Error(i18n.t("runtime.unexpectedRuntimeResponse"));
-  return result;
+  return status;
 }
-
 export function serverStatus(
   id: string,
   signal: AbortSignal,
@@ -128,32 +77,33 @@ export function serverStatus(
     signal,
   }).then((response) => readStatus(response, id));
 }
-
 export async function listServerStatuses(
   signal: AbortSignal,
 ): Promise<RuntimeStatus[]> {
-  const result = await readJSON(
+  return readJSONArray<RuntimeStatus>(
     await apiFetch("/api/v1/servers/status", { signal }),
   );
-  if (!Array.isArray(result) || !result.every(isRuntimeStatus))
-    throw new Error(i18n.t("runtime.unexpectedRuntimeResponse"));
-  return result;
 }
+export type ServerActionRequest =
+  | { action: ServerAction.Restore; backup: string }
+  | { action: ServerAction.Reinstall; mode?: ReinstallMode }
+  | { action: ServerAction.Backup; backup_mode?: BackupMode }
+  | {
+      action: Exclude<
+        LifecycleAction,
+        ServerAction.Restore | ServerAction.Reinstall | ServerAction.Backup
+      >;
+    };
 
 export function serverAction(
   id: string,
-  action: LifecycleAction,
-  backup?: string,
-  mode?: ReinstallMode,
-  backupMode?: BackupMode,
+  request: ServerActionRequest,
 ): Promise<RuntimeStatus> {
-  return apiJSON(
-    `/api/v1/servers/${encodeURIComponent(id)}/actions`,
-    { action, backup, mode, backup_mode: backupMode },
-    { method: "POST", signal: AbortSignal.timeout(API_REQUEST_TIMEOUT_MS) },
-  ).then((response) => readStatus(response, id));
+  return apiJSON(`/api/v1/servers/${encodeURIComponent(id)}/actions`, request, {
+    method: "POST",
+    signal: AbortSignal.timeout(API_REQUEST_TIMEOUT_MS),
+  }).then((response) => readStatus(response, id, 202));
 }
-
 export function sendConsole(
   id: string,
   command: string,

@@ -73,6 +73,24 @@ export async function apiFetch(
   return response;
 }
 
+export async function expectStatus(response: Response, expectedStatus: number) {
+  if (response.status === expectedStatus) return response;
+  if (!response.ok) await readJSON(response);
+  throw new Error(
+    i18n.t("client.unexpectedStatus", {
+      expectedStatus,
+      responseStatus: response.status,
+    }),
+  );
+}
+
+export async function apiDelete(
+  url: string,
+  init?: Omit<RequestInit, "method" | "body">,
+): Promise<void> {
+  await expectStatus(await apiFetch(url, { ...init, method: "DELETE" }), 204);
+}
+
 export function apiJSON(
   url: string,
   body: unknown,
@@ -94,7 +112,8 @@ export function jsonRequest(
   };
 }
 
-export async function readJSON(response: Response): Promise<unknown> {
+// Panel callers may supply the expected response type. This does not validate its shape.
+export async function readJSON<T = unknown>(response: Response): Promise<T> {
   let body: unknown;
   try {
     body = await response.json();
@@ -135,5 +154,17 @@ export async function readJSON(response: Response): Promise<unknown> {
         : undefined,
     );
   }
-  return body;
+  return body as T;
+}
+
+// The panel owns the row contract; only the collection envelope is checked here.
+export async function readJSONArray<T>(
+  response: Response,
+  maxRows?: number,
+): Promise<T[]> {
+  const rows = await readJSON<T[]>(response);
+  if (!Array.isArray(rows)) throw new Error(i18n.t("client.expectedArray"));
+  if (maxRows !== undefined && rows.length > maxRows)
+    throw new Error(i18n.t("client.tooManyRows", { maxRows }));
+  return rows;
 }

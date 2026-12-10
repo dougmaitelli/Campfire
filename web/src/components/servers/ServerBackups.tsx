@@ -21,6 +21,7 @@ import {
   serverAction,
   serverStatus,
   type RuntimeStatus,
+  type ServerActionRequest,
 } from "../../api/runtime";
 import type { Server } from "../../api/servers";
 import { Panel } from "../layout/Panel";
@@ -193,12 +194,12 @@ export function ServerBackups({ server }: { server: Server }) {
     }
   }
   async function submit(
-    action: ServerAction.Backup | ServerAction.Restore,
-    {
-      name,
-      backupMode = BackupMode.Full,
-    }: { name?: string; backupMode?: BackupMode } = {},
+    request: Extract<
+      ServerActionRequest,
+      { action: ServerAction.Backup | ServerAction.Restore }
+    >,
   ) {
+    const { action } = request;
     if (
       pending.current ||
       !(action === ServerAction.Backup ? canCreateNow : canRestoreNow) ||
@@ -207,7 +208,7 @@ export function ServerBackups({ server }: { server: Server }) {
       return;
     if (
       action === ServerAction.Backup &&
-      backupMode === BackupMode.Savedata &&
+      request.backup_mode === BackupMode.Savedata &&
       !server.savedata_available
     )
       return;
@@ -222,12 +223,12 @@ export function ServerBackups({ server }: { server: Server }) {
     const workflow: { phase: RestorePhase | null } = { phase: null };
     try {
       let next: RuntimeStatus;
-      if (action === ServerAction.Restore && name) {
+      if (action === ServerAction.Restore) {
         const controller = new AbortController();
         restoreAbort.current = controller;
         next = await restoreBackup(
           server.id,
-          name,
+          request.backup,
           { stop: running, restart: restartAfterRestore },
           AbortSignal.any([
             controller.signal,
@@ -245,13 +246,7 @@ export function ServerBackups({ server }: { server: Server }) {
           },
         );
       } else {
-        next = await serverAction(
-          server.id,
-          action,
-          name,
-          undefined,
-          action === ServerAction.Backup ? backupMode : undefined,
-        );
+        next = await serverAction(server.id, request);
       }
       if (mounted.current) {
         setCurrentOperationID(next.operation_id ?? null);
@@ -313,7 +308,10 @@ export function ServerBackups({ server }: { server: Server }) {
             error={restoreError}
             onClose={() => setRestore(null)}
             onConfirm={() => {
-              void submit(ServerAction.Restore, { name: restore.name });
+              void submit({
+                action: ServerAction.Restore,
+                backup: restore.name,
+              });
             }}
           >
             <p className="field-help backup-restore-name">
@@ -386,8 +384,9 @@ export function ServerBackups({ server }: { server: Server }) {
                     label: t("serverBackups.fullBackup"),
                     icon: "backups",
                     onSelect: () => {
-                      void submit(ServerAction.Backup, {
-                        backupMode: BackupMode.Full,
+                      void submit({
+                        action: ServerAction.Backup,
+                        backup_mode: BackupMode.Full,
                       });
                     },
                   },
@@ -397,8 +396,9 @@ export function ServerBackups({ server }: { server: Server }) {
                           label: t("backupModes.savedata"),
                           icon: "folder",
                           onSelect: () => {
-                            void submit(ServerAction.Backup, {
-                              backupMode: BackupMode.Savedata,
+                            void submit({
+                              action: ServerAction.Backup,
+                              backup_mode: BackupMode.Savedata,
                             });
                           },
                         } satisfies ActionMenuItem,

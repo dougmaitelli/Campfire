@@ -9,22 +9,16 @@ import {
 } from "../../src/hooks/useAuthentication";
 import { AuthenticationPage } from "../../src/pages/AuthenticationPage";
 import i18n from "../../src/i18n";
-import type { AuthState } from "../../src/api/auth";
+import { authenticatedSession } from "../fixtures";
 
-const session: AuthState = {
-  authenticated: true,
-  setup_required: false,
+const session = {
+  ...authenticatedSession,
   local_login: false,
   oidc_enabled: true,
   oidc_linked: true,
   username: "oidc-user",
-  user_id: 1,
-  role_id: 2,
-  role: "User",
-  admin: false,
-  permissions: [],
+  name: "",
   csrf_token: "oidc-csrf",
-  expires_at: 2000000000,
 };
 
 function Account() {
@@ -48,6 +42,7 @@ test("login explains a connection failure and Retry loads the sign-in options", 
           setup_required: false,
           local_login: true,
           oidc_enabled: false,
+          oidc_linked: false,
         }),
       ),
   );

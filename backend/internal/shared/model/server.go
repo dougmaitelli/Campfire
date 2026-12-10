@@ -17,7 +17,7 @@ func SameRuntimeConfiguration(a, b ServerConfiguration) bool {
 type Server struct {
 	ID                  string               `json:"id"`
 	OwnerUserID         int64                `json:"owner_user_id"`
-	Permissions         []PermissionID       `json:"permissions,omitempty"`
+	Permissions         []PermissionID       `json:"permissions"`
 	RetainedReservation *ReservationSnapshot `json:"-"`
 	CanManageAccess     bool                 `json:"can_manage_access"`
 	ServerConfiguration

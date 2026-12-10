@@ -1,4 +1,3 @@
-import { isRecord as object } from "../utils/validation";
 import i18n from "../i18n";
 import { apiFetch, readJSON } from "./client";
 
@@ -23,36 +22,22 @@ export async function readResourceHistory(
     to: String(to),
     limit: "240",
   });
-  const value: unknown = await readJSON(
+  const value = await readJSON<ResourceHistory | null>(
     await apiFetch(
       `/api/v1/servers/${encodeURIComponent(serverID)}/metrics/history?${query}`,
       { signal },
     ),
   );
-  const timestamp = (input: unknown): input is number =>
-    typeof input === "number" && Number.isSafeInteger(input) && input >= 0;
-  const measurement = (input: unknown) =>
-    input === null ||
-    (typeof input === "number" && Number.isFinite(input) && input >= 0);
   if (
-    !object(value) ||
-    !timestamp(value.from) ||
-    !timestamp(value.to) ||
+    !value ||
+    !Number.isSafeInteger(value.from) ||
+    value.from < 0 ||
+    !Number.isSafeInteger(value.to) ||
     value.to <= value.from ||
-    !timestamp(value.interval_seconds) ||
+    !Number.isSafeInteger(value.interval_seconds) ||
     value.interval_seconds < 1 ||
-    !Array.isArray(value.samples) ||
-    !value.samples.every(
-      (sample: unknown) =>
-        object(sample) &&
-        timestamp(sample.collected_at) &&
-        object(sample.usage) &&
-        measurement(sample.usage.cpu_percent) &&
-        (sample.usage.memory_bytes === null ||
-          timestamp(sample.usage.memory_bytes)),
-    )
-  ) {
+    !Array.isArray(value.samples)
+  )
     throw new Error(i18n.t("resourceHistory.unexpectedResponse"));
-  }
-  return value as unknown as ResourceHistory;
+  return value;
 }

@@ -233,6 +233,7 @@ test("shared wizard discovers reported card fields and retains them through snap
     collected_at: 1,
     incomplete: false,
     sample_interval_seconds: 1,
+    allocated: { cpu_limit: 1, memory_mb: 1024, disk_mb: 1024 },
     servers: [
       {
         id: server.id,

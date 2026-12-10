@@ -11,6 +11,12 @@ import {
   canRunSchedule,
 } from "../../src/permissions";
 
+const viewAs = {
+  admin_user_id: 1,
+  admin_username: "admin",
+  admin_name: "Admin",
+};
+
 function server(...permissions: PermissionID[]) {
   return { permissions: [Permission.ServerView, ...permissions] };
 }
@@ -24,7 +30,10 @@ describe("UI permission policy", () => {
       canPerformServer(server(Permission.ServerConfigure), "configure"),
     ).toBe(true);
     expect(
-      canPerformPlatform({ admin: true, view_as: {} }, "manageIntegrations"),
+      canPerformPlatform(
+        { admin: true, view_as: viewAs },
+        "manageIntegrations",
+      ),
     ).toBe(false);
   });
   it("denies missing subjects and never infers server grants from platform administration", () => {
@@ -93,9 +102,9 @@ describe("UI permission policy", () => {
     const admin = { ...manager, admin: true };
     expect(canPerformPlatform(admin, "assignServerOwner")).toBe(true);
     expect(canPerformPlatform(admin, "previewUsers")).toBe(true);
-    expect(canPerformPlatform({ ...admin, view_as: {} }, "previewUsers")).toBe(
-      false,
-    );
+    expect(
+      canPerformPlatform({ ...admin, view_as: viewAs }, "previewUsers"),
+    ).toBe(false);
     expect(canAccessAdminResource(manager, "manageSparks")).toBe(false);
     expect(canAccessAdminResource(admin, "manageSparks")).toBe(true);
   });

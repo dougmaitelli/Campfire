@@ -73,7 +73,7 @@ for (const screen of ["overview", "server"] as const) {
     await page.route("**/api/v1/servers/creative/actions", (route) => {
       expect(route.request().postDataJSON().action).toBe("start");
       state = "starting";
-      return route.fulfill({ json: status() });
+      return route.fulfill({ status: 202, json: status() });
     });
     const start = page.getByRole("button", {
       name: screen === "overview" ? "Start Creative" : "Start",

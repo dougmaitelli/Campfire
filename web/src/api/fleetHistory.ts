@@ -1,6 +1,5 @@
 import { apiFetch, readJSON } from "./client";
-import { isRecord, isEnumValue } from "../utils/validation";
-import { AuditOutcome } from "../contracts/domains";
+import type { AuditOutcome } from "../contracts/domains";
 import i18n from "../i18n";
 
 interface Action {
@@ -24,87 +23,56 @@ interface Live {
   disk_used_bytes?: number;
   disk_total_bytes?: number;
 }
-export interface Diagnostics {
-  status: "connected" | "offline" | "disabled" | "unsupported" | "unavailable";
+interface ProbeVersion {
   protocol: number;
   version: string;
+}
+export type Diagnostics = ProbeVersion &
+  (
+    | {
+        status: "connected";
+        live: Live;
+        round_trip_ms?: number;
+        clock_offset_ms?: number;
+      }
+    | { status: "offline" | "disabled" | "unsupported" | "unavailable" }
+  );
+
+type WireProbe = ProbeVersion & {
+  status: string;
+  live?: Live | null;
   round_trip_ms?: number;
   clock_offset_ms?: number;
-  live?: Live;
+};
+
+function validProbe(probe: WireProbe | null): probe is Diagnostics {
+  if (!probe) return false;
+  return probe.status === "connected"
+    ? !!probe.live
+    : ["offline", "disabled", "unsupported", "unavailable"].includes(
+        probe.status,
+      ) && !("live" in probe);
 }
-const count = (v: unknown): v is number =>
-  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-function invalid(): never {
-  throw new Error(i18n.t("fleet.invalid"));
-}
+
 export async function readPersonalHistory(
   signal: AbortSignal,
 ): Promise<PersonalHistory> {
-  const v: unknown = await readJSON(
+  const history = await readJSON<PersonalHistory | null>(
     await apiFetch("/api/v1/auth/profile/history", { signal }),
   );
-  if (
-    !isRecord(v) ||
-    !count(v.retention_days) ||
-    !Array.isArray(v.items) ||
-    v.items.length > 50 ||
-    !v.items.every(
-      (a: unknown) =>
-        isRecord(a) &&
-        typeof a.id === "string" &&
-        typeof a.action === "string" &&
-        typeof a.target === "string" &&
-        isEnumValue(AuditOutcome, a.outcome) &&
-        count(a.created_at),
-    )
-  )
-    return invalid();
-  return v as unknown as PersonalHistory;
+  if (!Array.isArray(history?.items)) throw new Error(i18n.t("fleet.failed"));
+  return history;
 }
-function isLive(v: unknown): v is Live {
-  return (
-    isRecord(v) &&
-    count(v.clock_ms) &&
-    (v.logical_cpus === undefined ||
-      (count(v.logical_cpus) && v.logical_cpus > 0)) &&
-    (v.load_1 === null ||
-      (typeof v.load_1 === "number" &&
-        Number.isFinite(v.load_1) &&
-        v.load_1 >= 0)) &&
-    [v.disk_total_bytes, v.disk_used_bytes].every(
-      (x) => x === undefined || count(x),
-    ) &&
-    [v.memory_total_bytes, v.memory_free_bytes, v.disk_available_bytes].every(
-      (x) => x === null || count(x),
-    )
-  );
-}
+
 export async function readDiagnostics(
   id: string,
   signal: AbortSignal,
 ): Promise<Diagnostics> {
-  const v: unknown = await readJSON(
+  const probe = await readJSON<WireProbe | null>(
     await apiFetch(`/api/v1/sparks/${encodeURIComponent(id)}/diagnostics`, {
       signal,
     }),
   );
-  if (
-    !isRecord(v) ||
-    typeof v.status !== "string" ||
-    ![
-      "connected",
-      "offline",
-      "disabled",
-      "unsupported",
-      "unavailable",
-    ].includes(v.status) ||
-    typeof v.version !== "string" ||
-    !count(v.protocol) ||
-    (v.status === "connected" ? !isLive(v.live) : v.live !== undefined) ||
-    (v.round_trip_ms !== undefined && !count(v.round_trip_ms)) ||
-    (v.clock_offset_ms !== undefined &&
-      !Number.isSafeInteger(v.clock_offset_ms))
-  )
-    return invalid();
-  return v as unknown as Diagnostics;
+  if (!validProbe(probe)) throw new Error(i18n.t("fleet.failed"));
+  return probe;
 }

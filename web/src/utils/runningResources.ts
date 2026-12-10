@@ -1,3 +1,4 @@
+import { RuntimeState } from "../contracts/domains";
 import type { RuntimeStatus } from "../api/runtime";
 import type { Server, ServerPort } from "../api/servers";
 
@@ -17,8 +18,9 @@ export function needsResourceRefresh(
   saved: Server & { runtime: RuntimeStatus | undefined },
 ) {
   const status = saved.runtime;
-  if (!status || status.state === "unknown" || status.busy) return true;
-  if (status.state !== "running") return false;
+  if (!status || status.state === RuntimeState.Unknown || status.busy)
+    return true;
+  if (status.state !== RuntimeState.Running) return false;
   const r = status.running_resources;
   return (
     !!status.restart_required ||

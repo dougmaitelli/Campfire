@@ -16,7 +16,7 @@ test("recovery sign-in is offered only after the password step and preserves the
       status: 401,
       json:
         attempts === 1
-          ? { two_factor_required: true }
+          ? { code: "auth.mfa_required", two_factor_required: true }
           : { error: "Invalid recovery code" },
     });
   });
@@ -101,6 +101,7 @@ for (const localLogin of [false, true]) {
           setup_required: false,
           local_login: localLogin,
           oidc_enabled: true,
+          oidc_linked: false,
         },
       }),
     );
@@ -154,6 +155,7 @@ test("administrator setup keeps all fields accessible on desktop and mobile", as
         setup_required: true,
         local_login: true,
         oidc_enabled: true,
+        oidc_linked: false,
       },
     }),
   );

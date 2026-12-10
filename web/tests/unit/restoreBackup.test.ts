@@ -42,7 +42,7 @@ function fixture(running = true) {
     ...status(ServerAction.Start),
     state: running ? RuntimeState.Running : RuntimeState.Stopped,
   });
-  vi.mocked(serverAction).mockImplementation(async (_id, action) =>
+  vi.mocked(serverAction).mockImplementation(async (_id, { action }) =>
     status(action),
   );
   return new AbortController();
@@ -51,7 +51,7 @@ function fixture(running = true) {
 test("restore waits for stop and restore to finish before starting", async () => {
   vi.useFakeTimers();
   const controller = fixture();
-  vi.mocked(serverAction).mockImplementation(async (_id, action) =>
+  vi.mocked(serverAction).mockImplementation(async (_id, { action }) =>
     status(action, true),
   );
   vi.mocked(serverStatus)
@@ -68,23 +68,18 @@ test("restore waits for stop and restore to finish before starting", async () =>
   );
   await vi.advanceTimersByTimeAsync(0);
   expect(serverAction).toHaveBeenCalledTimes(1);
-  expect(serverAction).toHaveBeenLastCalledWith(
-    "game",
-    ServerAction.Stop,
-    undefined,
-  );
+  expect(serverAction).toHaveBeenLastCalledWith("game", {
+    action: ServerAction.Stop,
+  });
   await vi.advanceTimersByTimeAsync(1000);
-  expect(serverAction).toHaveBeenLastCalledWith(
-    "game",
-    ServerAction.Restore,
-    "snapshot.tar.gz",
-  );
+  expect(serverAction).toHaveBeenLastCalledWith("game", {
+    action: ServerAction.Restore,
+    backup: "snapshot.tar.gz",
+  });
   await vi.advanceTimersByTimeAsync(1000);
-  expect(serverAction).toHaveBeenLastCalledWith(
-    "game",
-    ServerAction.Start,
-    undefined,
-  );
+  expect(serverAction).toHaveBeenLastCalledWith("game", {
+    action: ServerAction.Start,
+  });
   await vi.advanceTimersByTimeAsync(1000);
   expect(await result).toMatchObject(status(ServerAction.Start));
 });
@@ -101,11 +96,10 @@ test.each([false, true])(
       vi.fn(),
       vi.fn(),
     );
-    expect(serverAction).toHaveBeenCalledExactlyOnceWith(
-      "game",
-      ServerAction.Restore,
-      "snapshot.tar.gz",
-    );
+    expect(serverAction).toHaveBeenCalledExactlyOnceWith("game", {
+      action: ServerAction.Restore,
+      backup: "snapshot.tar.gz",
+    });
   },
 );
 
@@ -119,17 +113,16 @@ test("restart can be declined for a running server", async () => {
     vi.fn(),
     vi.fn(),
   );
-  expect(vi.mocked(serverAction).mock.calls.map((call) => call[1])).toEqual([
-    "stop",
-    "restore",
-  ]);
+  expect(
+    vi.mocked(serverAction).mock.calls.map(([, request]) => request.action),
+  ).toEqual(["stop", "restore"]);
 });
 
 test.each([ServerAction.Stop, ServerAction.Restore, ServerAction.Start])(
   "a failed %s stops the sequence",
   async (failed) => {
     const controller = fixture();
-    vi.mocked(serverAction).mockImplementation(async (_id, action) => ({
+    vi.mocked(serverAction).mockImplementation(async (_id, { action }) => ({
       ...status(action),
       ...(action === failed
         ? { error: `${failed} failed`, operation_state: OperationState.Failed }
@@ -145,7 +138,9 @@ test.each([ServerAction.Stop, ServerAction.Restore, ServerAction.Start])(
         vi.fn(),
       ),
     ).rejects.toThrow(`${failed} failed`);
-    expect(vi.mocked(serverAction).mock.calls.map((call) => call[1])).toEqual(
+    expect(
+      vi.mocked(serverAction).mock.calls.map(([, request]) => request.action),
+    ).toEqual(
       ["stop", "restore", "start"].slice(
         0,
         ["stop", "restore", "start"].indexOf(failed) + 1,

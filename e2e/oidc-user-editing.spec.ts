@@ -37,7 +37,17 @@ test("admin drawer submits an SSO account without a password", async ({
       json: {
         ...input,
         id: 42,
-        role: { id: input.role_id, name: "User", scope: "platform" },
+        language: "",
+        picture: "",
+        oidc_name_managed: false,
+        oidc_email_managed: false,
+        deleted_at: null,
+        role: {
+          id: input.role_id,
+          name: "User",
+          scope: "platform",
+          builtin: true,
+        },
         created_at: 1,
       },
     });

@@ -6,6 +6,7 @@ import {
   apiJSON,
   jsonRequest,
   readJSON,
+  readJSONArray,
   setCSRFToken,
 } from "../../src/api/client";
 import { readResourceHistory } from "../../src/api/resourceHistory";
@@ -19,9 +20,14 @@ test("admin edits send only changed fields, including explicit clears", async ()
     username: "sam",
     name: "Sam",
     email: "sam@example.test",
+    language: "",
+    picture: "",
+    deleted_at: null,
+    oidc_name_managed: false,
+    oidc_email_managed: false,
     role_id: 3,
     disabled: true,
-    role: { id: 3, name: "User", scope: RoleScope.Platform },
+    role: { id: 3, name: "User", scope: RoleScope.Platform, builtin: true },
     created_at: 1,
   };
   const fetch = vi
@@ -125,10 +131,33 @@ test("history requests use bounded ranges and preserve missing measurements", as
   );
   expect(result.samples[0]?.usage.cpu_percent).toBeNull();
   expect(result.samples[0]?.usage.memory_bytes).toBe(0);
-  history.samples[0]!.usage.cpu_percent = -1;
+  history.interval_seconds = 0;
   await expect(
     readResourceHistory("one/two", 24, new AbortController().signal),
   ).rejects.toThrow("Unexpected resource history response");
+});
+
+test("list bounds allow the exact limit and reject an oversized response", async () => {
+  await expect(readJSONArray<number>(Response.json([]), 0)).resolves.toEqual(
+    [],
+  );
+  await expect(
+    readJSONArray<number>(Response.json([0, 1]), 2),
+  ).resolves.toEqual([0, 1]);
+  await expect(readJSONArray<number>(Response.json([1]), 0)).rejects.toThrow(
+    "exceeds the limit of 0",
+  );
+});
+
+test("list validation preserves the original HTTP failure", async () => {
+  const response = Response.json(
+    { error: "Permission denied." },
+    { status: 403 },
+  );
+  await expect(readJSONArray(response)).rejects.toMatchObject({
+    status: 403,
+    message: "Permission denied.",
+  });
 });
 
 test("preserves JSON responses and backend error messages", async () => {

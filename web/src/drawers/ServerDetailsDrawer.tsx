@@ -1,3 +1,4 @@
+import { RuntimeState } from "../contracts/domains";
 import i18n from "../i18n";
 import { useTranslation } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
@@ -5,8 +6,7 @@ import { ButtonLink } from "../components/forms/Button";
 import { NavigationIcon } from "../components/navigation/NavigationIcon";
 import { useResourceLinks } from "../routing/useResourceLinks";
 import { useCallback } from "react";
-import { apiFetch, readJSON } from "../api/client";
-import { isServer } from "../api/servers";
+import { getServer } from "../api/servers";
 import { ServerReview } from "../components/servers/ServerReview";
 import { needsResourceRefresh } from "../utils/runningResources";
 import { serverStatus } from "../api/runtime";
@@ -27,13 +27,7 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
   const links = useResourceLinks();
   const loadDetails = useCallback(
     async (signal: AbortSignal) => {
-      const value = await readJSON(
-        await apiFetch(`/api/v1/servers/${encodeURIComponent(id)}`, { signal }),
-      );
-      if (!isServer(value))
-        throw new Error(
-          i18n.t("serverDetailsDrawer.unexpectedServerDetailsResponse"),
-        );
+      const value = await getServer(id, signal);
       const runtime = await serverStatus(id, signal).catch(() => undefined);
       return { ...value, runtime };
     },
@@ -46,14 +40,14 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
   });
   const runtime = server?.runtime;
   const running =
-    runtime?.state === "running" && !runtime.busy
+    runtime?.state === RuntimeState.Running && !runtime.busy
       ? runtime.running_resources
       : undefined;
   const unavailable =
     !runtime ||
-    runtime.state === "unknown" ||
+    runtime.state === RuntimeState.Unknown ||
     runtime.busy ||
-    (runtime.state === "running" && !running);
+    (runtime.state === RuntimeState.Running && !running);
   return (
     <ResourceDetailsDrawer
       {...props}

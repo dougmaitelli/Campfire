@@ -15,7 +15,7 @@ import { WorkProgress } from "../components/status/WorkProgress";
 import { ListToolbar } from "../components/layout/ListToolbar";
 import { PageHeader } from "../components/layout/PageHeader";
 import { Select } from "../components/forms/Select";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { listServers } from "../api/servers";
 import { serverOptions, type ServerOptions } from "../api/access";
 import { useAuthentication } from "../hooks/useAuthentication";
@@ -34,7 +34,7 @@ import { ServerTableRow } from "../components/servers/ServerTableRow";
 import { ServerQuickControls } from "../components/servers/ServerQuickControls";
 import { PortGroups } from "../components/network/PortGroups";
 import { BackupImportDrawer } from "../drawers/BackupImportDrawer";
-import type { BackupImport } from "../api/backupImports";
+import { cancelBackupImport, type BackupImport } from "../api/backupImports";
 
 const SERVER_LIST_REFRESH_INTERVAL_MS = 10000;
 
@@ -83,6 +83,11 @@ export function ServersPage() {
   const [open, setOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [backup, setBackup] = useState<BackupImport | undefined>();
+  // A route change can unmount the wizard without its Cancel button being pressed.
+  const releaseStagedBackup = useEffectEvent(() => {
+    if (backup) void cancelBackupImport(backup.token).catch(() => undefined);
+  });
+  useEffect(() => () => releaseStagedBackup(), []);
   const [search, setSearch] = useState("");
   const [sparkFilter, setSparkFilter] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
@@ -452,7 +457,10 @@ export function ServersPage() {
           sparks={draftOptions.sparks}
           embers={draftOptions.embers}
           servers={servers.items}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setBackup(undefined);
+            setOpen(false);
+          }}
           onSaved={(server) => {
             servers.upsert(server);
             void refresh();

@@ -8,14 +8,14 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { apiFetch, readJSON, API_READ_TIMEOUT_MS } from "../api/client";
+import { API_READ_TIMEOUT_MS } from "../api/client";
 import { serverOptions, type ServerOptions } from "../api/access";
 import { getCopyTemplate, type CopyTemplate } from "../api/copies";
 import { canPerformServer } from "../permissions";
 import type { RuntimeStatus } from "../api/runtime";
 import {
   deleteServer,
-  isServer,
+  getServer,
   listServers,
   serverNeedsEmberReview,
   syncServerConfiguration,
@@ -71,15 +71,10 @@ export function useServerManagement(
   const serverID = server?.id;
   const refresh = useCallback(async () => {
     if (!serverID) return;
-    const value = await readJSON(
-      await apiFetch(`/api/v1/servers/${encodeURIComponent(serverID)}`, {
-        signal: AbortSignal.timeout(API_READ_TIMEOUT_MS),
-      }),
+    onSaved(
+      await getServer(serverID, AbortSignal.timeout(API_READ_TIMEOUT_MS)),
     );
-    if (!isServer(value))
-      throw new Error(t("serverDetailsDrawer.unexpectedServerDetailsResponse"));
-    onSaved(value);
-  }, [serverID, onSaved, t]);
+  }, [serverID, onSaved]);
 
   async function prepare(mode: "edit" | "revision" | "copy" | "quick") {
     if (!server || pending.current) return;

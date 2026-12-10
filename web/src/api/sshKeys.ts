@@ -1,6 +1,10 @@
-import i18n from "../i18n";
-import { isRecord } from "../utils/validation";
-import { apiFetch, apiJSON, readJSON } from "./client";
+import {
+  apiDelete,
+  apiFetch,
+  apiJSON,
+  readJSON,
+  readJSONArray,
+} from "./client";
 
 const endpoint = "/api/v1/auth/profile/ssh-keys";
 interface SSHKey {
@@ -8,34 +12,19 @@ interface SSHKey {
   name: string;
   fingerprint: string;
 }
-function isKey(value: unknown): value is SSHKey {
-  return (
-    isRecord(value) &&
-    typeof value.id === "number" &&
-    Number.isSafeInteger(value.id) &&
-    value.id > 0 &&
-    typeof value.name === "string" &&
-    typeof value.fingerprint === "string"
-  );
-}
+
 export async function listSSHKeys(signal: AbortSignal) {
-  const body = await readJSON(await apiFetch(endpoint, { signal }));
-  if (!Array.isArray(body) || !body.every(isKey))
-    throw new Error(i18n.t("sshKeys.failed"));
-  return body;
+  return readJSONArray<SSHKey>(await apiFetch(endpoint, { signal }));
 }
 export async function addSSHKey(name: string, publicKey: string) {
-  const body = await readJSON(
+  return readJSON<SSHKey>(
     await apiJSON(
       endpoint,
       { name, public_key: publicKey },
       { method: "POST" },
     ),
   );
-  if (!isKey(body)) throw new Error(i18n.t("sshKeys.failed"));
-  return body;
 }
 export async function revokeSSHKey(id: number) {
-  const res = await apiFetch(`${endpoint}/${id}`, { method: "DELETE" });
-  if (res.status !== 204) await readJSON(res);
+  await apiDelete(`${endpoint}/${id}`);
 }

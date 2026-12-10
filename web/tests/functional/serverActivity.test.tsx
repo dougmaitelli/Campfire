@@ -33,6 +33,7 @@ import {
 import type { Server } from "../../src/api/servers";
 import type { AuthState } from "../../src/api/auth";
 import { replaceCurrentRoute } from "../../src/routing/useCurrentPage";
+import { authenticatedSession } from "../fixtures";
 
 const authentication = vi.hoisted(() => ({
   session: null as AuthState | null,
@@ -316,8 +317,7 @@ test.each([true, false])(
   "operation initiator resource link respects user-management access %s",
   async (allowed) => {
     authentication.session = {
-      authenticated: true,
-      setup_required: false,
+      ...authenticatedSession,
       admin: allowed,
       permissions: allowed ? [Permission.UsersManage] : [],
     };
@@ -422,6 +422,8 @@ test.each([
     },
   },
   { ...details, game_event: { ...event, server_id: "other" } },
+  { ...details, game_event: { ...event, id: 4 } },
+  { ...entry, alert: { id: "different-alert" } },
   {
     ...entry,
     can_retry_operation: false,
@@ -650,6 +652,7 @@ test("operation retry requires confirmation and opens the new attempt", async ()
               operation,
               can_retry_operation: true,
             },
+        { status: init?.method === "POST" ? 202 : 200 },
       ),
     );
   render(
@@ -805,13 +808,16 @@ test.each(["request", "refresh", "navigation"])(
     );
     const finish = () =>
       finishRequest(
-        Response.json({
-          ...operation,
-          id: "new",
-          retry_of: "old",
-          state: "running",
-          message: "",
-        }),
+        Response.json(
+          {
+            ...operation,
+            id: "new",
+            retry_of: "old",
+            state: "running",
+            message: "",
+          },
+          { status: 202 },
+        ),
       );
     if (stage === "refresh") {
       await act(async () => {

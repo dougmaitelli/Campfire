@@ -1,14 +1,21 @@
 import {
-  ScheduleAction,
-  ServerAction,
+  type BackupMode,
+  type ScheduleAction,
+  type ServerAction,
   ExecutionState,
-  AuditOutcome,
+  type AuditOutcome,
 } from "../contracts/domains";
-import { isRecord as object, isEnumValue } from "../utils/validation";
 import i18n from "../i18n";
-import { apiFetch, readJSON, apiJSON } from "./client";
-import { isUser, type User } from "./access";
-import type { BackupMode } from "./backups";
+import { isEnumValue } from "../utils/validation";
+import {
+  apiDelete,
+  apiFetch,
+  apiJSON,
+  expectStatus,
+  readJSON,
+  readJSONArray,
+} from "./client";
+import { type User } from "./access";
 import { readPage, pageQuery } from "./pagination";
 
 export interface Schedule {
@@ -27,6 +34,7 @@ export interface Schedule {
   username: string;
   created_at: number;
 }
+
 export interface ScheduleInput {
   initial_backup?: boolean;
   backup_stop_server?: boolean;
@@ -72,90 +80,9 @@ export interface AuditEvent {
   created_at: number;
 }
 
-function strings(value: Record<string, unknown>, keys: string[]) {
-  return keys.every((key) => typeof value[key] === "string");
-}
-function numbers(value: Record<string, unknown>, keys: string[]) {
-  return keys.every(
-    (key) => typeof value[key] === "number" && Number.isSafeInteger(value[key]),
-  );
-}
-function isSchedule(value: unknown): value is Schedule {
-  return (
-    object(value) &&
-    (value.backup_stop_server === undefined ||
-      typeof value.backup_stop_server === "boolean") &&
-    (!("backup_mode" in value) ||
-      value.backup_mode === "full" ||
-      value.backup_mode === "savedata") &&
-    strings(value, [
-      "id",
-      "server_id",
-      "name",
-      "action",
-      "username",
-      "cron_expression",
-      "time_zone",
-    ]) &&
-    numbers(value, ["next_run_at", "run_as_user_id", "created_at"]) &&
-    isEnumValue(ScheduleAction, value.action) &&
-    typeof value.enabled === "boolean" &&
-    typeof value.only_when_running === "boolean"
-  );
-}
-export function isExecution(value: unknown): value is Execution {
-  return (
-    object(value) &&
-    (value.backup_stop_server === undefined ||
-      typeof value.backup_stop_server === "boolean") &&
-    strings(value, [
-      "id",
-      "schedule_id",
-      "retry_of",
-      "server_id",
-      "server_name",
-      "username",
-      "action",
-      "state",
-      "message",
-    ]) &&
-    numbers(value, ["user_id", "created_at", "started_at", "finished_at"]) &&
-    isEnumValue(ServerAction, value.action) &&
-    isEnumValue(ExecutionState, value.state) &&
-    typeof value.recurring === "boolean"
-  );
-}
-function isAudit(value: unknown): value is AuditEvent {
-  return (
-    object(value) &&
-    (value.api_token_id === undefined ||
-      (typeof value.api_token_id === "number" &&
-        Number.isSafeInteger(value.api_token_id))) &&
-    strings(value, ["id", "username", "action", "target", "outcome"]) &&
-    (value.user_id === null ||
-      (typeof value.user_id === "number" &&
-        Number.isSafeInteger(value.user_id))) &&
-    (value.user === undefined || isUser(value.user)) &&
-    isEnumValue(AuditOutcome, value.outcome) &&
-    numbers(value, ["status", "created_at"])
-  );
-}
-async function collection<T>(
-  url: string,
-  signal: AbortSignal,
-  validate: (value: unknown) => value is T,
-): Promise<T[]> {
-  const body = await readJSON(await apiFetch(url, { signal }));
-  if (!Array.isArray(body) || !body.every(validate))
-    throw new Error(i18n.t("activity.unexpectedActivityResponse"));
-  return body;
-}
-export function listSchedules(signal: AbortSignal, serverID?: string) {
-  return collection(
-    `/api/v1/schedules${serverID ? `?server_id=${encodeURIComponent(serverID)}` : ""}`,
-    signal,
-    isSchedule,
-  );
+export async function listSchedules(signal: AbortSignal, serverID?: string) {
+  const url = `/api/v1/schedules${serverID ? `?server_id=${encodeURIComponent(serverID)}` : ""}`;
+  return readJSONArray<Schedule>(await apiFetch(url, { signal }));
 }
 export function listExecutions(
   signal: AbortSignal,
@@ -167,7 +94,7 @@ export function listExecutions(
   const query = pageQuery(page, pageSize);
   if (serverID) query.set("server_id", serverID);
   if (scheduleID) query.set("schedule_id", scheduleID);
-  return readPage(`/api/v1/schedules/executions?${query}`, signal, isExecution);
+  return readPage<Execution>(`/api/v1/schedules/executions?${query}`, signal);
 }
 export function listAudit(
   signal: AbortSignal,
@@ -179,23 +106,14 @@ export function listAudit(
   const query = pageQuery(page, pageSize);
   if (action) query.set("action", action);
   if (target) query.set("target", target);
-  return readPage(`/api/v1/audit?${query}`, signal, isAudit);
-}
-async function send(url: string, method: string, input?: unknown) {
-  const response = await apiFetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-  });
-  if (response.status === 204) return null;
-  return readJSON(response);
+  return readPage<AuditEvent>(`/api/v1/audit?${query}`, signal);
 }
 export async function previewSchedule(
   expression: string,
   timeZone: string,
   signal: AbortSignal,
 ): Promise<number[]> {
-  const body = await readJSON(
+  const body = await readJSON<{ next_runs: number[] } | null>(
     await apiJSON(
       "/api/v1/schedules/preview",
       {
@@ -206,57 +124,85 @@ export async function previewSchedule(
     ),
   );
   if (
-    !object(body) ||
-    !Array.isArray(body.next_runs) ||
+    !Array.isArray(body?.next_runs) ||
     body.next_runs.length !== 3 ||
-    !body.next_runs.every(
-      (value: unknown) =>
-        typeof value === "number" && Number.isSafeInteger(value) && value > 0,
-    )
+    !body.next_runs.every((t) => Number.isSafeInteger(t) && t > 0)
   )
     throw new Error(i18n.t("activity.unexpectedSchedulePreviewResponse"));
-  return body.next_runs as number[];
+  return body.next_runs;
 }
 
 export async function saveSchedule(
   input: ScheduleInput,
   id?: string,
 ): Promise<Schedule> {
-  const body = await send(
+  const response = await apiJSON(
     `/api/v1/schedules${id ? `/${encodeURIComponent(id)}` : ""}`,
-    id ? "PUT" : "POST",
     input,
+    { method: id ? "PUT" : "POST" },
   );
-  if (!isSchedule(body))
-    throw new Error(i18n.t("activity.unexpectedScheduleResponse"));
-  return body;
+  const schedule = await readJSON<Schedule | null>(response);
+  if (
+    typeof schedule?.id !== "string" ||
+    !schedule.id.trim() ||
+    (id !== undefined && schedule.id !== id) ||
+    schedule.server_id !== input.server_id
+  )
+    throw new Error(i18n.t("activity.unexpectedActivityResponse"));
+  return schedule;
 }
 export async function deleteSchedule(id: string) {
-  await send(`/api/v1/schedules/${encodeURIComponent(id)}`, "DELETE");
+  await apiDelete(`/api/v1/schedules/${encodeURIComponent(id)}`);
 }
 
 export async function setScheduleEnabled(
   id: string,
   enabled: boolean,
 ): Promise<Schedule> {
-  const body = await send(
-    `/api/v1/schedules/${encodeURIComponent(id)}`,
-    "PATCH",
-    { enabled },
+  const schedule = await readJSON<Schedule | null>(
+    await apiJSON(
+      `/api/v1/schedules/${encodeURIComponent(id)}`,
+      { enabled },
+      { method: "PATCH" },
+    ),
   );
-  if (!isSchedule(body))
-    throw new Error(i18n.t("activity.unexpectedScheduleResponse"));
-  return body;
+  if (schedule?.id !== id)
+    throw new Error(i18n.t("activity.unexpectedActivityResponse"));
+  return schedule;
 }
+
+async function readExecutionReceipt(
+  response: Response,
+  relation: "schedule_id" | "retry_of",
+  id: string,
+): Promise<Execution> {
+  const receipt = await readJSON<Execution | null>(
+    await expectStatus(response, 202),
+  );
+  if (
+    typeof receipt?.id !== "string" ||
+    !receipt.id.trim() ||
+    receipt[relation] !== id ||
+    !isEnumValue(ExecutionState, receipt.state)
+  )
+    throw new Error(i18n.t("activity.unexpectedActivityResponse"));
+  return receipt;
+}
+
 export async function runSchedule(id: string) {
-  await send(`/api/v1/schedules/${encodeURIComponent(id)}/run`, "POST");
+  const response = await apiFetch(
+    `/api/v1/schedules/${encodeURIComponent(id)}/run`,
+    { method: "POST" },
+  );
+  await readExecutionReceipt(response, "schedule_id", id);
 }
 export async function retryExecution(id: string): Promise<Execution> {
-  const body = await send(
-    `/api/v1/schedules/executions/${encodeURIComponent(id)}/retry`,
-    "POST",
+  return readExecutionReceipt(
+    await apiFetch(
+      `/api/v1/schedules/executions/${encodeURIComponent(id)}/retry`,
+      { method: "POST" },
+    ),
+    "retry_of",
+    id,
   );
-  if (!isExecution(body))
-    throw new Error(i18n.t("activity.unexpectedActivityResponse"));
-  return body;
 }

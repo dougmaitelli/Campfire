@@ -3,9 +3,13 @@ import { expect, test, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ServerDrawer } from "../../src/drawers/ServerDrawer";
+import { BackupImportDrawer } from "../../src/drawers/BackupImportDrawer";
 import {
+  beginBackupImport,
   cancelBackupImport,
+  prepareStoredBackup,
   publishBackupImport,
+  uploadPortableBackup,
   type BackupImport,
 } from "../../src/api/backupImports";
 import { BackupMode, getBackupPolicy } from "../../src/api/backups";
@@ -48,7 +52,10 @@ vi.mock("../../src/hooks/useAuthentication", () => ({
     session: { admin: false, user_id: 1, permissions: [] },
   }),
 }));
-vi.mock("../../src/api/backupImports", () => ({
+vi.mock("../../src/api/backupImports", async () => ({
+  ...(await vi.importActual("../../src/api/backupImports")),
+  beginBackupImport: vi.fn(),
+  uploadPortableBackup: vi.fn(),
   cancelBackupImport: vi.fn(async () => {}),
   publishBackupImport: vi.fn(),
 }));
@@ -223,9 +230,41 @@ test("development effect cleanup keeps the backup token alive until explicit can
     expect(screen.getByRole("dialog", { name: "Create server" })).toBeTruthy(),
   );
   expect(cancelBackupImport).not.toHaveBeenCalled();
+  vi.mocked(cancelBackupImport).mockRejectedValueOnce(
+    new Error("Cannot cancel right now."),
+  );
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByText("Cannot cancel right now.")).toBeTruthy();
+  expect(close).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(cancelBackupImport).toHaveBeenCalledWith("upload-token");
   expect(close).toHaveBeenCalledOnce();
+});
+
+test("a failed cancellation preserves the staged archive when replacing a file", async () => {
+  const user = userEvent.setup();
+  const onReady = vi.fn();
+  vi.mocked(beginBackupImport).mockResolvedValueOnce(backup.token);
+  vi.mocked(uploadPortableBackup).mockResolvedValueOnce(backup);
+  render(<BackupImportDrawer onClose={vi.fn()} onReady={onReady} />);
+  const input = screen.getByLabelText("Backup archive");
+  await user.upload(
+    input,
+    new File(["first"], "first.tar.gz", { type: "application/gzip" }),
+  );
+  await screen.findByText(backup.configuration.name);
+  vi.mocked(cancelBackupImport).mockRejectedValueOnce(
+    new Error("Permission denied."),
+  );
+  await user.upload(
+    input,
+    new File(["next"], "next.tar.gz", { type: "application/gzip" }),
+  );
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Permission denied.",
+  );
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(onReady).toHaveBeenCalledWith(backup);
 });
 
 test("retrying backup recovery saves edited settings on the already-created server", async () => {
@@ -254,9 +293,19 @@ test("retrying backup recovery saves edited settings on the already-created serv
   vi.mocked(publishBackupImport)
     .mockReturnValueOnce(publication)
     .mockResolvedValue("full-recovered.tar.gz");
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    Response.json({
+      ...backup,
+      configuration: { ...backup.configuration, variables: null, ports: null },
+    }),
+  );
+  const prepared = await prepareStoredBackup(
+    "archive",
+    new AbortController().signal,
+  );
   render(
     <ServerDrawer
-      backup={backup}
+      backup={prepared}
       server={null}
       sparks={[
         {

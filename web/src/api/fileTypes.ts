@@ -60,6 +60,8 @@ export interface ExtractionStatus {
   outcomes: ExtractionOutcome[];
   message?: string;
 }
+export class UnknownArchiveState extends Error {}
+
 const compressionTerminal: Record<CompressionState, boolean> = {
   [CompressionState.Running]: false,
   [CompressionState.Cancelling]: false,

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useId, useState } from "react";
 import { Tabs } from "../components/navigation/Tabs";
 import { apiFetch, readJSON } from "../api/client";
-import { isSpark, supportsCapability, type Spark } from "../api/sparks";
+import { supportsCapability, type Spark } from "../api/sparks";
 import { Capability } from "../contracts/capabilities";
 import { SparkDiagnostics } from "../components/sparks/SparkDiagnostics";
 import { SparkReview } from "../components/sparks/SparkReview";
@@ -41,10 +41,10 @@ export function SparkDetailsDrawer({
   }));
   const loadDetails = useCallback(
     async (signal: AbortSignal) => {
-      const value = await readJSON(
+      const value = await readJSON<Spark>(
         await apiFetch(`/api/v1/sparks/${encodeURIComponent(id)}`, { signal }),
       );
-      if (!isSpark(value) || !value.capabilities)
+      if (value.id !== id || !value.capabilities)
         throw new Error(
           i18n.t("sparkDetailsDrawer.unexpectedSparkDetailsResponse"),
         );

@@ -2,7 +2,7 @@ import { test, expect } from "./fixtures";
 import { login } from "./screens";
 import { readAuthenticatedSession } from "./auth";
 import type { AuditEvent } from "../web/src/api/activity";
-import type { CatalogBackup } from "../web/src/api/backups";
+import type { CatalogBackupResponse } from "../web/src/api/backups";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import { AuditOutcome, FileOperation } from "../web/src/contracts/domains";
 
@@ -15,7 +15,7 @@ test("backup downloads appear in Audit without routine request noise", async ({
   );
   const catalogResponse = await page.request.get("/api/v1/backups");
   expect(catalogResponse.ok()).toBeTruthy();
-  const catalog = (await catalogResponse.json()) as CatalogBackup[];
+  const catalog = (await catalogResponse.json()) as CatalogBackupResponse[];
   const backup = catalog.find((item) => item.server_id === "survival");
   if (!backup) throw new Error("Missing Survival backup");
   const download = await page.request.get(

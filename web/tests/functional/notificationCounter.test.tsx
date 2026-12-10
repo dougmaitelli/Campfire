@@ -51,6 +51,7 @@ test("notification count survives failed automatic and explicit refreshes and re
     .mockResolvedValueOnce(
       Response.json({ error: "unavailable" }, { status: 503 }),
     )
+    .mockResolvedValueOnce(Response.json({ unread: "unknown" }))
     .mockResolvedValueOnce(Response.json({ unread: 0 }));
   await mount();
   expect(screen.getByLabelText("Unread count").textContent).toBe("7");
@@ -61,8 +62,10 @@ test("notification count survives failed automatic and explicit refreshes and re
   });
   expect(screen.getByLabelText("Unread count").textContent).toBe("7");
   await poll();
+  expect(screen.getByLabelText("Unread count").textContent).toBe("7");
+  await poll();
   expect(screen.getByLabelText("Unread count").textContent).toBe("0");
-  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(fetch).toHaveBeenCalledTimes(5);
 });
 
 test("initial failure leaves the count unknown until a successful poll", async () => {

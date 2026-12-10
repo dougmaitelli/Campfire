@@ -56,7 +56,7 @@ test("first installation starts from an empty state and keeps failed installer o
         operation_state: OperationState.Succeeded,
       };
     }
-    await route.fulfill({ json: status });
+    await route.fulfill({ status: 202, json: status });
   });
 
   await page.goto("/#servers/survival/files");
@@ -133,7 +133,7 @@ test("SteamCMD updates require confirmation and can retry a failed download", as
       operation_state:
         attempts === 1 ? OperationState.Failed : OperationState.Succeeded,
     };
-    await route.fulfill({ json: status });
+    await route.fulfill({ status: 202, json: status });
   });
   await page.goto("/#servers/survival/console");
   await page

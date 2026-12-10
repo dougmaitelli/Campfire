@@ -28,8 +28,9 @@ export async function restoreBackup(
     onPhase(action);
     let status = await serverAction(
       serverID,
-      action,
-      action === ServerAction.Restore ? archive : undefined,
+      action === ServerAction.Restore
+        ? { action, backup: archive }
+        : { action },
     );
     const operationID = status.operation_id;
     if (!operationID)

@@ -17,22 +17,19 @@ import { InlineMessage } from "../components/status/InlineMessage";
 import { WorkProgress } from "../components/status/WorkProgress";
 import { PageHeader } from "../components/layout/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  APIError,
-  apiFetch,
-  readJSON,
-  API_READ_TIMEOUT_MS,
-} from "../api/client";
+import { APIError, API_READ_TIMEOUT_MS } from "../api/client";
 import { replaceCurrentRoute } from "../routing/useCurrentPage";
-import { isServer, serverNeedsEmberReview, type Server } from "../api/servers";
+import { getServer, serverNeedsEmberReview, type Server } from "../api/servers";
 import { serverAction } from "../api/runtime";
-import type { LifecycleAction } from "../contracts/domains";
 import { useServerRuntime } from "../hooks/useServerRuntime";
 import { useServerManagement } from "../hooks/useServerManagement";
 import { useMonitoring } from "../hooks/useMonitoring";
 import { useRequestError } from "../hooks/useRequestError";
 import { ServerState } from "../components/servers/ServerState";
-import { ServerLifecycleControls } from "../components/servers/ServerLifecycleControls";
+import {
+  ServerLifecycleControls,
+  type ServerControlAction,
+} from "../components/servers/ServerLifecycleControls";
 import { ServerInstallationCard } from "../components/servers/ServerInstallationCard";
 import { lifecycleControlState } from "../components/servers/lifecycleControlState";
 import { Button } from "../components/forms/Button";
@@ -109,7 +106,7 @@ export function ServerOperationsPage({
     null,
   );
   const [requestedAction, setRequestedAction] =
-    useState<LifecycleAction | null>(null);
+    useState<ServerControlAction | null>(null);
   const [reinstallMode, setReinstallMode] = useState<ReinstallMode>(
     ReinstallMode.Keep,
   );
@@ -174,18 +171,13 @@ export function ServerOperationsPage({
     async function load() {
       const generation = metadataGeneration.current;
       try {
-        const value = await readJSON(
-          await apiFetch(`/api/v1/servers/${encodeURIComponent(serverID)}`, {
-            signal: AbortSignal.any([
-              controller.signal,
-              AbortSignal.timeout(API_READ_TIMEOUT_MS),
-            ]),
-          }),
+        const value = await getServer(
+          serverID,
+          AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(API_READ_TIMEOUT_MS),
+          ]),
         );
-        if (!isServer(value))
-          throw new Error(
-            i18n.t("serverOperationsPage.unexpectedServerResponse"),
-          );
         if (
           !controller.signal.aborted &&
           generation === metadataGeneration.current
@@ -227,7 +219,7 @@ export function ServerOperationsPage({
       clearTimeout(timer);
     };
   }, [serverID]);
-  async function act(action: LifecycleAction) {
+  async function act(action: ServerControlAction) {
     if (!server || pending.current) return;
     pending.current = true;
     setActing(true);
@@ -239,9 +231,9 @@ export function ServerOperationsPage({
     try {
       const result = await serverAction(
         server.id,
-        action,
-        undefined,
-        action === ServerAction.Reinstall ? reinstallMode : undefined,
+        action === ServerAction.Reinstall
+          ? { action, mode: reinstallMode }
+          : { action },
       );
       setCurrentOperationID(result.operation_id ?? null);
       runtime.upsert(result);

@@ -12,6 +12,7 @@ import { AdminMFAReset } from "../../src/components/navigation/AdminMFAReset";
 import { AuthenticationPage } from "../../src/pages/AuthenticationPage";
 import { AuthenticationProvider } from "../../src/hooks/useAuthentication";
 import { MyProfileDrawer } from "../../src/drawers/MyProfileDrawer";
+import { authenticatedSession } from "../fixtures";
 
 test.each(["enroll", "remove"])(
   "profile retries failed MFA refresh after %s without losing edits",
@@ -23,8 +24,13 @@ test.each(["enroll", "remove"])(
       username: "friend",
       name: "Friend",
       email: "",
-      role_id: 2,
-      role: { id: 2, name: "User", scope: "platform" },
+      language: "",
+      picture: "",
+      oidc_name_managed: false,
+      oidc_email_managed: false,
+      deleted_at: null,
+      role_id: 3,
+      role: { id: 3, name: "User", scope: "platform", builtin: true },
       disabled: false,
       created_at: 1700000000,
     };
@@ -62,20 +68,7 @@ test.each(["enroll", "remove"])(
             : [],
         });
       }
-      return Response.json({
-        authenticated: true,
-        setup_required: false,
-        local_login: true,
-        oidc_enabled: false,
-        username: "friend",
-        user_id: 2,
-        role_id: 2,
-        role: "User",
-        admin: false,
-        permissions: [],
-        csrf_token: "csrf",
-        expires_at: 2000000000,
-      });
+      return Response.json(authenticatedSession);
     });
     vi.stubGlobal("fetch", fetchMock);
     render(
@@ -243,7 +236,11 @@ test("login requests a second factor without losing password state", async () =>
       loginAttempts++;
       if (loginAttempts === 1)
         return Response.json(
-          { error: "code required", two_factor_required: true },
+          {
+            error: "code required",
+            code: "auth.mfa_required",
+            two_factor_required: true,
+          },
           { status: 401 },
         );
       expect(JSON.parse(String(init?.body))).toEqual({
@@ -252,18 +249,12 @@ test("login requests a second factor without losing password state", async () =>
         code: "654321",
       });
       return Response.json({
-        authenticated: true,
-        setup_required: false,
-        local_login: true,
-        oidc_enabled: false,
+        ...authenticatedSession,
         username: "admin",
         user_id: 1,
         role_id: 1,
         role: "Admin",
         admin: true,
-        permissions: [],
-        csrf_token: "csrf",
-        expires_at: 2000000000,
       });
     }
     return Response.json({
@@ -271,6 +262,7 @@ test("login requests a second factor without losing password state", async () =>
       setup_required: false,
       local_login: true,
       oidc_enabled: false,
+      oidc_linked: false,
     });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -296,7 +288,10 @@ test("lost authenticator link signs in with a recovery code without resetting MF
     if (path.endsWith("/login")) {
       attempts++;
       if (attempts === 1)
-        return Response.json({ two_factor_required: true }, { status: 401 });
+        return Response.json(
+          { code: "auth.mfa_required", two_factor_required: true },
+          { status: 401 },
+        );
       expect(JSON.parse(String(init?.body))).toEqual({
         username: "admin",
         password: "existing password",
@@ -309,6 +304,7 @@ test("lost authenticator link signs in with a recovery code without resetting MF
       setup_required: false,
       local_login: true,
       oidc_enabled: false,
+      oidc_linked: false,
     });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -437,8 +433,13 @@ test.each([
       username: "friend",
       name: "Friend",
       email: "",
-      role_id: 2,
-      role: { id: 2, name: "User", scope: "platform" },
+      language: "",
+      picture: "",
+      oidc_name_managed: false,
+      oidc_email_managed: false,
+      deleted_at: null,
+      role_id: 3,
+      role: { id: 3, name: "User", scope: "platform", builtin: true },
       disabled: false,
       created_at: 1700000000,
     };
@@ -460,21 +461,7 @@ test.each([
             ? [{ id: "phone", name: "Phone", created_at: 1700000000 }]
             : [],
         });
-      return Response.json({
-        authenticated: true,
-        setup_required: false,
-        local_login: true,
-        oidc_enabled: false,
-        username: "friend",
-        name: "Friend",
-        user_id: 2,
-        role_id: 2,
-        role: "User",
-        admin: false,
-        permissions: [],
-        csrf_token: "csrf",
-        expires_at: 2000000000,
-      });
+      return Response.json(authenticatedSession);
     });
     vi.stubGlobal("fetch", fetchMock);
     render(

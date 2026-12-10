@@ -1,19 +1,25 @@
 import {
-  isAvailabilityHistory,
+  hasValidCoverage,
   type AvailabilityHistory,
 } from "./availabilityHistory";
-export type { AvailabilityHistory } from "./availabilityHistory";
-import { apiFetch, apiJSON, readJSON } from "./client";
-import { isRecord, isEnumValue } from "../utils/validation";
+import {
+  apiDelete,
+  apiFetch,
+  apiJSON,
+  expectStatus,
+  readJSON,
+  readJSONArray,
+} from "./client";
 import { PublicServerState } from "../contracts/domains";
+import { isEnumValue } from "../utils/validation";
 import { StatusPagePolling } from "../config/policies";
 import i18n from "../i18n";
 import {
-  isIntegrationCardStatus,
-  renderedIntegrationCard,
   type IntegrationCardStatus,
+  type RenderedIntegrationCard,
 } from "./integrations";
-import { isGameStateView, type GameStateView } from "./gameState";
+import { type GameStateView } from "./gameState";
+export type { AvailabilityHistory } from "./availabilityHistory";
 
 export interface StatusPageSelection {
   server_id: string;
@@ -28,6 +34,7 @@ export interface StatusPageInput {
 export interface StatusPage extends StatusPageInput {
   id: string;
 }
+
 export interface PublicStatusEntry {
   history?: AvailabilityHistory;
   id: string;
@@ -45,40 +52,44 @@ export interface PublicStatusPage {
   poll_seconds: number;
 }
 
-function isSelection(v: unknown): v is StatusPageSelection {
+type PublicStatusResponse = Omit<PublicStatusPage, "entries"> & {
+  entries: (PublicStatusEntry | null)[] | null;
+};
+
+function validPublicStatusPage(
+  page: PublicStatusResponse | null,
+): page is PublicStatusPage {
   return (
-    isRecord(v) && typeof v.server_id === "string" && typeof v.name === "string"
+    page !== null &&
+    Number.isSafeInteger(page.collected_at) &&
+    page.collected_at >= 0 &&
+    Array.isArray(page.entries) &&
+    page.entries.length <= 50 &&
+    page.entries.every(
+      (entry) =>
+        entry !== null &&
+        isEnumValue(PublicServerState, entry.state) &&
+        Number.isSafeInteger(entry.observed_at) &&
+        entry.observed_at >= 0 &&
+        (entry.history === undefined || hasValidCoverage(entry.history)),
+    ) &&
+    Number.isSafeInteger(page.poll_seconds) &&
+    page.poll_seconds > 0 &&
+    page.poll_seconds <= StatusPagePolling.MaxSeconds
   );
-}
-function isStatusPage(v: unknown): v is StatusPage {
-  return (
-    isRecord(v) &&
-    typeof v.id === "string" &&
-    typeof v.title === "string" &&
-    typeof v.slug === "string" &&
-    (v.discord_channel_id === undefined ||
-      typeof v.discord_channel_id === "string") &&
-    Array.isArray(v.entries) &&
-    v.entries.every(isSelection)
-  );
-}
-function invalid(): never {
-  throw new Error(i18n.t("statusPages.invalidResponse"));
 }
 export async function listStatusPages(
   signal: AbortSignal,
 ): Promise<StatusPage[]> {
-  const body = await readJSON(
+  return readJSONArray<StatusPage>(
     await apiFetch("/api/v1/status-pages", { signal }),
   );
-  if (!Array.isArray(body) || !body.every(isStatusPage)) return invalid();
-  return body;
 }
 export async function saveStatusPage(
   id: string | undefined,
   input: StatusPageInput,
 ): Promise<StatusPage> {
-  const body = await readJSON(
+  return readJSON<StatusPage>(
     await apiJSON(
       id
         ? `/api/v1/status-pages/${encodeURIComponent(id)}`
@@ -87,15 +98,9 @@ export async function saveStatusPage(
       { method: id ? "PUT" : "POST" },
     ),
   );
-  if (!isStatusPage(body)) return invalid();
-  return body;
 }
 export async function deleteStatusPage(id: string): Promise<void> {
-  const response = await apiFetch(
-    `/api/v1/status-pages/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
-  );
-  if (!response.ok) await readJSON(response);
+  await apiDelete(`/api/v1/status-pages/${encodeURIComponent(id)}`);
 }
 
 export async function previewStatusPageCard(
@@ -103,33 +108,30 @@ export async function previewStatusPageCard(
   entries: StatusPageSelection[],
   signal: AbortSignal,
 ) {
-  const body = await readJSON(
+  return readJSON<RenderedIntegrationCard>(
     await apiJSON(
       "/api/v1/status-pages/discord/preview",
       { title, entries },
       { signal },
     ),
   );
-  if (!renderedIntegrationCard(body)) return invalid();
-  return body;
 }
 
 export async function statusPageCardStatus(id: string, signal: AbortSignal) {
-  const body = await readJSON(
+  return readJSON<IntegrationCardStatus>(
     await apiFetch(
       `/api/v1/status-pages/${encodeURIComponent(id)}/discord/card`,
       { signal },
     ),
   );
-  if (!isIntegrationCardStatus(body)) return invalid();
-  return body;
 }
 
 export async function retryStatusPageCard(id: string) {
-  await apiJSON(
+  const response = await apiJSON(
     `/api/v1/status-pages/${encodeURIComponent(id)}/discord/card/retry`,
     {},
   );
+  await expectStatus(response, 204);
 }
 
 interface PageCardCleanup {
@@ -142,45 +144,17 @@ interface PageCardCleanup {
 export async function listPageCardCleanups(
   signal: AbortSignal,
 ): Promise<PageCardCleanup[]> {
-  const body = await readJSON(
+  return readJSONArray<PageCardCleanup>(
     await apiFetch("/api/v1/status-pages/discord/cleanups", { signal }),
   );
-  if (
-    !Array.isArray(body) ||
-    !body.every(
-      (row: unknown): row is PageCardCleanup =>
-        isRecord(row) &&
-        typeof row.id === "string" &&
-        typeof row.title === "string" &&
-        typeof row.channel_id === "string" &&
-        isIntegrationCardStatus(row.status),
-    )
-  )
-    return invalid();
-  return body;
 }
-function isPublicEntry(v: unknown): v is PublicStatusEntry {
-  return (
-    isRecord(v) &&
-    typeof v.id === "string" &&
-    typeof v.name === "string" &&
-    isEnumValue(PublicServerState, v.state) &&
-    typeof v.observed_at === "number" &&
-    Number.isSafeInteger(v.observed_at) &&
-    v.observed_at >= 0 &&
-    (v.art_url === undefined ||
-      (typeof v.art_url === "string" && v.art_url.length <= 2048)) &&
-    (v.game_address === undefined || typeof v.game_address === "string") &&
-    (v.game_state === undefined || isGameStateView(v.game_state)) &&
-    (v.history === undefined || isAvailabilityHistory(v.history))
-  );
-}
+
 export async function readPublicStatusPage(
   slug: string,
   signal: AbortSignal,
 ): Promise<PublicStatusPage> {
   // The public page neither sends credentials nor invokes session-expiry handling.
-  const body = await readJSON(
+  const body = await readJSON<PublicStatusResponse | null>(
     await fetch(`/api/v1/public/status-pages/${encodeURIComponent(slug)}`, {
       signal,
       credentials: "omit",
@@ -189,27 +163,9 @@ export async function readPublicStatusPage(
       headers: { Accept: "application/json" },
     }),
   );
-  if (
-    !isRecord(body) ||
-    typeof body.title !== "string" ||
-    typeof body.collected_at !== "number" ||
-    !Number.isSafeInteger(body.collected_at) ||
-    body.collected_at < 0 ||
-    !Array.isArray(body.entries) ||
-    body.entries.length > 50 ||
-    !body.entries.every(isPublicEntry) ||
-    typeof body.poll_seconds !== "number" ||
-    !Number.isSafeInteger(body.poll_seconds) ||
-    body.poll_seconds <= 0 ||
-    body.poll_seconds > StatusPagePolling.MaxSeconds
-  )
-    return invalid();
-  return {
-    title: body.title,
-    collected_at: body.collected_at,
-    entries: body.entries,
-    poll_seconds: body.poll_seconds,
-  };
+  if (!validPublicStatusPage(body))
+    throw new Error(i18n.t("statusPages.invalidResponse"));
+  return body;
 }
 export function statusPageURL(slug: string): string {
   return `/status/${encodeURIComponent(slug)}`;

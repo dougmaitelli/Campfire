@@ -1,13 +1,6 @@
 import { GameLimits } from "../config/policies";
-import { isRecord as object } from "../utils/validation";
-import i18n from "../i18n";
 import { apiFetch, readJSON } from "./client";
-import {
-  gameFieldLabel,
-  isGameFieldLabel,
-  validGameFieldLabels,
-  type GameFieldLabels,
-} from "./gameFields";
+import { gameFieldLabel, type GameFieldLabels } from "./gameFields";
 
 export interface GameAttachment {
   id: string;
@@ -65,53 +58,19 @@ export function gameEventFieldLabel(
     : key;
 }
 
-function positive(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
-export function isGameAttachment(value: unknown): value is GameAttachment {
+export function safeGameAttachment(media: GameAttachment | null): boolean {
   return (
-    object(value) &&
-    typeof value.id === "string" &&
-    /^[A-Za-z0-9_-]{1,64}$/.test(value.id) &&
-    typeof value.name === "string" &&
-    value.name.length > 0 &&
-    value.name.length <= GameLimits.MediaNameLength &&
-    typeof value.content_type === "string" &&
+    typeof media?.id === "string" &&
+    /^[A-Za-z0-9_-]{1,64}$/.test(media.id) &&
+    typeof media.name === "string" &&
+    media.name.length > 0 &&
+    media.name.length <= GameLimits.MediaNameLength &&
     ["image/png", "image/jpeg", "video/mp4", "video/webm"].includes(
-      value.content_type,
+      media.content_type,
     ) &&
-    positive(value.size) &&
-    value.size <= GameLimits.MediaBytes
-  );
-}
-export function isGameEvent(
-  value: unknown,
-  serverID: string,
-): value is GameEvent {
-  return (
-    object(value) &&
-    positive(value.id) &&
-    value.server_id === serverID &&
-    typeof value.spark_id === "string" &&
-    typeof value.event_id === "string" &&
-    typeof value.type === "string" &&
-    typeof value.title === "string" &&
-    typeof value.occurred_at === "string" &&
-    Number.isFinite(Date.parse(value.occurred_at)) &&
-    positive(value.received_at) &&
-    value.received_at <= 253402300799 &&
-    (value.attachments === undefined ||
-      (Array.isArray(value.attachments) &&
-        value.attachments.length <= 4 &&
-        value.attachments.every(isGameAttachment))) &&
-    object(value.data) &&
-    validGameFieldLabels(value.field_labels, value.data) &&
-    Object.values(value.data).every(
-      (field) =>
-        typeof field === "string" ||
-        typeof field === "boolean" ||
-        (typeof field === "number" && Number.isFinite(field)),
-    )
+    Number.isSafeInteger(media.size) &&
+    media.size > 0 &&
+    media.size <= GameLimits.MediaBytes
   );
 }
 
@@ -119,29 +78,10 @@ export async function readGameEventFilterOptions(
   serverID: string,
   signal: AbortSignal,
 ): Promise<GameEventFilterOptions> {
-  const value = await readJSON(
+  return readJSON<GameEventFilterOptions>(
     await apiFetch(
       `/api/v1/servers/${encodeURIComponent(serverID)}/events/filters`,
       { signal },
     ),
   );
-  if (
-    !object(value) ||
-    !Array.isArray(value.types) ||
-    !value.types.every((type) => typeof type === "string") ||
-    !object(value.fields) ||
-    !Object.values(value.fields).every(
-      (values) =>
-        Array.isArray(values) &&
-        values.every((entry) => typeof entry === "string"),
-    ) ||
-    (value.field_labels !== undefined &&
-      (!object(value.field_labels) ||
-        !Object.values(value.field_labels).every(
-          (labels) =>
-            object(labels) && Object.values(labels).every(isGameFieldLabel),
-        )))
-  )
-    throw new Error(i18n.t("gameEvents.unexpectedResponse"));
-  return value as unknown as GameEventFilterOptions;
 }

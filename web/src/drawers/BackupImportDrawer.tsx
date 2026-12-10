@@ -10,6 +10,7 @@ import { DetailsList, DetailItem } from "../components/layout/DetailsList";
 import { formatBytes } from "../utils/formatBytes";
 import { BackupMode } from "../api/backups";
 import {
+  beginBackupImport,
   cancelBackupImport,
   publishBackupImport,
   uploadPortableBackup,
@@ -31,59 +32,109 @@ export function BackupImportDrawer({
   const [backup, setBackup] = useState<BackupImport | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [bytes, setBytes] = useState<number | null>(0);
-  const [busy, setBusy] = useState(false);
-  const [publishing, setPublishing] = useState(false);
+  const [operation, setOperation] = useState<
+    "upload" | "publish" | "cancel" | null
+  >(null);
+  const busy = operation !== null;
+  const publishing = operation === "publish";
   const [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
-  const retained = useRef(false);
   const token = useRef<string | null>(null);
   useEffect(
     () => () => {
       controller.current?.abort();
-      if (token.current && !retained.current)
-        void cancelBackupImport(token.current);
+      if (token.current)
+        void cancelBackupImport(token.current).catch(() => undefined);
     },
     [],
   );
-  async function choose(selected: File) {
-    if (busy) return;
-    if (token.current) await cancelBackupImport(token.current);
-    token.current = null;
-    setBackup(null);
-    setFile(selected);
-    setBytes(0);
+  async function discard(): Promise<boolean> {
+    if (!token.current) return true;
+    setOperation("cancel");
     setError(null);
-    setBusy(true);
+    try {
+      await cancelBackupImport(token.current);
+      token.current = null;
+      setBackup(null);
+      return true;
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : t("backupImports.cancelFailed"),
+      );
+      return false;
+    } finally {
+      setOperation(null);
+    }
+  }
+  async function cancel() {
+    controller.current?.abort();
+    if (await discard()) onClose();
+  }
+  async function choose(input: HTMLInputElement) {
+    const selected = input.files?.[0];
+    if (!selected || busy) return;
     const active = new AbortController();
     controller.current = active;
+    if (token.current && !(await discard())) {
+      input.value = "";
+      return;
+    }
     try {
-      const next = await uploadPortableBackup(
+      active.signal.throwIfAborted();
+      setBackup(null);
+      setFile(selected);
+      setBytes(0);
+      setError(null);
+      setOperation("upload");
+      const started = await beginBackupImport(
         selected,
         serverID,
         active.signal,
-        setBytes,
         libraryOnly,
       );
-      token.current = next.token;
+      if (active.signal.aborted) {
+        void cancelBackupImport(started).catch(() => undefined);
+        return;
+      }
+      token.current = started;
+      const next = await uploadPortableBackup(
+        selected,
+        started,
+        active.signal,
+        setBytes,
+      );
+      active.signal.throwIfAborted();
       setBackup(next);
     } catch (cause) {
-      if (!active.signal.aborted)
-        setError(
-          cause instanceof Error ? cause.message : t("backupImports.failed"),
+      if (active.signal.aborted) return;
+      input.value = "";
+      setError(
+        cause instanceof Error ? cause.message : t("backupImports.failed"),
+      );
+      if (token.current) {
+        // Keep the upload error. A failed cleanup can be retried on cancel or replacement.
+        setOperation("cancel");
+        await cancelBackupImport(token.current).then(
+          () => {
+            token.current = null;
+          },
+          () => undefined,
         );
+      }
     } finally {
-      setBusy(false);
+      if (!active.signal.aborted) setOperation(null);
     }
   }
   async function finish() {
     if (!backup || busy) return;
     if (!serverID) {
-      retained.current = !libraryOnly;
+      if (!libraryOnly) token.current = null; // The server wizard owns the staged import.
       onReady(backup);
       return;
     }
-    setBusy(true);
-    setPublishing(true);
+    setOperation("publish");
     setError(null);
     try {
       await publishBackupImport(serverID, backup.token);
@@ -93,8 +144,7 @@ export function BackupImportDrawer({
         cause instanceof Error ? cause.message : t("backupImports.failed"),
       );
     } finally {
-      setBusy(false);
-      setPublishing(false);
+      setOperation(null);
     }
   }
   return (
@@ -110,14 +160,11 @@ export function BackupImportDrawer({
           : "backupImports.description",
       )}
       busy={busy}
-      onClose={onClose}
+      onClose={() => void cancel()}
       footerLeft={
         <Button
-          disabled={publishing}
-          onClick={() => {
-            controller.current?.abort();
-            onClose();
-          }}
+          disabled={publishing || operation === "cancel"}
+          onClick={() => void cancel()}
         >
           {t("common.cancel")}
         </Button>
@@ -146,14 +193,14 @@ export function BackupImportDrawer({
             type="file"
             accept=".tar.gz,application/gzip"
             disabled={busy}
-            onChange={(event) => {
-              const selected = event.target.files?.[0];
-              if (selected) void choose(selected);
-            }}
+            onChange={(event) => void choose(event.currentTarget)}
           />
         </FormField>
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
-        {busy && (
+        {operation === "cancel" && (
+          <p role="status">{t("backupImports.cancelling")}</p>
+        )}
+        {(operation === "upload" || publishing) && (
           <section aria-label={t("backupImports.progress")}>
             <p role="status">
               {t(

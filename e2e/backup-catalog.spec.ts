@@ -1,6 +1,9 @@
 import { test, expect } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
-import type { CatalogBackup, BackupListing } from "../web/src/api/backups";
+import type {
+  CatalogBackupResponse,
+  BackupListing,
+} from "../web/src/api/backups";
 import { login } from "./screens";
 import { BuiltinRole } from "../web/src/config/policies";
 
@@ -33,7 +36,7 @@ test("overview and backup catalog show only backups from assigned servers", asyn
   ).toHaveCount(2);
   const response = await page.request.get("/api/v1/backups");
   expect(response.ok()).toBeTruthy();
-  const catalog = (await response.json()) as CatalogBackup[];
+  const catalog = (await response.json()) as CatalogBackupResponse[];
   expect(catalog).toHaveLength(2);
   expect(catalog.every((entry) => entry.server_id === "modded")).toBe(true);
   await page
@@ -66,7 +69,7 @@ test("independent archives can be found by current storage Spark or archive ID",
   expect(deleted.ok()).toBeTruthy();
   const catalog = (await (
     await page.request.get("/api/v1/backups")
-  ).json()) as CatalogBackup[];
+  ).json()) as CatalogBackupResponse[];
   const archived = catalog.find((item) => item.id === listing.entries[0]?.id);
   expect(archived?.server_id).toBeFalsy();
   expect(archived?.local_spark_id).toBeTruthy();

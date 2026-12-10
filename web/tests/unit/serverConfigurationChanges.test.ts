@@ -2,7 +2,6 @@ import { NetworkProtocol } from "../../src/contracts/domains";
 import { expect, test } from "vitest";
 import {
   serverNeedsEmberReview,
-  isServerConfiguration,
   type Server,
   type ServerConfiguration,
 } from "../../src/api/servers";
@@ -30,8 +29,6 @@ const saved: ServerConfiguration = {
 
 test("public addresses are configuration strings and participate in review changes", () => {
   const address = "https://Play.Example.test:32100/Join?World=Case";
-  expect(isServerConfiguration({ ...saved, game_address: address })).toBe(true);
-  expect(isServerConfiguration({ ...saved, game_address: 32100 })).toBe(false);
   expect(
     serverConfigurationChanges(saved, { ...saved, game_address: "" }).fields,
   ).toEqual({});

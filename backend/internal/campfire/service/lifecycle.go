@@ -412,8 +412,6 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		}
 	}
 
-	status.Crashes = nil
-
 	if s.LogAlerts != nil {
 		if err := s.LogAlerts.Observe(ctx, node.ID, id, status.LogObservation); err != nil {
 			return model.RuntimeStatus{}, err
@@ -424,7 +422,7 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		status.LogMonitorError = status.LogObservation.Error
 	}
 
-	status.LogObservation = nil
+	status = status.ForPanel()
 
 	if action != model.ServerActionLogs && action != model.ServerActionCommand {
 		s.cacheStatus(node.ID, status)

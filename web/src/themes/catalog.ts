@@ -1,5 +1,5 @@
 import { validThemeToken } from "./appearance";
-import { isRecord } from "../utils/validation";
+import { readJSONArray } from "../api/client";
 
 export const builtIns = [
   "campfire",
@@ -17,17 +17,18 @@ export interface InstalledTheme {
   base: BaseTheme;
   tokens: Record<string, string>;
 }
-function isInstalled(value: unknown): value is InstalledTheme {
+type ThemeManifest = InstalledTheme & { version: number };
+
+function safeTheme(theme: ThemeManifest): boolean {
   return (
-    isRecord(value) &&
-    value.version === 1 &&
-    typeof value.file === "string" &&
-    value.file.endsWith(".json") &&
-    !/[\\/]/.test(value.file) &&
-    typeof value.name === "string" &&
-    builtIns.some((base) => base === value.base) &&
-    isRecord(value.tokens) &&
-    Object.entries(value.tokens).every(([key, v]) => validThemeToken(key, v))
+    theme.version === 1 &&
+    !!theme.name &&
+    builtIns.includes(theme.base) &&
+    theme.file.endsWith(".json") &&
+    !/[\\/]/.test(theme.file) &&
+    Object.entries(theme.tokens).every(([key, token]) =>
+      validThemeToken(key, token),
+    )
   );
 }
 export async function readThemeCatalog(
@@ -38,8 +39,7 @@ export async function readThemeCatalog(
     credentials: "omit",
   });
   if (!response.ok) throw new Error("Theme catalog unavailable");
-  const data: unknown = await response.json();
-  if (!Array.isArray(data) || data.length > 128 || !data.every(isInstalled))
-    throw new Error("Invalid theme catalog");
-  return data;
+  const themes = await readJSONArray<ThemeManifest>(response, 128);
+  if (!themes.every(safeTheme)) throw new Error("Invalid theme catalog");
+  return themes;
 }

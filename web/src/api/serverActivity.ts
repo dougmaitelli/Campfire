@@ -1,33 +1,24 @@
+import { safeGameAttachment } from "./gameEvents";
 import i18n from "../i18n";
-import { isCrashRecord, type CrashRecord } from "./crashes";
-import { isPage as isNumberedPage, pageQuery, type Page } from "./pagination";
-import { isRecord, isEnumValue } from "../utils/validation";
+import type { CrashRecord } from "./crashes";
+import { readPage, pageQuery, type Page } from "./pagination";
+import { isEnumValue } from "../utils/validation";
+import type {
+  NotificationKind,
+  NotificationTarget,
+} from "../contracts/domains";
 import {
   ActivityFilterKind,
   ActivityEntryKind,
   ExecutionState,
   JobStatus,
-  NotificationKind,
-  NotificationTarget,
 } from "../contracts/domains";
-import { apiFetch, apiJSON, readJSON } from "./client";
-import {
-  isGameEvent,
-  isGameAttachment,
-  type GameEvent,
-  type GameEventFilterOptions,
-} from "./gameEvents";
-import { isExecution, type Execution } from "./activity";
-import { isJob, type ServerJob } from "./jobs";
-import {
-  isDetectedLogAlert,
-  type DetectedLogAlert,
-} from "../contracts/logAlerts";
-import {
-  isGameFieldLabel,
-  validGameFieldLabels,
-  type GameFieldLabels,
-} from "./gameFields";
+import { apiFetch, apiJSON, expectStatus, readJSON } from "./client";
+import { type GameEvent, type GameEventFilterOptions } from "./gameEvents";
+import { type Execution } from "./activity";
+import { type ServerJob } from "./jobs";
+import { type DetectedLogAlert } from "../contracts/logAlerts";
+import { type GameFieldLabels } from "./gameFields";
 
 export type ActivityKind = "" | ActivityFilterKind;
 export const MAX_ACTIVITY_TIME = 253402300799;
@@ -114,83 +105,7 @@ export interface ActivityDetails extends ActivityEntry {
   notification?: ActivityNotification;
   can_retry_operation: boolean;
 }
-function strings(value: Record<string, unknown>, names: string[]) {
-  return names.every((name) => typeof value[name] === "string");
-}
-function number(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-function isEntry(value: unknown): value is ActivityEntry {
-  return (
-    isRecord(value) &&
-    strings(value, ["key", "kind", "title", "state"]) &&
-    isEnumValue(ActivityEntryKind, value.kind) &&
-    number(value.created_at) &&
-    value.created_at <= MAX_ACTIVITY_TIME &&
-    number(value.notification_count) &&
-    typeof value.source_available === "boolean" &&
-    (value.delivery_check_pending === undefined ||
-      typeof value.delivery_check_pending === "boolean") &&
-    [
-      "source_key",
-      "provider",
-      "destination",
-      "attachment_name",
-      "attachment_content_type",
-    ].every((key) => value[key] === undefined || typeof value[key] === "string")
-  );
-}
-function isPage(value: unknown): value is ActivityPage {
-  return isNumberedPage(value, isEntry);
-}
-function isNotification(value: unknown): value is ActivityNotification {
-  if (
-    !isRecord(value) ||
-    !strings(value, ["name", "body", "error"]) ||
-    !["message_id", "attempts", "next_attempt_at", "delivered_at"].every(
-      (key) => number(value[key]),
-    ) ||
-    typeof value.can_retry !== "boolean"
-  )
-    return false;
-  if (
-    value.attachment !== undefined &&
-    (!isRecord(value.attachment) ||
-      !number(value.attachment.game_event_id) ||
-      value.attachment.game_event_id < 1 ||
-      !isGameAttachment(value.attachment.media))
-  )
-    return false;
-  if (
-    value.data !== undefined &&
-    (!isRecord(value.data) ||
-      !Object.values(value.data).every(
-        (item) =>
-          typeof item === "string" ||
-          typeof item === "boolean" ||
-          (typeof item === "number" && Number.isFinite(item)),
-      ))
-  )
-    return false;
-  if (
-    !validGameFieldLabels(
-      value.field_labels,
-      isRecord(value.data) ? value.data : {},
-    )
-  )
-    return false;
-  if (
-    value.external_url !== undefined &&
-    (typeof value.external_url !== "string" ||
-      !/^https:\/\/discord\.com\/channels\/\d+\/\d+\/\d+$/.test(
-        value.external_url,
-      ))
-  )
-    return false;
-  return ["binding_id", "severity"].every(
-    (key) => value[key] === undefined || typeof value[key] === "string",
-  );
-}
+
 export function activityQuery(filter: ActivityFilter): URLSearchParams {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(filter))
@@ -245,8 +160,14 @@ export function activityFilterFromQuery(
   }
   for (const key of ["from", "to"] as const) {
     const value = query.get(key);
-    if (value && number(Number(value)) && Number(value) <= MAX_ACTIVITY_TIME)
-      filter[key] = Number(value);
+    const timestamp = Number(value);
+    if (
+      value &&
+      Number.isSafeInteger(timestamp) &&
+      timestamp >= 0 &&
+      timestamp <= MAX_ACTIVITY_TIME
+    )
+      filter[key] = timestamp;
   }
   const fields: Record<string, string> = {};
   for (const [key, value] of query)
@@ -259,7 +180,7 @@ export async function readActivity(
   filter: ActivityFilter,
   signal: AbortSignal,
 ): Promise<ActivityPage> {
-  return readActivityPage(
+  return readPage<ActivityEntry>(
     `/api/v1/servers/${encodeURIComponent(serverID)}/activity?${activityQuery(filter)}`,
     signal,
   );
@@ -273,74 +194,52 @@ export async function readRelatedNotifications(
   pageSize?: number,
 ): Promise<ActivityPage> {
   const query = `?${pageQuery(page, pageSize)}`;
-  return readActivityPage(
+  return readPage<ActivityEntry>(
     `/api/v1/servers/${encodeURIComponent(serverID)}/activity/${encodeURIComponent(source)}/notifications${query}`,
     signal,
   );
 }
 
-async function readActivityPage(
-  url: string,
-  signal: AbortSignal,
-): Promise<ActivityPage> {
-  const value = await readJSON(await apiFetch(url, { signal }));
-  if (!isPage(value))
-    throw new Error(i18n.t("activity.unexpectedActivityResponse"));
-  return value;
-}
-function isDetails(value: unknown, serverID: string): value is ActivityDetails {
-  return (
-    isEntry(value) &&
-    isRecord(value) &&
-    typeof value.can_retry_operation === "boolean" &&
-    (value.game_event === undefined ||
-      isGameEvent(value.game_event, serverID)) &&
-    (value.alert === undefined || isDetectedLogAlert(value.alert)) &&
-    (value.crash === undefined ||
-      (isCrashRecord(value.crash) &&
-        value.kind === ActivityEntryKind.Alert &&
-        value.key === `crash:${value.crash.id}`)) &&
-    (value.monitoring_alert === undefined ||
-      (isRecord(value.monitoring_alert) &&
-        strings(value.monitoring_alert, [
-          "target_id",
-          "code",
-          "severity",
-          "title",
-          "body",
-        ]) &&
-        typeof value.monitoring_alert.id === "string" &&
-        value.monitoring_alert.target_type === NotificationTarget.Server &&
-        value.monitoring_alert.target_id === serverID &&
-        (value.monitoring_alert.kind === NotificationKind.Alert ||
-          value.monitoring_alert.kind === NotificationKind.Recovery) &&
-        number(value.monitoring_alert.created_at) &&
-        value.key === `monitoring_alert:${value.monitoring_alert.id}`)) &&
-    (value.operation === undefined ||
-      (isExecution(value.operation) &&
-        value.operation.server_id === serverID &&
-        value.key === `operation:${value.operation.id}`)) &&
-    (value.job === undefined ||
-      (isJob(value.job) &&
-        value.key === `job:${value.job.id}` &&
-        [value.job.source_server_id, value.job.target_server_id].includes(
-          serverID,
-        ))) &&
-    (value.notification === undefined || isNotification(value.notification))
-  );
-}
 export async function readActivityDetails(
   serverID: string,
   key: string,
   signal: AbortSignal,
 ): Promise<ActivityDetails> {
-  const value = await readJSON(
+  const value = await readJSON<ActivityDetails>(
     await apiFetch(
       `/api/v1/servers/${encodeURIComponent(serverID)}/activity/${encodeURIComponent(key)}`,
       { signal },
     ),
   );
-  if (!isDetails(value, serverID))
+  const { game_event, crash, monitoring_alert, operation, job, notification } =
+    value;
+  if (
+    value.key !== key ||
+    (game_event &&
+      (game_event.server_id !== serverID ||
+        key !== "game_event:" + game_event.id ||
+        (game_event.attachments?.length ?? 0) > 4 ||
+        game_event.attachments?.some((media) => !safeGameAttachment(media)))) ||
+    (notification?.attachment &&
+      !safeGameAttachment(notification.attachment.media)) ||
+    (value.alert && key !== "console_alert:" + value.alert.id) ||
+    (crash &&
+      (value.kind !== ActivityEntryKind.Alert ||
+        key !== "crash:" + crash.id)) ||
+    (monitoring_alert &&
+      (monitoring_alert.target_id !== serverID ||
+        key !== "monitoring_alert:" + monitoring_alert.id)) ||
+    (operation &&
+      (operation.server_id !== serverID ||
+        key !== "operation:" + operation.id)) ||
+    (job &&
+      (key !== "job:" + job.id ||
+        ![job.source_server_id, job.target_server_id].includes(serverID))) ||
+    (notification?.external_url !== undefined &&
+      !/^https:\/\/discord\.com\/channels\/\d+\/\d+\/\d+$/.test(
+        notification.external_url,
+      ))
+  )
     throw new Error(i18n.t("activity.unexpectedActivityResponse"));
   return value;
 }
@@ -348,31 +247,12 @@ export async function readActivityChoices(
   serverID: string,
   signal: AbortSignal,
 ): Promise<ActivityChoices> {
-  const value = await readJSON(
+  return readJSON<ActivityChoices>(
     await apiFetch(
       `/api/v1/servers/${encodeURIComponent(serverID)}/activity/filters?kind=game`,
       { signal },
     ),
   );
-  if (
-    !isRecord(value) ||
-    !isRecord(value.game) ||
-    !Array.isArray(value.game.types) ||
-    !value.game.types.every((item) => typeof item === "string") ||
-    !isRecord(value.game.fields) ||
-    !Object.values(value.game.fields).every(
-      (items) =>
-        Array.isArray(items) && items.every((item) => typeof item === "string"),
-    ) ||
-    (value.game.field_labels !== undefined &&
-      (!isRecord(value.game.field_labels) ||
-        !Object.values(value.game.field_labels).every(
-          (labels) =>
-            isRecord(labels) && Object.values(labels).every(isGameFieldLabel),
-        )))
-  )
-    throw new Error(i18n.t("activity.unexpectedActivityResponse"));
-  return value as unknown as ActivityChoices;
 }
 export async function retryActivityNotification(
   serverID: string,
@@ -383,5 +263,5 @@ export async function retryActivityNotification(
     {},
     { method: "POST" },
   );
-  if (!response.ok) await readJSON(response);
+  await expectStatus(response, 204);
 }

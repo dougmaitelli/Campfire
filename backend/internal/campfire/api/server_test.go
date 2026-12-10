@@ -168,6 +168,42 @@ func TestServerConfigurationLifecycle(t *testing.T) {
 	}
 }
 
+func TestServerInventoryReturnsEmptyArrayForPersistedNullPorts(t *testing.T) {
+	f := newAccessFixture(t)
+	_, _, input := serverFixture(t, f.admin)
+	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+	if response.Code != http.StatusCreated {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	// A portless transfer can commit a JSON null instead of an empty list.
+	if err := f.db.ORM().Exec("UPDATE servers SET ports = ? WHERE name = ?", "null", input.Name).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	response = request(f.admin, "GET", "/api/v1/servers", "")
+	var servers []struct {
+		Ports json.RawMessage `json:"ports"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &servers) != nil || len(servers) != 1 || string(servers[0].Ports) != "[]" {
+		t.Fatalf("portless inventory: HTTP %d, body %s", response.Code, response.Body)
+	}
+}
+
+func TestCreateOnlyTokenReceivesEmptyServerPermissions(t *testing.T) {
+	f := newAccessFixture(t)
+	_, _, input := serverFixture(t, f.admin)
+	_, token := createTestAPIToken(t, f.admin, `["servers.create"]`)
+	response := request(bearerAPI(f.panel, token), "POST", "/api/v1/servers", configJSON(t, input))
+
+	var body struct {
+		Permissions json.RawMessage `json:"permissions"`
+	}
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &body) != nil || string(body.Permissions) != "[]" {
+		t.Fatalf("create-only response: HTTP %d, permissions %s", response.Code, body.Permissions)
+	}
+}
+
 func TestServerUnlimitedDiskAllocation(t *testing.T) {
 	handler, closeDB := openAPI(t, filepath.Join(t.TempDir(), "panel.db"))
 	defer closeDB()

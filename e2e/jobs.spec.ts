@@ -74,11 +74,11 @@ test("admins can manage global jobs and open server Activity from resource detai
       can_retry: false,
       error: "",
     };
-    await route.fulfill({ json: failed });
+    await route.fulfill({ status: 202, json: failed });
   });
   await page.route("**/api/v1/jobs/failed-copy/cancel", async (route) => {
     failed = { ...failed, status: JobStatus.Cancelled, can_cancel: false };
-    await route.fulfill({ json: failed });
+    await route.fulfill({ status: 202, json: failed });
   });
   await login(page);
   await openScreen(page, "jobs", "Jobs");

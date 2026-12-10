@@ -1,6 +1,5 @@
 import i18n from "../i18n";
-import { apiFetch, apiJSON, readJSON } from "./client";
-import { isRecord } from "../utils/validation";
+import { apiFetch, apiJSON, expectStatus, readJSON } from "./client";
 
 export interface MFAStatus {
   enabled: boolean;
@@ -23,66 +22,24 @@ function unexpected(): never {
   throw new Error(i18n.t("mfa.unexpectedResponse"));
 }
 export async function readMFA(signal: AbortSignal): Promise<MFAStatus> {
-  const body = await readJSON(await apiFetch("/api/v1/auth/mfa", { signal }));
-  if (
-    !isRecord(body) ||
-    typeof body.enabled !== "boolean" ||
-    typeof body.available !== "boolean" ||
-    typeof body.recovery_remaining !== "number" ||
-    !Array.isArray(body.devices) ||
-    !body.devices.every(
-      (device): device is MFADevice =>
-        isRecord(device) &&
-        typeof device.id === "string" &&
-        typeof device.name === "string" &&
-        typeof device.created_at === "number",
-    )
-  )
-    return unexpected();
-  return {
-    enabled: body.enabled,
-    available: body.available,
-    recovery_remaining: body.recovery_remaining,
-    devices: body.devices,
-  };
+  return readJSON<MFAStatus>(await apiFetch("/api/v1/auth/mfa", { signal }));
 }
 export async function beginMFA(name: string): Promise<MFAEnrollment> {
-  const body = await readJSON(
+  const body = await readJSON<MFAEnrollment>(
     await apiJSON("/api/v1/auth/mfa/enroll", { name }),
   );
-  if (
-    !isRecord(body) ||
-    typeof body.secret !== "string" ||
-    typeof body.uri !== "string" ||
-    typeof body.qr_code !== "string" ||
-    !body.qr_code.startsWith("data:image/png;base64,") ||
-    typeof body.expires_at !== "number"
-  )
-    return unexpected();
-  return {
-    secret: body.secret,
-    uri: body.uri,
-    qr_code: body.qr_code,
-    expires_at: body.expires_at,
-  };
+  if (!body.qr_code.startsWith("data:image/png;base64,")) return unexpected();
+  return body;
 }
 export async function confirmMFA(code: string): Promise<string[]> {
-  const body = await readJSON(
+  const body = await readJSON<{ recovery_codes: string[] }>(
     await apiJSON("/api/v1/auth/mfa/confirm", { code }),
   );
-  if (
-    !isRecord(body) ||
-    !Array.isArray(body.recovery_codes) ||
-    !body.recovery_codes.every(
-      (value): value is string => typeof value === "string",
-    )
-  )
-    return unexpected();
   return body.recovery_codes;
 }
 export async function resetUserMFA(id: number): Promise<void> {
   const response = await apiJSON(`/api/v1/users/${id}/reset-2fa`, {});
-  if (response.status !== 204) await readJSON(response);
+  await expectStatus(response, 204);
 }
 export async function removeMFADevice(id: string, code: string): Promise<void> {
   const response = await apiJSON(
@@ -90,5 +47,5 @@ export async function removeMFADevice(id: string, code: string): Promise<void> {
     { code },
     { method: "DELETE" },
   );
-  if (response.status !== 204) await readJSON(response);
+  await expectStatus(response, 204);
 }

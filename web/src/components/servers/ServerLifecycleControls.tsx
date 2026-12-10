@@ -6,6 +6,11 @@ import { NavigationIcon } from "../navigation/NavigationIcon";
 import { type RuntimeStatus, ServerAction } from "../../api/runtime";
 import { lifecycleControlState } from "./lifecycleControlState";
 
+export type ServerControlAction = Exclude<
+  LifecycleAction,
+  ServerAction.Backup | ServerAction.Restore
+>;
+
 export function ServerLifecycleControls({
   status,
   disabled,
@@ -19,7 +24,7 @@ export function ServerLifecycleControls({
   canReinstall: boolean;
   canOperate?: boolean;
   actions?: ActionMenuItem[];
-  onAction: (action: LifecycleAction) => void;
+  onAction: (action: ServerControlAction) => void;
 }) {
   const { t } = useTranslation();
   const startupPending =

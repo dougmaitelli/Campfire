@@ -1,7 +1,7 @@
 import { render, screen, cleanup } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { CrashDetails } from "../../src/components/activity/CrashDetails";
-import { isCrashRecord, type CrashRecord } from "../../src/api/crashes";
+import type { CrashRecord } from "../../src/api/crashes";
 import { CrashReason } from "../../src/contracts/domains";
 
 const record: CrashRecord = {
@@ -57,21 +57,4 @@ test("unavailable console evidence does not discard exit metadata", () => {
   expect(
     screen.getByText(/Console evidence could not be captured/),
   ).toBeDefined();
-});
-
-test("crash contracts validate identity, bounded UTF-8 evidence, exit time and reason", () => {
-  expect(isCrashRecord(record)).toBe(true);
-  for (const invalid of [
-    { ...record, id: "wrong" },
-    { ...record, container_id: "wrong" },
-    { ...record, exit_code: 256 },
-    { ...record, exit_code: 1.5 },
-    { ...record, exited_at: 0 },
-    { ...record, reason: "guessed" },
-    { ...record, reason: undefined },
-    { ...record, reason: null },
-    { ...record, console: "é".repeat(8193) },
-    { ...record, console_truncated: undefined },
-  ])
-    expect(isCrashRecord(invalid)).toBe(false);
 });
