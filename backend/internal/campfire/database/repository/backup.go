@@ -70,16 +70,26 @@ type CatalogBackupRow struct {
 
 // BackupCatalogFilter carries the roles whose permissions allow catalog reads.
 type BackupCatalogFilter struct {
-	UserID        int64
-	Admin         bool
 	OwnerReadable bool
 	ReadableRoles []int64
 }
 
-// CatalogRolePermissions loads owner permissions and the access roles granted to the current user.
-func (r *BackupRepository) CatalogRolePermissions(ctx context.Context, userID int64, admin bool) ([]database.RolePermission, error) {
-	db := r.db.WithContext(ctx)
+// ListCatalog resolves readable roles and selects their archives from the same snapshot.
+func (r *BackupRepository) ListCatalog(ctx context.Context, userID int64, admin bool, scope func([]database.RolePermission) BackupCatalogFilter) ([]CatalogBackupRow, error) {
+	var items []CatalogBackupRow
+	err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		permissions, err := catalogRolePermissions(tx, userID, admin)
+		if err != nil {
+			return err
+		}
 
+		items, err = catalogRows(tx, userID, admin, scope(permissions))
+		return err
+	})
+	return items, err
+}
+
+func catalogRolePermissions(db *gorm.DB, userID int64, admin bool) ([]database.RolePermission, error) {
 	query := db.Where("role_id = ?", database.OwnerRole)
 	if !admin {
 		grants := db.Table("server_access_grants").Select("access_role_id").
@@ -96,11 +106,10 @@ func (r *BackupRepository) CatalogRolePermissions(ctx context.Context, userID in
 	return permissions, err
 }
 
-// ListCatalog selects readable archives and the grant IDs needed to project their capabilities.
-func (r *BackupRepository) ListCatalog(ctx context.Context, filter BackupCatalogFilter) ([]CatalogBackupRow, error) {
+func catalogRows(db *gorm.DB, userID int64, admin bool, filter BackupCatalogFilter) ([]CatalogBackupRow, error) {
 	items := make([]CatalogBackupRow, 0)
 
-	memberAccess := !filter.Admin && len(filter.ReadableRoles) != 0
+	memberAccess := !admin && len(filter.ReadableRoles) != 0
 	if !filter.OwnerReadable && !memberAccess {
 		return items, nil
 	}
@@ -108,19 +117,19 @@ func (r *BackupRepository) ListCatalog(ctx context.Context, filter BackupCatalog
 	const sparkPrefix = "spark:"
 
 	columns := "backups.*, COALESCE(servers.name, '') AS server_name, COALESCE(storage_spark.id, '') AS local_spark_id, COALESCE(storage_spark.name, '') AS local_spark_name"
-	query := r.db.WithContext(ctx).Table("backups").
+	query := db.Table("backups").
 		Joins("LEFT JOIN servers ON servers.id = backups.server_id").
 		Joins("LEFT JOIN sparks AS storage_spark ON backups.local = true AND (backups.server_id IS NOT NULL OR substr(backups.local_store, 1, ?) = ?) AND storage_spark.id = CASE WHEN backups.server_id IS NOT NULL THEN servers.spark_id ELSE substr(backups.local_store, ?) END", len(sparkPrefix), sparkPrefix, len(sparkPrefix)+1)
 
-	if !filter.Admin && filter.OwnerReadable {
-		query = query.Where("servers.owner_user_id = ? OR (backups.server_id IS NULL AND backups.owner_user_id = ?)", filter.UserID, filter.UserID)
+	if !admin && filter.OwnerReadable {
+		query = query.Where("servers.owner_user_id = ? OR (backups.server_id IS NULL AND backups.owner_user_id = ?)", userID, userID)
 	}
 
 	if memberAccess {
 		// Do not join grants on owned servers: ownership takes precedence even
 		// when a current account-role grant would confer broader permissions.
 		query = query.Joins(`LEFT JOIN users AS member ON member.id = ? AND member.deleted_at IS NULL AND member.disabled = false
-			AND (servers.owner_user_id IS NULL OR servers.owner_user_id <> member.id)`, filter.UserID).
+			AND (servers.owner_user_id IS NULL OR servers.owner_user_id <> member.id)`, userID).
 			Joins("LEFT JOIN server_access_grants AS direct_grant ON direct_grant.server_id = servers.id AND direct_grant.user_id = member.id").
 			Joins("LEFT JOIN server_access_grants AS account_grant ON account_grant.server_id = servers.id AND account_grant.role_id = member.role_id").
 			Or("direct_grant.access_role_id IN ? OR account_grant.access_role_id IN ?", filter.ReadableRoles, filter.ReadableRoles)

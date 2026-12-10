@@ -1,14 +1,80 @@
 package repository_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
+
+func ownerCatalogScope(roles []database.RolePermission) repository.BackupCatalogFilter {
+	for _, role := range roles {
+		if role.RoleID == database.OwnerRole && role.Permission == permissions.ServerBackupsRead {
+			return repository.BackupCatalogFilter{OwnerReadable: true}
+		}
+	}
+	return repository.BackupCatalogFilter{}
+}
+
+func TestBackupCatalogSnapshotDuringRoleRevocation(t *testing.T) {
+	db, _, path := authStore(t)
+	writer := db.ORM()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	reader := writer
+	if writer.Name() == "sqlite" {
+		// A deferred WAL reader lets the writer commit between the two reads,
+		// rather than serializing it behind SQLite's production immediate transaction.
+		var err error
+		reader, err = gorm.Open(sqlite.Open(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool, err := reader.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pool.Close() })
+	}
+
+	owner := database.User{Username: "owner", RoleID: database.UserRole}
+	if err := writer.Create(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+	before := database.Backup{Name: "before.tar.gz", OwnerUserID: &owner.ID}
+	if err := writer.Create(&before).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	backups := repository.NewBackupRepository(reader)
+	rows, err := backups.ListCatalog(t.Context(), owner.ID, false, func(roles []database.RolePermission) repository.BackupCatalogFilter {
+		err := database.Transaction(writer.WithContext(ctx), func(tx *gorm.DB) error {
+			if err := tx.Where("role_id = ? AND permission = ?", database.OwnerRole, permissions.ServerBackupsRead).Delete(&database.RolePermission{}).Error; err != nil {
+				return err
+			}
+			return tx.Create(&database.Backup{Name: "after.tar.gz", OwnerUserID: &owner.ID}).Error
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ownerCatalogScope(roles)
+	})
+	if err != nil || len(rows) != 1 || rows[0].ID != before.ID {
+		t.Fatalf("in-flight listing mixed old permissions with new archives: %+v, %v", rows, err)
+	}
+	rows, err = backups.ListCatalog(t.Context(), owner.ID, false, ownerCatalogScope)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("next listing ignored revocation: %+v, %v", rows, err)
+	}
+}
 
 func TestLinkedArchiveStorageFollowsCurrentPlacement(t *testing.T) {
 	db, _, _ := authStore(t)
@@ -24,7 +90,7 @@ func TestLinkedArchiveStorageFollowsCurrentPlacement(t *testing.T) {
 		}
 	}
 
-	rows, err := repository.NewBackupRepository(db.ORM()).ListCatalog(t.Context(), repository.BackupCatalogFilter{Admin: true, OwnerReadable: true})
+	rows, err := repository.NewBackupRepository(db.ORM()).ListCatalog(t.Context(), 0, true, ownerCatalogScope)
 	if err != nil || len(rows) != 1 || rows[0].LocalSparkID != "current" || rows[0].LocalSparkName != "Current node" || rows[0].ServerName != "Live server" {
 		t.Fatal(rows, err)
 	}
@@ -48,9 +114,7 @@ func TestIndependentArchiveProtectsOnlyItsStorageSpark(t *testing.T) {
 
 	backups := repository.NewBackupRepository(db.ORM())
 
-	filter := repository.BackupCatalogFilter{Admin: true, OwnerReadable: true}
-
-	catalog, err := backups.ListCatalog(ctx, filter)
+	catalog, err := backups.ListCatalog(ctx, 0, true, ownerCatalogScope)
 	if err != nil || len(catalog) != 1 || catalog[0].LocalSparkID != "storage" || catalog[0].LocalSparkName != "storage" || catalog[0].ServerID != "" {
 		t.Fatal("current storage not identifiable", catalog, err)
 	}
@@ -68,7 +132,7 @@ func TestIndependentArchiveProtectsOnlyItsStorageSpark(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	catalog, err = backups.ListCatalog(ctx, filter)
+	catalog, err = backups.ListCatalog(ctx, 0, true, ownerCatalogScope)
 	if err != nil || len(catalog) != 1 || catalog[0].LocalSparkID != "" || catalog[0].LocalSparkName != "" {
 		t.Fatal("location outlived its local copy", catalog, err)
 	}

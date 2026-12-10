@@ -24,17 +24,12 @@ func (s *BackupService) Catalog(ctx context.Context, principal Principal) ([]mod
 		return []model.CatalogBackup{}, nil
 	}
 
-	permissions, err := s.Store.CatalogRolePermissions(ctx, principal.UserID, principal.Admin)
-	if err != nil {
-		return nil, err
-	}
-
-	filter, capabilities := catalogAccess(principal, permissions)
-	if !filter.OwnerReadable && len(filter.ReadableRoles) == 0 {
-		return []model.CatalogBackup{}, nil
-	}
-
-	rows, err := s.Store.ListCatalog(ctx, filter)
+	var capabilities map[int64]archiveCapabilities
+	rows, err := s.Store.ListCatalog(ctx, principal.UserID, principal.Admin, func(permissions []database.RolePermission) repository.BackupCatalogFilter {
+		filter, grants := catalogAccess(principal, permissions)
+		capabilities = grants
+		return filter
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +66,7 @@ func catalogAccess(principal Principal, permissions []database.RolePermission) (
 		byRole[permission.RoleID] = append(byRole[permission.RoleID], permission.Permission)
 	}
 
-	filter := repository.BackupCatalogFilter{UserID: principal.UserID, Admin: principal.Admin}
+	var filter repository.BackupCatalogFilter
 	capabilities := make(map[int64]archiveCapabilities, len(byRole))
 
 	for role, raw := range byRole {
