@@ -11,10 +11,6 @@ import (
 	"gorm.io/gorm"
 )
 
-func bindAddressesOverlap(a, b netip.Addr) bool {
-	return a == b || (a.BitLen() == b.BitLen() && (a.IsUnspecified() || b.IsUnspecified()))
-}
-
 // AvailablePorts projects the same reservations used during admission into free
 // ranges. Do not disclose the servers, jobs, or container ports behind a hole.
 func (r *ServerRepository) AvailablePorts(ctx context.Context, spark model.Spark, excludeID string) ([]model.PortAllocation, error) {
@@ -23,11 +19,7 @@ func (r *ServerRepository) AvailablePorts(ctx context.Context, spark model.Spark
 		return nil, err
 	}
 
-	var ports []model.ServerPort
-	for _, server := range servers {
-		ports = append(ports, effectiveReservation(server).Ports...)
-	}
-	return availablePorts(spark.PortAllocations, ports), nil
+	return availablePorts(spark.PortAllocations, reservedPorts(servers)), nil
 }
 
 func availablePorts(allocations []model.PortAllocation, ports []model.ServerPort) []model.PortAllocation {

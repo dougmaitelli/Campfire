@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -159,10 +158,7 @@ func copyDefaults(tx *gorm.DB, source model.ServerConfiguration, sparkID string)
 		return source, err
 	}
 
-	var reserved []model.ServerPort
-	for _, server := range servers {
-		reserved = append(reserved, effectiveReservation(server).Ports...)
-	}
+	reserved := reservedPorts(servers)
 
 	ports := make([]model.ServerPort, 0, len(source.Ports))
 	for _, mapping := range source.Ports {
@@ -175,7 +171,7 @@ func copyDefaults(tx *gorm.DB, source model.ServerConfiguration, sparkID string)
 
 			for port := allocation.Start; port <= allocation.End; port++ {
 				candidate := model.ServerPort{BindIP: allocation.BindIP, HostPort: port, ContainerPort: mapping.ContainerPort, Protocol: mapping.Protocol}
-				if copyPortAvailable(candidate, reserved) {
+				if !bindingInUse(candidate, reserved) {
 					ports, reserved = append(ports, candidate), append(reserved, candidate)
 					found = true
 
@@ -196,18 +192,6 @@ func copyDefaults(tx *gorm.DB, source model.ServerConfiguration, sparkID string)
 	source.SparkID, source.Ports = sparkID, ports
 
 	return source, nil
-}
-
-func copyPortAvailable(candidate model.ServerPort, reserved []model.ServerPort) bool {
-	ip, _ := netip.ParseAddr(candidate.BindIP)
-	for _, port := range reserved {
-		other, _ := netip.ParseAddr(port.BindIP)
-		if port.HostPort == candidate.HostPort && port.Protocol == candidate.Protocol && (ip == other || ip.BitLen() == other.BitLen() && (ip.IsUnspecified() || other.IsUnspecified())) {
-			return false
-		}
-	}
-
-	return true
 }
 
 // Get resolves execution inputs from protected records.

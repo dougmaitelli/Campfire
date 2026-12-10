@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"reflect"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/serverview"
 	"campfire/internal/shared/model"
-	"campfire/internal/shared/validation"
 
 	"gorm.io/gorm"
 )
@@ -153,85 +151,6 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 
 		return nil
 	})
-}
-
-func effectiveReservation(server database.Server) model.ResourceReservation {
-	r := (model.ServerConfiguration{CPULimit: server.CPULimit, MemoryMB: server.MemoryMB, DiskMB: server.DiskMB, Ports: server.Ports}).Reservation()
-	if server.RetainedReservation != nil {
-		r = r.Union(server.RetainedReservation.ResourceReservation)
-	}
-	return r
-}
-
-func overlappingBindings(a, b model.ServerPort) bool {
-	ip, _ := netip.ParseAddr(a.BindIP)
-	other, _ := netip.ParseAddr(b.BindIP)
-	return a.HostPort == b.HostPort && a.Protocol == b.Protocol && bindAddressesOverlap(ip, other)
-}
-
-func checkReservations(spark database.Spark, servers []database.Server) error {
-	var (
-		conflicts []error
-		cpu       float64
-	)
-
-	var memory, disk int64
-
-	var ports []model.ServerPort
-
-	for _, server := range servers {
-		r := effectiveReservation(server)
-		cpu += r.CPULimit
-		memory += r.MemoryMB
-		disk += r.DiskMB
-		// Old and new bindings may overlap on the same server, but its
-		// desired bindings must coexist within a single container.
-		for i, port := range server.Ports {
-			for _, other := range server.Ports[:i] {
-				if overlappingBindings(port, other) {
-					conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.port_in_use", port.HostPort, port.Protocol, port.BindIP))
-					break
-				}
-			}
-		}
-		for _, port := range r.Ports {
-			allowed := false
-
-			for _, allocation := range spark.PortAllocations {
-				if allocation.BindIP == port.BindIP && allocation.Protocol == port.Protocol && allocation.Start <= port.HostPort && port.HostPort <= allocation.End {
-					allowed = true
-					break
-				}
-			}
-
-			if !allowed {
-				return ErrServerPlacement
-			}
-
-			for _, used := range ports {
-				if overlappingBindings(port, used) {
-					conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.port_in_use", port.HostPort, port.Protocol, port.BindIP))
-					break
-				}
-			}
-
-		}
-		ports = append(ports, r.Ports...)
-	}
-
-	if spark.CPULimit > 0 && cpu > spark.CPULimit+1e-9 {
-		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.cpu_capacity"))
-	}
-
-	if spark.MemoryMB > 0 && memory > spark.MemoryMB {
-		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.memory_capacity"))
-	}
-
-	if spark.DiskMB > 0 && disk > spark.DiskMB {
-		conflicts = append(conflicts, validation.Failure(ErrServerConflict, "server.reservation.disk_capacity"))
-	}
-
-	return errors.Join(conflicts...)
 }
 
 // Do not apply an observation to a newer edit or placement.
