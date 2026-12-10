@@ -24,19 +24,16 @@ func (s *DeploymentService) IntegrationCard(ctx context.Context, id string, sett
 		return core.LiveCard{}, err
 	}
 
-	state := model.RuntimeStateUnknown
+	status, observed := s.cachedStatus(id, server.SparkID)
 	expires := int64(0)
 
-	s.mu.Lock()
-	if status, ok := s.statuses[id]; ok && s.statusSparks[id] == server.SparkID && time.Since(s.observed[id]) < runtimeStatusLifetime {
-		state = status.State
-		expires = s.observed[id].Add(runtimeStatusLifetime).Unix()
+	if !observed.IsZero() {
+		expires = observed.Add(runtimeStatusLifetime).Unix()
 	}
-	s.mu.Unlock()
 
 	var game *model.GameState
 
-	if s.History != nil && server.GameIntegration && state == model.RuntimeStateRunning {
+	if s.History != nil && server.GameIntegration && status.State == model.RuntimeStateRunning {
 		observations, err := s.cachedGameStates(ctx, []model.ResourceTarget{{ID: id, SparkID: server.SparkID}})
 		if err != nil {
 			return core.LiveCard{}, err
@@ -60,7 +57,7 @@ func (s *DeploymentService) IntegrationCard(ctx context.Context, id string, sett
 		}
 	}
 
-	card := core.BuildServerCard(server, state, game, settings, labels)
+	card := core.BuildServerCard(server, status.State, game, settings, labels)
 	card.ExpiresAt = expires
 
 	return card, nil

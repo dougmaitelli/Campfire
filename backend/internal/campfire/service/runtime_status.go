@@ -235,6 +235,14 @@ func (s *DeploymentService) cachedRuntimeStatuses(targets []model.ResourceTarget
 	return result
 }
 
+// cachedStatus reads one placed server without allocating a batch.
+func (s *DeploymentService) cachedStatus(id, sparkID string) (model.RuntimeStatus, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.cachedStatusLocked(id, sparkID, time.Now())
+}
+
 // cachedStatusLocked requires mu. Both private and published reads use the same
 // placement fence and observation lifetime, without performing runtime IO.
 func (s *DeploymentService) cachedStatusLocked(id, sparkID string, now time.Time) (model.RuntimeStatus, time.Time) {

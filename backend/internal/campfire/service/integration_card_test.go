@@ -41,7 +41,7 @@ func TestIntegrationCardUsesCurrentPlacementAndMonitoringFreshnessWithoutNetwork
 	publication := protocol.GameFrame{ServerID: "game", Publication: model.GamePublication{Version: 1, State: &model.GameState{Players: new(3), Fields: map[string]any{"invite_code": "ABCD", "player_names": []any{"Alex", "Sam"}, "private": []any{"unselected"}}}}}
 	settings := core.CardSettings{Fields: []string{"players", "field.invite_code", "field.player_names"}}
 
-	for _, scenario := range []string{"fresh", "nearly expired publication", "nearly stale sample", "expired publication", "stale sample", "sample error", "disconnected", "old placement", "stopped", "stale status", "invalidated", "disabled"} {
+	for _, scenario := range []string{"fresh", "nearly expired publication", "nearly stale sample", "expired publication", "stale sample", "sample error", "disconnected", "old placement", "stopped", "stale status", "future status", "invalidated", "disabled"} {
 		t.Run(scenario, func(t *testing.T) {
 			online.online.Store(scenario != "disconnected")
 
@@ -78,6 +78,8 @@ func TestIntegrationCardUsesCurrentPlacementAndMonitoringFreshnessWithoutNetwork
 				deployment.statusSparks["game"] = "previous-node"
 			case "stale status":
 				deployment.observed["game"] = now.Add(-runtimeStatusLifetime)
+			case "future status":
+				deployment.observed["game"] = now.Add(time.Hour)
 			case "invalidated":
 				games.Invalidate("game")
 			}
@@ -113,8 +115,8 @@ func TestIntegrationCardUsesCurrentPlacementAndMonitoringFreshnessWithoutNetwork
 				t.Fatal("card did not preserve the earliest source deadline", card.ExpiresAt)
 			}
 
-			if (scenario == "old placement" || scenario == "stale status") && card.State != model.RuntimeStateUnknown {
-				t.Fatal("old runtime state exposed", card)
+			if (scenario == "old placement" || scenario == "stale status" || scenario == "future status") && (card.State != model.RuntimeStateUnknown || card.ExpiresAt != 0) {
+				t.Fatal("invalid runtime observation exposed", card)
 			}
 		})
 	}
