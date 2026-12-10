@@ -34,7 +34,7 @@ func (s *BackupImports) Prepare(ctx context.Context, owner int64, row database.B
 	}
 
 	token := rand.Text()
-	u := &BackupUpload{owner: owner, size: row.Size, store: s, BackupID: row.ID, FromLibrary: true, source: read}
+	u := &BackupUpload{owner: owner, size: row.Size, store: s, BackupID: row.ID, FromLibrary: true}
 	// Register before inspection so concurrent preparations share admission limits.
 	s.uploads[token] = u
 	u.mu.Lock()

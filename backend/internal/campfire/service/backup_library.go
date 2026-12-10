@@ -52,8 +52,8 @@ func (u *BackupUpload) Store(ctx context.Context, backups *BackupService) (datab
 	if u.BackupID != "" {
 		row, err := backups.Store.ByID(ctx, u.BackupID)
 		if err == nil || !errors.Is(err, repository.ErrAccessNotFound) {
-			if err == nil && u.file != nil {
-				u.useStoredArchive(backups, row.ID)
+			if err == nil {
+				u.releaseFile()
 			}
 
 			return row, err
@@ -102,16 +102,9 @@ func (u *BackupUpload) Store(ctx context.Context, backups *BackupService) (datab
 		return database.Backup{}, err
 	}
 
-	u.useStoredArchive(backups, row.ID)
+	u.releaseFile()
 
 	return row, nil
-}
-
-func (u *BackupUpload) useStoredArchive(backups *BackupService, id string) {
-	u.source = func(ctx context.Context, offset int64) (model.FileResult, error) {
-		return backups.ReadArchive(ctx, id, offset)
-	}
-	u.releaseFile()
 }
 
 // ReadArchive reads by stable archive identity, with no parent-server dependency.

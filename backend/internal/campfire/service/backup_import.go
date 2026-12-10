@@ -45,7 +45,6 @@ type BackupUpload struct {
 	OriginalName  string
 	LibraryOnly   bool
 	FromLibrary   bool
-	source        func(context.Context, int64) (model.FileResult, error)
 	owner         int64
 	mu            sync.Mutex
 	file          *os.File
@@ -282,8 +281,8 @@ func (u *BackupUpload) publishBytes(ctx context.Context, deployment *DeploymentS
 			return err
 		}
 
-		if u.source != nil {
-			chunk, err := u.source(ctx, request.Offset)
+		if u.file == nil {
+			chunk, err := deployment.Backups.ReadArchive(ctx, u.BackupID, request.Offset)
 			if err != nil {
 				return err
 			}

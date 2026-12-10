@@ -81,7 +81,8 @@ func TestUploadedArchiveSurvivesWizardCancellationAndCreatesServer(t *testing.T)
 		t.Fatal("catalog exposed private storage locator")
 	}
 
-	prepared := request(f.admin, "POST", endpoint+"/prepare", `{}`)
+	previewToken, previewSecret := createTestAPIToken(t, f.admin, `["*"]`)
+	prepared := request(bearerAPI(f.panel, previewSecret), "POST", endpoint+"/prepare", `{}`)
 
 	var source struct {
 		Token string `json:"token"`
@@ -113,6 +114,25 @@ func TestUploadedArchiveSurvivesWizardCancellationAndCreatesServer(t *testing.T)
 	// without current download access to its source archive.
 	_, createOnly := createTestAPIToken(t, f.admin, `["servers.create"]`)
 	expectAccess(t, bearerAPI(f.panel, createOnly), "POST", "/api/v1/servers", string(input), http.StatusForbidden)
+
+	expectAccess(t, f.admin, "DELETE", fmt.Sprintf("/api/v1/tokens/%d", previewToken.ID), "", http.StatusNoContent)
+	publishPath := "/api/v1/servers/" + server.ID + "/backup-imports/" + source.Token
+	targetScopes, _ := json.Marshal(accessperm.Expand([]model.PermissionID{accessperm.ServerBackupsCreate}))
+	_, targetOnly := createTestAPIToken(t, f.admin, string(targetScopes))
+	expectAccess(t, bearerAPI(f.panel, targetOnly), "POST", publishPath, `{}`, http.StatusForbidden)
+
+	var published bytes.Buffer
+	f.runtime.files = func(q model.FileRequest) (model.FileResult, error) {
+		if q.Operation == model.FileOperationBackupUploadChunk {
+			published.Write(q.Data)
+		}
+		return model.FileResult{ServerID: q.ServerID, UploadID: "upload", Path: q.Path, Entries: []model.FileEntry{}}, nil
+	}
+	_, replacement := createTestAPIToken(t, f.admin, `["*"]`)
+	expectAccess(t, bearerAPI(f.panel, replacement), "POST", publishPath, `{}`, http.StatusCreated)
+	if !bytes.Equal(published.Bytes(), data) {
+		t.Fatal("replacement token did not publish the prepared archive bytes")
+	}
 
 	expectAccess(t, f.admin, "DELETE", "/api/v1/backup-imports/"+source.Token, "", http.StatusNoContent)
 
