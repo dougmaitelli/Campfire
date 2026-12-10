@@ -336,6 +336,52 @@ func TestServerActivitySearchMatchesDisplayedGameValues(t *testing.T) {
 	}
 }
 
+func TestNumericFieldFiltersAgreeAcrossHistoryAndSubscriptions(t *testing.T) {
+	db, _ := integrationEventStore(t)
+	history := repository.NewGameEventRepository(db.ORM())
+	activity := repository.NewServerActivityRepository(db.ORM())
+	ctx, now := t.Context(), time.Now()
+	events := []model.GameEvent{
+		{ID: "number", Title: "number", Type: "game.score", OccurredAt: now, Data: map[string]any{"score": float64(1)}},
+		{ID: "text", Title: "text", Type: "game.score", OccurredAt: now, Data: map[string]any{"score": "1.0"}},
+	}
+	for _, event := range events {
+		if err := history.Append(ctx, "node", "first", event, now, time.Hour, 20); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct{ filter, want string }{
+		{"1", "number"}, {"1.0", "text"}, {"1.00", ""}, {"1e0", ""}, {" 1", ""},
+	} {
+		t.Run(tc.filter, func(t *testing.T) {
+			fields := map[string]string{"score": tc.filter}
+			rule := integrations.Subscription{Category: integrations.GameEvents, Rules: []integrations.EventRule{{Fields: fields}}}
+			for _, event := range events {
+				if rule.Matches(integrations.GameEvent("first", event)) != (event.ID == tc.want) {
+					t.Fatalf("subscription mismatch for %s", event.ID)
+				}
+			}
+
+			game, err := history.List(ctx, "first", repository.GameEventQuery{Fields: fields, Limit: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := activity.List(ctx, "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{Fields: fields})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if len(game.Items) != 0 || len(page.Items) != 0 {
+					t.Fatal("unexpected history matches", game.Items, page.Items)
+				}
+			} else if len(game.Items) != 1 || game.Items[0].EventID != tc.want || len(page.Items) != 1 || page.Items[0].Title != tc.want {
+				t.Fatalf("want only %s in both histories, got %v and %v", tc.want, game.Items, page.Items)
+			}
+		})
+	}
+}
+
 func TestServerActivityDeliveryStatesMatchIntegrationHistory(t *testing.T) {
 	db, outbox := integrationEventStore(t)
 	ctx, now := t.Context(), time.Now()

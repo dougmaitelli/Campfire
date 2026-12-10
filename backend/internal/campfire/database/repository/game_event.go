@@ -308,14 +308,11 @@ func eventFieldPatterns(field, value string) []string {
 	quoted, _ := json.Marshal(value)
 	patterns := []string{eventLikePattern(prefix + string(quoted))}
 
-	var scalar any
-
-	if json.Unmarshal([]byte(value), &scalar) == nil {
-		switch scalar.(type) {
-		case bool, float64:
-			encoded, _ := json.Marshal(scalar)
-			patterns = append(patterns, eventLikePattern(prefix+string(encoded)+","), eventLikePattern(prefix+string(encoded)+"}"))
-		}
+	// Match the stored JSON spelling, just as Discord compares the scalar's
+	// displayed text. Parsing and re-encoding would turn a filter of 1.0 into 1.
+	number := value[0] == '-' || (value[0] >= '0' && value[0] <= '9')
+	if value == "true" || value == "false" || (number && json.Valid([]byte(value))) {
+		patterns = append(patterns, eventLikePattern(prefix+value+","), eventLikePattern(prefix+value+"}"))
 	}
 
 	return patterns

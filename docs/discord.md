@@ -56,8 +56,9 @@ all event types are included. Rows are alternatives; conditions within a row mus
 all match. For example, a condition on `player.joined` does not filter a separate
 `game.announcement` row.
 
-Field comparisons are exact and case-insensitive. **Any value** checks that the
-field exists; an event missing a required field does not match. Choose **Add field
+Field comparisons are exact and case-insensitive, as in Activity history. For
+example, `score=1.0` matches the string `"1.0"`, not the number `1`. **Any value**
+checks that the field exists; an event missing a required field does not match. Choose **Add field
 filter** to add a condition. Suggestions come from retained game-event history;
 saved choices remain available after their source events expire.
 
