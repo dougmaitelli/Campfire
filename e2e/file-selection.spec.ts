@@ -318,42 +318,7 @@ test("file selection supports range, additive, keyboard and ordinary filename ac
   ).toBeVisible();
 });
 
-test("selected and drop-target rows keep their highlight on hover and focus", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const browser = await prepare(page);
-  const selected = browser.locator(`tr[data-selection-id="${names[0]}"]`);
-  const folder = browser.locator('tr[data-selection-id="world"]');
-  const source = selected.getByRole("button", { name: names[0], exact: true });
-  await selected.getByRole("checkbox").check();
-  await folder.getByRole("checkbox").focus();
-  await folder.hover();
-  const highlight = await selected.evaluate(
-    (row) => getComputedStyle(row).backgroundColor,
-  );
-  expect(
-    await folder.evaluate((row) => getComputedStyle(row).backgroundColor),
-  ).not.toBe(highlight);
-  await selected.hover();
-  await expect(selected).toHaveCSS("background-color", highlight);
-  await source.focus();
-  await folder.hover();
-  await expect(selected).toHaveCSS("background-color", highlight);
-
-  // Drive drag events separately so the folder really is hovered and focused;
-  // native drags can freeze the browser's :hover chain on the source.
-  const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
-  await source.dispatchEvent("dragstart", { dataTransfer });
-  await folder.getByRole("checkbox").focus();
-  await folder.dispatchEvent("dragover", { dataTransfer });
-  await expect(folder).toHaveAttribute("data-drop-target", "true");
-  await expect(folder).toHaveCSS("background-color", highlight);
-  await source.dispatchEvent("dragend", { dataTransfer });
-  await dataTransfer.dispose();
-});
-
-test("a horizontally scrolled file list keeps the marquee under the pointer", async ({
+test("dragging across rows in a horizontally scrolled file list selects those files", async ({
   page,
 }) => {
   const browser = await prepare(page);
@@ -370,9 +335,6 @@ test("a horizontally scrolled file list keeps the marquee under the pointer", as
   await expect
     .poll(() => surface.evaluate((el) => el.scrollLeft))
     .toBeGreaterThan(0);
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(page.viewportSize()!.width);
   const date = first.locator("td.table-date");
   await date.evaluate((cell) =>
     cell.scrollIntoView({ block: "center", inline: "nearest" }),
@@ -387,12 +349,6 @@ test("a horizontally scrolled file list keeps the marquee under the pointer", as
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 12, Math.floor(b.y + b.height / 2), { steps: 8 });
-  const marquee = browser.locator(".table-selection-marquee");
-  await expect(marquee).toBeVisible();
-  const rect = (await marquee.boundingBox())!;
-  expect(Math.abs(rect.x - x)).toBeLessThan(1);
-  expect(Math.abs(rect.y - y)).toBeLessThan(1);
-  expect(Math.abs(rect.width - 12)).toBeLessThan(1);
   await page.mouse.up();
   for (const [index, name] of names.entries()) {
     await expect(

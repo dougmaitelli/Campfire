@@ -1,7 +1,8 @@
 .metric-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
-  gap: 24px;
+  --tile-gap: 24px;
+  gap: var(--tile-gap);
   margin-bottom: 8px;
   overflow: hidden;
 
@@ -13,83 +14,19 @@
     content: "";
     position: absolute;
     inset-block: 0;
-    inset-inline-start: -12px;
+    inset-inline-start: calc(var(--tile-gap) / -2);
     border-inline-start: var(--border-width) solid var(--border);
-  }
-
-  & > .usage-reading-icon {
-    --resource-allocation-font-size: 14px;
-    grid-template-columns: 30px max-content minmax(0, 1fr);
-    column-gap: 12px;
-
-    & .usage-icon svg {
-      width: 30px;
-      height: 30px;
-    }
-
-    & .usage-value {
-      font-size: 18px;
-    }
-
-    & .resource-allocation {
-      margin-inline-start: 8px;
-    }
   }
 }
 
 @container (max-width: 32rem) {
   .metric-tiles {
-    gap: 16px;
-  }
-
-  .metric-tiles > .usage-reading-icon {
-    --resource-allocation-font-size: clamp(10px, 3.6cqi, 12px);
-    grid-template-columns: 20px minmax(0, 1fr);
-    gap: 8px;
-    padding-block: 8px;
-
-    &::before {
-      inset-inline-start: -8px;
-    }
-
-    & .usage-icon {
-      grid-row: 1;
-      padding-top: 0;
-    }
-
-    & .usage-icon svg {
-      width: 20px;
-      height: 20px;
-    }
-
-    & .usage-label {
-      font-size: 12px;
-    }
-
-    & .usage-value,
-    & .resource-meter {
-      grid-column: 1 / -1;
-    }
-
-    & .usage-value {
-      font-size: clamp(12px, 5cqi, 16px);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    & .resource-allocation {
-      margin-inline-start: 4px;
-    }
+    --tile-gap: 16px;
   }
 }
 
 @container (max-width: 20rem) {
   .metric-tiles {
-    gap: 8px;
-  }
-
-  .metric-tiles > .usage-reading-icon::before {
-    inset-inline-start: -4px;
+    --tile-gap: 8px;
   }
 }

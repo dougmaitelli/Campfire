@@ -16,7 +16,7 @@
     display: block;
     width: 14px;
     height: 14px;
-    margin: 3px;
+    margin: calc(4px - var(--border-width));
     border-radius: 50%;
     background: var(--muted);
     box-shadow: 0 1px 3px var(--switch-shadow);

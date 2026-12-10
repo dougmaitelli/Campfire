@@ -218,8 +218,12 @@ test("full and save-data retention settings persist independently", async ({
     "Next: Backups",
   ]) {
     await drawer.getByRole("button", { name, exact: true }).click();
-    if (name === "Next: Resources & ports")
+    if (name === "Next: Resources & ports") {
       await screenshot(page, "server-resources-ports.png", drawer);
+      await page.setViewportSize({ width: 320, height: 844 });
+      await screenshot(page, "server-resources-ports-mobile.png", drawer);
+      await page.setViewportSize({ width: 1400, height: 900 });
+    }
   }
   const full = drawer.getByRole("group", { name: "Full server", exact: true });
   const savedata = drawer.getByRole("group", {

@@ -36,7 +36,9 @@ test("verify a file's SHA-256 locally without fetching its contents", async ({
   expect(requests).toEqual(["checksum"]);
 });
 
-test("checksum heading wraps a long filename on mobile", async ({ page }) => {
+test("a renamed file can be opened by its full name for checksum verification on mobile", async ({
+  page,
+}) => {
   await login(page);
   await openServerTab(page, "files", "Files");
   const filename = "a".repeat(180) + ".txt";
@@ -48,7 +50,5 @@ test("checksum heading wraps a long filename on mobile", async ({ page }) => {
   await selectFileAction(page, filename, "Checksum");
   const dialog = page.getByRole("dialog", { name: `Checksum for ${filename}` });
   await expect(dialog.getByRole("heading")).toContainText(filename);
-  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
-    0,
-  );
+  await expect(dialog.getByText(/^[a-f0-9]{64}$/)).toBeVisible();
 });

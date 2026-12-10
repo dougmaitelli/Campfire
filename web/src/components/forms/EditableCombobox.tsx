@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ComponentProps } from "react";
 import { ChevronDown, Trash2 } from "lucide-react";
 import { TextInput } from "./TextInput";
+import "./popup-surface.css";
 import "./select.css";
 import "./editable-combobox.css";
 
@@ -199,7 +200,7 @@ export function EditableCombobox({
         id={id}
         role="listbox"
         aria-label={menuLabel}
-        className="select-menu editable-combo-menu"
+        className="popup-surface editable-combo-menu"
         style={{ positionAnchor: menuAnchor ?? anchor }}
       >
         {visible.map((item, i) => {

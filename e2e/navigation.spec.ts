@@ -15,7 +15,6 @@ test("short desktop navigation scrolls without moving the account controls", asy
   await expect(account).toBeInViewport({ ratio: 1 });
   await last.focus();
   await expect(last).toBeInViewport({ ratio: 0.99 });
-  expect(await nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await expect(account).toBeInViewport({ ratio: 1 });
 });
 

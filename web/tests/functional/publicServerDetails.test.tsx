@@ -58,6 +58,7 @@ test("public cards reuse game artwork, labels, lists and formatting with an imag
   expect(art.getAttribute("src")).toBe(entry.art_url);
   expect(art.getAttribute("referrerpolicy")).toBe("no-referrer");
   expect(container.querySelectorAll("img")).toHaveLength(1);
+  expect(container.querySelector(".public-status-server-icon svg")).toBeNull();
   fireEvent.error(art);
   expect(container.querySelector("img")).toBeNull();
   expect(

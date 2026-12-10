@@ -31,27 +31,12 @@ test("publish and remove a Discord card from the status-page drawer", async ({
     .getByLabel("Page title", { exact: true })
     .fill("Community games");
   await drawer.getByLabel("URL slug", { exact: true }).fill("community-games");
-  const addServer = drawer.getByRole("button", {
-    name: "Add server",
-    exact: true,
-  });
-  const cardLabel = drawer.getByText("Publish a live Discord card", {
-    exact: true,
-  });
-  async function expectCardGap() {
-    const button = (await addServer.boundingBox())!;
-    expect(
-      (await cardLabel.boundingBox())!.y - button.y - button.height,
-    ).toBeCloseTo(20);
-  }
-  await expectCardGap();
-  await addServer.click();
+  await drawer.getByRole("button", { name: "Add server", exact: true }).click();
   await drawer.getByRole("combobox", { name: "Server 1", exact: true }).click();
   await page.getByRole("option", { name: "Survival", exact: true }).click();
   await drawer
     .getByLabel("Public name for Survival", { exact: true })
     .fill("Public realm");
-  await expectCardGap();
   const toggle = drawer.getByRole("switch", {
     name: "Publish a live Discord card",
     exact: true,

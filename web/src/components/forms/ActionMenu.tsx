@@ -2,6 +2,7 @@ import { useId, useRef, type ComponentProps } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "./Button";
 import { NavigationIcon } from "../navigation/NavigationIcon";
+import "./popup-surface.css";
 import "./action-menu.css";
 
 export interface ActionMenuItem {
@@ -66,7 +67,7 @@ export function ActionMenu({
       <div
         id={id}
         ref={menu}
-        className="action-menu"
+        className="popup-surface action-menu"
         popover="auto"
         role="menu"
         aria-label={label}

@@ -1,9 +1,7 @@
 .ember-editor-mode {
   padding: 8px 24px 0;
 }
-.ember-editor-panel,
-.ember-editor,
-.ember-editor > .wizard {
+.ember-editor-panel {
   display: flex;
   flex-direction: column;
   flex: 1;

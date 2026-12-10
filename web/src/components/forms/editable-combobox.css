@@ -48,7 +48,7 @@
   position: sticky;
   bottom: 0;
   border-top: var(--border-width) solid var(--border);
-  background: var(--surface);
+  background: inherit;
 }
 .editable-combo-menu {
   inset: auto;
@@ -58,6 +58,9 @@
   margin: 4px 0;
   padding: 6px;
   width: anchor-size(width);
+  max-width: calc(100vw - 24px);
   max-height: min(280px, 40vh);
-  overflow-y: auto;
+  overflow: hidden auto;
+  font-family: inherit;
+  font-size: 14px;
 }

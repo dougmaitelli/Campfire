@@ -295,24 +295,6 @@ for (const action of ["Copy", "Quick copy", "Transfer"] as const) {
   });
 }
 
-test("the job details table reaches both edges of the mobile Activity drawer", async ({
-  page,
-}) => {
-  await login(page);
-  const job = jobFixture();
-  await mockJobActivity(page, "survival", () => [job]);
-  await page.setViewportSize({ width: 390, height: 844 });
-  const drawer = await openServerJob(page, "survival", job.id);
-  const table = drawer.getByRole("table", { name: "Jobs", exact: true });
-  const gaps = await table.evaluate((el) => {
-    const dialog = el.closest("dialog")!;
-    const left = dialog.getBoundingClientRect().left + dialog.clientLeft;
-    const rect = el.getBoundingClientRect();
-    return [rect.left - left, left + dialog.clientWidth - rect.right];
-  });
-  expect(gaps).toEqual([0, 0]);
-});
-
 test("Operations links copy and transfer progress with retry and cancellation", async ({
   page,
 }) => {

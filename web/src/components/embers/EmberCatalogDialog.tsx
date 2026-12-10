@@ -168,8 +168,10 @@ export function EmberCatalogDialog({
                   <td>
                     <span className="ember-catalog-name">
                       <span className="ember-catalog-art" aria-hidden="true">
-                        <span>{title.charAt(0)}</span>
-                        <GameArt src={entry.art_url} />
+                        <GameArt
+                          src={entry.art_url}
+                          fallback={title.charAt(0)}
+                        />
                       </span>
                       <strong>{title}</strong>
                     </span>

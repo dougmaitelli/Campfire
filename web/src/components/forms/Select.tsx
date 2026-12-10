@@ -10,6 +10,7 @@ import {
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import "./form-controls.css";
+import "./popup-surface.css";
 import "./select.css";
 
 type Props<T extends string = string> = Omit<
@@ -99,7 +100,7 @@ export function Select<T extends string = string>({
         container={trigger?.closest("dialog") ?? undefined}
       >
         <SelectPrimitive.Content
-          className="select-menu"
+          className="popup-surface select-menu"
           position="popper"
           sideOffset={6}
           collisionPadding={12}

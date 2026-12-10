@@ -16,6 +16,10 @@
     font-weight: 500;
     text-decoration: none;
     cursor: pointer;
+
+    &:focus-visible {
+      outline-offset: calc(-1 * var(--focus-width));
+    }
   }
 
   & :is([aria-current="page"], [aria-selected="true"]) {

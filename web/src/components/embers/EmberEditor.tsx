@@ -39,6 +39,7 @@ export function EmberEditor({
   const primary = draft.definition.required_ports?.find((port) => port.primary);
   return (
     <Wizard
+      className="ember-editor"
       allowAllSteps={editing}
       busy={busy}
       error={error}
@@ -161,9 +162,7 @@ export function EmberEditor({
         },
       ]}
     >
-      {(content, actions) =>
-        children(<div className="ember-editor">{content}</div>, actions)
-      }
+      {children}
     </Wizard>
   );
 }

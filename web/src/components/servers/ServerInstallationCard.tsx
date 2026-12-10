@@ -20,8 +20,14 @@ export function ServerInstallationCard({
       aria-labelledby="server-install-title"
     >
       <span className="server-install-art" aria-hidden="true">
-        <NavigationIcon name="servers" />
-        <GameArt src={server.ember_art_url} />
+        <GameArt
+          src={server.ember_art_url}
+          fallback={
+            <span className="server-install-art-fallback">
+              <NavigationIcon name="servers" />
+            </span>
+          }
+        />
       </span>
       <p className="server-install-ember">{server.ember_name}</p>
       <h2 id="server-install-title">

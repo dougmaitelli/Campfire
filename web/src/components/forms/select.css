@@ -30,13 +30,6 @@
   max-width: calc(100vw - 24px);
   max-height: min(320px, var(--radix-select-content-available-height));
   overflow: hidden;
-  border: var(--appearance-popup-border-width, var(--border-width))
-    var(--appearance-popup-border-style, solid)
-    var(--appearance-popup-border-color, var(--border));
-  border-radius: var(--appearance-popup-radius, var(--radius-panel));
-  background: var(--appearance-popup-background, var(--surface));
-  color: var(--text);
-  box-shadow: var(--appearance-popup-shadow, 0 8px 24px var(--popover-shadow));
   font-family: inherit;
   font-size: 14px;
 }

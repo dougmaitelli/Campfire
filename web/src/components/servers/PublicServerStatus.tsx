@@ -42,8 +42,7 @@ export function PublicServerStatus({
     <li className="public-status-entry">
       {entry.history && <AvailabilityHistory history={entry.history} />}
       <span className="public-status-server-icon" aria-hidden="true">
-        <Server size={24} />
-        <GameArt src={entry.art_url} />
+        <GameArt src={entry.art_url} fallback={<Server size={24} />} />
       </span>
       <div className="public-status-server-details">
         <h3>{entry.name}</h3>

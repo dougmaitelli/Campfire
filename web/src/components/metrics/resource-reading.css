@@ -16,10 +16,10 @@
   font-size: 11px;
 }
 .usage-reading-icon {
-  --resource-allocation-font-size: 16px;
+  --resource-allocation-font-size: 14px;
   padding-block: 14px;
-  grid-template-columns: 36px max-content minmax(0, 1fr);
-  column-gap: 20px;
+  grid-template-columns: 30px max-content minmax(0, 1fr);
+  column-gap: 12px;
 
   & .usage-icon {
     grid-column: 1;
@@ -30,13 +30,13 @@
 
     & svg {
       display: block;
-      width: 36px;
-      height: 36px;
+      width: 30px;
+      height: 30px;
     }
   }
 
   & .usage-value {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   & .usage-label {
@@ -48,6 +48,47 @@
   & .usage-value,
   & .resource-meter {
     grid-column: 2 / -1;
+  }
+
+  & .resource-allocation {
+    margin-inline-start: 8px;
+  }
+}
+@container (max-width: 32rem) {
+  .usage-reading-icon {
+    --resource-allocation-font-size: clamp(10px, 3.6cqi, 12px);
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 8px;
+    padding-block: 8px;
+
+    & .usage-icon {
+      grid-row: 1;
+      padding-top: 0;
+
+      & svg {
+        width: 20px;
+        height: 20px;
+      }
+    }
+
+    & .usage-label {
+      font-size: 12px;
+    }
+
+    & .usage-value,
+    & .resource-meter {
+      grid-column: 1 / -1;
+    }
+
+    & .usage-value {
+      font-size: clamp(12px, 5cqi, 16px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    & .resource-allocation {
+      margin-inline-start: 4px;
+    }
   }
 }
 .usage-age {
