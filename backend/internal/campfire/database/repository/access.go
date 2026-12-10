@@ -552,14 +552,23 @@ func (r *AccessRepository) RemoveSparkGrant(ctx context.Context, id string, gran
 func (r *AccessRepository) HasSparkGrant(ctx context.Context, userID, roleID int64, sparkID string) (bool, error) {
 	var count int64
 
-	query := r.db.WithContext(ctx).Model(&database.SparkAccessGrant{}).Joins("JOIN sparks ON sparks.id = spark_access_grants.spark_id").
-		Joins("JOIN users ON users.id = ? AND users.deleted_at IS NULL AND users.disabled = false", userID).
-		Where("sparks.disabled = false AND (spark_access_grants.user_id = ? OR spark_access_grants.role_id = ?)", userID, roleID)
+	query := eligibleSparks(r.db.WithContext(ctx), userID, roleID, false)
 	if sparkID != "" {
-		query = query.Where("spark_access_grants.spark_id = ?", sparkID)
+		query = query.Where("sparks.id = ?", sparkID)
 	}
 
 	err := query.Count(&count).Error
 
 	return count > 0, err
+}
+
+func eligibleSparks(tx *gorm.DB, userID, roleID int64, admin bool) *gorm.DB {
+	query := tx.Model(&database.Spark{}).Where("sparks.disabled = false")
+	if admin {
+		return query
+	}
+	grants := tx.Model(&database.SparkAccessGrant{}).Select("spark_id").
+		Joins("JOIN users ON users.id = ? AND users.deleted_at IS NULL AND users.disabled = false", userID).
+		Where("spark_access_grants.user_id = ? OR spark_access_grants.role_id = ?", userID, roleID)
+	return query.Where("sparks.id IN (?)", grants)
 }

@@ -362,34 +362,10 @@ type editorOptions struct {
 }
 
 func (a *API) provisioning(w http.ResponseWriter, r *http.Request) {
-	sparks, err := a.sparks.List(r.Context())
+	sparks, err := a.sparks.Provisioning(r.Context(), currentUser(r))
 	if err != nil {
 		writeError(w, err)
 		return
-	}
-
-	allowed := []model.Spark{}
-
-	for _, spark := range sparks {
-		ok, err := a.access.CanProvision(r.Context(), currentUser(r), spark.ID)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-
-		if ok && !spark.Disabled {
-			if currentUser(r).Allows(accessperm.SparksManage) {
-				spark.ConfiguredPortAllocations = spark.PortAllocations
-			}
-
-			spark, err := a.servers.EditorSpark(r.Context(), spark, "")
-			if err != nil {
-				writeError(w, err)
-				return
-			}
-
-			allowed = append(allowed, spark)
-		}
 	}
 
 	embers, err := a.embers.List(r.Context())
@@ -398,7 +374,7 @@ func (a *API) provisioning(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, editorOptions{Sparks: allowed, Embers: editorEmbers(embers), S3Available: a.deployment != nil && a.deployment.Backups != nil && a.deployment.Backups.Remote != nil})
+	writeJSON(w, http.StatusOK, editorOptions{Sparks: sparks, Embers: editorEmbers(embers), S3Available: a.deployment != nil && a.deployment.Backups != nil && a.deployment.Backups.Remote != nil})
 }
 
 func (a *API) serverEditor(w http.ResponseWriter, r *http.Request) {

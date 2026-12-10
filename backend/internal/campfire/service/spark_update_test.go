@@ -9,17 +9,12 @@ import (
 	"campfire/internal/shared/protocol"
 )
 
-type updateTestStore struct{ spark model.Spark }
+type updateTestStore struct {
+	SparkStore
+	spark model.Spark
+}
 
-func (s *updateTestStore) Create(context.Context, model.Spark) error { return nil }
-func (s *updateTestStore) List(context.Context) ([]model.Spark, error) {
-	return []model.Spark{s.spark}, nil
-}
 func (s *updateTestStore) Get(context.Context, string) (model.Spark, error) { return s.spark, nil }
-func (s *updateTestStore) Update(context.Context, string, model.SparkChanges) (model.Spark, error) {
-	return s.spark, nil
-}
-func (s *updateTestStore) Delete(context.Context, string) error { return nil }
 
 type updateTestPeer struct {
 	version            string

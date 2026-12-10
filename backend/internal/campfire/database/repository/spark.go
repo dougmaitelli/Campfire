@@ -99,8 +99,12 @@ func (r *SparkRepository) Create(ctx context.Context, spark model.Spark) error {
 
 // List returns Sparks in creation order.
 func (r *SparkRepository) List(ctx context.Context) ([]model.Spark, error) {
+	return listSparks(r.db.WithContext(ctx))
+}
+
+func listSparks(query *gorm.DB) ([]model.Spark, error) {
 	var records []database.Spark
-	if err := r.db.WithContext(ctx).Order("created_at").Order("id").Find(&records).Error; err != nil {
+	if err := query.Order("created_at").Order("id").Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("list Sparks: %w", err)
 	}
 

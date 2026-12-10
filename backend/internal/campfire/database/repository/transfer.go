@@ -33,6 +33,13 @@ func reservedServers(tx *gorm.DB, sparkID, excludeID string) ([]database.Server,
 	return reservationRows(tx, sparkID, excludeID, 0, true)
 }
 
+// A provisioning grant exposes free ports, not the servers holding them. Include
+// both sides of unfinished transfers even when the caller cannot view the server.
+func provisioningReservations(tx, eligible *gorm.DB) ([]database.Server, error) {
+	nodes := eligible.Select("1").Where("sparks.id IN (servers.spark_id, moving.source_spark_id, moving.target_spark_id)")
+	return reservedServers(tx.Where("EXISTS (?)", nodes), "", "")
+}
+
 // Project both sides of a transfer from one database snapshot. The server row
 // supplies the current placement; the job supplies only the opposite hold.
 func reservationRows(tx *gorm.DB, sparkID, excludeID string, userID int64, admin bool) ([]database.Server, error) {
