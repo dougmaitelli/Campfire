@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/campfire/statuspage"
 	"campfire/internal/campfire/themes"
+	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
 
@@ -26,6 +28,10 @@ type API struct {
 	servers        *service.ServerService
 	agents         *agents.Hub
 	deployment     *service.DeploymentService
+	eventStore     *repository.GameEventRepository
+	mediaStore     *repository.GameMediaRepository
+	gameLabels     func(context.Context, string) (model.GameFieldLabels, error)
+	alertStore     *repository.LogAlertRepository
 	jobs           *repository.JobRepository
 	auth           *service.AuthService
 	access         *service.AccessService
@@ -88,6 +94,18 @@ func (a *API) WithAuthentication(auth *service.AuthService, origin string) *API 
 // WithJobs enables retained job history, retries and cancellation.
 func (a *API) WithJobs(store *repository.JobRepository) *API {
 	a.jobs = store
+	return a
+}
+
+// WithGameData supplies stored game events, media, and state field labels.
+func (a *API) WithGameData(events *repository.GameEventRepository, media *repository.GameMediaRepository, labels func(context.Context, string) (model.GameFieldLabels, error)) *API {
+	a.eventStore, a.mediaStore, a.gameLabels = events, media, labels
+	return a
+}
+
+// WithLogAlerts enables listing and dismissing detected log alerts.
+func (a *API) WithLogAlerts(store *repository.LogAlertRepository) *API {
+	a.alertStore = store
 	return a
 }
 

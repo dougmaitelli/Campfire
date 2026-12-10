@@ -220,8 +220,8 @@ func (a *API) serverDiscordIntegrations(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var labels model.GameFieldLabels
-	if a.deployment != nil && a.deployment.Games != nil {
-		labels, err = a.deployment.Games.StateLabels(r.Context(), r.PathValue("id"))
+	if a.gameLabels != nil {
+		labels, err = a.gameLabels(r.Context(), r.PathValue("id"))
 		if err != nil {
 			writeError(w, err)
 			return

@@ -268,7 +268,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		Discord:        discordClient,
 	})
 	deployment := services.Deployment
-	games := deployment.Games
+	games := services.Games
 	games.Events.Retention = time.Duration(eventDays) * 24 * time.Hour
 	games.Events.MaxPerServer = eventMaximum
 

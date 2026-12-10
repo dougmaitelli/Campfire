@@ -31,8 +31,8 @@ type DeploymentService struct {
 	Copies         *CopyService
 	Backups        *BackupService
 	History        *ResourceHistoryService
-	Games          *GameIntegrationService
-	LogAlerts      *LogAlertService
+	gameState      *GameIntegrationService
+	ObserveLogAlerts func(context.Context, string, string, *model.LogObservation) error
 	Crashes        *repository.CrashRepository
 	mu             sync.Mutex
 	locks          map[string]*deliveryLock
@@ -40,6 +40,12 @@ type DeploymentService struct {
 	observed       map[string]time.Time
 	statusSparks   map[string]string
 	delivered      map[string]string
+}
+
+// WithGameState configures game state tracking before the service starts.
+func (s *DeploymentService) WithGameState(games *GameIntegrationService) *DeploymentService {
+	s.gameState = games
+	return s
 }
 
 func (s *DeploymentService) guardServer(ctx context.Context, id string) error {

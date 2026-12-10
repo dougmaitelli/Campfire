@@ -10,7 +10,7 @@ import (
 )
 
 func (a *API) logAlerts(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.LogAlerts == nil {
+	if a.alertStore == nil {
 		writeJSON(w, http.StatusOK, []model.DetectedLogAlert{})
 		return
 	}
@@ -21,7 +21,7 @@ func (a *API) logAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, err := a.deployment.LogAlerts.Store.List(r.Context(), r.PathValue("id"), slices.Contains(permissions, accessperm.ServerConsoleRead))
+	items, err := a.alertStore.List(r.Context(), r.PathValue("id"), slices.Contains(permissions, accessperm.ServerConsoleRead))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -37,12 +37,12 @@ func (a *API) dismissLogAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.deployment == nil || a.deployment.LogAlerts == nil {
+	if a.alertStore == nil {
 		writeError(w, repository.ErrLogAlertNotFound)
 		return
 	}
 
-	if err := a.deployment.LogAlerts.Store.Dismiss(r.Context(), r.PathValue("id"), r.PathValue("alert")); err != nil {
+	if err := a.alertStore.Dismiss(r.Context(), r.PathValue("id"), r.PathValue("alert")); err != nil {
 		writeError(w, err)
 		return
 	}

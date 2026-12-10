@@ -155,7 +155,7 @@ func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal)
 // monitoredGame is shared by monitoring and integration cards so both use the
 // same sample age, connectivity, placement, and publication freshness rules.
 func (s *DeploymentService) monitoredGame(id, sparkID string, usage model.ResourceUsage, interval, now int64) *GameStateView {
-	if s.Games == nil {
+	if s.gameState == nil {
 		return nil
 	}
 
@@ -164,5 +164,5 @@ func (s *DeploymentService) monitoredGame(id, sparkID string, usage model.Resour
 		fresh = false
 	}
 
-	return s.Games.Snapshot(id, sparkID, fresh, now)
+	return s.gameState.Snapshot(id, sparkID, fresh, now)
 }

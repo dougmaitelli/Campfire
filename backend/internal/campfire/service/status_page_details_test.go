@@ -26,16 +26,17 @@ func TestPublicGameDetailsUseStoredObservationsAndCurrentPlacement(t *testing.T)
 			}
 
 			now := time.Now()
-			d.Games = &GameIntegrationService{Servers: d.Servers, now: func() time.Time { return now }}
+			games := &GameIntegrationService{Servers: d.Servers, now: func() time.Time { return now }}
+			d.WithGameState(games)
 
 			frame := protocol.GameFrame{ServerID: "game", Publication: model.GamePublication{Version: 1, State: &model.GameState{Players: new(3), Fields: map[string]any{"player_names": []any{"Alex", "Sam"}, "map": "world"}, FieldLabels: model.GameFieldLabels{"map": "World name"}}}}
-			if err := d.Games.Receive(t.Context(), "node", frame); err != nil {
+			if err := games.Receive(t.Context(), "node", frame); err != nil {
 				t.Fatal(err)
 			}
 
 			d.cacheStatus("node", model.RuntimeStatus{ServerID: "game", State: model.RuntimeStateRunning, Ready: true})
 			sample := database.ServerResourceSample{ServerID: "game", SparkID: "node", CollectedAt: now.Unix(), ReceivedAt: now.Unix(), Usage: model.ResourceUsage{ServerID: "game", State: model.RuntimeStateRunning, SampledAt: now.Unix()}}
-			record := d.Games.states["game"]
+			record := games.states["game"]
 
 			switch scenario {
 			case "old update":
@@ -64,9 +65,9 @@ func TestPublicGameDetailsUseStoredObservationsAndCurrentPlacement(t *testing.T)
 				d.cacheStatus("node", model.RuntimeStatus{ServerID: "game", State: model.RuntimeStateStopped})
 			}
 
-			d.Games.states["game"] = record
+			games.states["game"] = record
 			if scenario == "invalidated" {
-				d.Games.Invalidate("game")
+				games.Invalidate("game")
 			}
 
 			if err := d.History.Store.Save(t.Context(), []database.ServerResourceSample{sample}, nil); err != nil {
@@ -98,7 +99,7 @@ func TestPublicGameDetailsUseStoredObservationsAndCurrentPlacement(t *testing.T)
 				}
 
 				view.State.Fields["map"] = "mutated"
-				if d.Games.states["game"].state.Fields["map"] != "world" {
+				if games.states["game"].state.Fields["map"] != "world" {
 					t.Fatal("public caller mutated cache")
 				}
 			}

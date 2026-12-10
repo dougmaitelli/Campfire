@@ -22,7 +22,7 @@ type gameStateObservation struct {
 // No Spark or integration requests are issued by this read path.
 func (s *DeploymentService) cachedGameStates(ctx context.Context, targets []model.ResourceTarget) ([]gameStateObservation, error) {
 	result := make([]gameStateObservation, len(targets))
-	if len(targets) == 0 || s.History == nil || s.Games == nil {
+	if len(targets) == 0 || s.History == nil || s.gameState == nil {
 		return result, nil
 	}
 

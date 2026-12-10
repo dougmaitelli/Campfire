@@ -350,14 +350,14 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		}
 	}
 
-	if s.Games != nil {
+	if s.gameState != nil {
 		if action == model.ServerActionBackup && request.BackupOptions.StopServer {
-			s.Games.Invalidate(id)
+			s.gameState.Invalidate(id)
 		}
 
 		switch action {
 		case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionDelete, model.ServerActionRestore:
-			s.Games.Invalidate(id)
+			s.gameState.Invalidate(id)
 		}
 	}
 
@@ -412,8 +412,8 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		}
 	}
 
-	if s.LogAlerts != nil {
-		if err := s.LogAlerts.Observe(ctx, node.ID, id, status.LogObservation); err != nil {
+	if s.ObserveLogAlerts != nil {
+		if err := s.ObserveLogAlerts(ctx, node.ID, id, status.LogObservation); err != nil {
 			return model.RuntimeStatus{}, err
 		}
 	}

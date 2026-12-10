@@ -35,11 +35,13 @@ type Services struct {
 	Jobs          *service.JobService
 	Notifications *service.NotificationService
 	Statuses      *service.RuntimeStatusService
+	Games         *service.GameIntegrationService
 	Integrations  *integrations.DiscordIntegrationService
 
 	auth           *service.AuthService
 	imports        *service.BackupImports
 	pages          *service.StatusPageService
+	logAlerts      *repository.LogAlertRepository
 	serverActivity *repository.ServerActivityRepository
 }
 
@@ -56,11 +58,12 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: opts.Runtime, MaxUploadBytes: opts.MaxUploadBytes}
 	servers.WithRuntimeGuard(deployment)
 
-	deployment.Games = &service.GameIntegrationService{
+	games := &service.GameIntegrationService{
 		Servers: servers,
 		Events:  service.NewGameEventService(repository.NewGameEventRepository(orm, publisher)),
 		Media:   service.NewGameMediaService(repository.NewGameMediaRepository(orm, publisher)),
 	}
+	deployment.WithGameState(games)
 	deployment.Transfers = service.NewTransferService(repository.NewTransferRepository(orm, publisher), deployment)
 	deployment.Copies = service.NewCopyService(repository.NewCopyRepository(orm, publisher), deployment)
 
@@ -82,7 +85,8 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	deployment.History = service.NewResourceHistoryService(repository.NewResourceHistoryRepository(orm, publisher), deployment)
 	notifications := service.NewNotificationService(repository.NewNotificationRepository(orm), deployment, auth)
 	deployment.History.Notifications = notifications
-	deployment.LogAlerts = &service.LogAlertService{Store: repository.NewLogAlertRepository(orm), Notifications: notifications}
+	logAlerts := repository.NewLogAlertRepository(orm)
+	deployment.ObserveLogAlerts = (&service.LogAlertService{Store: logAlerts, Notifications: notifications}).Observe
 	deployment.Crashes = repository.NewCrashRepository(orm)
 
 	imports := service.NewBackupImports(opts.StateDir, service.BackupStagingCopies*deployment.UploadLimit())
@@ -98,10 +102,12 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 		Jobs:           jobs,
 		Notifications:  notifications,
 		Statuses:       service.NewRuntimeStatusService(deployment),
+		Games:          games,
 		Integrations:   integration,
 		auth:           auth,
 		imports:        imports,
 		pages:          pages,
+		logAlerts:      logAlerts,
 		serverActivity: repository.NewServerActivityRepository(orm),
 	}
 }
@@ -112,6 +118,8 @@ func (s *Services) API(origin string) *api.API {
 
 	return api.New(d.Sparks, d.Embers, d.Servers).
 		WithDeployment(d).
+		WithGameData(s.Games.Events.Store, s.Games.Media.Store, s.Games.StateLabels).
+		WithLogAlerts(s.logAlerts).
 		WithJobs(s.Jobs.Store).
 		WithBackupImports(s.imports).
 		WithActivity(d.Activity).

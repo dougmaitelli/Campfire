@@ -12,7 +12,7 @@ import (
 )
 
 func (a *API) gameMedia(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.Games == nil || a.deployment.Games.Media == nil {
+	if a.mediaStore == nil {
 		http.Error(w, "game media unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -23,7 +23,7 @@ func (a *API) gameMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	media, err := a.deployment.Games.Media.Store.Get(r.Context(), r.PathValue("id"), eventID, r.PathValue("attachment"))
+	media, err := a.mediaStore.Get(r.Context(), r.PathValue("id"), eventID, r.PathValue("attachment"))
 	if errors.Is(err, model.ErrGameMediaNotFound) {
 		http.NotFound(w, r)
 		return

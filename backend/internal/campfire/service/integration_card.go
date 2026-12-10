@@ -53,8 +53,8 @@ func (s *DeploymentService) IntegrationCard(ctx context.Context, id string, sett
 	}
 
 	var labels model.GameFieldLabels
-	if s.Games != nil {
-		labels, err = s.Games.StateLabels(ctx, id)
+	if s.gameState != nil {
+		labels, err = s.gameState.StateLabels(ctx, id)
 		if err != nil {
 			return core.LiveCard{}, err
 		}

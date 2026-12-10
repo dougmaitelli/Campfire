@@ -116,7 +116,7 @@ func newAccessFixtureWithAudit(t *testing.T, audit bool) *accessFixture {
 	games := &service.GameIntegrationService{Servers: servers}
 	games.Events = service.NewGameEventService(repository.NewGameEventRepository(db.ORM()))
 	games.Media = service.NewGameMediaService(repository.NewGameMediaRepository(db.ORM()))
-	deployment.Games = games
+	deployment.WithGameState(games)
 	history := service.NewResourceHistoryService(repository.NewResourceHistoryRepository(db.ORM()), deployment)
 	deployment.History = history
 	deployment.Backups = service.NewBackupService(repository.NewBackupRepository(db.ORM()), deployment, nil)
@@ -124,6 +124,7 @@ func newAccessFixtureWithAudit(t *testing.T, audit bool) *accessFixture {
 	deployment.Backups.LibraryDirectory = imports.ArchiveDirectory()
 
 	panel := api.New(sparks, embers, servers).WithStatusPages(&service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment}).WithBackupImports(imports).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithDeployment(deployment)
+	panel.WithGameData(games.Events.Store, games.Media.Store, games.StateLabels)
 	panel.WithJobs(repository.NewJobRepository(db.ORM()))
 	if audit {
 		panel.WithActivity(service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, service.NewAuthService(repository.NewAuthRepository(db.ORM()))))

@@ -27,12 +27,10 @@ func TestLogAlertAPIPermissionsAndEvidence(t *testing.T) {
 	sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil)
 	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
 	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
-	dispatch := &accessRuntime{}
 	store := repository.NewLogAlertRepository(db.ORM())
-	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: dispatch, LogAlerts: &service.LogAlertService{Store: store}}
-	panel := api.New(sparks, embers, servers).WithDeployment(deployment)
+	panel := api.New(sparks, embers, servers).WithLogAlerts(store)
 	admin := authenticatedTestAPI(t, db, panel)
-	f := &accessFixture{t: t, auth: auth, admin: admin, panel: panel.Handler(), runtime: dispatch}
+	f := &accessFixture{t: t, auth: auth, admin: admin, panel: panel.Handler()}
 	_, observer := f.user("log-observer", database.UserRole)
 	_, outsider := f.user("log-outsider", database.UserRole)
 	_, raw := createTestAPIToken(t, observer, `["server.view"]`)

@@ -9,12 +9,12 @@ import (
 )
 
 func (a *API) gameEventFilterOptions(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.Games == nil || a.deployment.Games.Events == nil {
+	if a.eventStore == nil {
 		writeMessage(w, http.StatusServiceUnavailable, eventsUnavailable, nil)
 		return
 	}
 
-	options, err := a.deployment.Games.Events.Store.FilterOptions(r.Context(), r.PathValue("id"))
+	options, err := a.eventStore.FilterOptions(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -24,7 +24,7 @@ func (a *API) gameEventFilterOptions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) gameEvents(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.Games == nil || a.deployment.Games.Events == nil {
+	if a.eventStore == nil {
 		writeMessage(w, http.StatusServiceUnavailable, eventsUnavailable, nil)
 		return
 	}
@@ -66,7 +66,7 @@ func (a *API) gameEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := a.deployment.Games.Events.Store.List(r.Context(), r.PathValue("id"), query, request)
+	page, err := a.eventStore.List(r.Context(), r.PathValue("id"), query, request)
 	if err != nil {
 		writeError(w, err)
 		return

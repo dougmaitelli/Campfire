@@ -151,8 +151,8 @@ func (s *ResourceHistoryService) Collect(ctx context.Context) error {
 		return err
 	}
 
-	if s.deployment.Games != nil {
-		s.deployment.Games.Retain(targets)
+	if s.deployment.gameState != nil {
+		s.deployment.gameState.Retain(targets)
 	}
 
 	nodeMap := make(map[string]model.Spark, len(nodes))
@@ -248,8 +248,8 @@ func (s *ResourceHistoryService) sample(ctx context.Context, target model.Resour
 		return model.ResourceUsage{}, ErrDeploymentUnavailable
 	}
 
-	if s.deployment.Games != nil {
-		s.deployment.Games.Observe(target.ID, target.SparkID, *status.Metrics, began, status.Busy)
+	if s.deployment.gameState != nil {
+		s.deployment.gameState.Observe(target.ID, target.SparkID, *status.Metrics, began, status.Busy)
 	}
 
 	return *status.Metrics, nil
