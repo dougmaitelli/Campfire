@@ -10,7 +10,7 @@ vi.mock("../../src/routing/useResourceLinks", () => ({
   useResourceLinks: () => ({ spark: () => undefined, ember: () => undefined }),
 }));
 
-test("unavailable readings do not look applied and polling stops after confirmation", async () => {
+test("details keep polling unknown and different readings until all limits are confirmed", async () => {
   vi.useFakeTimers();
   const server = {
     id: "game",
@@ -25,7 +25,7 @@ test("unavailable readings do not look applied and polling stops after confirmat
     variables: {},
     cpu_limit: 1,
     memory_mb: 4096,
-    disk_mb: 16,
+    disk_mb: 0,
     ember_hash: "hash",
     ember_update_available: false,
     owner_user_id: 1,
@@ -48,31 +48,39 @@ test("unavailable readings do not look applied and polling stops after confirmat
         busy: false,
         file_system_busy: false,
         disk_quota_enforced: false,
-        running_resources: {
-          ports: [],
-          cpu_limit: 1,
-          memory_mb: reads === 1 ? 8192 : 4096,
-          ...(reads === 1 ? {} : { disk_mb: 16 }),
-        },
+        running_resources:
+          reads === 3
+            ? undefined
+            : {
+                ports: [],
+                cpu_limit: 1,
+                memory_mb: 4096,
+                ...(reads === 1 ? {} : { disk_mb: reads === 4 ? 16 : 0 }),
+              },
       });
     }),
   );
   try {
     render(<ServerDetailsDrawer id="game" title="Game" onClose={() => {}} />);
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByText("→")).toBeDefined();
+    const disk = screen.getByText("Disk").nextElementSibling;
+    expect(disk?.textContent).toBe("Current: Unknown→Saved: Unlimited");
+    await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(
-      screen.getByText(/current disk limit is unavailable/i),
+      screen.getByText(/current resource values are unavailable/i),
     ).toBeDefined();
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(
       screen.getByText(/current resource values are unavailable/i),
     ).toBeDefined();
     await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(disk?.textContent).toBe("Current: 16 MiB→Saved: Unlimited");
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(disk?.textContent).toBe("Unlimited");
     expect(screen.queryByText(/unavailable/i)).toBeNull();
     expect(screen.getByText("4 GiB")).toBeDefined();
     await act(() => vi.advanceTimersByTimeAsync(15000));
-    expect(reads).toBe(3);
+    expect(reads).toBe(5);
   } finally {
     vi.unstubAllGlobals();
     vi.useRealTimers();

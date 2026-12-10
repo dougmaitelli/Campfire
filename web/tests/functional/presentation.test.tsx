@@ -11,6 +11,7 @@ import { ServerState } from "../../src/components/servers/ServerState";
 import { ServerReview } from "../../src/components/servers/ServerReview";
 import { SparkReview } from "../../src/components/sparks/SparkReview";
 import type { ServerConfiguration } from "../../src/api/servers";
+import { compareRunningResources } from "../../src/utils/runningResources";
 
 test("network groups keep addresses separate and preserve port mappings", () => {
   const view = render(
@@ -139,16 +140,24 @@ test("pending resources compare only observed differences and disappear when app
     ports: [],
     variables: {},
   };
-  const active = { cpu_limit: 2, memory_mb: 8192, ports: [] };
+  const active = { cpu_limit: 2, memory_mb: 8192, disk_mb: 2048, ports: [] };
   const props = { value: saved, sparkName: "Node", emberName: "Game" };
-  const view = render(<ServerReview {...props} running={active} />);
+  const view = render(
+    <ServerReview
+      {...props}
+      comparison={compareRunningResources(saved, active)}
+    />,
+  );
   const row = screen.getByText("Memory").nextElementSibling;
   expect(row?.textContent).toBe("Current: 8 GiB→Saved: 4 GiB");
   expect(screen.getAllByText("→")).toHaveLength(1);
   view.rerender(
     <ServerReview
       {...props}
-      running={{ ...active, memory_mb: saved.memory_mb }}
+      comparison={compareRunningResources(saved, {
+        ...active,
+        memory_mb: saved.memory_mb,
+      })}
     />,
   );
   expect(row?.textContent).toBe("4 GiB");

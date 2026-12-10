@@ -1,4 +1,3 @@
-import { RuntimeState } from "../contracts/domains";
 import i18n from "../i18n";
 import { useTranslation } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
@@ -8,7 +7,7 @@ import { useResourceLinks } from "../routing/useResourceLinks";
 import { useCallback } from "react";
 import { getServer } from "../api/servers";
 import { ServerReview } from "../components/servers/ServerReview";
-import { needsResourceRefresh } from "../utils/runningResources";
+import { observeResources } from "../utils/runningResources";
 import { serverStatus } from "../api/runtime";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { formatErrorMessage } from "../utils/errors";
@@ -29,25 +28,16 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
     async (signal: AbortSignal) => {
       const value = await getServer(id, signal);
       const runtime = await serverStatus(id, signal).catch(() => undefined);
-      return { ...value, runtime };
+      return { ...value, runtime, resources: observeResources(value, runtime) };
     },
     [id],
   );
   const { data: server, error } = useResourceDetails(loadDetails, {
     onMissing: props.onClose,
     pollIntervalMs: 5000,
-    pollWhile: needsResourceRefresh,
+    pollWhile: (server) => server.resources.refresh,
   });
   const runtime = server?.runtime;
-  const running =
-    runtime?.state === RuntimeState.Running && !runtime.busy
-      ? runtime.running_resources
-      : undefined;
-  const unavailable =
-    !runtime ||
-    runtime.state === RuntimeState.Unknown ||
-    runtime.busy ||
-    (runtime.state === RuntimeState.Running && !running);
   return (
     <ResourceDetailsDrawer
       {...props}
@@ -86,17 +76,10 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
     >
       {server && (
         <>
-          {unavailable ? (
+          {server.resources.unavailable && (
             <InlineMessage tone="info">
               {t("serverDetailsDrawer.currentUnavailable")}
             </InlineMessage>
-          ) : (
-            running &&
-            running.disk_mb === undefined && (
-              <InlineMessage tone="info">
-                {t("serverDetailsDrawer.currentDiskUnavailable")}
-              </InlineMessage>
-            )
           )}
           {runtime?.restart_required && (
             <InlineMessage tone="info">
@@ -104,7 +87,7 @@ export function ServerDetailsDrawer({ id, ...props }: Props) {
             </InlineMessage>
           )}
           <ServerReview
-            running={running}
+            comparison={server.resources.comparison}
             value={server}
             gameAddressDefault={server.game_address_default}
             gameAddressPort={server.game_address_port}

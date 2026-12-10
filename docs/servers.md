@@ -192,6 +192,9 @@ not require a restart.
 
 You can edit CPU, memory, disk, and host ports while the server runs. Resources
 still in use stay reserved until Spark confirms they’re free.
+In server details, **Current: Unknown** means Spark has not reported the running
+limit. The saved limit is shown separately. While the drawer is open, it keeps
+checking until the running values match the saved settings.
 
 ## Apply an Ember update
 

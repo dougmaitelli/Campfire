@@ -2,7 +2,7 @@ import { RuntimeState } from "../contracts/domains";
 import type { RuntimeStatus } from "../api/runtime";
 import type { Server, ServerPort } from "../api/servers";
 
-export function sameBindings(a: ServerPort[], b: ServerPort[]) {
+function sameBindings(a: ServerPort[], b: ServerPort[]) {
   const key = (ports: ServerPort[]) =>
     JSON.stringify(
       ports
@@ -13,22 +13,58 @@ export function sameBindings(a: ServerPort[], b: ServerPort[]) {
   return key(a) === key(b);
 }
 
-// Stop live reads once there is no outstanding change or operation to observe.
-export function needsResourceRefresh(
-  saved: Server & { runtime: RuntimeStatus | undefined },
+export type ResourceReading<T> =
+  { state: "unknown" | "confirmed" } | { state: "different"; current: T };
+
+export interface ResourceComparison {
+  cpu: ResourceReading<number>;
+  memory: ResourceReading<number>;
+  disk: ResourceReading<number>;
+  ports: ResourceReading<ServerPort[]>;
+}
+
+function compare<T>(
+  current: T | undefined,
+  saved: T,
+  equal = (a: T, b: T) => a === b,
+): ResourceReading<T> {
+  if (current === undefined) return { state: "unknown" };
+  return equal(current, saved)
+    ? { state: "confirmed" }
+    : { state: "different", current };
+}
+
+export function compareRunningResources(
+  saved: Pick<Server, "cpu_limit" | "memory_mb" | "disk_mb" | "ports">,
+  running: NonNullable<RuntimeStatus["running_resources"]>,
+): ResourceComparison {
+  return {
+    cpu: compare(running.cpu_limit, saved.cpu_limit),
+    memory: compare(running.memory_mb, saved.memory_mb),
+    disk: compare(running.disk_mb, saved.disk_mb),
+    ports: compare(running.ports, saved.ports, sameBindings),
+  };
+}
+
+export function observeResources(
+  saved: Server,
+  status: RuntimeStatus | undefined,
 ) {
-  const status = saved.runtime;
-  if (!status || status.state === RuntimeState.Unknown || status.busy)
-    return true;
-  if (status.state !== RuntimeState.Running) return false;
-  const r = status.running_resources;
-  return (
-    !!status.restart_required ||
-    !!saved.deployment_sync_required ||
-    (!!r &&
-      (r.cpu_limit !== saved.cpu_limit ||
-        r.memory_mb !== saved.memory_mb ||
-        (r.disk_mb !== undefined && r.disk_mb !== saved.disk_mb) ||
-        !sameBindings(r.ports, saved.ports)))
-  );
+  if (!status || status.busy || status.state === RuntimeState.Unknown)
+    return { unavailable: true, refresh: true };
+  if (status.state !== RuntimeState.Running)
+    return { unavailable: false, refresh: false };
+  if (!status.running_resources) return { unavailable: true, refresh: true };
+
+  const comparison = compareRunningResources(saved, status.running_resources);
+  return {
+    unavailable: false,
+    comparison,
+    refresh:
+      !!status.restart_required ||
+      !!saved.deployment_sync_required ||
+      Object.values(comparison).some(
+        (reading) => reading.state !== "confirmed",
+      ),
+  };
 }
