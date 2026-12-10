@@ -635,6 +635,19 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	for _, offset := range []int64{int64(len(data)), int64(len(data)) + 10} {
+		if n, err := partial.ReadAt(make([]byte, 1), offset); n != 0 || err != io.EOF {
+			t.Fatalf("read at offset %d: got %d, %v; want EOF", offset, n, err)
+		}
+	}
+	// This Spark fixture still returns bytes after the file size changes.
+	remote.mu.Lock()
+	remote.data = remote.data[:len(data)-1]
+	remote.mu.Unlock()
+	if n, err := partial.ReadAt(make([]byte, 1), 0); n != 0 || err == nil || err == io.EOF {
+		t.Fatalf("accepted inconsistent chunk: got %d, %v", n, err)
+	}
+
 	if err := partial.Close(); err != nil {
 		t.Fatal(err)
 	}

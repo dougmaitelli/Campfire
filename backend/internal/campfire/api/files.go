@@ -171,19 +171,26 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	request.Operation, request.Revision = model.FileOperationReadChunk, info.Revision
-	// Fetch before sending headers so the first Spark error remains actionable.
-	result, err := a.deployment.Files(r.Context(), r.PathValue("id"), request)
-	if err != nil {
-		writeFileError(w, err)
-		return
-	}
+	for {
+		result, err := a.deployment.Files(r.Context(), r.PathValue("id"), request)
+		if err != nil {
+			if request.Offset == 0 {
+				writeFileError(w, err)
+				return
+			}
+			panic(http.ErrAbortHandler)
+		}
+		if !result.ValidReadChunk(&request, info.Size) {
+			panic(http.ErrAbortHandler)
+		}
 
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(request.Path)}))
-	w.Header().Set("Content-Length", fmt.Sprint(info.Size))
-	w.Header().Set("Cache-Control", "no-store")
+		if request.Offset == 0 {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(request.Path)}))
+			w.Header().Set("Content-Length", fmt.Sprint(info.Size))
+			w.Header().Set("Cache-Control", "no-store")
+		}
 
-	for request.Offset < info.Size {
 		principal, err := a.requestPrincipal(r)
 		if err != nil {
 			panic(http.ErrAbortHandler)
@@ -194,20 +201,13 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 
-		if result.Revision != info.Revision || result.Size != info.Size || len(result.Data) == 0 || int64(len(result.Data)) > info.Size-request.Offset {
-			panic(http.ErrAbortHandler)
-		}
-
 		if n, err := w.Write(result.Data); err != nil || n != len(result.Data) {
 			return
 		}
 
 		request.Offset += int64(len(result.Data))
-		if request.Offset < info.Size {
-			result, err = a.deployment.Files(r.Context(), r.PathValue("id"), request)
-			if err != nil {
-				panic(http.ErrAbortHandler)
-			}
+		if request.Offset == info.Size {
+			break
 		}
 	}
 

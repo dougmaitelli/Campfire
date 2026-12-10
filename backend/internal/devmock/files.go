@@ -295,7 +295,7 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 				return result, fileError(model.FileInvalid, "Invalid file offset.")
 			}
 
-			result.Data = []byte(data[request.Offset:min(int64(len(data)), request.Offset+model.FileLimit)])
+			result.Data = []byte(data[request.Offset : request.Offset+request.ReadChunkLimit(result.Size)])
 		}
 
 		return result, nil

@@ -309,17 +309,18 @@ func (f *remoteFile) ReadAt(data []byte, offset int64) (int, error) {
 	read := 0
 	for read < len(data) {
 		// Speculative SFTP reads beyond EOF still authenticate against the live file.
-		result, err := f.handler.call(model.FileRequest{Operation: model.FileOperationReadChunk, Path: f.path, Revision: f.revision, Offset: min(offset, f.size), Size: int64(min(len(data)-read, model.FileLimit))})
+		request := model.FileRequest{Operation: model.FileOperationReadChunk, Path: f.path, Revision: f.revision, Offset: min(offset, f.size), Size: int64(min(len(data)-read, model.FileLimit))}
+		result, err := f.handler.call(request)
 		if err != nil {
 			f.failed = true
 			return read, err
 		}
 
+		if !result.ValidReadChunk(&request, f.size) {
+			f.failed = true
+			return read, sftp.ErrSSHFxFailure
+		}
 		if len(result.Data) == 0 {
-			if offset < f.size {
-				f.failed = true
-			}
-
 			return read, io.EOF
 		}
 

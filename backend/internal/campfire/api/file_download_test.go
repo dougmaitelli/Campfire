@@ -79,5 +79,12 @@ func TestLargeFileDownloadUsesBoundedChunksAndServerPermissions(t *testing.T) {
 		t.Fatal("rooted download failed", response.Code, chunks, response.Body.Len())
 	}
 
+	data = nil
+	chunks = 0
+	response = request(f.admin, "GET", endpoint, "")
+	if response.Code != http.StatusOK || response.Body.Len() != 0 || response.Header().Get("Content-Length") != "0" || chunks != 1 {
+		t.Fatal("empty download did not verify EOF", response.Code, response.Body.Len(), chunks)
+	}
+
 	expectAccess(t, f.admin, "POST", "/api/v1/servers/"+server.ID+"/files", `{"operation":"backup.read","path":"world.bin"}`, http.StatusBadRequest)
 }

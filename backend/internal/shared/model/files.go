@@ -104,6 +104,16 @@ type FileRequest struct {
 	ExtractionOwner  string `json:"extraction_owner,omitempty"`
 }
 
+// ReadChunkLimit bounds one read by the request and the bytes left in the file.
+// The caller has checked that Offset is in [0, fileSize].
+func (q *FileRequest) ReadChunkLimit(fileSize int64) int64 {
+	count := int64(FileLimit)
+	if q.Size > 0 {
+		count = min(count, q.Size)
+	}
+	return min(count, fileSize-q.Offset)
+}
+
 // FileEntry describes a directory child without following symbolic links.
 type FileEntry struct {
 	FolderBytes *int64            `json:"folder_bytes,omitempty"`
@@ -132,6 +142,18 @@ type FileResult struct {
 	UploadID       string             `json:"upload_id,omitempty"`
 	Compression    *CompressionStatus `json:"compression,omitempty"`
 	Extraction     *ExtractionStatus  `json:"extraction,omitempty"`
+}
+
+// ValidReadChunk checks a reply against the original stat and the requested range.
+// Short reads may make progress; an empty reply is valid only at EOF.
+func (r *FileResult) ValidReadChunk(q *FileRequest, fileSize int64) bool {
+	if q.Revision == "" || r.Revision != q.Revision || r.Size != fileSize || q.Offset < 0 || q.Offset > fileSize {
+		return false
+	}
+	if len(r.Data) == 0 {
+		return q.Offset == fileSize
+	}
+	return int64(len(r.Data)) <= q.ReadChunkLimit(fileSize)
 }
 
 // FileError is a transport-independent, safe error exposed to operators.

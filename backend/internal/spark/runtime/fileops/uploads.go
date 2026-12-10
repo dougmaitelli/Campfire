@@ -74,12 +74,7 @@ func chunkFile(root *os.Root, q model.FileRequest) (model.FileResult, error) {
 		return result, Failure(model.FileConflict, "File changed; restart the download.")
 	}
 
-	count := int64(model.FileLimit)
-	if q.Size > 0 && q.Size < count {
-		count = q.Size
-	}
-
-	count = min(count, info.Size()-q.Offset)
+	count := q.ReadChunkLimit(info.Size())
 
 	result.Data = make([]byte, int(count))
 	if _, err := file.ReadAt(result.Data, q.Offset); err != nil && (err != io.EOF || count != 0) {
