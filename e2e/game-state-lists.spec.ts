@@ -30,10 +30,20 @@ test("current player lists render on server lists and clear when empty or stale"
   await page.reload();
   const readings = page.getByRole("group", { name: "Game data", exact: true });
   await expect(readings).toContainText("Online players");
-  await expect(readings).toContainText("Alex, Sam <guest>");
-  await openScreen(page, "servers", "Servers");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(readings).toContainText("Alex, Sam <guest>");
+  const serverRow = page.getByRole("row").filter({
+    has: page.getByRole("button", { name: "Open Survival", exact: true }),
+  });
+  for (const screen of ["dashboard", "servers"]) {
+    if (screen === "servers") await openScreen(page, "servers", "Servers");
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await expect(serverRow.locator("+ tr").locator(readings)).toContainText(
+      "Alex, Sam <guest>",
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(serverRow.locator(readings)).toContainText(
+      "Alex, Sam <guest>",
+    );
+  }
   names = [];
   await page.reload();
   await expect(readings).toContainText("None");

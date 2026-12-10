@@ -271,66 +271,56 @@ export function ServersPage() {
               );
               const usage = monitored?.usage;
               const work = runtime.statuses[server.id]?.work_progress;
-              const gameReadings = (
-                <GameStateReadings
-                  game={monitored?.game}
-                  now={
-                    (monitoring.snapshot?.collected_at ?? 0) +
-                    monitoring.elapsed
-                  }
-                  usage={usage}
-                  elapsed={monitoring.elapsed}
-                  runtimeState={runtime.statuses[server.id]?.state}
-                  busy={runtime.statuses[server.id]?.busy}
-                />
-              );
               return (
                 <ServerTableRow
                   key={server.id}
                   onOpen={() => {
                     window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
                   }}
-                  gameReadings={monitored?.game && gameReadings}
+                  gameReadings={
+                    monitored?.game && (
+                      <GameStateReadings
+                        game={monitored.game}
+                        now={
+                          (monitoring.snapshot?.collected_at ?? 0) +
+                          monitoring.elapsed
+                        }
+                        usage={usage}
+                        elapsed={monitoring.elapsed}
+                        runtimeState={runtime.statuses[server.id]?.state}
+                        busy={runtime.statuses[server.id]?.busy}
+                      />
+                    )
+                  }
                   columnCount={hasGameArt ? 7 : 6}
+                  art={hasGameArt && <GameArt src={server.ember_art_url} />}
+                  identity={
+                    <>
+                      <button
+                        type="button"
+                        className="table-row-trigger"
+                        onClick={() => {
+                          window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
+                        }}
+                        aria-label={i18n.t("serversPage.open", {
+                          serverName: server.name,
+                        })}
+                      >
+                        {server.name}
+                      </button>
+                      <span className="row-id">{server.id}</span>
+                      <ServerConfigurationNotices
+                        server={server}
+                        gameUpdateAvailable={
+                          runtime.statuses[server.id]?.game_update_available
+                        }
+                        restartRequired={
+                          runtime.statuses[server.id]?.restart_required
+                        }
+                      />
+                    </>
+                  }
                 >
-                  {hasGameArt && (
-                    <td className="game-art-cell">
-                      <GameArt src={server.ember_art_url} />
-                    </td>
-                  )}
-                  <td
-                    className={
-                      hasGameArt
-                        ? "table-primary game-art-name"
-                        : "table-primary"
-                    }
-                  >
-                    <button
-                      type="button"
-                      className="table-row-trigger"
-                      onClick={() => {
-                        window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
-                      }}
-                      aria-label={i18n.t("serversPage.open", {
-                        serverName: server.name,
-                      })}
-                    >
-                      {server.name}
-                    </button>
-                    <span className="row-id">{server.id}</span>
-                    <ServerConfigurationNotices
-                      server={server}
-                      gameUpdateAvailable={
-                        runtime.statuses[server.id]?.game_update_available
-                      }
-                      restartRequired={
-                        runtime.statuses[server.id]?.restart_required
-                      }
-                    />
-                  </td>
-                  {monitored?.game && (
-                    <td className="game-state-inline-cell">{gameReadings}</td>
-                  )}
                   <td className="table-state">
                     <ServerState
                       now={

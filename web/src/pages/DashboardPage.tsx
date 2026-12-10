@@ -23,11 +23,7 @@ import { SearchField } from "../components/forms/SearchField";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { PageHeader } from "../components/layout/PageHeader";
 import { useState } from "react";
-import {
-  containerFresh,
-  diskFresh,
-  type MonitoredServer,
-} from "../api/monitoring";
+import { containerFresh, diskFresh } from "../api/monitoring";
 import { formatBytes, BYTES_PER_MEBIBYTE } from "../utils/formatBytes";
 import { useMonitoring } from "../hooks/useMonitoring";
 import { useAuthentication } from "../hooks/useAuthentication";
@@ -160,19 +156,6 @@ export function DashboardPage() {
       />
     );
   }
-  function renderGameState(server: MonitoredServer) {
-    return (
-      <GameStateReadings
-        game={server.game}
-        now={(monitor.snapshot?.collected_at ?? 0) + monitor.elapsed}
-        usage={server.usage}
-        elapsed={monitor.elapsed}
-        runtimeState={runtime.statuses[server.id]?.state}
-        busy={runtime.statuses[server.id]?.busy}
-      />
-    );
-  }
-
   return (
     <section aria-labelledby="page-title">
       <PageHeader
@@ -402,58 +385,63 @@ export function DashboardPage() {
                 {visibleServers.map((server) => (
                   <ServerTableRow
                     key={server.id}
-                    gameReadings={server.game && renderGameState(server)}
+                    gameReadings={
+                      server.game && (
+                        <GameStateReadings
+                          game={server.game}
+                          now={
+                            (monitor.snapshot?.collected_at ?? 0) +
+                            monitor.elapsed
+                          }
+                          usage={server.usage}
+                          elapsed={monitor.elapsed}
+                          runtimeState={runtime.statuses[server.id]?.state}
+                          busy={runtime.statuses[server.id]?.busy}
+                        />
+                      )
+                    }
                     columnCount={hasGameArt ? 7 : 6}
                     onOpen={() => {
                       window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
                     }}
-                  >
-                    {hasGameArt && (
-                      <td className="game-art-cell">
+                    art={
+                      hasGameArt && (
                         <GameArt src={serverArtURLs.get(server.id)} />
-                      </td>
-                    )}
-                    <td
-                      className={
-                        hasGameArt
-                          ? "table-primary game-art-name"
-                          : "table-primary"
-                      }
-                    >
-                      <button
-                        type="button"
-                        className="table-row-trigger"
-                        onClick={() => {
-                          window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
-                        }}
-                        aria-label={i18n.t("dashboardPage.open", {
-                          serverName: server.name,
-                        })}
-                      >
-                        {server.name}
-                      </button>
-                      <span className="row-description">
-                        <ResourceLink href={links.spark(server.spark_id)}>
-                          {server.spark_name}
-                        </ResourceLink>
-                      </span>
-                      <ServerConfigurationNotices
-                        gameUpdateAvailable={
-                          runtime.statuses[server.id]?.game_update_available
-                        }
-                        restartRequired={
-                          runtime.statuses[server.id]?.restart_required
-                        }
-                        server={serverInventory.items.find(
-                          (item) => item.id === server.id,
-                        )}
-                      />
-                    </td>
-                    {server.game && (
-                      <td className="game-state-inline-cell">
-                        {renderGameState(server)}
-                      </td>
-                    )}
+                      )
+                    }
+                    identity={
+                      <>
+                        <button
+                          type="button"
+                          className="table-row-trigger"
+                          onClick={() => {
+                            window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
+                          }}
+                          aria-label={i18n.t("dashboardPage.open", {
+                            serverName: server.name,
+                          })}
+                        >
+                          {server.name}
+                        </button>
+                        <span className="row-description">
+                          <ResourceLink href={links.spark(server.spark_id)}>
+                            {server.spark_name}
+                          </ResourceLink>
+                        </span>
+                        <ServerConfigurationNotices
+                          gameUpdateAvailable={
+                            runtime.statuses[server.id]?.game_update_available
+                          }
+                          restartRequired={
+                            runtime.statuses[server.id]?.restart_required
+                          }
+                          server={serverInventory.items.find(
+                            (item) => item.id === server.id,
+                          )}
+                        />
+                      </>
+                    }
+                  >
                     <td className="table-state">
                       <ServerState
                         now={
