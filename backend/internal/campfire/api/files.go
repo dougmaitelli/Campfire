@@ -15,6 +15,42 @@ import (
 	"campfire/internal/shared/model"
 )
 
+// fileRequestInput is the browser contract, not the authenticated Spark command.
+type fileRequestInput struct {
+	Operation      model.FileOperation       `json:"operation"`
+	Path           string                    `json:"path"`
+	Paths          []string                  `json:"paths"`
+	Destination    string                    `json:"destination"`
+	ExpectedKind   model.FileKind            `json:"expected_kind"`
+	Browse         *model.FileBrowseOptions  `json:"browse"`
+	Query          string                    `json:"query"`
+	SearchContents bool                      `json:"search_contents"`
+	Recursive      bool                      `json:"recursive"`
+	Mode           *uint32                   `json:"mode"`
+	Data           []byte                    `json:"data"`
+	Revision       string                    `json:"revision"`
+	UploadID       string                    `json:"upload_id"`
+	Offset         int64                     `json:"offset"`
+	Size           int64                     `json:"size"`
+	Compression    *model.CompressionRequest `json:"compression"`
+	Extraction     *model.ExtractionRequest  `json:"extraction"`
+}
+
+func (body fileRequestInput) command() model.FileRequest {
+	cmd := model.FileRequest{
+		Operation: body.Operation, Path: body.Path, Paths: body.Paths, Destination: body.Destination,
+		ExpectedKind: body.ExpectedKind, Browse: body.Browse,
+		Query: body.Query, SearchContents: body.SearchContents, Recursive: body.Recursive,
+		Data: body.Data, Revision: body.Revision, UploadID: body.UploadID, Offset: body.Offset, Size: body.Size,
+		Compression: body.Compression, Extraction: body.Extraction,
+	}
+	if body.Mode != nil {
+		cmd.Mode = *body.Mode
+	}
+
+	return cmd
+}
+
 func (a *API) fileLimits(w http.ResponseWriter, _ *http.Request) {
 	if a.deployment == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
@@ -31,30 +67,24 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input := model.FileRequest{Operation: model.FileOperationList, Path: r.URL.Query().Get("path")}
-	if input.Path == "" {
-		input.Path = "."
+	body := fileRequestInput{Operation: model.FileOperationList, Path: r.URL.Query().Get("path")}
+	if body.Path == "" {
+		body.Path = "."
 	}
 
 	if r.Method == http.MethodPost {
-		// Recursive 000 must be intentional, not the zero value of a missing field.
-		body := struct {
-			*model.FileRequest
-			Mode *uint32 `json:"mode"`
-		}{FileRequest: &input}
 		if !decodeRequest(w, r, &body, 2<<20) {
 			return
 		}
 
-		if body.Mode != nil {
-			input.Mode = *body.Mode
-		}
-
-		if input.Recursive && (input.Operation != model.FileOperationChmod || body.Mode == nil || input.Mode > 0777) {
+		// Recursive 000 must be intentional, not the zero value of a missing field.
+		if body.Recursive && (body.Operation != model.FileOperationChmod || body.Mode == nil || *body.Mode > 0777) {
 			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("file.operation.recursive_permissions")))
 			return
 		}
 	}
+
+	input := body.command()
 
 	if r.Method == http.MethodPost && !auditFileRequest(w, r, input.Operation) {
 		return

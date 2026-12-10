@@ -99,6 +99,7 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 
 	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"delete","path":"config.txt","expected_kind":"unsupported"}`, http.StatusBadRequest)
 	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"chmod","path":"config","recursive":true}`, http.StatusBadRequest)
+	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"chmod","path":"config","recursive":true,"mode":null}`, http.StatusBadRequest)
 
 	for _, invalid := range []model.PermissionID{"server.share", "server.files.permissions", "server.backups.configure"} {
 		body, err := json.Marshal(map[string]any{"name": "Invalid", "scope": "server", "permissions": []model.PermissionID{accessperm.ServerView, invalid}})

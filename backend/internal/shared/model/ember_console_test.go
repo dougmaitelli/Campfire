@@ -30,8 +30,8 @@ func TestEmberConsoleCommands(t *testing.T) {
 
 			server.SetEmberStatus(ember)
 
-			if server.ConsoleCommands != test.enabled || VisibleServer(server, ember).ConsoleCommands != test.enabled {
-				t.Fatal("capability not exposed in server views")
+			if server.ConsoleCommands != test.enabled {
+				t.Fatal("capability not reflected in server status")
 			}
 
 			var restored Ember

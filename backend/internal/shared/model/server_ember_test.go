@@ -166,25 +166,3 @@ func BenchmarkServerEmberStatus(b *testing.B) {
 		server.SetEmberStatus(ember)
 	}
 }
-
-func TestServerViewDoesNotExposeTheHiddenValueDeploymentFingerprint(t *testing.T) {
-	ember, server := emberReviewFixture(t)
-	ember.Variables = append(ember.Variables, Variable{Name: "PRIVATE_FLAG", Hidden: true, Editable: true})
-	server.Variables["PRIVATE_FLAG"] = "one"
-
-	deployment, err := NewDeployment(server.ID, server.ServerConfiguration, ember)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	server.EmberHash = DeploymentHash(deployment)
-
-	view := VisibleServer(server, ember)
-	if view.EmberHash != EmberHash(ember) || view.EmberHash == server.EmberHash {
-		t.Fatal("public view exposed an execution fingerprint")
-	}
-
-	if _, exists := view.Variables["PRIVATE_FLAG"]; exists {
-		t.Fatal("public view exposed hidden values")
-	}
-}

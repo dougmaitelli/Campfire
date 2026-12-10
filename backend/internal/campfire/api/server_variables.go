@@ -6,6 +6,7 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverview"
 	"campfire/internal/shared/model"
 )
 
@@ -37,7 +38,7 @@ func editorEmberConfiguration(server model.Server, ember model.Ember) (model.Ser
 		}
 	}
 
-	return model.VisibleServer(model.Server{ServerConfiguration: proposal}, ember).ServerConfiguration, managedChanges
+	return serverview.Visible(model.Server{ServerConfiguration: proposal}, ember).ServerConfiguration, managedChanges
 }
 
 // editorEmbers excludes hidden defaults from the server creation/editing API.
@@ -49,10 +50,6 @@ func editorEmbers(embers []model.Ember) []model.Ember {
 	}
 
 	return result
-}
-
-func visibleServer(server model.Server, ember model.Ember) model.Server {
-	return model.VisibleServer(server, ember)
 }
 
 func (a *API) writeServer(w http.ResponseWriter, r *http.Request, status int, server model.Server) {
@@ -70,7 +67,7 @@ func (a *API) writeServer(w http.ResponseWriter, r *http.Request, status int, se
 		return
 	}
 
-	writeJSON(w, status, visibleServer(server, ember))
+	writeJSON(w, status, serverview.Visible(server, ember))
 }
 
 // Hidden variables are managed by Ember managers, independently of editability.

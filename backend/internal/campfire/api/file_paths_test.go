@@ -26,25 +26,32 @@ func TestFileAPIUsesServerDataRootedPaths(t *testing.T) {
 
 	endpoint := "/api/v1/servers/" + server.ID + "/files"
 
+	type pathInput struct {
+		Operation   model.FileOperation `json:"operation"`
+		Path        string              `json:"path"`
+		Paths       []string            `json:"paths,omitempty"`
+		Destination string              `json:"destination,omitempty"`
+	}
+
 	for _, test := range []struct {
 		name        string
-		input       model.FileRequest
+		input       pathInput
 		path        string
 		paths       []string
 		destination string
 		result      string
 	}{
-		{name: "root", input: model.FileRequest{Operation: "list", Path: "/"}, path: ".", result: "/"},
-		{name: "legacy root", input: model.FileRequest{Operation: "list", Path: "."}, path: ".", result: "/"},
-		{name: "folder", input: model.FileRequest{Operation: "list", Path: "/config/fabric/"}, path: "config/fabric", result: "/config/fabric/"},
-		{name: "legacy folder", input: model.FileRequest{Operation: "list", Path: "config/fabric"}, path: "config/fabric", result: "/config/fabric/"},
-		{name: "read", input: model.FileRequest{Operation: "read", Path: "/config/settings.json"}, path: "config/settings.json", result: "/config/settings.json"},
-		{name: "virtual root", input: model.FileRequest{Operation: "read", Path: "/etc/config.json"}, path: "etc/config.json", result: "/etc/config.json"},
-		{name: "create folder", input: model.FileRequest{Operation: "mkdir", Path: "/config/new/"}, path: "config/new", result: "/config/new/"},
-		{name: "move", input: model.FileRequest{Operation: "rename", Path: "/config/file.txt", Destination: "/mods/file.txt"}, path: "config/file.txt", destination: "mods/file.txt", result: "/mods/file.txt"},
-		{name: "archive", input: model.FileRequest{Operation: "compress", Path: "/config/", Paths: []string{"/config/fabric/", "/config/settings.json"}, Destination: "/config/archive.tar.gz"}, path: "config", paths: []string{"config/fabric", "config/settings.json"}, destination: "config/archive.tar.gz", result: "/config/archive.tar.gz"},
-		{name: "extract", input: model.FileRequest{Operation: "extract", Path: "/config/archive.tar.gz", Destination: "/config/extracted/"}, path: "config/archive.tar.gz", destination: "config/extracted", result: "/config/extracted/"},
-		{name: "upload", input: model.FileRequest{Operation: "upload.begin", Path: "/mods/new.jar"}, path: "mods/new.jar", result: "/mods/new.jar"},
+		{name: "root", input: pathInput{Operation: "list", Path: "/"}, path: ".", result: "/"},
+		{name: "legacy root", input: pathInput{Operation: "list", Path: "."}, path: ".", result: "/"},
+		{name: "folder", input: pathInput{Operation: "list", Path: "/config/fabric/"}, path: "config/fabric", result: "/config/fabric/"},
+		{name: "legacy folder", input: pathInput{Operation: "list", Path: "config/fabric"}, path: "config/fabric", result: "/config/fabric/"},
+		{name: "read", input: pathInput{Operation: "read", Path: "/config/settings.json"}, path: "config/settings.json", result: "/config/settings.json"},
+		{name: "virtual root", input: pathInput{Operation: "read", Path: "/etc/config.json"}, path: "etc/config.json", result: "/etc/config.json"},
+		{name: "create folder", input: pathInput{Operation: "mkdir", Path: "/config/new/"}, path: "config/new", result: "/config/new/"},
+		{name: "move", input: pathInput{Operation: "rename", Path: "/config/file.txt", Destination: "/mods/file.txt"}, path: "config/file.txt", destination: "mods/file.txt", result: "/mods/file.txt"},
+		{name: "archive", input: pathInput{Operation: "compress", Path: "/config/", Paths: []string{"/config/fabric/", "/config/settings.json"}, Destination: "/config/archive.tar.gz"}, path: "config", paths: []string{"config/fabric", "config/settings.json"}, destination: "config/archive.tar.gz", result: "/config/archive.tar.gz"},
+		{name: "extract", input: pathInput{Operation: "extract", Path: "/config/archive.tar.gz", Destination: "/config/extracted/"}, path: "config/archive.tar.gz", destination: "config/extracted", result: "/config/extracted/"},
+		{name: "upload", input: pathInput{Operation: "upload.begin", Path: "/mods/new.jar"}, path: "mods/new.jar", result: "/mods/new.jar"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f.runtime.files = func(q model.FileRequest) (model.FileResult, error) {
@@ -87,6 +94,22 @@ func TestFileAPIUsesServerDataRootedPaths(t *testing.T) {
 
 		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Path != want {
 			t.Fatal("incorrect listing path", query, response.Code, response.Body)
+		}
+	}
+
+	response = request(f.admin, "POST", endpoint+"?path=/config", `{}`)
+
+	var listing model.FileResult
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &listing) != nil || listing.Path != "/config/" {
+		t.Fatal("empty POST did not list the requested directory", response.Code, response.Body)
+	}
+
+	for _, body := range []string{`{"operation":"list","server_id":"other"}`, `{"operation":"list","upload_limit":1024}`, `{"operation":"list","compression_owner":"other"}`, `{"operation":"list","extraction_owner":"other"}`} {
+		before := f.runtime.calls.Load()
+
+		response := request(f.admin, "POST", endpoint, body)
+		if response.Code != http.StatusBadRequest || f.runtime.calls.Load() != before {
+			t.Fatalf("panel-owned field in %s: expected rejection before dispatch, got %d", body, response.Code)
 		}
 	}
 

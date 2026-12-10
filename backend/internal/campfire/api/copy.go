@@ -6,6 +6,7 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverview"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
@@ -53,7 +54,7 @@ func (a *API) copyTemplate(w http.ResponseWriter, r *http.Request) {
 		Server model.Server       `json:"server"`
 		Ember  model.Ember        `json:"ember"`
 		Policy model.BackupPolicy `json:"policy"`
-	}{visibleServer(server, ember), editorEmbers([]model.Ember{ember})[0], policy})
+	}{serverview.Visible(server, ember), editorEmbers([]model.Ember{ember})[0], policy})
 }
 
 type copyServerInput struct {

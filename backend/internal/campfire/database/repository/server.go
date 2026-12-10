@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverview"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/validation"
 
@@ -288,7 +289,7 @@ func (r *ServerRepository) list(ctx context.Context, query *gorm.DB, visible boo
 		}
 
 		if visible {
-			server = model.VisibleServer(server, record.Ember.Definition)
+			server = serverview.Visible(server, record.Ember.Definition)
 		}
 
 		servers = append(servers, server)

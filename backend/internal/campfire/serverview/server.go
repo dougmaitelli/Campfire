@@ -1,16 +1,20 @@
-package model
+// Package serverview projects saved server configuration for panel clients.
+package serverview
 
-// VisibleServer exposes readable configuration without hidden Ember variables.
-func VisibleServer(server Server, ember Ember) Server {
+import "campfire/internal/shared/model"
+
+// Visible exposes readable configuration without hidden Ember variables.
+func Visible(server model.Server, ember model.Ember) model.Server {
 	if server.Permissions == nil {
-		server.Permissions = []PermissionID{}
+		server.Permissions = []model.PermissionID{}
 	}
+
 	if server.Ports == nil {
-		server.Ports = []ServerPort{}
+		server.Ports = []model.ServerPort{}
 	}
 
 	variables := make(map[string]string)
-	types := make(map[string]VariableType)
+	types := make(map[string]model.VariableType)
 
 	for _, variable := range ember.Variables {
 		if value, ok := server.Variables[variable.Name]; ok && !variable.Hidden {
@@ -25,7 +29,7 @@ func VisibleServer(server Server, ember Ember) Server {
 	server.VariableTypes = types
 	// The persisted hash fingerprints execution inputs, including hidden values.
 	// Public views retain the Ember content identifier without exposing that hash.
-	server.EmberHash = EmberHash(ember)
+	server.EmberHash = model.EmberHash(ember)
 	server.SavedataAvailable = len(ember.SavedataPaths) > 0
 	server.ConsoleCommands = ember.SupportsConsoleCommands()
 

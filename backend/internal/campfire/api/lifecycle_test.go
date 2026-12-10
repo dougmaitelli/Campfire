@@ -252,7 +252,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 		}
 
 		if action == "install" {
-			response = request(handler, "POST", endpoint+"/files", `{"server_id":"forged","operation":"write","path":"test.txt","data":"aGVsbG8=","revision":"absent"}`)
+			response = request(handler, "POST", endpoint+"/files", `{"operation":"write","path":"test.txt","data":"aGVsbG8=","revision":"absent"}`)
 			if response.Code != http.StatusOK {
 				t.Fatalf("upload: %d %s", response.Code, response.Body)
 			}
