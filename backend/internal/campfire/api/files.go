@@ -165,7 +165,7 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(info.Entries) != 1 || info.Entries[0].Kind != model.FileKindFile || info.Size < 0 || info.Size > model.FileTransferLimit {
+	if !info.ValidDownloadStat() {
 		writeFileError(w, model.FileProblem(model.FileLimitExceeded, validation.New("file.operation.upload_size")))
 		return
 	}

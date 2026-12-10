@@ -144,6 +144,11 @@ type FileResult struct {
 	Extraction     *ExtractionStatus  `json:"extraction,omitempty"`
 }
 
+// ValidDownloadStat reports whether a stat describes one regular file within the transfer limit.
+func (r *FileResult) ValidDownloadStat() bool {
+	return len(r.Entries) == 1 && r.Entries[0].Kind == FileKindFile && r.Size >= 0 && r.Size <= FileTransferLimit
+}
+
 // ValidReadChunk checks a reply against the original stat and the requested range.
 // Short reads may make progress; an empty reply is valid only at EOF.
 func (r *FileResult) ValidReadChunk(q *FileRequest, fileSize int64) bool {

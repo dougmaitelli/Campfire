@@ -105,7 +105,7 @@ func (h *fileHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 		return nil, err
 	}
 
-	if len(info.Entries) != 1 || info.Entries[0].Kind != model.FileKindFile || info.Size < 0 || info.Size > model.FileTransferLimit {
+	if !info.ValidDownloadStat() {
 		_ = audit.finish(sftp.ErrSSHFxFailure, false)
 		return nil, sftp.ErrSSHFxFailure
 	}
