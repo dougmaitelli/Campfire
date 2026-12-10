@@ -36,7 +36,7 @@ export function ServerQuickControls({
     action === ServerAction.Start ||
     status?.state === RuntimeState.Starting ||
     status?.state === RuntimeState.Restarting;
-  const { blocked, running, install, canInterrupt } = lifecycleControlState(
+  const { blocked, running, install, canStop } = lifecycleControlState(
     status,
     disabled || !canOperate || action !== null,
   );
@@ -84,7 +84,7 @@ export function ServerQuickControls({
           <Button
             iconOnly
             variant="warning"
-            disabled={!canInterrupt && (blocked || !running)}
+            disabled={!canStop}
             aria-label={t("serverQuickControls.stop", { name })}
             title={t("common.stop")}
             loading={action === ServerAction.Stop}

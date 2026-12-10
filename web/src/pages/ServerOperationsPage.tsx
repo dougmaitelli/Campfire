@@ -163,6 +163,7 @@ export function ServerOperationsPage({
     !installAttempted &&
     !retryUpdate &&
     activeTab !== "activity";
+  const canOperate = !showInstallEmpty && canPerformServer(server, "operate");
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -331,9 +332,7 @@ export function ServerOperationsPage({
               status={status}
               disabled={controlsDisabled}
               canReinstall={canPerformServer(server, "reinstall")}
-              canOperate={
-                !showInstallEmpty && canPerformServer(server, "operate")
-              }
+              canOperate={canOperate}
               actions={management.actions}
               onAction={(action) => {
                 if (
@@ -584,23 +583,16 @@ export function ServerOperationsPage({
           }
           busy={acting}
           disabled={
-            !status ||
-            status.busy ||
-            (confirmation === ServerAction.Kill
-              ? status.state !== RuntimeState.Running
-              : !(
-                  confirmation === ServerAction.Update &&
-                  status.steamcmd &&
-                  status.state === RuntimeState.Running
-                ) &&
-                ![
-                  RuntimeState.Stopped,
-                  RuntimeState.NotInstalled,
-                  RuntimeState.Deleted,
-                ].some((value) => value === status.state)) ||
-            monitoring.snapshot?.sparks?.some(
-              (spark) => spark.id === server.spark_id && spark.disabled,
-            ) === true
+            confirmation === ServerAction.Kill
+              ? !canOperate || !controls.canStop
+              : controls.blocked ||
+                !(
+                  controls.install ||
+                  status?.state === RuntimeState.Stopped ||
+                  (confirmation === ServerAction.Update &&
+                    status?.steamcmd &&
+                    status.state === RuntimeState.Running)
+                )
           }
           error={error}
           onClose={() => {

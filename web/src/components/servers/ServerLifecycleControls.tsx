@@ -30,7 +30,7 @@ export function ServerLifecycleControls({
   const startupPending =
     status?.state === RuntimeState.Starting ||
     status?.state === RuntimeState.Restarting;
-  const { canInterrupt, blocked, running, install } = lifecycleControlState(
+  const { canStop, blocked, running, install } = lifecycleControlState(
     status,
     disabled,
   );
@@ -42,7 +42,7 @@ export function ServerLifecycleControls({
       label: t("common.kill"),
       icon: "kill",
       tone: "danger",
-      disabled: !canInterrupt && (blocked || !running),
+      disabled: !canStop,
       onSelect: () => onAction(ServerAction.Kill),
     });
   if (
@@ -90,7 +90,7 @@ export function ServerLifecycleControls({
             variant="warning"
             title={t("common.stop")}
             aria-label={t("common.stop")}
-            disabled={!canInterrupt && (blocked || !running)}
+            disabled={!canStop}
             onClick={() => onAction(ServerAction.Stop)}
           >
             <NavigationIcon name="stop" filled />

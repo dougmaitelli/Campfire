@@ -10,25 +10,20 @@ export function lifecycleControlState(
     [ServerAction.Install, ServerAction.Reinstall, ServerAction.Update].some(
       (value) => value === status.operation,
     );
+  const running =
+    status?.state === RuntimeState.Running ||
+    status?.state === RuntimeState.Restarting;
+  const install =
+    status?.state === RuntimeState.NotInstalled ||
+    status?.state === RuntimeState.Deleted;
   return {
-    installing,
-    canInterrupt: !disabled && installing,
+    running,
+    install,
+    canStop: !disabled && (installing || (running && !status.busy)),
     blocked:
       disabled ||
       !status ||
       status.busy ||
-      ![
-        RuntimeState.Running,
-        RuntimeState.Restarting,
-        RuntimeState.Stopped,
-        RuntimeState.NotInstalled,
-        RuntimeState.Deleted,
-      ].some((value) => value === status.state),
-    running:
-      status?.state === RuntimeState.Running ||
-      status?.state === RuntimeState.Restarting,
-    install:
-      status?.state === RuntimeState.NotInstalled ||
-      status?.state === RuntimeState.Deleted,
+      (!running && !install && status.state !== RuntimeState.Stopped),
   };
 }

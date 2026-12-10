@@ -1,8 +1,18 @@
 import { test, expect, prepareScreenshot } from "./fixtures";
 import type { Page } from "../web/src/api/pagination";
 import type { Execution } from "../web/src/api/activity";
-import { login, openScreen, openServerTab, openProfileAction } from "./screens";
-import { ExecutionState } from "../web/src/contracts/domains";
+import {
+  login,
+  mockServerStatus,
+  openScreen,
+  openServerTab,
+  openProfileAction,
+} from "./screens";
+import {
+  ExecutionState,
+  RuntimeState,
+  ServerAction,
+} from "../web/src/contracts/domains";
 
 test("revoking an API token requires confirmation without closing its drawer", async ({
   page,
@@ -239,6 +249,45 @@ for (const resource of [
         .last(),
     ).toBeVisible();
     expect(requests).toHaveLength(1);
+  });
+}
+
+for (const [operation, state] of [
+  [ServerAction.Install, RuntimeState.Installing],
+  [ServerAction.Reinstall, RuntimeState.Reinstalling],
+  [ServerAction.Update, RuntimeState.Updating],
+] as const) {
+  test(`Kill confirmation submits during ${operation}`, async ({ page }) => {
+    await login(page);
+    await mockServerStatus(page, "survival", () => ({
+      server_id: "survival",
+      state,
+      operation,
+      ready: false,
+      busy: true,
+      file_system_busy: true,
+      disk_quota_enforced: true,
+    }));
+    await page.goto("/#servers/survival/console");
+    await expect(page.locator(".page-header .server-state")).toHaveAttribute(
+      "data-state",
+      state,
+    );
+    await page.getByRole("button", { name: "More server actions" }).click();
+    await page.getByRole("menuitem", { name: "Kill", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Kill server: Survival" });
+    const submitted = page.waitForResponse(
+      "**/api/v1/servers/survival/actions",
+    );
+    await dialog
+      .getByRole("button", { name: "Kill server", exact: true })
+      .click();
+    const response = await submitted;
+    expect(response.request().postDataJSON()).toEqual({
+      action: ServerAction.Kill,
+    });
+    expect(response.status()).toBe(202);
+    await expect(dialog).toBeHidden();
   });
 }
 
