@@ -21,8 +21,8 @@ type JobHandler interface {
 }
 
 type workflowHandler struct {
-	deployment *DeploymentService
-	typeID     model.JobType
+	sparks *SparkService
+	step   func(context.Context, string) (bool, error)
 }
 
 type jobStepError struct {
@@ -35,7 +35,7 @@ func (e jobStepError) Unwrap() error { return e.err }
 
 // JobWaitingFor reports live connection requirements without changing the
 // persisted checkpoint or counting offline time against execution limits.
-func (s *DeploymentService) JobWaitingFor(job database.ServerJob) []string {
+func (s *SparkService) JobWaitingFor(job database.ServerJob) []string {
 	waiting := make([]string, 0, 2)
 	if !job.Active() || job.Status == model.JobFailed {
 		return waiting
@@ -49,7 +49,7 @@ func (s *DeploymentService) JobWaitingFor(job database.ServerJob) []string {
 	}
 
 	for _, id := range ids {
-		if s.Sparks.connectivity == nil || !s.Sparks.connectivity.Connected(id) {
+		if s.connectivity == nil || !s.connectivity.Connected(id) {
 			waiting = append(waiting, id)
 		}
 	}
@@ -60,93 +60,15 @@ func (s *DeploymentService) JobWaitingFor(job database.ServerJob) []string {
 func (h workflowHandler) Ready(job database.ServerJob) bool {
 	// Cancellation may be able to clean an online endpoint while another is
 	// offline. A never-started job is cancelled atomically by the repository.
-	return job.Status == model.JobCancelling || len(h.deployment.JobWaitingFor(job)) == 0
+	return job.Status == model.JobCancelling || len(h.sparks.JobWaitingFor(job)) == 0
 }
 
 func (h workflowHandler) Step(ctx context.Context, job database.ServerJob) (bool, error) {
-	ctx = repository.WithJobCheckpoint(ctx, job)
-	if h.typeID == model.JobCopy {
-		work, err := h.deployment.Copies.Store.Get(ctx, job.ID)
-		if err != nil {
-			return false, err
-		}
-
-		return h.deployment.Copies.step(ctx, work)
-	}
-
-	work, err := h.deployment.Transfers.Store.Get(ctx, job.ID)
-	if err != nil {
-		return false, err
-	}
-
-	wait, err := h.deployment.Transfers.step(ctx, work)
-	if errors.Is(err, errTransferCorrupt) {
-		return wait, jobStepError{err, model.JobCopying}
-	}
-
-	return wait, err
+	return h.step(repository.WithJobCheckpoint(ctx, job), job.ID)
 }
 
 func (h workflowHandler) Cancel(ctx context.Context, job database.ServerJob) (bool, error) {
 	return h.Step(ctx, job)
-}
-
-// StartJobs starts the shared coordinator after both workflow handlers are wired.
-func (s *DeploymentService) StartJobs(ctx context.Context) {
-	if s.Copies != nil {
-		s.startJobs(ctx, s.Copies.Store.Jobs())
-		return
-	}
-
-	if s.Transfers != nil {
-		s.startJobs(ctx, s.Transfers.Store.Jobs())
-	}
-}
-
-// CloseJobs preserves checkpoints and waits for all job workers to stop.
-func (s *DeploymentService) CloseJobs() { s.closeJobs() }
-
-func (s *DeploymentService) startJobs(ctx context.Context, store *repository.JobRepository) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.Jobs != nil {
-		return
-	}
-
-	handlers := make(map[model.JobType]JobHandler)
-	if s.Copies != nil {
-		handlers[model.JobCopy] = workflowHandler{s, model.JobCopy}
-	}
-
-	if s.Transfers != nil {
-		handlers[model.JobTransfer] = workflowHandler{s, model.JobTransfer}
-	}
-
-	if wrapper, ok := s.Remote.(interface{ WrapJobHandler(JobHandler) JobHandler }); ok {
-		for kind, handler := range handlers {
-			handlers[kind] = wrapper.WrapJobHandler(handler)
-		}
-	}
-
-	s.Jobs = NewJobService(store, handlers)
-	s.Jobs.Start(ctx)
-}
-
-func (s *DeploymentService) closeJobs() {
-	s.mu.Lock()
-	jobs := s.Jobs
-	s.mu.Unlock()
-
-	if jobs != nil {
-		jobs.Close()
-	}
-
-	s.mu.Lock()
-	if s.Jobs == jobs {
-		s.Jobs = nil
-	}
-	s.mu.Unlock()
 }
 
 // JobService runs bounded, recoverable workflows through registered handlers.

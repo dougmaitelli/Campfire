@@ -29,7 +29,6 @@ type DeploymentService struct {
 	Activity       *ActivityService
 	Transfers      *TransferService
 	Copies         *CopyService
-	Jobs           *JobService
 	Backups        *BackupService
 	History        *ResourceHistoryService
 	Games          *GameIntegrationService

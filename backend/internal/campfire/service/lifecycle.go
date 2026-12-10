@@ -386,7 +386,7 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 	}
 
 	if action == model.ServerActionStatus && s.Copies != nil {
-		jobs, err := s.Copies.Store.Jobs().ActiveForServer(ctx, id, model.JobCopy)
+		jobs, err := s.Copies.Store.ActiveForServer(ctx, id)
 		if err != nil {
 			return model.RuntimeStatus{}, err
 		}

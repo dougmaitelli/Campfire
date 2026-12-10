@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 )
@@ -150,5 +153,53 @@ func TestPlatformJobHistoryRequiresAdminAndFiltersAcrossServers(t *testing.T) {
 
 	for _, query := range []string{"type=unknown", "status=unknown", "before=invalid"} {
 		expectAccess(t, f.admin, "GET", "/api/v1/jobs?"+query, "", http.StatusBadRequest)
+	}
+}
+
+func TestManageRetainedJobWithoutDeployment(t *testing.T) {
+	db, err := database.Open(t.Context(), filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	job := database.ServerJob{ID: "transfer", Type: model.JobTransfer, Status: model.JobFailed, Step: model.JobCopying, SourceServerID: "server", TargetServerID: "server", SourceSparkID: "source", TargetSparkID: "target", Attempt: 1}
+	if err := db.ORM().Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	admin := authenticatedTestAPI(t, db, api.New(nil, nil, nil))
+
+	const path = "/api/v1/jobs"
+	expectAccess(t, admin, "GET", path, "", http.StatusServiceUnavailable)
+	expectAccess(t, admin, "POST", path+"/transfer/retry", "{}", http.StatusServiceUnavailable)
+	expectAccess(t, admin, "POST", path+"/transfer/cancel", "{}", http.StatusServiceUnavailable)
+
+	admin = authenticatedTestAPI(t, db, api.New(nil, nil, nil).WithJobs(repository.NewJobRepository(db.ORM())))
+	history := request(admin, "GET", path+"?status=failed", "")
+
+	var page pagination.Page[database.ServerJob]
+	if history.Code != http.StatusOK || json.Unmarshal(history.Body.Bytes(), &page) != nil || len(page.Items) != 1 || page.Items[0].ID != job.ID {
+		t.Fatal(history.Code, history.Body)
+	}
+
+	for _, change := range []struct {
+		action string
+		status model.JobStatus
+	}{
+		{"retry", model.JobRunning},
+		{"cancel", model.JobCancelling},
+	} {
+		response := request(admin, "POST", path+"/transfer/"+change.action, "{}")
+
+		var progress struct {
+			ID      string          `json:"id"`
+			Status  model.JobStatus `json:"status"`
+			Waiting []string        `json:"waiting_for_sparks"`
+		}
+		if response.Code != http.StatusAccepted || json.Unmarshal(response.Body.Bytes(), &progress) != nil || progress.ID != job.ID || progress.Status != change.status || progress.Waiting == nil || len(progress.Waiting) != 0 {
+			t.Fatal(change.action, response.Code, response.Body)
+		}
 	}
 }

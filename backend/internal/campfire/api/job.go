@@ -20,25 +20,17 @@ type jobProgress struct {
 }
 
 func (a *API) jobStore(w http.ResponseWriter) *repository.JobRepository {
-	if a.deployment != nil {
-		if a.deployment.Copies != nil {
-			return a.deployment.Copies.Store.Jobs()
-		}
-
-		if a.deployment.Transfers != nil {
-			return a.deployment.Transfers.Store.Jobs()
-		}
+	if a.jobs == nil {
+		writeError(w, service.ErrDeploymentUnavailable)
 	}
 
-	writeError(w, service.ErrDeploymentUnavailable)
-
-	return nil
+	return a.jobs
 }
 
 func (a *API) publicJob(r *http.Request, job repository.JobHistory) (jobProgress, error) {
 	item := jobProgress{JobHistory: job, WaitingForSparks: []string{}}
-	if a.deployment != nil {
-		item.WaitingForSparks = a.deployment.JobWaitingFor(job.ServerJob)
+	if a.sparks != nil {
+		item.WaitingForSparks = a.sparks.JobWaitingFor(job.ServerJob)
 	}
 
 	if !job.Active() {

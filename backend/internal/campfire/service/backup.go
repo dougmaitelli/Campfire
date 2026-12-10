@@ -172,7 +172,7 @@ func (s *BackupService) catalogLocal(ctx context.Context, id string, result mode
 	temporary := make(map[string]bool)
 
 	if s.Deployment.Copies != nil {
-		jobs, err := s.Deployment.Copies.Store.Jobs().ActiveForServer(ctx, id, model.JobCopy)
+		jobs, err := s.Deployment.Copies.Store.ActiveForServer(ctx, id)
 		if err != nil {
 			return err
 		}

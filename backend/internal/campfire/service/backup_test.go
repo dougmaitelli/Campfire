@@ -372,9 +372,9 @@ func TestBackupDetachmentOnServerDeletionAndTransferGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.service.Start(ctx)
+	runner := startTestRunner(t, transferRunner(f.service))
 	waitTransfer(t, f.service, transfer.ID, "cancelled")
-	f.service.Close()
+	runner.Close()
 
 	remote.failDelete = true
 

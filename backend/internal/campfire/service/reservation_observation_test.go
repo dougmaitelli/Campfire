@@ -181,8 +181,8 @@ func TestTransferAllocationsAcrossCutover(t *testing.T) {
 	check(16)
 	router := &pausedCleanupRouter{f.router, make(chan struct{}), make(chan struct{})}
 	d.Remote = router
-	f.service.Start(ctx)
-	t.Cleanup(f.service.Close)
+
+	startTestRunner(t, transferRunner(f.service))
 	select {
 	case <-router.entered:
 	case <-time.After(10 * time.Second):

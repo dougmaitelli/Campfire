@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
+	"campfire/internal/shared/model"
 )
 
 // Runtime connects the panel to its assigned Sparks.
@@ -31,6 +32,7 @@ type Options struct {
 // Services is the configured panel. The caller owns worker startup and shutdown.
 type Services struct {
 	Deployment    *service.DeploymentService
+	Jobs          *service.JobService
 	Notifications *service.NotificationService
 	Statuses      *service.RuntimeStatusService
 	Integrations  *integrations.DiscordIntegrationService
@@ -61,6 +63,21 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	}
 	deployment.Transfers = service.NewTransferService(repository.NewTransferRepository(orm, publisher), deployment)
 	deployment.Copies = service.NewCopyService(repository.NewCopyRepository(orm, publisher), deployment)
+
+	handlers := map[model.JobType]service.JobHandler{
+		model.JobCopy:     deployment.Copies.JobHandler(),
+		model.JobTransfer: deployment.Transfers.JobHandler(),
+	}
+
+	if wrapper, ok := opts.Runtime.(interface {
+		WrapJobHandler(service.JobHandler) service.JobHandler
+	}); ok {
+		for kind, handler := range handlers {
+			handlers[kind] = wrapper.WrapJobHandler(handler)
+		}
+	}
+
+	jobs := service.NewJobService(repository.NewJobRepository(orm, publisher), handlers)
 	deployment.Activity = service.NewActivityService(repository.NewActivityRepository(orm, publisher), deployment, auth)
 	deployment.History = service.NewResourceHistoryService(repository.NewResourceHistoryRepository(orm, publisher), deployment)
 	notifications := service.NewNotificationService(repository.NewNotificationRepository(orm), deployment, auth)
@@ -77,8 +94,15 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	integration.WithStatusPageCards(pages.StatusPageCard)
 
 	return &Services{
-		Deployment: deployment, Notifications: notifications, Statuses: service.NewRuntimeStatusService(deployment), Integrations: integration,
-		auth: auth, imports: imports, pages: pages, serverActivity: repository.NewServerActivityRepository(orm),
+		Deployment:     deployment,
+		Jobs:           jobs,
+		Notifications:  notifications,
+		Statuses:       service.NewRuntimeStatusService(deployment),
+		Integrations:   integration,
+		auth:           auth,
+		imports:        imports,
+		pages:          pages,
+		serverActivity: repository.NewServerActivityRepository(orm),
 	}
 }
 
@@ -88,6 +112,7 @@ func (s *Services) API(origin string) *api.API {
 
 	return api.New(d.Sparks, d.Embers, d.Servers).
 		WithDeployment(d).
+		WithJobs(s.Jobs.Store).
 		WithBackupImports(s.imports).
 		WithActivity(d.Activity).
 		WithNotifications(s.Notifications).

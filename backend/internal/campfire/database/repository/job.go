@@ -218,14 +218,6 @@ func (r *JobRepository) HistoryItem(ctx context.Context, id string) (JobHistory,
 	return job, err
 }
 
-// ActiveForServer reads only unfinished checkpoints, including paused failures.
-func (r *JobRepository) ActiveForServer(ctx context.Context, serverID string, jobType model.JobType) ([]database.ServerJob, error) {
-	jobs := make([]database.ServerJob, 0)
-	err := unfinishedJobs(r.db.WithContext(ctx)).Where("type = ? AND (source_server_id = ? OR target_server_id = ?)", jobType, serverID, serverID).Find(&jobs).Error
-
-	return jobs, err
-}
-
 // List reads a stable descending page. Permissions are applied before paging by
 // the caller-provided set of visible workflow types.
 func (r *JobRepository) List(ctx context.Context, serverID string, types []model.JobType, before *JobCursor) ([]JobHistory, error) {

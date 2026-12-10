@@ -212,7 +212,7 @@ func main() {
 	generation := 0
 	closePanel := func() {
 		panel.Integrations.Close()
-		panel.Deployment.CloseJobs()
+		panel.Jobs.Close()
 		panel.Statuses.Close()
 		must(db.Close())
 	}
@@ -231,7 +231,7 @@ func main() {
 			StateDir: filepath.Join(root, fmt.Sprintf("state-%d", generation)),
 			Discord:  discord.NewClient(discordAPI.URL, discordAPI.Client()),
 		})
-		panel.Deployment.StartJobs(ctx)
+		panel.Jobs.Start(ctx)
 		must(panel.Statuses.Collect(ctx))
 		panel.Statuses.Start(ctx)
 		panel.Integrations.Start(ctx)

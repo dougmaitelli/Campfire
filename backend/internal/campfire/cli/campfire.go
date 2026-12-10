@@ -333,8 +333,8 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	deployment.Sparks.Updates.Start(ctx)
 
-	deployment.StartJobs(ctx)
-	defer deployment.CloseJobs()
+	services.Jobs.Start(ctx)
+	defer services.Jobs.Close()
 
 	if publisher, ok := runtime.(GameIntegrationStarter); ok {
 		defer publisher.StartGameIntegrations(ctx, games)()

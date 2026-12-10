@@ -26,6 +26,7 @@ type API struct {
 	servers        *service.ServerService
 	agents         *agents.Hub
 	deployment     *service.DeploymentService
+	jobs           *repository.JobRepository
 	auth           *service.AuthService
 	access         *service.AccessService
 	origin         string
@@ -81,6 +82,12 @@ func (a *API) WithAuthentication(auth *service.AuthService, origin string) *API 
 
 	a.origin = origin
 
+	return a
+}
+
+// WithJobs enables retained job history, retries and cancellation.
+func (a *API) WithJobs(store *repository.JobRepository) *API {
+	a.jobs = store
 	return a
 }
 

@@ -35,6 +35,15 @@ func (r *CopyRepository) Guard(ctx context.Context, id string) error {
 	return activeTransfer(r.db.WithContext(ctx), id)
 }
 
+// ActiveForServer reads unfinished copies involving the server, including paused failures.
+func (r *CopyRepository) ActiveForServer(ctx context.Context, serverID string) ([]database.ServerJob, error) {
+	var jobs []database.ServerJob
+
+	err := unfinishedJobs(r.db.WithContext(ctx)).Where("type = ? AND (source_server_id = ? OR target_server_id = ?)", model.JobCopy, serverID, serverID).Find(&jobs).Error
+
+	return jobs, err
+}
+
 // Policy is available to the copy editor without exposing backup history.
 func (r *CopyRepository) Policy(ctx context.Context, id string) (model.BackupPolicy, error) {
 	return NewBackupRepository(r.db).Policy(ctx, id)

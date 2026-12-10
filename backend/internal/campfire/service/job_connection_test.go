@@ -14,6 +14,29 @@ import (
 	"campfire/internal/shared/protocol"
 )
 
+func transferRunner(s *TransferService) *JobService {
+	return NewJobService(s.Store.Jobs(), map[model.JobType]JobHandler{model.JobTransfer: s.JobHandler()})
+}
+
+func copyRunner(s *CopyService) *JobService {
+	return NewJobService(s.Store.Jobs(), map[model.JobType]JobHandler{model.JobCopy: s.JobHandler()})
+}
+
+func startTestRunner(t *testing.T, runner *JobService) *JobService {
+	t.Helper()
+	runner.Start(t.Context())
+	t.Cleanup(runner.Close)
+
+	return runner
+}
+
+func queuedRunner(f *transferFixture, copies *CopyService) *JobService {
+	return NewJobService(copies.Store.Jobs(), map[model.JobType]JobHandler{
+		model.JobCopy:     copies.JobHandler(),
+		model.JobTransfer: f.service.JobHandler(),
+	})
+}
+
 func queuedJob(t *testing.T, mode string) (*transferFixture, *CopyService, database.ServerJob) {
 	t.Helper()
 
@@ -74,8 +97,7 @@ func TestJobsWaitForConnectionAndResumeAfterPanelRestart(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f, copies, job := queuedJob(t, mode)
 			d := copies.Deployment
-			handler := workflowHandler{d, job.Type}
-			runner := NewJobService(copies.Store.Jobs(), map[model.JobType]JobHandler{job.Type: handler})
+			runner := queuedRunner(f, copies)
 			runner.ctx = t.Context()
 			runner.pump()
 
@@ -88,7 +110,7 @@ func TestJobsWaitForConnectionAndResumeAfterPanelRestart(t *testing.T) {
 				t.Fatal("offline job lost its pending checkpoint", stored, err)
 			}
 
-			if !slices.Equal(d.JobWaitingFor(stored), []string{"target"}) {
+			if !slices.Equal(d.Sparks.JobWaitingFor(stored), []string{"target"}) {
 				t.Fatal("missing destination wait reason")
 			}
 
@@ -100,8 +122,7 @@ func TestJobsWaitForConnectionAndResumeAfterPanelRestart(t *testing.T) {
 			f.router.mu.Lock()
 			f.router.targetOffline = false
 			f.router.mu.Unlock()
-			d.StartJobs(t.Context())
-			t.Cleanup(d.CloseJobs)
+			startTestRunner(t, queuedRunner(f, copies))
 
 			finished := waitJobStatus(t, runner.Store, job.ID, model.JobCompleted)
 			if finished.Attempt != job.Attempt || finished.Error != "" {
@@ -151,15 +172,14 @@ func TestQueuedJobsCheckCapabilitiesBeforeDeliveringOnConnection(t *testing.T) {
 			copies.Deployment.Remote = router
 			f.router.targetOffline = false
 
-			copies.Deployment.StartJobs(t.Context())
-			t.Cleanup(copies.Deployment.CloseJobs)
+			runner := startTestRunner(t, queuedRunner(f, copies))
 
 			failed := waitJobStatus(t, copies.Store.Jobs(), job.ID, model.JobFailed)
 			if failed.Step != model.JobPreparing || failed.Error == "" {
 				t.Fatal("unsupported destination lost its checkpoint", failed)
 			}
 
-			copies.Deployment.CloseJobs()
+			runner.Close()
 
 			if router.deliveries != 0 {
 				t.Fatal("preparation delivered configuration before checking both endpoints")
@@ -204,8 +224,7 @@ func TestJobsResumeDisconnectedUploadWithoutRetry(t *testing.T) {
 			router := &disconnectingJobRouter{transferRouter: f.router, disconnected: make(chan struct{})}
 			d := copies.Deployment
 			d.Remote = router
-			d.StartJobs(t.Context())
-			t.Cleanup(d.CloseJobs)
+			runner := startTestRunner(t, queuedRunner(f, copies))
 
 			select {
 			case <-router.disconnected:
@@ -213,7 +232,7 @@ func TestJobsResumeDisconnectedUploadWithoutRetry(t *testing.T) {
 				t.Fatal("job did not begin uploading")
 			}
 
-			d.CloseJobs()
+			runner.Close()
 
 			paused, err := copies.Store.Jobs().Get(t.Context(), job.ID)
 			if err != nil || paused.Status != model.JobRunning || paused.Step != model.JobCopying || paused.Error != "" {
@@ -223,7 +242,7 @@ func TestJobsResumeDisconnectedUploadWithoutRetry(t *testing.T) {
 			f.router.mu.Lock()
 			f.router.targetOffline = false
 			f.router.mu.Unlock()
-			d.StartJobs(t.Context())
+			startTestRunner(t, queuedRunner(f, copies))
 
 			completed := waitJobStatus(t, copies.Store.Jobs(), job.ID, model.JobCompleted)
 			if completed.Attempt != job.Attempt {

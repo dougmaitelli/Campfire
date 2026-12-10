@@ -246,8 +246,7 @@ func TestCopyRetryRecognizesAnAlreadySuccessfulRestore(t *testing.T) {
 	}
 
 	job := copyJob(t, copies, target.ID)
-	copies.Start(t.Context())
-	t.Cleanup(copies.Close)
+	startTestRunner(t, copyRunner(copies))
 
 	deadline := time.Now().Add(10 * time.Second)
 
@@ -564,14 +563,13 @@ func TestCopyFailureRetainsReservationsAndRetryRestores(t *testing.T) {
 
 	f.target.Ownership = func(string, string) error { return errors.New("owner unavailable") }
 
-	s.Start(t.Context())
+	runner := startTestRunner(t, copyRunner(s))
 
 	deadline := time.Now().Add(5 * time.Second)
 
 	for {
 		job, err = s.Store.Get(t.Context(), job.ID)
 		if err != nil {
-			s.Close()
 			t.Fatal(err)
 		}
 
@@ -580,14 +578,13 @@ func TestCopyFailureRetainsReservationsAndRetryRestores(t *testing.T) {
 		}
 
 		if time.Now().After(deadline) {
-			s.Close()
 			t.Fatal("failed restore was not retained")
 		}
 
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	s.Close()
+	runner.Close()
 
 	checkpoint, err := s.Store.Jobs().Get(t.Context(), job.ID)
 	if err != nil {
@@ -637,7 +634,8 @@ func TestCopyUploadRecoversAfterSparkAndPanelRestart(t *testing.T) {
 	f.router.stores["target"].Runtime = f.target
 	s = NewCopyService(repository.NewCopyRepository(f.db.ORM()), s.Deployment)
 	s.Deployment.Copies = s
-	runCopyUntil(t, s, job.ID, model.CopyComplete)
+	startTestRunner(t, copyRunner(s))
+	waitJobStatus(t, s.Store.Jobs(), job.ID, model.JobCompleted)
 
 	data, err := os.ReadFile(filepath.Join(f.target.Directory, saved.ID, "data", "world.bin"))
 	if err != nil || !bytes.Equal(data, f.world) {

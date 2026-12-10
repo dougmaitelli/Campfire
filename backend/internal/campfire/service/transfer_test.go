@@ -168,8 +168,7 @@ func TestTransferChecksumFailureRecopiesWithoutChangingPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.service.Start(ctx)
-	t.Cleanup(f.service.Close)
+	startTestRunner(t, transferRunner(f.service))
 
 	failed := waitTransfer(t, f.service, item.ID, "failed")
 	if failed.ResumePhase != "copying" {
@@ -206,8 +205,7 @@ func TestTransferExportFailurePausesUntilNewAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.service.Start(t.Context())
-	t.Cleanup(f.service.Close)
+	startTestRunner(t, transferRunner(f.service))
 
 	failed := waitTransfer(t, f.service, job.ID, model.TransferPhaseFailed)
 	if failed.ResumePhase != model.TransferPhaseExporting || failed.Error == "" {
@@ -246,8 +244,7 @@ func TestQueuedTransferCanCancelWithUnavailableDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.service.Start(ctx)
-	t.Cleanup(f.service.Close)
+	startTestRunner(t, transferRunner(f.service))
 
 	if err := f.service.Store.Cancel(ctx, item.ID); err != nil {
 		t.Fatal(err)
@@ -464,8 +461,7 @@ func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 		t.Fatal("destination capacity was not reserved", err)
 	}
 
-	f.service.Start(ctx)
-	t.Cleanup(f.service.Close)
+	startTestRunner(t, transferRunner(f.service))
 	waitTransfer(t, f.service, item.ID, "complete")
 
 	server, err := f.service.Deployment.Servers.Get(ctx, f.server.ID)
@@ -536,8 +532,7 @@ func TestUnlimitedTransferWithoutQuotaSupport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.service.Start(t.Context())
-	t.Cleanup(f.service.Close)
+	startTestRunner(t, transferRunner(f.service))
 	waitTransfer(t, f.service, item.ID, "complete")
 
 	data, err := os.ReadFile(filepath.Join(f.target.Directory, f.server.ID, "data", "world.bin"))
@@ -561,9 +556,9 @@ func TestTransferResumesAfterLostAcknowledgementAndSparkRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.service.Start(ctx)
+	runner := startTestRunner(t, transferRunner(f.service))
 	waitTransfer(t, f.service, item.ID, "failed")
-	f.service.Close()
+	runner.Close()
 
 	server, err := f.service.Deployment.Servers.Get(ctx, f.server.ID)
 	if err != nil || server.SparkID != "source" {
@@ -580,8 +575,7 @@ func TestTransferResumesAfterLostAcknowledgementAndSparkRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	restarted.Start(ctx)
-	t.Cleanup(restarted.Close)
+	startTestRunner(t, transferRunner(restarted))
 	waitTransfer(t, restarted, item.ID, "complete")
 	f.router.mu.Lock()
 	if len(f.router.offsets) < 2 || f.router.offsets[0] != 0 || f.router.offsets[1] != model.FileLimit {
@@ -605,8 +599,7 @@ func TestTransferCancellationPreservesSourceAndRejectsLateCommands(t *testing.T)
 		t.Fatal(err)
 	}
 
-	f.service.Start(ctx)
-	t.Cleanup(f.service.Close)
+	startTestRunner(t, transferRunner(f.service))
 
 	failed := waitTransfer(t, f.service, item.ID, "failed")
 	if err := f.service.Store.Cancel(ctx, item.ID); err != nil {
@@ -714,8 +707,7 @@ func TestTransferCrashStagingRemovedAfterRestart(t *testing.T) {
 				}
 			}
 
-			f.service.Start(t.Context())
-			t.Cleanup(f.service.Close)
+			startTestRunner(t, transferRunner(f.service))
 
 			terminal := model.TransferPhaseComplete
 

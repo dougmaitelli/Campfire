@@ -22,14 +22,18 @@ func NewCopyService(store *repository.CopyRepository, deployment *DeploymentServ
 	return &CopyService{Store: store, Deployment: deployment}
 }
 
-// Start resumes pending copies independently of browser connections.
-func (s *CopyService) Start(ctx context.Context) {
-	s.Deployment.startJobs(ctx, s.Store.Jobs())
+// JobHandler adapts the persisted copy workflow for the shared runner.
+func (s *CopyService) JobHandler() JobHandler {
+	return workflowHandler{sparks: s.Deployment.Sparks, step: s.stepJob}
 }
 
-// Close stops the shared runner and preserves its checkpoints.
-func (s *CopyService) Close() {
-	s.Deployment.closeJobs()
+func (s *CopyService) stepJob(ctx context.Context, id string) (bool, error) {
+	work, err := s.Store.Get(ctx, id)
+	if err != nil {
+		return false, err
+	}
+
+	return s.step(ctx, work)
 }
 
 // Create copies hidden settings on the backend and reserves a new identity.

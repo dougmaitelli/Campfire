@@ -31,14 +31,23 @@ func NewTransferService(store *repository.TransferRepository, deployment *Deploy
 	return &TransferService{Store: store, Deployment: deployment}
 }
 
-// Start resumes pending work and dispatches new transfers.
-func (s *TransferService) Start(ctx context.Context) {
-	s.Deployment.startJobs(ctx, s.Store.Jobs())
+// JobHandler adapts the persisted transfer workflow for the shared runner.
+func (s *TransferService) JobHandler() JobHandler {
+	return workflowHandler{sparks: s.Deployment.Sparks, step: s.stepJob}
 }
 
-// Close stops the shared runner and preserves its checkpoints.
-func (s *TransferService) Close() {
-	s.Deployment.closeJobs()
+func (s *TransferService) stepJob(ctx context.Context, id string) (bool, error) {
+	work, err := s.Store.Get(ctx, id)
+	if err != nil {
+		return false, err
+	}
+
+	wait, err := s.step(ctx, work)
+	if errors.Is(err, errTransferCorrupt) {
+		return wait, jobStepError{err, model.JobCopying}
+	}
+
+	return wait, err
 }
 
 // Begin reserves the destination only after observing a stopped source under

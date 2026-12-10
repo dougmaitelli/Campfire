@@ -8,7 +8,7 @@ import (
 )
 
 func (a *API) transfers(w http.ResponseWriter) *service.TransferService {
-	if a.deployment == nil || a.deployment.Transfers == nil {
+	if a.deployment == nil || a.deployment.Transfers == nil || a.jobs == nil {
 		writeMessage(w, http.StatusServiceUnavailable, transfersUnavailable, nil)
 		return nil
 	}
@@ -38,7 +38,7 @@ func (a *API) beginTransfer(w http.ResponseWriter, r *http.Request) {
 
 	auditDetail(r, "server.transfer", "server:"+item.ServerID)
 
-	job, err := transfers.Store.Jobs().HistoryItem(r.Context(), item.ID)
+	job, err := a.jobs.HistoryItem(r.Context(), item.ID)
 	if err != nil {
 		writeError(w, err)
 		return
