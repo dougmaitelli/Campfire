@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
@@ -267,21 +266,6 @@ func activityDiscordID(value string) bool {
 	_, err := strconv.ParseUint(value, 10, 64)
 
 	return err == nil && !strings.ContainsAny(value, "+-")
-}
-
-// RetryPanelDelivery requeues exactly one server's failed Apprise delivery.
-// Callers must enforce the existing NotificationsManage platform permission.
-func (r *ServerActivityRepository) RetryPanelDelivery(ctx context.Context, serverID string, id int64, now time.Time) error {
-	result := r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("notification_id = ? AND state = ? AND notification_id IN (?)", id, model.DeliveryFailed, r.db.Model(&database.Notification{}).Select("id").Where("target_type = ? AND target_id = ?", model.NotificationServer, serverID)).Updates(map[string]any{"state": model.DeliveryPending, "attempts": 0, "next_attempt_at": now.Unix(), "delivered_at": 0, "error": ""})
-	if result.Error != nil {
-		return result.Error
-	}
-
-	if result.RowsAffected != 1 {
-		return ErrAccessConflict
-	}
-
-	return nil
 }
 
 // FilterChoices discovers only choices used by the selected history view.

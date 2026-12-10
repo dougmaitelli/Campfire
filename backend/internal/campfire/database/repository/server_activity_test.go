@@ -192,38 +192,6 @@ func TestServerActivityRedactsEvidenceAndRestrictedOperationsBeforeCounting(t *t
 	}
 }
 
-func TestActivityPanelRetryOnlyChangesTheRequestedServersDelivery(t *testing.T) {
-	db, _ := integrationEventStore(t)
-	store := repository.NewServerActivityRepository(db.ORM())
-	ids := make([]int64, 0, 2)
-
-	for _, serverID := range []string{"first", "second"} {
-		item := database.Notification{TargetType: model.NotificationServer, TargetID: serverID, Kind: model.NotificationAlert, Severity: model.NotificationFailure, Title: "Alert", CreatedAt: 100}
-		if err := db.ORM().Create(&item).Error; err != nil {
-			t.Fatal(err)
-		}
-
-		if err := db.ORM().Omit("Notification").Create(&database.NotificationDelivery{NotificationID: item.ID, State: model.DeliveryFailed, Attempts: 8, Error: "Delivery failed"}).Error; err != nil {
-			t.Fatal(err)
-		}
-
-		ids = append(ids, item.ID)
-	}
-
-	if err := store.RetryPanelDelivery(t.Context(), "first", ids[1], time.Now()); err == nil {
-		t.Fatal("retry crossed server boundary")
-	}
-
-	if err := store.RetryPanelDelivery(t.Context(), "first", ids[0], time.Now()); err != nil {
-		t.Fatal(err)
-	}
-
-	var untouched database.NotificationDelivery
-	if err := db.ORM().Take(&untouched, "notification_id = ?", ids[1]).Error; err != nil || untouched.State != model.DeliveryFailed || untouched.Attempts != 8 {
-		t.Fatal("retry changed another server", untouched, err)
-	}
-}
-
 func TestServerActivityUsesStablePanelReceiptForAlerts(t *testing.T) {
 	db, _ := integrationEventStore(t)
 	store := repository.NewServerActivityRepository(db.ORM())

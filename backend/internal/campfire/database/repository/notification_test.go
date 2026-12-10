@@ -1,12 +1,14 @@
 package repository_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/pagination"
+	"campfire/internal/shared/model"
 )
 
 func TestNotificationReadWatermarksAndDeliveryExhaustion(t *testing.T) {
@@ -96,5 +98,59 @@ func TestNotificationReadWatermarksAndDeliveryExhaustion(t *testing.T) {
 	var deliveries int64
 	if err := db.ORM().Model(&database.NotificationDelivery{}).Count(&deliveries).Error; err != nil || deliveries != 0 {
 		t.Fatal("message deletion left delivery data", deliveries, err)
+	}
+}
+
+func TestScopedAndBulkRetriesRequeueOnlyFailedDeliveries(t *testing.T) {
+	db, _ := historyStore(t)
+	store := repository.NewNotificationRepository(db.ORM())
+	ctx := t.Context()
+	now := time.Unix(1000, 0)
+	seed := func(serverID string) int64 {
+		t.Helper()
+
+		item := database.Notification{TargetType: model.NotificationServer, TargetID: serverID, Kind: model.NotificationAlert, Severity: model.NotificationFailure, Title: "Alert"}
+		if err := db.ORM().Create(&item).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		delivery := database.NotificationDelivery{NotificationID: item.ID, State: model.DeliveryFailed, Attempts: 8, Error: "Delivery failed", DeliveredAt: 100}
+		if err := db.ORM().Omit("Notification").Create(&delivery).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		return item.ID
+	}
+	first := seed("first")
+	second := seed("second")
+	otherOnFirst := seed("first")
+
+	if err := store.RetryServerDelivery(ctx, "first", second, now); !errors.Is(err, repository.ErrAccessConflict) {
+		t.Fatalf("retry on wrong server: %v", err)
+	}
+
+	if err := store.RetryServerDelivery(ctx, "first", first, now); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.RetryServerDelivery(ctx, "first", first, now); !errors.Is(err, repository.ErrAccessConflict) {
+		t.Fatalf("retry on pending delivery: %v", err)
+	}
+
+	// A second failure on the same server still belongs to bulk retry.
+	later := now.Add(time.Minute)
+	if err := store.RetryDeliveries(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, due := range map[int64]time.Time{first: now, second: later, otherOnFirst: later} {
+		var delivery database.NotificationDelivery
+		if err := db.ORM().Take(&delivery, "notification_id = ?", id).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		if delivery.State != model.DeliveryPending || delivery.NextAttemptAt != due.Unix() || delivery.Attempts != 0 || delivery.DeliveredAt != 0 || delivery.Error != "" {
+			t.Fatalf("delivery %d not reset at %v: %+v", id, due, delivery)
+		}
 	}
 }

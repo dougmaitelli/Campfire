@@ -258,7 +258,7 @@ func (a *API) retryActivityNotification(w http.ResponseWriter, r *http.Request) 
 			writeError(w, err)
 			return
 		}
-	} else if err := store.RetryPanelDelivery(r.Context(), r.PathValue("id"), item.MessageID, time.Now()); err != nil {
+	} else if err := a.notifications.Store.RetryServerDelivery(r.Context(), r.PathValue("id"), item.MessageID, time.Now()); err != nil {
 		writeError(w, err)
 		return
 	}

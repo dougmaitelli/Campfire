@@ -261,5 +261,28 @@ func (r *NotificationRepository) DeliveryCounts(ctx context.Context) (int64, int
 
 // RetryDeliveries explicitly requeues exhausted external deliveries.
 func (r *NotificationRepository) RetryDeliveries(ctx context.Context, now time.Time) error {
-	return r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("state = ?", model.DeliveryFailed).Updates(map[string]any{"state": model.DeliveryPending, "attempts": 0, "error": "", "next_attempt_at": now.Unix()}).Error
+	return requeueFailedDeliveries(r.db.WithContext(ctx), now).Error
+}
+
+// RetryServerDelivery requeues one exhausted delivery belonging to the specified server.
+func (r *NotificationRepository) RetryServerDelivery(ctx context.Context, serverID string, notificationID int64, now time.Time) error {
+	serverNotifications := r.db.Model(&database.Notification{}).Select("id").Where("target_type = ? AND target_id = ?", model.NotificationServer, serverID)
+	query := r.db.WithContext(ctx).Where("notification_id = ? AND notification_id IN (?)", notificationID, serverNotifications)
+
+	result := requeueFailedDeliveries(query, now)
+	if result.Error != nil {
+		return result.Error
+	}
+
+	if result.RowsAffected != 1 {
+		return ErrAccessConflict
+	}
+
+	return nil
+}
+
+func requeueFailedDeliveries(query *gorm.DB, now time.Time) *gorm.DB {
+	return query.Model(&database.NotificationDelivery{}).Where("state = ?", model.DeliveryFailed).Updates(map[string]any{
+		"state": model.DeliveryPending, "attempts": 0, "next_attempt_at": now.Unix(), "delivered_at": 0, "error": "",
+	})
 }
