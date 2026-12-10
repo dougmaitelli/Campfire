@@ -373,16 +373,6 @@ func (g *gameIntegrations) acknowledge(ack *protocol.GameAck) error {
 // savedGame checks local placement on every request; panel ingestion independently
 // checks authoritative placement, including transfers away from this Spark.
 func (s *ConfigurationStore) savedGame(sparkID, serverID string) bool {
-	if !utils.IsValidResourceID(sparkID) || !utils.IsValidResourceID(serverID) {
-		return false
-	}
-
-	data, err := os.ReadFile(filepath.Join(s.Directory, sparkID, serverID+".json"))
-	if err != nil {
-		return false
-	}
-
-	deployment, err := model.DecodeStoredDeployment(data)
-
-	return err == nil && deployment.ServerID == serverID && deployment.Configuration.SparkID == sparkID && deployment.Configuration.GameIntegration
+	deployment, err := s.savedDeployment(sparkID, serverID)
+	return err == nil && deployment.Configuration.GameIntegration
 }

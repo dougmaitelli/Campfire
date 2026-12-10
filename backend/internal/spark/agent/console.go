@@ -3,8 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -16,17 +14,16 @@ import (
 )
 
 func (s *ConfigurationStore) streamConsole(ctx context.Context, id, server string, emit func(model.ConsoleEvent) error) error {
-	if !utils.IsValidResourceID(id) || !utils.IsValidResourceID(server) {
-		return errors.New("invalid server identity")
+	deployment, err := s.savedDeployment(id, server)
+	if errors.Is(err, errInvalidServerIdentity) {
+		return err
 	}
 
-	data, err := os.ReadFile(filepath.Join(s.Directory, id, server+".json"))
-	if err != nil {
+	if isDeploymentReadError(err) {
 		return errors.New("deliver server configuration first")
 	}
 
-	d, err := model.DecodeStoredDeployment(data)
-	if err != nil || d.ServerID != server || d.Configuration.SparkID != id {
+	if err != nil {
 		return errors.New("invalid console placement")
 	}
 
@@ -41,7 +38,7 @@ func (s *ConfigurationStore) streamConsole(ctx context.Context, id, server strin
 		return err
 	}
 
-	return runtime.StreamConsole(ctx, d, func(text string) error {
+	return runtime.StreamConsole(ctx, deployment, func(text string) error {
 		text = strings.ToValidUTF8(text, "\uFFFD")
 
 		for len(text) > 0 {

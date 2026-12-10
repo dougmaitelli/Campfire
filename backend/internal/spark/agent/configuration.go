@@ -104,28 +104,27 @@ func (s *ConfigurationStore) capabilities() []string {
 
 // Files resolves the saved game definition and invokes the shared file manager.
 func (s *ConfigurationStore) Files(ctx context.Context, id string, request model.FileRequest) (model.FileResult, error) {
-	if !utils.IsValidResourceID(id) || !utils.IsValidResourceID(request.ServerID) {
+	deployment, err := s.savedDeployment(id, request.ServerID)
+	if errors.Is(err, errInvalidServerIdentity) {
 		return model.FileResult{}, &model.FileError{Code: model.FileInvalid, Message: "Invalid server identity."}
 	}
 
-	data, err := os.ReadFile(filepath.Join(s.Directory, id, request.ServerID+".json"))
 	// Archive custody outlives game configuration. Only the authenticated panel
 	// may address these immutable backup operations, never arbitrary game files.
 	if errors.Is(err, os.ErrNotExist) && s.Runtime != nil && (request.Operation == model.FileOperationBackupList || request.Operation == model.FileOperationBackupRead || request.Operation == model.FileOperationBackupDelete) {
 		return s.Runtime.Files(ctx, model.Deployment{ServerID: request.ServerID}, request)
 	}
 
-	if err != nil {
+	if isDeploymentReadError(err) {
 		return model.FileResult{}, &model.FileError{Code: model.FileNotFound, Message: "Install the server before managing its files."}
 	}
 
-	deployment, err := model.DecodeStoredDeployment(data)
-	if err != nil {
-		return model.FileResult{}, errors.New("invalid stored configuration")
+	if errors.Is(err, errDeploymentPlacement) {
+		return model.FileResult{}, err
 	}
 
-	if deployment.ServerID != request.ServerID || deployment.Configuration.SparkID != id {
-		return model.FileResult{}, errors.New("configuration placement mismatch")
+	if err != nil {
+		return model.FileResult{}, errors.New("invalid stored configuration")
 	}
 
 	if s.Runtime == nil {
@@ -148,11 +147,7 @@ func (s *ConfigurationStore) Action(ctx context.Context, id string, request mode
 }
 
 func (s *ConfigurationStore) action(ctx context.Context, id string, request model.RuntimeRequest, capabilities []string) (model.RuntimeStatus, error) {
-	if !utils.IsValidResourceID(id) || !utils.IsValidResourceID(request.ServerID) {
-		return model.RuntimeStatus{}, errors.New("invalid server identity")
-	}
-
-	data, err := os.ReadFile(filepath.Join(s.Directory, id, request.ServerID+".json"))
+	deployment, err := s.savedDeployment(id, request.ServerID)
 	if errors.Is(err, os.ErrNotExist) && (request.Action == model.ServerActionStatus || request.Action == model.ServerActionDelete) {
 		checker, ok := s.Runtime.(interface {
 			ConfirmServerAbsent(context.Context, string) error
@@ -175,17 +170,12 @@ func (s *ConfigurationStore) action(ctx context.Context, id string, request mode
 		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled, Metrics: &model.ResourceUsage{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled, ContainerError: "Deliver configuration before collecting usage.", DiskError: "Deliver configuration before collecting usage."}}, nil
 	}
 
-	if err != nil {
+	if isDeploymentReadError(err) {
 		return model.RuntimeStatus{}, errors.New("deliver server configuration first")
 	}
 
-	deployment, err := model.DecodeStoredDeployment(data)
 	if err != nil {
 		return model.RuntimeStatus{}, err
-	}
-
-	if deployment.ServerID != request.ServerID || deployment.Configuration.SparkID != id {
-		return model.RuntimeStatus{}, errors.New("configuration placement mismatch")
 	}
 
 	if deployment.Ember.Installer.IsSteamCMD() && (request.Action == model.ServerActionInstall || request.Action == model.ServerActionUpdate || request.Action == model.ServerActionReinstall) {
@@ -236,7 +226,7 @@ func (s *ConfigurationStore) Deploy(ctx context.Context, id string, deployment m
 		if baseline, ok := s.Runtime.(interface {
 			RememberContainerConfiguration(model.Deployment) error
 		}); ok {
-			old, err := model.DecodeStoredDeployment(previous)
+			old, err := decodePlacedDeployment(previous, id, deployment.ServerID)
 			if err != nil {
 				return model.ConfigurationReceipt{}, err
 			}
@@ -264,6 +254,10 @@ func (s *ConfigurationStore) Deploy(ctx context.Context, id string, deployment m
 
 // RestoreRuntimeMonitors reattaches observers to containers surviving a Spark restart.
 func (s *ConfigurationStore) RestoreRuntimeMonitors(id string) error {
+	if !utils.IsValidResourceID(id) {
+		return errInvalidServerIdentity
+	}
+
 	entries, err := os.ReadDir(filepath.Join(s.Directory, id))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -278,13 +272,12 @@ func (s *ConfigurationStore) RestoreRuntimeMonitors(id string) error {
 			continue
 		}
 
-		data, err := os.ReadFile(filepath.Join(s.Directory, id, entry.Name()))
-		if err != nil {
+		deployment, err := s.savedDeployment(id, strings.TrimSuffix(entry.Name(), ".json"))
+		if isDeploymentReadError(err) {
 			return err
 		}
 
-		deployment, err := model.DecodeStoredDeployment(data)
-		if err != nil || deployment.Configuration.SparkID != id || deployment.ServerID+".json" != entry.Name() {
+		if err != nil {
 			return errors.New("invalid saved monitoring placement")
 		}
 
