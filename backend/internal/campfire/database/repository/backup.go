@@ -64,18 +64,71 @@ type CatalogBackupRow struct {
 	ServerName     string
 	LocalSparkID   string
 	LocalSparkName string
+	DirectRoleID   int64
+	AccountRoleID  int64
 }
 
-// ListAll returns the durable catalog without requiring online Sparks.
-func (r *BackupRepository) ListAll(ctx context.Context) ([]CatalogBackupRow, error) {
+// BackupCatalogFilter carries the roles whose permissions allow catalog reads.
+type BackupCatalogFilter struct {
+	UserID        int64
+	Admin         bool
+	OwnerReadable bool
+	ReadableRoles []int64
+}
+
+// CatalogRolePermissions loads owner permissions and the access roles granted to the current user.
+func (r *BackupRepository) CatalogRolePermissions(ctx context.Context, userID int64, admin bool) ([]database.RolePermission, error) {
+	db := r.db.WithContext(ctx)
+
+	query := db.Where("role_id = ?", database.OwnerRole)
+	if !admin {
+		grants := db.Table("server_access_grants").Select("access_role_id").
+			Joins("JOIN users ON users.id = ? AND users.deleted_at IS NULL AND users.disabled = false", userID).
+			Where("server_access_grants.user_id = users.id OR server_access_grants.role_id = users.role_id")
+
+		query = query.Or("role_id IN (?)", grants)
+	}
+
+	var permissions []database.RolePermission
+
+	err := query.Find(&permissions).Error
+
+	return permissions, err
+}
+
+// ListCatalog selects readable archives and the grant IDs needed to project their capabilities.
+func (r *BackupRepository) ListCatalog(ctx context.Context, filter BackupCatalogFilter) ([]CatalogBackupRow, error) {
 	items := make([]CatalogBackupRow, 0)
+
+	memberAccess := !filter.Admin && len(filter.ReadableRoles) != 0
+	if !filter.OwnerReadable && !memberAccess {
+		return items, nil
+	}
 
 	const sparkPrefix = "spark:"
 
-	err := r.db.WithContext(ctx).Table("backups").
-		Select("backups.*, COALESCE(servers.name, '') AS server_name, COALESCE(storage_spark.id, '') AS local_spark_id, COALESCE(storage_spark.name, '') AS local_spark_name").
+	columns := "backups.*, COALESCE(servers.name, '') AS server_name, COALESCE(storage_spark.id, '') AS local_spark_id, COALESCE(storage_spark.name, '') AS local_spark_name"
+	query := r.db.WithContext(ctx).Table("backups").
 		Joins("LEFT JOIN servers ON servers.id = backups.server_id").
-		Joins("LEFT JOIN sparks AS storage_spark ON backups.local = true AND (backups.server_id IS NOT NULL OR substr(backups.local_store, 1, ?) = ?) AND storage_spark.id = CASE WHEN backups.server_id IS NOT NULL THEN servers.spark_id ELSE substr(backups.local_store, ?) END", len(sparkPrefix), sparkPrefix, len(sparkPrefix)+1).
+		Joins("LEFT JOIN sparks AS storage_spark ON backups.local = true AND (backups.server_id IS NOT NULL OR substr(backups.local_store, 1, ?) = ?) AND storage_spark.id = CASE WHEN backups.server_id IS NOT NULL THEN servers.spark_id ELSE substr(backups.local_store, ?) END", len(sparkPrefix), sparkPrefix, len(sparkPrefix)+1)
+
+	if !filter.Admin && filter.OwnerReadable {
+		query = query.Where("servers.owner_user_id = ? OR (backups.server_id IS NULL AND backups.owner_user_id = ?)", filter.UserID, filter.UserID)
+	}
+
+	if memberAccess {
+		// Do not join grants on owned servers: ownership takes precedence even
+		// when a current account-role grant would confer broader permissions.
+		query = query.Joins(`LEFT JOIN users AS member ON member.id = ? AND member.deleted_at IS NULL AND member.disabled = false
+			AND (servers.owner_user_id IS NULL OR servers.owner_user_id <> member.id)`, filter.UserID).
+			Joins("LEFT JOIN server_access_grants AS direct_grant ON direct_grant.server_id = servers.id AND direct_grant.user_id = member.id").
+			Joins("LEFT JOIN server_access_grants AS account_grant ON account_grant.server_id = servers.id AND account_grant.role_id = member.role_id").
+			Or("direct_grant.access_role_id IN ? OR account_grant.access_role_id IN ?", filter.ReadableRoles, filter.ReadableRoles)
+
+		columns += ", COALESCE(direct_grant.access_role_id, 0) AS direct_role_id, COALESCE(account_grant.access_role_id, 0) AS account_role_id"
+	}
+
+	err := query.Select(columns).
 		Order("backups.created_at DESC, backups.server_id, backups.name DESC, backups.id").Scan(&items).Error
 
 	return items, err

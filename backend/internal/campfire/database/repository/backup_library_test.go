@@ -24,7 +24,7 @@ func TestLinkedArchiveStorageFollowsCurrentPlacement(t *testing.T) {
 		}
 	}
 
-	rows, err := repository.NewBackupRepository(db.ORM()).ListAll(t.Context())
+	rows, err := repository.NewBackupRepository(db.ORM()).ListCatalog(t.Context(), repository.BackupCatalogFilter{Admin: true, OwnerReadable: true})
 	if err != nil || len(rows) != 1 || rows[0].LocalSparkID != "current" || rows[0].LocalSparkName != "Current node" || rows[0].ServerName != "Live server" {
 		t.Fatal(rows, err)
 	}
@@ -48,7 +48,9 @@ func TestIndependentArchiveProtectsOnlyItsStorageSpark(t *testing.T) {
 
 	backups := repository.NewBackupRepository(db.ORM())
 
-	catalog, err := backups.ListAll(ctx)
+	filter := repository.BackupCatalogFilter{Admin: true, OwnerReadable: true}
+
+	catalog, err := backups.ListCatalog(ctx, filter)
 	if err != nil || len(catalog) != 1 || catalog[0].LocalSparkID != "storage" || catalog[0].LocalSparkName != "storage" || catalog[0].ServerID != "" {
 		t.Fatal("current storage not identifiable", catalog, err)
 	}
@@ -66,7 +68,7 @@ func TestIndependentArchiveProtectsOnlyItsStorageSpark(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	catalog, err = backups.ListAll(ctx)
+	catalog, err = backups.ListCatalog(ctx, filter)
 	if err != nil || len(catalog) != 1 || catalog[0].LocalSparkID != "" || catalog[0].LocalSparkName != "" {
 		t.Fatal("location outlived its local copy", catalog, err)
 	}

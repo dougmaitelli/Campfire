@@ -95,7 +95,7 @@ func TestServerDeletionInventoriesUnknownLocalBackupsAndFailsClosedOffline(t *te
 		t.Fatal(err)
 	}
 
-	catalog, err := s.Catalog(t.Context())
+	catalog, err := s.Catalog(t.Context(), Principal{Admin: true})
 	if err != nil || len(catalog) != 1 || catalog[0].ServerID != "" {
 		t.Fatal("uncataloged backup not detached", catalog, err)
 	}

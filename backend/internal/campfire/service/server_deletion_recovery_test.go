@@ -135,7 +135,7 @@ func TestPendingServerDeletionFencesRetentionAcrossFailureAndRestart(t *testing.
 				t.Fatal("deletion retry failed", err)
 			}
 
-			catalog, err := restarted.Backups.Catalog(t.Context())
+			catalog, err := restarted.Backups.Catalog(t.Context(), Principal{Admin: true})
 			if err != nil || len(catalog) != 2 || len(remote.objects) != 2 {
 				t.Fatal(catalog, err)
 			}

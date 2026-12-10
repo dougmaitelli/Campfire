@@ -107,12 +107,15 @@ type BackupChanges struct {
 // CatalogBackup identifies an archive and its owning server in the backup catalog.
 type CatalogBackup struct {
 	Backup
-	OwnerUserID *int64 `json:"-"`
-	ServerID    string `json:"server_id,omitempty"`
-	ServerName  string `json:"server_name"`
+	ServerID   string `json:"server_id,omitempty"`
+	ServerName string `json:"server_name"`
 	// Current storage location, not historical origin or server association.
-	LocalSparkID   string `json:"local_spark_id,omitempty"`
-	LocalSparkName string `json:"local_spark_name,omitempty"`
+	LocalSparkID    string `json:"local_spark_id,omitempty"`
+	LocalSparkName  string `json:"local_spark_name,omitempty"`
+	CanDownload     bool   `json:"can_download"`
+	CanEdit         bool   `json:"can_edit"`
+	CanDelete       bool   `json:"can_delete"`
+	CanCreateServer bool   `json:"can_create_server"`
 }
 
 // BackupName restricts archives to immutable operation identifiers.

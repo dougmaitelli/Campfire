@@ -286,24 +286,6 @@ func (s *BackupService) progressView(row database.Backup, uploading bool) model.
 	return view
 }
 
-// Catalog lists known backups across servers, including disconnected placements.
-func (s *BackupService) Catalog(ctx context.Context) ([]model.CatalogBackup, error) {
-	rows, err := s.Store.ListAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	items := make([]model.CatalogBackup, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, model.CatalogBackup{Backup: s.progressView(row.Backup, s.uploading[row.ServerID] == row.Name), OwnerUserID: row.OwnerUserID, ServerID: row.ServerID, ServerName: row.ServerName, LocalSparkID: row.LocalSparkID, LocalSparkName: row.LocalSparkName})
-	}
-
-	return items, nil
-}
-
 func (s *BackupService) storage(row database.Backup) (BackupStorage, error) {
 	if s.Remote == nil || row.StoreID != s.Remote.ID() {
 		return nil, model.FileProblem(model.FileIO, validation.New("backup.storage.s3_unavailable"))

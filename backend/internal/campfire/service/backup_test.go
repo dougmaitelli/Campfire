@@ -410,7 +410,7 @@ func TestBackupDetachmentOnServerDeletionAndTransferGuards(t *testing.T) {
 		t.Fatal("archive was not safely detached", row, err)
 	}
 
-	catalog, err := s.Catalog(ctx)
+	catalog, err := s.Catalog(ctx, Principal{Admin: true})
 	if err != nil || len(catalog) != 1 || catalog[0].ID != before.ID || catalog[0].ServerID != "" || catalog[0].ServerName != "" {
 		t.Fatal("independent catalog", catalog, err)
 	}

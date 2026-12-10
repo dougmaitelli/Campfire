@@ -59,10 +59,7 @@ func TestBackupMetadataUsesCreationPermissionAndStableArchiveIdentity(t *testing
 
 	response = request(editor, "GET", "/api/v1/backups", "")
 
-	var catalog []struct {
-		model.CatalogBackup
-		CanEdit bool `json:"can_edit"`
-	}
+	var catalog []model.CatalogBackup
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &catalog) != nil || len(catalog) != 1 || !catalog[0].CanEdit || !catalog[0].Pinned || catalog[0].DisplayName != backup.DisplayName {
 		t.Fatal("catalog did not retain metadata or permission", response.Code, response.Body)
 	}

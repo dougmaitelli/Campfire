@@ -61,9 +61,14 @@ func TestIndependentCatalogReusesPermissionsWithoutSharingCustody(t *testing.T) 
 		t.Fatalf("role reads grew per archive: baseline=%d catalog=%d", baseline, roles)
 	}
 
+	trace := traceCatalogReads(t, f.db.ORM())
 	response = request(client, "GET", "/api/v1/backups", "")
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &catalog) != nil || len(catalog) != owned {
 		t.Fatal("cached permissions crossed custody", response.Code, response.Body)
+	}
+
+	if trace.archiveRows != owned {
+		t.Fatalf("catalog fetched %d independent archives for %d owned archives", trace.archiveRows, owned)
 	}
 
 	allowed := make(map[string]bool)

@@ -40,7 +40,7 @@ func assertBackupStates(t *testing.T, service *BackupService, id string, expecte
 		}
 	}
 
-	catalog, err := service.Catalog(t.Context())
+	catalog, err := service.Catalog(t.Context(), Principal{Admin: true})
 	if err != nil {
 		t.Fatal(err)
 	}

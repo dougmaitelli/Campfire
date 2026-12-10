@@ -59,7 +59,7 @@ func TestBackupStreamingProgressIsNotPublicationAcknowledgement(t *testing.T) {
 		t.Fatal("upload never consumed input")
 	}
 
-	rows, err := service.Catalog(t.Context())
+	rows, err := service.Catalog(t.Context(), Principal{Admin: true})
 	if err != nil || len(rows) != 1 {
 		t.Fatal(rows, err)
 	}
@@ -80,7 +80,7 @@ func TestBackupStreamingProgressIsNotPublicationAcknowledgement(t *testing.T) {
 		t.Fatal("reconcile did not finish")
 	}
 
-	rows, err = service.Catalog(t.Context())
+	rows, err = service.Catalog(t.Context(), Principal{Admin: true})
 	if err != nil || len(rows) != 1 || rows[0].Remote || !rows[0].Local || rows[0].WorkProgress != nil || rows[0].State != model.BackupError {
 		t.Fatal(rows, err)
 	}

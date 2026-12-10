@@ -16,56 +16,20 @@ import (
 	"campfire/internal/shared/model"
 )
 
-type catalogBackup struct {
-	model.CatalogBackup
-	CanDownload     bool `json:"can_download"`
-	CanEdit         bool `json:"can_edit"`
-	CanDelete       bool `json:"can_delete"`
-	CanCreateServer bool `json:"can_create_server"`
-}
-
 func (a *API) listBackups(w http.ResponseWriter, r *http.Request) {
 	if a.deployment == nil || a.deployment.Backups == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
-	items, err := a.deployment.Backups.Catalog(r.Context())
+	items, err := a.deployment.Backups.Catalog(r.Context(), currentUser(r))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
-	principal := currentUser(r)
-	permissions := make(map[string][]model.PermissionID)
-	independentPermissions := a.access.IndependentBackupAuthorizer(r.Context(), principal)
-
-	visible := make([]catalogBackup, 0, len(items))
-	for _, item := range items {
-		actions, checked := permissions[item.ServerID]
-		if item.ServerID == "" {
-			actions, err = independentPermissions(item.OwnerUserID)
-			if err != nil {
-				writeError(w, err)
-				return
-			}
-		} else if !checked {
-			actions, err = a.access.ServerPermissions(r.Context(), principal, item.ServerID)
-			if err != nil {
-				writeError(w, err)
-				return
-			}
-
-			permissions[item.ServerID] = actions
-		}
-
-		if slices.Contains(actions, accessperm.ServerBackupsRead) {
-			visible = append(visible, catalogBackup{CatalogBackup: item, CanDownload: slices.Contains(actions, accessperm.ServerBackupsDownload), CanEdit: slices.Contains(actions, accessperm.ServerBackupsCreate), CanDelete: slices.Contains(actions, accessperm.ServerBackupsDelete), CanCreateServer: item.Portable && slices.Contains(actions, accessperm.ServerBackupsDownload) && principal.Allows(accessperm.ServersCreate)})
-		}
-	}
-
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, visible)
+	writeJSON(w, http.StatusOK, items)
 }
 
 func (a *API) getBackupPolicy(w http.ResponseWriter, r *http.Request) {
