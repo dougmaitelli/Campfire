@@ -4,14 +4,6 @@
   overflow-wrap: anywhere;
 }
 
-.spark-resource-summary {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.8;
-  overflow-wrap: anywhere;
-}
-
 .sparks-table th.table-primary {
   width: 12%;
 }

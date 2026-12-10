@@ -55,7 +55,6 @@ import { ScheduleNextRun } from "../components/schedules/ScheduleNextRun";
 import { EMPTY_VALUE } from "../utils/formatDisplayValue";
 import { cpuUsageDivisor, formatCPUUsage } from "../utils/cpuUsage";
 import "./dashboard.css";
-import "./monitoring.css";
 
 const OVERVIEW_REFRESH_INTERVAL_MS = 10000;
 
@@ -352,7 +351,7 @@ export function DashboardPage() {
               <InlineMessage role="alert">{serverActionError}</InlineMessage>
             )}
             <Table
-              className="server-table dashboard-server-table"
+              className="server-table"
               empty={visibleServers.length === 0}
               {...(serverSearch
                 ? { emptyMessage: t("serversPage.noMatchingServers") }

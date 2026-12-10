@@ -9,6 +9,7 @@
   --wizard-top-padding: 22px;
   position: relative;
   display: grid;
+  grid-template-columns: var(--wizard-step-columns);
   padding: var(--wizard-top-padding) var(--wizard-side-padding);
   margin: 0;
   list-style: none;

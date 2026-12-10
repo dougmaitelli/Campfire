@@ -155,7 +155,7 @@ export function Wizard({
         aria-label={t("wizard.progress")}
         style={
           {
-            gridTemplateColumns:
+            "--wizard-step-columns":
               steps.length > 2
                 ? `minmax(var(--wizard-step-edge-min, 0px), 0.5fr) repeat(${steps.length - 2}, minmax(0, 1fr)) minmax(var(--wizard-step-edge-min, 0px), 0.5fr)`
                 : `repeat(${steps.length}, minmax(0, 1fr))`,

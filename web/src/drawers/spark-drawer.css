@@ -6,8 +6,3 @@
   font-size: 16px;
   font-weight: 600;
 }
-.resource-fields {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}

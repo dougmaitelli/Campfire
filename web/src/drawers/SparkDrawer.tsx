@@ -235,48 +235,42 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
               <p className="field-help">
                 {t("sparkDrawer.capacityAvailableForGameServersSetALimitTo0")}
               </p>
-              <div className="resource-fields">
-                <div>
-                  <FormField label={t("sparkDrawer.cpuCores")}>
-                    <CpuField
-                      id="spark-cpu"
-                      min={0}
-                      value={settings.cpu_limit}
-                      onValueChange={(cpu_limit) =>
-                        setSettings({ ...settings, cpu_limit })
-                      }
-                    />
-                  </FormField>
-                </div>
-                <div>
-                  <FormField label={t("common.memory")}>
-                    <DataAmountField
-                      id="spark-memory"
-                      allowedUnits={["MiB", "GiB"]}
-                      unitLabel={t("common.memoryUnit")}
-                      min={0}
-                      max={Number.MAX_SAFE_INTEGER}
-                      value={settings.memory_mb}
-                      onValueChange={(memory_mb) =>
-                        setSettings({ ...settings, memory_mb })
-                      }
-                    />
-                  </FormField>
-                </div>
-                <div>
-                  <FormField label={t("common.disk")}>
-                    <DataAmountField
-                      id="spark-disk"
-                      unitLabel={t("common.diskUnit")}
-                      min={0}
-                      max={Number.MAX_SAFE_INTEGER}
-                      value={settings.disk_mb}
-                      onValueChange={(disk_mb) =>
-                        setSettings({ ...settings, disk_mb })
-                      }
-                    />
-                  </FormField>
-                </div>
+              <div className="form-grid">
+                <FormField label={t("sparkDrawer.cpuCores")}>
+                  <CpuField
+                    id="spark-cpu"
+                    min={0}
+                    value={settings.cpu_limit}
+                    onValueChange={(cpu_limit) =>
+                      setSettings({ ...settings, cpu_limit })
+                    }
+                  />
+                </FormField>
+                <FormField label={t("common.memory")}>
+                  <DataAmountField
+                    id="spark-memory"
+                    allowedUnits={["MiB", "GiB"]}
+                    unitLabel={t("common.memoryUnit")}
+                    min={0}
+                    max={Number.MAX_SAFE_INTEGER}
+                    value={settings.memory_mb}
+                    onValueChange={(memory_mb) =>
+                      setSettings({ ...settings, memory_mb })
+                    }
+                  />
+                </FormField>
+                <FormField label={t("common.disk")}>
+                  <DataAmountField
+                    id="spark-disk"
+                    unitLabel={t("common.diskUnit")}
+                    min={0}
+                    max={Number.MAX_SAFE_INTEGER}
+                    value={settings.disk_mb}
+                    onValueChange={(disk_mb) =>
+                      setSettings({ ...settings, disk_mb })
+                    }
+                  />
+                </FormField>
               </div>
               <h3>{t("sparkDrawer.network")}</h3>
               <FormField
