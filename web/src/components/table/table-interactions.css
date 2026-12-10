@@ -10,6 +10,7 @@
 .table-selection-surface {
   position: relative;
   padding-block: 6px;
+  overflow-x: auto;
 }
 
 .table-selection-marquee {

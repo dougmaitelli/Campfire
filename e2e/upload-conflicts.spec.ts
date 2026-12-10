@@ -40,6 +40,17 @@ test("upload overwrite and rename are explicit and preserve file contents", asyn
     "file-upload-conflict-mobile.png",
   ]);
   await conflict.getByRole("radio", { name: "Overwrite", exact: true }).check();
+  await page.addStyleTag({
+    content:
+      "dialog { --warning: rgb(189, 112, 11); --muted: rgb(98, 99, 100) }",
+  });
+  await expect(
+    conflict.getByText(/^The existing file will be replaced/),
+  ).toHaveCSS("color", "rgb(189, 112, 11)");
+  await expect(conflict.getByText(/^Incoming file:/)).toHaveCSS(
+    "color",
+    "rgb(98, 99, 100)",
+  );
   await conflict.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(
     page.getByText("1 file uploaded.", { exact: true }),

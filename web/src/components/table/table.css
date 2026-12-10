@@ -83,10 +83,6 @@
     border-bottom: var(--border-width) solid var(--border);
   }
 
-  & tbody tr:hover {
-    background: var(--surface-hover);
-  }
-
   & strong {
     overflow-wrap: anywhere;
   }
@@ -100,6 +96,10 @@
   & .table-actions {
     text-align: right;
   }
+}
+
+:where(.data-table tbody tr:hover, .table-row-interactive:focus-within) {
+  background: var(--surface-hover);
 }
 
 .data-table.table-compact {
@@ -180,10 +180,6 @@
 
 .table-row-interactive {
   cursor: pointer;
-
-  &:focus-within {
-    background: var(--surface-hover);
-  }
 }
 
 /* Reserve the navigation gutter for every row in a table with carets. */

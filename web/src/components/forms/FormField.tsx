@@ -9,7 +9,10 @@ import { ChangeIndicator } from "../status/ChangeIndicator";
 import type { ConfigurationChange } from "../../utils/serverConfigurationChanges";
 import "./form-field.css";
 
-type FieldControlProps = AriaAttributes & { id?: string };
+type FieldControlProps = AriaAttributes & {
+  id?: string;
+  "data-field-change"?: ConfigurationChange | undefined;
+};
 type FieldAction = { label: ReactNode } & (
   | { onClick: () => void; disabled?: boolean; href?: never }
   | { href: string; target?: string; rel?: string; onClick?: never }
@@ -52,10 +55,7 @@ export function FormField({
     fieldLabel
   );
   return (
-    <div
-      className={["form-field", className].filter(Boolean).join(" ")}
-      data-change={change}
-    >
+    <div className={["form-field", className].filter(Boolean).join(" ")}>
       {labelAction || change ? (
         <div className="form-field-label-row">
           {labelContent}
@@ -85,6 +85,7 @@ export function FormField({
       )}
       {cloneElement(children, {
         id,
+        "data-field-change": change,
         "aria-describedby": describedBy || undefined,
         "aria-invalid": error ? true : children.props["aria-invalid"],
       })}

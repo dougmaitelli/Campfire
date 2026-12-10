@@ -106,7 +106,7 @@ dialog[data-covered-modal]::backdrop {
   color: var(--danger);
 }
 
-.confirm-dialog > p {
+:where(.confirm-dialog > p) {
   margin: 16px 0 0;
   color: var(--muted);
   font-size: 14px;

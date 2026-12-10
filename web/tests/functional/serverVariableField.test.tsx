@@ -105,17 +105,13 @@ test("change descriptions preserve control names and disappear when a value is r
   expect(screen.getByLabelText("ENABLE_CROSSPLAY", { exact: true })).toBe(
     toggle,
   );
-  expect(toggle.closest(".form-field")?.getAttribute("data-change")).toBe(
-    "added",
-  );
+  expect(toggle.getAttribute("data-field-change")).toBe("added");
   expect(
     document.getElementById(toggle.getAttribute("aria-describedby")!)
       ?.textContent,
   ).toBe("Added");
   view.rerender(<ServerVariableField {...props} />);
-  expect(toggle.closest(".form-field")?.hasAttribute("data-change")).toBe(
-    false,
-  );
+  expect(toggle.hasAttribute("data-field-change")).toBe(false);
   expect(toggle.hasAttribute("aria-describedby")).toBe(false);
 });
 

@@ -65,13 +65,7 @@
     cursor: default;
   }
 }
-.form-field[data-change]
-  > .data-amount-field
-  > .numeric-input
-  > input:not(:focus-visible),
-.form-field[data-change] > .numeric-input > input:not(:focus-visible),
-.form-field[data-change]
-  > :is(.text-input, .textarea, .select, .toggle-switch):not(:focus-visible) {
+[data-field-change]:not(:focus-visible) {
   border-color: var(--accent-border);
   outline: 1px solid var(--accent-border);
   outline-offset: 2px;
