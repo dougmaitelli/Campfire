@@ -27,6 +27,8 @@ Entries retain the version 1 shape. `tokens` includes validated, normalized appe
 | `DELETE /servers/{id}/members/{userID}`        | Owner or administrator with `*` | Remove an individual's membership.                                                                                                                                                      |
 | `PUT /servers/{id}/owner`                      | `servers.manage_all`            | Send `{"user_id":123}` to reassign ownership. Returns the updated access details.                                                                                                       |
 
+For discovery without downloading all Ember definitions, request `GET /provisioning?page=1&page_size=20`. `sparks` and `embers` are separate numbered pages of `{id, name}`. With `spark_id`, `ember_id`, or both, the numbered endpoint returns only the selected resources. The Spark's `port_allocations` is a page of free ranges; the Ember lists images, required ports, startup choices and visible editable variables. A variable's `can_omit` indicates that its default satisfies the declared constraints. The response does not include default values or startup command bodies.
+
 For example, to grant a user a server role, look up the role in the server's `/access` response. If its ID is `7`, send `{"username":"alex","access_role_id":7}` to `/access/grants`. When assigning the same server role to a group, replace `username` with the group's numeric `role_id`. See [accounts and access](/Campfire/authentication/) for how the resulting grants combine.
 
 ## Sparks

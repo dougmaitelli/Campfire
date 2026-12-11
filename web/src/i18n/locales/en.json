@@ -1,4 +1,18 @@
 {
+  "devicePush": {
+    "title": "Push notifications on this device",
+    "offer": "Get notified on this device when a new item arrives in your Campfire inbox.",
+    "accept": "Enable notifications",
+    "later": "Not now",
+    "unsupported": "This installation does not support push notifications.",
+    "blocked": "Notifications are blocked. Allow them in your device settings.",
+    "pending": "Updating notification settings…",
+    "ready": "Enable push to get notified when a new item arrives in your Campfire inbox.",
+    "off": "Push notifications are off on this device.",
+    "dismissed": "Permission was not granted. You can try again when you’re ready.",
+    "enabled": "Push notifications are on for this device.",
+    "error": "Notification settings could not be updated. Try again."
+  },
   "email": {
     "providerAddressRequired": "Your identity provider must supply an email address to create a Campfire account. Contact your administrator.",
     "address": "Email address"

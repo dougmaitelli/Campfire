@@ -16,7 +16,7 @@ import (
 // untagged development builds. Tests may consume development fixtures; product
 // code must not depend on the simulator or the other product's implementation.
 func TestProductionSourceOwnership(t *testing.T) {
-	for _, owner := range []string{"campfire", "spark", "shared"} {
+	for _, owner := range []string{"campfire", "spark", "mcp", "shared"} {
 		t.Run(owner, func(t *testing.T) {
 			err := filepath.WalkDir(filepath.Join("internal", owner), func(name string, entry fs.DirEntry, err error) error {
 				if err != nil {
@@ -54,9 +54,9 @@ func TestProductionSourceOwnership(t *testing.T) {
 
 func TestExecutableDependencyBoundaries(t *testing.T) {
 	for _, tags := range [][]string{nil, {"production"}} {
-		for _, owner := range []string{"campfire", "spark"} {
-			t.Run(owner+"/"+strings.Join(tags, ","), func(t *testing.T) {
-				for path := range internalDependencies(t, "campfire/cmd/"+owner, tags) {
+		for command, owner := range map[string]string{"campfire": "campfire", "spark": "spark", "campfire-mcp": "mcp"} {
+			t.Run(command+"/"+strings.Join(tags, ","), func(t *testing.T) {
+				for path := range internalDependencies(t, "campfire/cmd/"+command, tags) {
 					if strings.HasPrefix(path, "campfire/internal/") && !withinPackage(path, "campfire/internal/"+owner) && !withinPackage(path, "campfire/internal/shared") {
 						t.Errorf("%s executable includes %s", owner, path)
 					}

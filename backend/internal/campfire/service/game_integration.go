@@ -204,6 +204,10 @@ func (s *GameIntegrationService) Observe(id, sparkID string, usage model.Resourc
 
 // Snapshot never returns old game values as current when runtime data is unknown.
 func (s *GameIntegrationService) Snapshot(id, sparkID string, runtimeFresh bool, now int64) *GameStateView {
+	return s.snapshot(id, sparkID, runtimeFresh, now, false)
+}
+
+func (s *GameIntegrationService) snapshot(id, sparkID string, runtimeFresh bool, now int64, countsOnly bool) *GameStateView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -216,6 +220,11 @@ func (s *GameIntegrationService) Snapshot(id, sparkID string, runtimeFresh bool,
 
 	_, blocked := s.blocked[id]
 	if record.state == nil || blocked || !runtimeFresh || view.UpdatedAt > now {
+		return view
+	}
+
+	if countsOnly {
+		view.State = cloneGameState(&model.GameState{Players: record.state.Players, Capacity: record.state.Capacity})
 		return view
 	}
 

@@ -10,6 +10,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
@@ -141,6 +142,17 @@ func (s *AccessService) CanReadAllScheduleExecutions(ctx context.Context, princi
 	}
 
 	return slices.Contains(principal.restrictServer(roleActions(role)), accessperm.ServerSchedulesRead), nil
+}
+
+// ServerSummaryPage pages only the inventory visible to this account and credential.
+func (s *AccessService) ServerSummaryPage(ctx context.Context, principal Principal, request pagination.Request) (pagination.Page[repository.ServerSummary], error) {
+	if !principal.tokenAllows(accessperm.ServerView) {
+		return pagination.New[repository.ServerSummary](nil, request, 0), nil
+	}
+
+	return s.store.ServerSummaryPage(ctx, principal.UserID, principal.Admin, func(role database.Role) bool {
+		return slices.Contains(principal.restrictServer(roleActions(role)), accessperm.ServerView)
+	}, request)
 }
 
 // ApplyServerPermissions authorizes a listing without per-server database reads.

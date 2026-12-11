@@ -1,0 +1,342 @@
+//go:build mcpintegration
+
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"campfire/internal/campfire/audit"
+	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/service"
+	"campfire/internal/shared/model"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Exercise the shipped command over actual stdin/stdout, with normal TLS and token authentication.
+func TestMCPStdioPanelAccess(t *testing.T) {
+	const privateLine = "connection refused: private-host.internal"
+	const privatePath = "config/private-runtime.ini"
+	f := newAccessFixtureWithServices(t, true, func(deployment *service.DeploymentService, activity *service.ActivityService) {
+		deployment.Activity = activity
+	})
+	operator, browser := f.user("operator", database.UserRole)
+	_, other := f.user("outsider", database.UserRole)
+	spark, ember, config := serverFixture(t, f.admin)
+	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, config))
+
+	var server model.Server
+	if err := json.Unmarshal(response.Body.Bytes(), &server); err != nil || response.Code != http.StatusCreated {
+		t.Fatal("could not create server", response.Code, err)
+	}
+
+	members := "/api/v1/servers/" + server.ID + "/members"
+	expectAccess(t, f.admin, "POST", members, `{"username":"operator","role_id":5}`, http.StatusOK)
+	message := database.Notification{Kind: "alert", TargetType: "server", TargetID: server.ID, Severity: "warning", Title: "Private maintenance notice", CreatedAt: 1}
+	if err := repository.NewNotificationRepository(f.db.ORM()).Emit(t.Context(), &message, false); err != nil {
+		t.Fatal(err)
+	}
+
+	var current atomic.Pointer[model.RuntimeStatus]
+	var stoppedInstaller atomic.Bool
+	f.runtime.execute = func(_ context.Context, req model.RuntimeRequest) (model.RuntimeStatus, error) {
+		if req.ServerID != server.ID {
+			status := model.RuntimeStatus{ServerID: req.ServerID, State: model.RuntimeStateStopped}
+			if req.Action == model.ServerActionLogs {
+				status.Logs = "Recent server output"
+			}
+			if req.Action == model.ServerActionBackup {
+				status.Operation, status.OperationID, status.OperationState = req.Action, req.OperationID, model.OperationRunning
+				status.Busy = true
+			}
+			return status, nil
+		}
+		switch req.Action {
+		case model.ServerActionStart:
+			current.Store(&model.RuntimeStatus{ServerID: req.ServerID, State: "running", Busy: true, OperationID: req.OperationID, Operation: req.Action, OperationState: "running"})
+		case model.ServerActionStop:
+			stoppedInstaller.Store(current.Load().Operation == model.ServerActionInstall)
+		}
+		if status := current.Load(); status != nil {
+			return *status, nil
+		}
+
+		return model.RuntimeStatus{ServerID: req.ServerID, State: "stopped"}, nil
+	}
+
+	panel := httptest.NewTLSServer(f.panel)
+	t.Cleanup(panel.Close)
+	dir := t.TempDir()
+	ca := filepath.Join(dir, "panel.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: panel.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	bin := filepath.Join(dir, "campfire-mcp")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "campfire/cmd/campfire-mcp").CombinedOutput(); err != nil {
+		t.Fatalf("build MCP: %v: %s", err, out)
+	}
+
+	secrets := make(map[*mcp.ClientSession]string)
+	connect := func(browser http.Handler, scopes string, flags ...string) (*mcp.ClientSession, database.APIToken) {
+		t.Helper()
+
+		token, secret := createTestAPIToken(t, browser, scopes)
+		cmd := exec.CommandContext(t.Context(), bin, flags...)
+
+		var diagnostics bytes.Buffer
+		cmd.Stderr = &diagnostics
+		cmd.Env = append(os.Environ(), "CAMPFIRE_URL="+panel.URL, "CAMPFIRE_TOKEN="+secret, "SSL_CERT_FILE="+ca)
+		client := mcp.NewClient(&mcp.Implementation{Name: "campfire-integration", Version: "1"}, nil)
+		session, err := client.Connect(t.Context(), &mcp.CommandTransport{Command: cmd}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secrets[session] = secret
+
+		t.Cleanup(func() {
+			_ = session.Close()
+			if strings.Contains(diagnostics.String(), secret) {
+				t.Error("MCP diagnostics exposed the bearer token")
+			}
+		})
+
+		list, err := session.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		hasPower := slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == "set_server_power" })
+		if hasPower != slices.Contains(flags, "--allow-power") {
+			t.Fatalf("wrong power tool availability with flags %v", flags)
+		}
+
+		return session, token
+	}
+
+	call := func(client *mcp.ClientSession, name string, args any, wantFailure bool) string {
+		t.Helper()
+
+		result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(out, []byte(secrets[client])) {
+			t.Fatalf("%s exposed the caller's bearer token", name)
+		}
+		if name == "list_server_log_alerts" && (bytes.Contains(out, []byte(privateLine)) || bytes.Contains(out, []byte(privatePath))) {
+			t.Fatal("log alert tool exposed private evidence or an action path")
+		}
+		if result.IsError != wantFailure {
+			t.Fatalf("%s: expected failure=%v; got %s", name, wantFailure, out)
+		}
+		if result.IsError {
+			return string(out)
+		}
+
+		structured, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(structured)
+	}
+
+	const permissions = `["server.view","server.operate","notifications.read"]`
+	owner, token := connect(browser, permissions, "--allow-power")
+	outsider, _ := connect(other, permissions)
+	limited, _ := connect(browser, `["server.view"]`, "--allow-power", "--allow-create-server", "--allow-create-backup", "--allow-create-schedule")
+	empty := map[string]string{}
+	target := map[string]string{"server_id": server.ID}
+	start := map[string]string{"server_id": server.ID, "action": "start"}
+
+	for name, value := range map[string]string{"list_servers": server.ID, "list_notifications": message.Title} {
+		if !strings.Contains(call(owner, name, empty, false), value) || strings.Contains(call(outsider, name, empty, false), value) {
+			t.Fatalf("%s did not isolate the caller's data", name)
+		}
+	}
+
+	call(outsider, "get_server_status", target, true)
+	call(limited, "set_server_power", start, true)
+	if current.Load() != nil {
+		t.Fatal("denied start reached the runtime")
+	}
+
+	powerReceipt := func(args map[string]string) map[string]any {
+		t.Helper()
+		var receipt map[string]any
+		if err := json.Unmarshal([]byte(call(owner, "set_server_power", args, false)), &receipt); err != nil {
+			t.Fatal(err)
+		}
+		if receipt["dispatched"] != true || receipt["server_id"] != server.ID || receipt["action"] != args["action"] {
+			t.Fatalf("unexpected dispatch receipt: %v", receipt)
+		}
+		return receipt
+	}
+	receipt := powerReceipt(start)
+	dispatched := current.Load()
+	if dispatched == nil || dispatched.OperationID == "" || receipt["operation_id"] != dispatched.OperationID || receipt["operation_state"] != "running" {
+		t.Fatalf("start receipt does not identify the dispatched operation: %v", receipt)
+	}
+
+	if status := call(owner, "get_server_status", target, false); !strings.Contains(status, `"ready":false`) || !strings.Contains(status, `"state":"running"`) {
+		t.Fatal("starting server reported as ready or missing its current state")
+	}
+
+	type entry struct{ Key, Kind, Title, State string }
+	var activity struct{ Items []entry }
+	if err := json.Unmarshal([]byte(call(owner, "list_server_activity", target, false)), &activity); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(activity.Items, entry{"operation:" + dispatched.OperationID, "operation", "start", "running"}) {
+		t.Fatalf("missing tracked start operation in activity: %+v", activity.Items)
+	}
+	detail := call(owner, "get_server_activity", map[string]string{"server_id": server.ID, "key": "operation:" + dispatched.OperationID}, false)
+	var decoded struct {
+		Key       string
+		Operation struct{ Action, State string }
+	}
+	if err := json.Unmarshal([]byte(detail), &decoded); err != nil || decoded.Key != "operation:"+dispatched.OperationID || decoded.Operation.Action != "start" || decoded.Operation.State != "running" {
+		t.Fatalf("unexpected start activity detail: %s (%v)", detail, err)
+	}
+
+	current.Store(&model.RuntimeStatus{ServerID: server.ID, State: "installing", Busy: true, OperationID: "installer-run", Operation: model.ServerActionInstall, OperationState: "running"})
+	stop := powerReceipt(map[string]string{"server_id": server.ID, "action": "stop"})
+	_, hasID := stop["operation_id"]
+	_, hasState := stop["operation_state"]
+	if !stoppedInstaller.Load() || hasID || hasState {
+		t.Fatalf("expected installer cancellation without a separate stop operation: %v", stop)
+	}
+
+	var count int64
+	if err := f.db.ORM().Model(&database.AuditEvent{}).Where("action = ? AND target = ? AND api_token_id = ? AND user_id = ? AND outcome = ?", "server.start", "server:"+server.ID, token.ID, operator.ID, audit.Accepted).Count(&count).Error; err != nil || count != 1 {
+		t.Fatalf("expected one dispatch attributed to this user and token: %d, %v", count, err)
+	}
+
+	expectAccess(t, f.admin, "DELETE", fmt.Sprintf("%s/%d", members, operator.ID), "", http.StatusNoContent)
+	call(owner, "get_server_status", target, true)
+	expectAccess(t, browser, "DELETE", fmt.Sprintf("/api/v1/tokens/%d", token.ID), "", http.StatusNoContent)
+	call(owner, "list_servers", empty, true)
+
+	admin, _ := connect(f.admin, `["*"]`, "--allow-console", "--allow-create-server", "--allow-create-schedule", "--allow-create-backup")
+	readOnlyAdmin, _ := connect(f.admin, `["server.view"]`, "--allow-create-server", "--allow-create-schedule", "--allow-create-backup")
+	alert := model.DetectedLogAlert{
+		ID: strings.Repeat("a", 64), RuleKey: strings.Repeat("b", 64), ExecutionID: strings.Repeat("c", 64),
+		Phase: model.LogRuntime, Title: "Connection failed", Message: "Review the connection settings", Severity: model.LogError,
+		DetectedAt: 1, Line: privateLine, Action: &model.LogAlertAction{Type: model.LogOpenFile, Path: privatePath},
+	}
+	observation := model.LogObservation{Executions: map[model.LogPhase]string{model.LogRuntime: alert.ExecutionID}, Alerts: []model.DetectedLogAlert{alert}}
+	if err := repository.NewLogAlertRepository(f.db.ORM()).Observe(t.Context(), spark.ID, server.ID, observation, false); err != nil {
+		t.Fatal(err)
+	}
+	raw := request(f.admin, "GET", "/api/v1/servers/"+server.ID+"/log-alerts", "")
+	if raw.Code != http.StatusOK || !strings.Contains(raw.Body.String(), privateLine) || !strings.Contains(raw.Body.String(), privatePath) {
+		t.Fatal("console-authorized panel response did not include the seeded evidence")
+	}
+	if page := call(admin, "list_server_log_alerts", target, false); !strings.Contains(page, alert.Title) || !strings.Contains(page, alert.Message) {
+		t.Fatal("log alert tool omitted rule guidance")
+	}
+	verifyMCPCreation(t, f, call, admin, readOnlyAdmin, spark.ID, ember.ID, server.ID)
+}
+
+// Use the created resource IDs in subsequent calls, not just a successful HTTP receipt.
+func verifyMCPCreation(t *testing.T, f *accessFixture, call func(*mcp.ClientSession, string, any, bool) string, admin, limited *mcp.ClientSession, sparkID, emberID, originalID string) {
+	t.Helper()
+	provision := call(admin, "get_provisioning_options", map[string]string{"spark_id": sparkID, "ember_id": emberID}, false)
+	if !strings.Contains(provision, "alpine:3.22") || !strings.Contains(provision, "SECONDS") {
+		t.Fatal("provisioning did not expose the choices required for this Ember")
+	}
+	create := map[string]any{
+		"spark_id": sparkID, "ember_id": emberID, "name": "Created over MCP", "image": "alpine:3.22",
+		"cpu_limit": 1, "memory_mb": 1024, "disk_mb": 10240, "variables": map[string]string{"SECONDS": "7200"},
+		"ports": []model.ServerPort{{BindIP: "0.0.0.0", HostPort: 25566, ContainerPort: 25565, Protocol: model.NetworkTCP}},
+	}
+	forbidden := func(name string, args any) {
+		t.Helper()
+		if result := call(limited, name, args, true); !strings.Contains(result, "(HTTP 403)") {
+			t.Fatalf("%s returned a non-permission error: %s", name, result)
+		}
+	}
+	forbidden("create_server", create)
+	var serverCount int64
+	if err := f.db.ORM().Model(&database.Server{}).Count(&serverCount).Error; err != nil || serverCount != 1 {
+		t.Fatalf("expected only the original server after denied creation: count=%d, err=%v", serverCount, err)
+	}
+	var created struct {
+		ID string `json:"server_id"`
+	}
+	if err := json.Unmarshal([]byte(call(admin, "create_server", create, false)), &created); err != nil || created.ID == "" || created.ID == originalID {
+		t.Fatal("invalid server creation receipt", err)
+	}
+	target := map[string]string{"server_id": created.ID}
+	if details := call(limited, "get_server_details", target, false); !strings.Contains(details, created.ID) {
+		t.Fatal("restricted token could not identify the target server")
+	}
+	if details := call(admin, "get_server_details", target, false); !strings.Contains(details, "Created over MCP") || strings.Contains(details, `"7200"`) {
+		t.Fatal("server details did not safely identify new server")
+	}
+	if fleet := call(admin, "get_fleet_monitoring", map[string]string{}, false); !strings.Contains(fleet, created.ID) || !strings.Contains(fleet, originalID) {
+		t.Fatal("fleet snapshot missing visible servers")
+	}
+	if metrics := call(admin, "get_server_metrics", target, false); !strings.Contains(metrics, `"memory_bytes":null`) {
+		t.Fatal("missing memory sample reported as a measurement")
+	}
+	if console := call(admin, "get_server_console", target, false); !strings.Contains(console, "Recent server output") {
+		t.Fatal("authorized console read missing Spark output")
+	}
+	call(admin, "get_server_metric_history", target, false)
+	call(admin, "get_server_availability_history", target, false)
+	call(admin, "get_backup_policy", target, false)
+	for _, name := range []string{"list_server_backups", "list_server_jobs", "list_server_log_alerts", "list_schedule_executions"} {
+		if page := call(admin, name, target, false); !strings.Contains(page, `"items":[]`) {
+			t.Fatalf("%s returned entries for a new server", name)
+		}
+	}
+	schedule := map[string]any{"server_id": created.ID, "name": "Daily backup", "action": "backup", "cron_expression": "0 4 * * *", "time_zone": "UTC", "enabled": false, "backup_mode": "full"}
+	forbidden("create_schedule", schedule)
+	if listing := call(admin, "list_schedules", target, false); strings.Contains(listing, "Daily backup") {
+		t.Fatal("denied schedule was persisted")
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(call(admin, "create_schedule", schedule, false)), &saved); err != nil || saved.ID == "" {
+		t.Fatal("invalid schedule creation receipt", err)
+	}
+	if listing := call(admin, "list_schedules", target, false); !strings.Contains(listing, saved.ID) || !strings.Contains(listing, `"enabled":false`) {
+		t.Fatal("created disabled schedule absent from schedule list")
+	}
+	backup := map[string]string{"server_id": created.ID, "mode": "full"}
+	calls := f.runtime.calls.Load()
+	forbidden("create_backup", backup)
+	if f.runtime.calls.Load() != calls {
+		t.Fatal("denied backup reached the runtime")
+	}
+	if page := call(admin, "list_schedule_executions", target, false); !strings.Contains(page, `"items":[]`) {
+		t.Fatal("denied backup created a tracked operation")
+	}
+	if result := call(admin, "create_backup", backup, false); !strings.Contains(result, `"dispatched":true`) || !strings.Contains(result, `"operation_id"`) {
+		t.Fatal("backup dispatch did not identify the tracked backup operation")
+	}
+	if audit := call(admin, "list_audit", map[string]string{"target": "server:" + created.ID}, false); !strings.Contains(audit, `"server.backup"`) {
+		t.Fatal("backup missing from authorized audit history")
+	}
+}

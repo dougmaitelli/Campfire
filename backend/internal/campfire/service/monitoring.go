@@ -5,23 +5,27 @@ import (
 	"math"
 	"time"
 
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
+type monitoredServerInfo struct {
+	model.ResourceTarget
+	ReceivedAt int64          `json:"received_at"`
+	Game       *GameStateView `json:"game,omitempty"`
+}
+
 // MonitoredServer combines authorized metadata and the latest persisted usage.
 type MonitoredServer struct {
-	ID         string              `json:"id"`
-	Name       string              `json:"name"`
-	SparkID    string              `json:"spark_id"`
-	SparkName  string              `json:"spark_name"`
-	CPULimit   float64             `json:"cpu_limit"`
-	MemoryMB   int64               `json:"memory_mb"`
-	DiskMB     int64               `json:"disk_mb"`
-	Usage      model.ResourceUsage `json:"usage"`
-	ReceivedAt int64               `json:"received_at"`
-	Game       *GameStateView      `json:"game,omitempty"`
+	monitoredServerInfo
+	Usage model.ResourceUsage `json:"usage"`
+}
+
+type monitoringServerSummary struct {
+	monitoredServerInfo
+	Usage model.ResourceUsageSummary `json:"usage"`
 }
 
 // MonitoredSpark includes the collector's fleet-wide usage totals for a node.
@@ -76,6 +80,16 @@ func (s *DeploymentService) Metrics(ctx context.Context, id string) (model.Resou
 
 // Monitoring authorizes inventory in one query and loads its latest stored samples.
 func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal) (MonitoringSnapshot, error) {
+	return s.monitoring(ctx, principal, nil)
+}
+
+type monitoringWindow struct {
+	pagination.Request
+	servers pagination.Page[monitoringServerSummary]
+	sparks  *pagination.Page[monitoringSparkSummary]
+}
+
+func (s *DeploymentService) monitoring(ctx context.Context, principal Principal, window *monitoringWindow) (MonitoringSnapshot, error) {
 	if s.History == nil {
 		return MonitoringSnapshot{}, ErrDeploymentUnavailable
 	}
@@ -83,10 +97,43 @@ func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal)
 	history := s.History
 
 	snapshot := MonitoringSnapshot{CollectedAt: time.Now().Unix(), SampleIntervalSeconds: int64(history.Interval.Seconds()), Servers: []MonitoredServer{}}
+	var nodes []model.Spark
+	var sparkIDs []string
+	if window != nil {
+		sparkIDs = []string{} // group even a server-only view into one allocation total
+	}
+	if principal.Admin && principal.Allows(accessperm.SparksManage) {
+		if window == nil {
+			var err error
+			nodes, err = s.Sparks.List(ctx)
+			if err != nil {
+				return snapshot, err
+			}
+		} else {
+			page, err := history.Store.SparkTargetsPage(ctx, window.Request)
+			if err != nil {
+				return snapshot, err
+			}
+			window.sparks = &pagination.Page[monitoringSparkSummary]{Pagination: page.Pagination, Items: make([]monitoringSparkSummary, 0, len(page.Items))}
+			nodes = make([]model.Spark, 0, len(page.Items))
+			for _, row := range page.Items {
+				node := model.Spark{ID: row.ID, Name: row.Name, Disabled: row.Disabled, SparkSettings: model.SparkSettings{CPULimit: row.CPULimit, MemoryMB: row.MemoryMB, DiskMB: row.DiskMB}}
+				nodes = append(nodes, s.Sparks.withConnectivity(node, false))
+			}
+		}
+	}
+	for _, node := range nodes {
+		sparkIDs = append(sparkIDs, node.ID)
+	}
+
 	var allocations map[string]model.ResourceReservation
 	if principal.tokenAllows(accessperm.ServerView) {
 		var err error
-		allocations, err = history.Store.Allocations(ctx, principal.UserID, principal.Admin)
+		groups := sparkIDs
+		if window == nil {
+			groups = nil
+		}
+		allocations, err = history.Store.MonitoringAllocations(ctx, principal.UserID, principal.Admin, groups)
 		if err != nil {
 			return snapshot, err
 		}
@@ -95,7 +142,15 @@ func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal)
 			snapshot.Allocated.MemoryMB += a.MemoryMB
 			snapshot.Allocated.DiskMB += a.DiskMB
 		}
-		targets, err := history.Store.Targets(ctx, principal.UserID, principal.Admin)
+		var targets []model.ResourceTarget
+		if window == nil {
+			targets, err = history.Store.Targets(ctx, principal.UserID, principal.Admin)
+		} else {
+			var page pagination.Page[model.ResourceTarget]
+			page, err = history.Store.TargetsPage(ctx, principal.UserID, principal.Admin, window.Request)
+			targets = page.Items
+			window.servers = pagination.Page[monitoringServerSummary]{Pagination: page.Pagination, Items: make([]monitoringServerSummary, 0, len(targets))}
+		}
 		if err != nil {
 			return snapshot, err
 		}
@@ -111,30 +166,27 @@ func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal)
 		}
 
 		for _, target := range targets {
-			current := MonitoredServer{ID: target.ID, Name: target.Name, SparkID: target.SparkID, SparkName: target.SparkName, CPULimit: target.CPULimit, MemoryMB: target.MemoryMB, DiskMB: target.DiskMB, Usage: unknownUsage(target.ID)}
+			info := monitoredServerInfo{ResourceTarget: target}
+			usage := unknownUsage(target.ID)
 			if sample, ok := samples[target.ID]; ok && sample.SparkID == target.SparkID {
-				current.Usage = ageResourceUsage(sample.Usage, sample.ReceivedAt, snapshot.CollectedAt)
-				current.ReceivedAt = sample.ReceivedAt
+				usage = ageResourceUsage(sample.Usage, sample.ReceivedAt, snapshot.CollectedAt)
+				info.ReceivedAt = sample.ReceivedAt
 			}
 
-			current.Game = s.monitoredGame(target.ID, target.SparkID, current.Usage, snapshot.SampleIntervalSeconds, snapshot.CollectedAt)
-
-			snapshot.Servers = append(snapshot.Servers, current)
+			info.Game = s.monitoredGameView(target.ID, target.SparkID, usage, snapshot.SampleIntervalSeconds, snapshot.CollectedAt, window != nil)
+			if window == nil {
+				snapshot.Servers = append(snapshot.Servers, MonitoredServer{info, usage})
+			} else {
+				window.servers.Items = append(window.servers.Items, monitoringServerSummary{info, usage.Summary()})
+			}
 		}
 	}
 
-	if principal.Admin && principal.Allows(accessperm.SparksManage) {
-		nodes, err := s.Sparks.List(ctx)
-		if err != nil {
-			return snapshot, err
+	if nodes != nil {
+		if window == nil {
+			snapshot.Sparks = make([]MonitoredSpark, 0, len(nodes))
 		}
-
-		ids := make([]string, 0, len(nodes))
-		for _, node := range nodes {
-			ids = append(ids, node.ID)
-		}
-
-		samples, err := history.Store.LatestSparks(ctx, ids)
+		samples, err := history.Store.LatestSparks(ctx, sparkIDs)
 		if err != nil {
 			return snapshot, err
 		}
@@ -145,7 +197,15 @@ func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal)
 				usage = ageResourceUsage(sample.Usage, sample.ReceivedAt, snapshot.CollectedAt)
 			}
 
-			snapshot.Sparks = append(snapshot.Sparks, MonitoredSpark{Spark: node, Usage: usage, Allocated: allocations[node.ID]})
+			if window == nil {
+				snapshot.Sparks = append(snapshot.Sparks, MonitoredSpark{Spark: node, Usage: usage, Allocated: allocations[node.ID]})
+			} else {
+				window.sparks.Items = append(window.sparks.Items, monitoringSparkSummary{
+					ResourceReservation: model.ResourceReservation{CPULimit: node.CPULimit, MemoryMB: node.MemoryMB, DiskMB: node.DiskMB},
+					ID:                  node.ID, Name: node.Name, Connected: node.Connected, Disabled: node.Disabled,
+					Allocated: allocations[node.ID], Usage: usage.Summary(),
+				})
+			}
 		}
 	}
 
@@ -155,6 +215,10 @@ func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal)
 // monitoredGame is shared by monitoring and integration cards so both use the
 // same sample age, connectivity, placement, and publication freshness rules.
 func (s *DeploymentService) monitoredGame(id, sparkID string, usage model.ResourceUsage, interval, now int64) *GameStateView {
+	return s.monitoredGameView(id, sparkID, usage, interval, now, false)
+}
+
+func (s *DeploymentService) monitoredGameView(id, sparkID string, usage model.ResourceUsage, interval, now int64, countsOnly bool) *GameStateView {
 	if s.gameState == nil {
 		return nil
 	}
@@ -164,5 +228,36 @@ func (s *DeploymentService) monitoredGame(id, sparkID string, usage model.Resour
 		fresh = false
 	}
 
-	return s.gameState.Snapshot(id, sparkID, fresh, now)
+	return s.gameState.snapshot(id, sparkID, fresh, now, countsOnly)
+}
+
+type monitoringSparkSummary struct {
+	model.ResourceReservation
+	ID        string                     `json:"id"`
+	Name      string                     `json:"name"`
+	Disabled  bool                       `json:"disabled"`
+	Connected bool                       `json:"connected"`
+	Allocated model.ResourceReservation  `json:"allocated"`
+	Usage     model.ResourceUsageSummary `json:"usage"`
+}
+
+type MonitoringPage struct {
+	Allocated             model.ResourceReservation                `json:"allocated"`
+	CollectedAt           int64                                    `json:"collected_at"`
+	SampleIntervalSeconds int64                                    `json:"sample_interval_seconds"`
+	Incomplete            bool                                     `json:"incomplete"`
+	Servers               pagination.Page[monitoringServerSummary] `json:"servers"`
+	Sparks                *pagination.Page[monitoringSparkSummary] `json:"sparks,omitempty"`
+}
+
+func (s *DeploymentService) MonitoringPage(ctx context.Context, principal Principal, request pagination.Request) (MonitoringPage, error) {
+	window := monitoringWindow{Request: request, servers: pagination.New[monitoringServerSummary](nil, request, 0)}
+	snapshot, err := s.monitoring(ctx, principal, &window)
+	if err != nil {
+		return MonitoringPage{}, err
+	}
+	return MonitoringPage{
+		Allocated: snapshot.Allocated, CollectedAt: snapshot.CollectedAt, SampleIntervalSeconds: snapshot.SampleIntervalSeconds,
+		Incomplete: snapshot.Incomplete, Servers: window.servers, Sparks: window.sparks,
+	}, nil
 }

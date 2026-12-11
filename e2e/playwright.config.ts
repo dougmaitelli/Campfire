@@ -12,6 +12,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   timeout: 30_000,
+  ignoreSnapshots: process.env.CAMPFIRE_E2E_RENDERER !== "docker",
   updateSnapshots: "none",
   expect: {
     timeout: 10_000,

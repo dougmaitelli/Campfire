@@ -109,6 +109,14 @@ func (r *AuthRepository) CreateSession(ctx context.Context, session database.Use
 			}
 		}
 
+		// A login can replace an expired cookie whose row was already pruned.
+		// Never carry a different account's subscriptions across that switch.
+		if err := tx.Where("hash = ? AND user_id <> ?", previous, session.UserID).Delete(&database.PushSubscription{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&database.PushSubscription{}).Where("hash = ? AND user_id = ? AND credential_version = ?", previous, session.UserID, session.CredentialVersion).Updates(map[string]any{"hash": session.Hash, "provider": session.Provider}).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("hash = ? OR expires_at <= ? OR last_seen_at <= ?", previous, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).Delete(&database.UserSession{}).Error; err != nil {
 			return err
 		}
@@ -119,7 +127,7 @@ func (r *AuthRepository) CreateSession(ctx context.Context, session database.Use
 		}
 
 		if len(oldest) != 0 {
-			if err := tx.Where("hash IN ?", oldest).Delete(&database.UserSession{}).Error; err != nil {
+			if err := revokeSessionBindings(tx, "hash IN ?", oldest); err != nil {
 				return err
 			}
 		}
@@ -167,7 +175,9 @@ func (r *AuthRepository) Session(ctx context.Context, hash string, now time.Time
 
 // Revoke removes a session immediately; unknown identities are harmless.
 func (r *AuthRepository) Revoke(ctx context.Context, hash string) error {
-	return r.db.WithContext(ctx).Where("hash = ?", hash).Delete(&database.UserSession{}).Error
+	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		return revokeSessionBindings(tx, "hash = ?", hash)
+	})
 }
 
 // ResetPassword recovers the first administrator and revokes that account's sessions.
@@ -198,6 +208,6 @@ func (r *AuthRepository) ResetPasswordFor(ctx context.Context, username, encoded
 			return ErrAuthentication
 		}
 
-		return tx.Where("user_id = ?", admin.ID).Delete(&database.UserSession{}).Error
+		return revokeSessionBindings(tx, "user_id = ?", admin.ID)
 	})
 }

@@ -157,8 +157,9 @@ and retention separately for each server; see [game backups](/Campfire/server-ba
 
 ### External notification delivery
 
-In-app notifications work without Apprise. These optional settings enable external
-delivery; URLs may contain credentials. See [notifications](/Campfire/notifications/).
+In-app notifications and [installed-app push](/Campfire/notifications/#push-on-this-device)
+work without Apprise. The following optional settings configure Apprise delivery;
+URLs may contain credentials.
 
 | Setting                 | CLI flag         | Purpose                                         |
 | ----------------------- | ---------------- | ----------------------------------------------- |

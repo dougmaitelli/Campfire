@@ -10,6 +10,7 @@ Paths are relative to `/api/v1`. Use the `id` from the server inventory wherever
 | Method and path                          | Scope                         | Response or query                                                                                                                                                          |
 | ---------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /servers`                           | `server.view` for each result | Array of visible servers, including `id`, `name`, `spark_id`, `ember_id`, cached `status`, and effective `permissions`.                                                    |
+| `GET /servers/summary`                   | `server.view` for each result | Numbered page of `id`, `name`, and cached `status` only; no configuration or permissions.                                                                                  |
 | `GET /servers/{id}`                      | `server.view`                 | One server with its configuration, reservations, permission flags, and Ember and Spark information.                                                                        |
 | `GET /servers/status`                    | `server.view` for each result | Array of runtime status objects keyed by their `server_id` field.                                                                                                          |
 | `GET /servers/{id}/status`               | `server.view`                 | Current runtime status including `state`, `ready`, `busy`, and available operation details.                                                                                |
@@ -18,11 +19,17 @@ Paths are relative to `/api/v1`. Use the `id` from the server inventory wherever
 | `GET /servers/{id}/availability/history` | `server.view`                 | Last 24 hours of completed 5-minute buckets: `from`, `to`, `interval` (Unix seconds), and `points` with `online_seconds` and `offline_seconds`. Remaining time is unknown. |
 | `GET /servers/{id}/metrics/history`      | `server.view`                 | CPU and memory series. Accepts `from` and `to` in Unix seconds and `limit` in points.                                                                                      |
 
+Use `/servers/summary?page=1&page_size=20` for a compact inventory. Pages start at 1; `page_size` defaults to 20 and accepts 1–100. Results are ordered by creation time, then ID. The response contains `items` and `pagination` (`page`, `page_size`, `total_items`, `total_pages`). Totals count only servers visible to the current credential. A page beyond the last returns an empty `items` array.
+
 CPU and memory history defaults to the last 24 hours and up to 240 points. Request up to 1,000 points across at most 365 days. The result has `from`, `to`, `interval_seconds`, and `samples`. Each sample includes `collected_at`, counts of measurements, and `usage.cpu_percent` and `usage.memory_bytes`, which can be null.
 
 The returned `from` is inclusive and `to` is exclusive. Both are rounded down to five-minute boundaries. History excludes the current, unfinished bucket: a request ending at 10:02 returns data before 10:00, even before compaction. If no bucket is covered, `from` equals `to` and `samples` is empty. Use `/metrics` for the latest reading.
 
 In `GET /monitoring`, `servers[].game.secondary_fields` optionally lists state field IDs for console details. Other readings are primary. This hint does not remove any values from `game.state`.
+
+For a bounded fleet summary, use `GET /monitoring?page=1&page_size=20`. `servers` and, when authorized, `sparks` are separate numbered pages of summary rows. The top-level `allocated` total covers all visible reservations, not just this page. Use the unpaged snapshot when you need detailed game fields rather than player counts.
+
+In paged results, `usage.has_container_error`, `usage.has_disk_error`, and `usage.has_disk_quota_error` report whether each diagnostic is present. The error text is not returned. A `null` measurement still means unavailable, not zero.
 
 Current disk readings include `disk_bytes` and `disk_quota_enforced`.
 `disk_accounting` identifies logical file sizes (`logical` or omitted), filesystem

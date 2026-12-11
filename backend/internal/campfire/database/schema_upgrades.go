@@ -33,6 +33,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	18: func(tx *gorm.DB) error { return ensureColumns(tx, &Server{}, "RestartPolicy") },
 	19: func(tx *gorm.DB) error { return ensureTables(tx, &ConsoleSnippet{}, &ConsoleHistory{}) },
 	20: func(tx *gorm.DB) error { return ensureColumns(tx, &Server{}, "RetainedReservation") },
+	21: func(tx *gorm.DB) error { return ensureTables(tx, &PushSubscription{}, &PushJob{}) },
 }
 
 const schemaVersion = len(schemaUpgrades) - 1

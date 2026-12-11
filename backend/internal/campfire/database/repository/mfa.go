@@ -116,7 +116,7 @@ func (r *AuthRepository) ChangeMFA(ctx context.Context, session database.UserSes
 		}
 
 		if revokeOthers {
-			if err := tx.Where("user_id = ? AND hash <> ?", session.UserID, session.Hash).Delete(&database.UserSession{}).Error; err != nil {
+			if err := revokeSessionBindings(tx, "user_id = ? AND hash <> ?", session.UserID, session.Hash); err != nil {
 				return err
 			}
 		}
@@ -147,7 +147,7 @@ func resetMFA(tx *gorm.DB, user database.User) error {
 		return err
 	}
 
-	if err := tx.Where("user_id = ?", user.ID).Delete(&database.UserSession{}).Error; err != nil {
+	if err := revokeSessionBindings(tx, "user_id = ?", user.ID); err != nil {
 		return err
 	}
 

@@ -113,13 +113,23 @@ test("only Admin can start a persistent read-only user preview and return to the
   const { items: events } = (await (
     await page.request.get("/api/v1/audit")
   ).json()) as Paginated<AuditEvent>;
-  const previewEvents = events.filter((event) =>
-    event.action.startsWith("auth.view_as."),
-  );
-  expect(previewEvents).toHaveLength(3);
-  for (const event of previewEvents) {
-    expect(event.user_id).toBe(session.view_as.admin_user_id);
-    expect(event.username).toBe("admin");
+  const userTarget = `user:${session.user_id}`;
+  for (const [action, target, outcome, status] of [
+    ["auth.view_as.start", userTarget, "succeeded", 204],
+    ["auth.view_as.stop", userTarget, "succeeded", 204],
+    ["server.action", `${userTarget} reason:view_as_read_only`, "failed", 403],
+  ] as const) {
+    const matching = events.filter(
+      (event) => event.action === action && event.target === target,
+    );
+    expect(matching, `${action} on ${target}`).toMatchObject([
+      {
+        user_id: session.view_as.admin_user_id,
+        username: "admin",
+        outcome,
+        status,
+      },
+    ]);
   }
 });
 

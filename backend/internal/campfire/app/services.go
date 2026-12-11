@@ -24,6 +24,7 @@ type Runtime interface {
 type Options struct {
 	Runtime        Runtime
 	StateDir       string
+	PushSubject    string // Operator's HTTPS panel origin, used to identify Web Push requests.
 	MaxUploadBytes int64
 	BackupStorage  service.BackupStorage
 	QueueExternal  bool
@@ -35,6 +36,7 @@ type Services struct {
 	Deployment    *service.DeploymentService
 	Jobs          *service.JobService
 	Notifications *service.NotificationService
+	Push          *service.PushService
 	Statuses      *service.RuntimeStatusService
 	Games         *service.GameIntegrationService
 	Integrations  *integrations.DiscordIntegrationService
@@ -102,6 +104,7 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 		Deployment:     deployment,
 		Jobs:           jobs,
 		Notifications:  notifications,
+		Push:           service.NewPushService(repository.NewPushRepository(orm), opts.StateDir, opts.PushSubject),
 		Statuses:       service.NewRuntimeStatusService(deployment),
 		Games:          games,
 		Integrations:   integration,
@@ -125,6 +128,7 @@ func (s *Services) API(origin string) *api.API {
 		WithBackupImports(s.imports).
 		WithActivity(d.Activity).
 		WithNotifications(s.Notifications).
+		WithPush(s.Push).
 		WithIntegrations(s.Integrations).
 		WithStatusPages(s.pages).
 		WithServerActivity(s.serverActivity).

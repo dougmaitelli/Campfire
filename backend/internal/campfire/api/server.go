@@ -174,6 +174,29 @@ func (a *API) listServers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, visible)
 }
 
+func (a *API) serverSummaryPage(w http.ResponseWriter, r *http.Request) {
+	request, ok := pageRequest(w, r)
+	if !ok {
+		return
+	}
+
+	page, err := a.access.ServerSummaryPage(r.Context(), currentUser(r), request)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	for i := range page.Items {
+		if a.deployment == nil {
+			page.Items[i].Status = model.RuntimeStateNotInstalled
+		} else {
+			page.Items[i].Status = a.deployment.CachedState(page.Items[i].ID)
+		}
+	}
+
+	writeJSON(w, http.StatusOK, page)
+}
+
 func (a *API) getServer(w http.ResponseWriter, r *http.Request) {
 	server, err := a.servers.Get(r.Context(), r.PathValue("id"))
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -23,44 +24,64 @@ func NewResourceHistoryRepository(db *gorm.DB, publishers ...*EventPublisher) *R
 
 // Targets avoids loading Ember definitions and per-server permission queries.
 func (r *ResourceHistoryRepository) Targets(ctx context.Context, userID int64, admin bool) ([]model.ResourceTarget, error) {
-	var rows []struct {
-		model.ResourceTarget `gorm:"embedded"`
-		RetainedReservation  *model.ReservationSnapshot `gorm:"serializer:json;type:text"`
-	}
-
-	query := r.db.WithContext(ctx).Table("servers").
-		Select("servers.id, servers.name, servers.spark_id, sparks.name AS spark_name, servers.cpu_limit, servers.memory_mb, servers.disk_mb, servers.retained_reservation").
-		Joins("JOIN sparks ON sparks.id = servers.spark_id")
-	query = authorizedServers(query, userID, admin)
-
-	if err := query.Order("servers.id").Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	targets := make([]model.ResourceTarget, 0, len(rows))
-	for _, row := range rows {
-		if held := row.RetainedReservation; held != nil {
-			r := (model.ResourceReservation{CPULimit: row.CPULimit, MemoryMB: row.MemoryMB, DiskMB: row.DiskMB}).Union(held.ResourceReservation)
-			row.CPULimit, row.MemoryMB, row.DiskMB = r.CPULimit, r.MemoryMB, r.DiskMB
-		}
-		targets = append(targets, row.ResourceTarget)
-	}
-	return targets, nil
+	var targets []model.ResourceTarget
+	err := r.targets(ctx, userID, admin).Scan(&targets).Error
+	return targets, err
 }
 
-// Allocations sums admission reservations, not usage samples or server counts.
-func (r *ResourceHistoryRepository) Allocations(ctx context.Context, userID int64, admin bool) (map[string]model.ResourceReservation, error) {
-	rows, err := reservationRows(r.db.WithContext(ctx), "", "", userID, admin)
-	if err != nil {
+func (r *ResourceHistoryRepository) targets(ctx context.Context, userID int64, admin bool) *gorm.DB {
+	return authorizedServers(r.db.WithContext(ctx).Table("servers"), userID, admin).
+		Select("servers.id, servers.name, servers.spark_id, sparks.name AS spark_name, " + r.currentLimits()).
+		Joins("JOIN sparks ON sparks.id = servers.spark_id").Order("servers.id")
+}
+
+func (r *ResourceHistoryRepository) TargetsPage(ctx context.Context, userID int64, admin bool, page pagination.Request) (pagination.Page[model.ResourceTarget], error) {
+	return pagination.Read[model.ResourceTarget](r.targets(ctx, userID, admin), page)
+}
+
+func (r *ResourceHistoryRepository) SparkTargetsPage(ctx context.Context, page pagination.Request) (pagination.Page[database.Spark], error) {
+	return pagination.Read[database.Spark](r.db.WithContext(ctx).Model(&database.Spark{}).
+		Select("id, name, disabled, cpu_limit, memory_mb, disk_mb").Order("created_at, id"), page)
+}
+
+// Scalar reservations deliberately never decode bindings or transfer payloads.
+func (r *ResourceHistoryRepository) heldLimit(current, document, key, typ string) string {
+	if r.db.Name() == "postgres" {
+		return "GREATEST(" + current + ", COALESCE(CAST(" + document + "::jsonb ->> '" + key + "' AS " + typ + "), 0))"
+	}
+	return "MAX(" + current + ", COALESCE(json_extract(" + document + ", '$." + key + "'), 0))"
+}
+
+func (r *ResourceHistoryRepository) currentLimits() string {
+	column := "servers.retained_reservation"
+	return r.heldLimit("servers.cpu_limit", column, "cpu_limit", "double precision") + " AS cpu_limit, " +
+		r.heldLimit("servers.memory_mb", column, "memory_mb", "bigint") + " AS memory_mb, " +
+		r.heldLimit("servers.disk_mb", column, "disk_mb", "bigint") + " AS disk_mb"
+}
+
+// MonitoringAllocations groups off-page holds into the empty key. Summing all
+// groups gives the fleet allocation even on an empty or server-only page.
+func (r *ResourceHistoryRepository) MonitoringAllocations(ctx context.Context, userID int64, admin bool, sparkIDs []string) (map[string]model.ResourceReservation, error) {
+	db := r.db.WithContext(ctx)
+	visible := func() *gorm.DB { return authorizedServers(db.Table("servers"), userID, admin) }
+	current := visible().Select("servers.spark_id, " + r.currentLimits())
+	jobs := unfinishedJobs(db).Select("source_server_id, source_spark_id, target_spark_id, data").Where("type = ?", model.JobTransfer)
+	// The opposite placement keeps configured limits, plus an observed source
+	// disk hold after cutover. Retained container limits apply only at current.
+	opposite := visible().Joins("JOIN (?) AS moving ON moving.source_server_id = servers.id", jobs).
+		Select("CASE WHEN servers.spark_id = moving.target_spark_id THEN moving.source_spark_id ELSE moving.target_spark_id END AS spark_id, servers.cpu_limit, servers.memory_mb, CASE WHEN servers.spark_id = moving.target_spark_id THEN " +
+			r.heldLimit("servers.disk_mb", "moving.data", "source_disk_mb", "bigint") + " ELSE servers.disk_mb END AS disk_mb")
+	holds := db.Table("(? UNION ALL ?) AS holds", current, opposite)
+	if sparkIDs != nil {
+		holds = db.Table("(?) AS grouped", holds.Select("CASE WHEN spark_id IN ? THEN spark_id ELSE '' END AS spark_id, cpu_limit, memory_mb, disk_mb", sparkIDs))
+	}
+	var rows []model.ResourceTarget
+	if err := holds.Select("spark_id, SUM(cpu_limit) AS cpu_limit, SUM(memory_mb) AS memory_mb, SUM(disk_mb) AS disk_mb").Group("spark_id").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[string]model.ResourceReservation)
 	for _, row := range rows {
-		reserved := effectiveReservation(row)
-		total := out[row.SparkID]
-		total.CPULimit += reserved.CPULimit
-		total.MemoryMB += reserved.MemoryMB
-		total.DiskMB += reserved.DiskMB
-		out[row.SparkID] = total
+		out[row.SparkID] = model.ResourceReservation{CPULimit: row.CPULimit, MemoryMB: row.MemoryMB, DiskMB: row.DiskMB}
 	}
 	return out, nil
 }

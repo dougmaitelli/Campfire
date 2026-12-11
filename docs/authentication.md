@@ -27,6 +27,8 @@ vary by browser:
 
 Campfire still requires a connection to the panel. Existing session limits
 apply, and some platforms may require signing in again inside the installed app.
+For notifications while the app is closed, see
+[Push on this device](/Campfire/notifications/#push-on-this-device).
 
 ## Roles and server membership
 

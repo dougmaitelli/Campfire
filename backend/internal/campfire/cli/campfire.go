@@ -262,6 +262,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	services := app.New(db, auth, app.Options{
 		Runtime:        remote,
 		StateDir:       stateDir,
+		PushSubject:    origin,
 		MaxUploadBytes: maxUploadBytes,
 		BackupStorage:  remoteBackups,
 		QueueExternal:  apprise != nil,
@@ -352,6 +353,9 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		return fmt.Errorf("start notifications: %w", err)
 	}
 	defer notifications.Close()
+
+	services.Push.Start(ctx)
+	defer services.Push.Close()
 
 	if err := resources.Start(ctx); err != nil {
 		return fmt.Errorf("start resource history: %w", err)

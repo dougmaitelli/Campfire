@@ -32,7 +32,7 @@ const destination = resolve(root, output);
 const stage = await mkdtemp(join(tmpdir(), "campfire-release-"));
 
 try {
-  for (const binary of ["campfire", "spark"]) {
+  for (const binary of ["campfire", "campfire-mcp", "spark"]) {
     await cp(join(binaries, binary), join(stage, binary), {
       errorOnExist: true,
     });

@@ -165,7 +165,7 @@ func TestTransferAllocationsAcrossCutover(t *testing.T) {
 				t.Fatalf("%s allocation %+v", n.ID, n.Allocated)
 			}
 		}
-		hidden, err := history.Allocations(ctx, 999, false)
+		hidden, err := history.MonitoringAllocations(ctx, 999, false, nil)
 		if err != nil || len(hidden) != 0 {
 			t.Fatal("unauthorized reservation visible", hidden, err)
 		}
