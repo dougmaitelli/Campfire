@@ -6,11 +6,6 @@ description: Planned improvements to Campfire.
 Features we want to add to Campfire. This list is not a release schedule;
 scope and order may change.
 
-## Notifications
-
-- [ ] **PWA push notifications** — Receive server alerts through browser push
-      notifications, including in the installed app, without keeping the panel open.
-
 ## Server runtime
 
 - [ ] **Update runtime image** — Let operators refresh a server’s runtime without

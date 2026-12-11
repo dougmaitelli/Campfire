@@ -144,6 +144,9 @@ func storeNotification(tx *gorm.DB, item *database.Notification, queue bool) err
 		if err := tx.Omit("Notification", "User").CreateInBatches(recipients, 100).Error; err != nil {
 			return err
 		}
+		if err := enqueuePush(tx, item.ID, time.Now()); err != nil {
+			return err
+		}
 	}
 
 	if queue {

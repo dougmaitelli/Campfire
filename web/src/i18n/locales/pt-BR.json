@@ -1,4 +1,18 @@
 {
+  "devicePush": {
+    "title": "Notificações push neste dispositivo",
+    "offer": "Receba um aviso neste dispositivo quando chegar um novo item na sua caixa de entrada do Campfire.",
+    "accept": "Ativar notificações",
+    "later": "Agora não",
+    "unsupported": "Esta instalação não oferece suporte a notificações push.",
+    "blocked": "As notificações estão bloqueadas. Permita-as nas configurações do dispositivo.",
+    "pending": "Atualizando as configurações de notificação…",
+    "ready": "Ative as notificações push para receber um aviso quando chegar um novo item na sua caixa de entrada do Campfire.",
+    "off": "As notificações push estão desativadas neste dispositivo.",
+    "dismissed": "A permissão não foi concedida. Você pode tentar novamente quando quiser.",
+    "enabled": "As notificações push estão ativadas neste dispositivo.",
+    "error": "Não foi possível atualizar as configurações de notificação. Tente novamente."
+  },
   "email": {
     "providerAddressRequired": "Seu provedor de identidade precisa fornecer um endereço de e-mail para criar uma conta no Campfire. Entre em contato com o administrador.",
     "address": "Endereço de e-mail"

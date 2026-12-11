@@ -1,0 +1,21 @@
+.device-push-offer {
+  position: fixed;
+  inset-inline-end: 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 4;
+  width: min(22rem, calc(100% - 2rem));
+  padding: 1rem;
+  border: var(--border-width) solid var(--accent);
+  border-radius: var(--radius-item);
+  background: var(--surface);
+
+  & p {
+    margin: 0 0 0.75rem;
+  }
+
+  & div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+}

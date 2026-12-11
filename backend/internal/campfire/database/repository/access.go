@@ -262,7 +262,7 @@ func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, roleID *int
 			return err
 		}
 
-		return tx.Where("user_id = ?", id).Delete(&database.UserSession{}).Error
+		return revokeSessionBindings(tx, "user_id = ?", id)
 	}))
 }
 
@@ -291,7 +291,7 @@ func (r *AccessRepository) DeleteUser(ctx context.Context, id int64) error {
 			return err
 		}
 
-		for _, record := range []any{&database.UserSession{}, &database.UserMFA{}, &database.APIToken{}, &database.UserSSHKey{}, &database.ServerAccessGrant{}, &database.SparkAccessGrant{}, &database.NotificationRecipient{}} {
+		for _, record := range []any{&database.UserSession{}, &database.PushSubscription{}, &database.UserMFA{}, &database.APIToken{}, &database.UserSSHKey{}, &database.ServerAccessGrant{}, &database.SparkAccessGrant{}, &database.NotificationRecipient{}} {
 			if err := tx.Where("user_id = ?", id).Delete(record).Error; err != nil {
 				return err
 			}

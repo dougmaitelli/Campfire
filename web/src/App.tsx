@@ -1,3 +1,4 @@
+import { DevicePushProvider } from "./hooks/useDevicePush";
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { ResourceInspectionProvider } from "./routing/ResourceInspection";
@@ -49,7 +50,11 @@ function AuthenticationGate() {
   const auth = useAuthentication();
   return auth.session?.authenticated ? (
     <ConnectionStatusProvider key={auth.session.user_id}>
-      <ManagementApp />
+      <DevicePushProvider
+        user={auth.session.view_as ? null : auth.session.user_id}
+      >
+        <ManagementApp />
+      </DevicePushProvider>
     </ConnectionStatusProvider>
   ) : (
     <AuthenticationPage />

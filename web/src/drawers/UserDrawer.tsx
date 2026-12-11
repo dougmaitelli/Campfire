@@ -1,3 +1,4 @@
+import { DevicePushControl } from "../hooks/useDevicePush";
 import { ProfileMFA } from "../components/navigation/ProfileMFA";
 import type { MFAState } from "../hooks/useMFAStatus";
 import { saveProfile } from "../api/profile";
@@ -475,6 +476,7 @@ export function UserDrawer({
             </Suspense>,
             document.body,
           )}
+        {profile && <DevicePushControl />}
         {profile && (
           <ProfileMFA
             state={profile.mfa}
