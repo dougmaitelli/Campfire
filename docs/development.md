@@ -54,11 +54,12 @@ Sign in as `mfa-demo` with the shared mock password. Use the development-only TO
 
 - **Translations:** Catalogs live in `web/src/i18n/locales/` and `backend/internal/shared/locales/`. Run `make test` to check keys and placeholders.
 - **Spark file operations:** Classify new requests in `backend/internal/shared/model/file_execution.go` and check authorization and negotiated capabilities. Test cancellation and conflicts for long operations, and verify whether a failed operation should leave partial files or publish nothing.
+- **MCP:** `make test-mcp-integration` builds the CLI and exercises it over stdio against an authenticated panel. `make test-backend` includes this uncached check.
 - **Crash diagnostics:** To exercise real Docker restart and OOM behavior, have `node:26-bookworm-slim` available locally and run `CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go -C backend test -race ./internal/spark/runtime -run TestLiveDockerCrashEvidenceAcrossAutomaticRestarts -count=1`. This opt-in test does not pull the image.
 
 ## Build
 
-`make build` produces `bin/campfire` and `bin/spark` with the panel UI and Spark installer bundles embedded in Campfire. Production hosts do not need Node.js or pnpm.
+`make build` produces `bin/campfire`, `bin/spark`, and `bin/campfire-mcp`. Campfire embeds the panel UI and Spark installer bundles. Use `make build-campfire-mcp` to build only the local MCP server. Production hosts do not need Node.js or pnpm.
 
 Linux/amd64 Sparks use `ghcr.io/dougmaitelli/campfire-images/steamcmd:latest` for managed SteamCMD installations. Reinstall/update operations pull the current image; ordinary game starts do not run the installer. There is no installer build argument or digest-resolution step in Campfire release CI. The GHCR package must be published with public visibility before using SteamCMD installations, but is not needed to build Campfire.
 

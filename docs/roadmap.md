@@ -29,9 +29,6 @@ scope and order may change.
 
 ## Automation
 
-- [ ] **Model Context Protocol (MCP) server** — Let LLM clients inspect and control
-      Campfire through tools that respect the connected user’s permissions.
-
 - [ ] **Event-triggered actions** — Run one action on a server when a matching event
       occurs. For example, restart the server when a specific error appears in its log.
       Check permissions when the action runs and use a cooldown so repeated log lines

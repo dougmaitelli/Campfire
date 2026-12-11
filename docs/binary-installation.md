@@ -13,6 +13,8 @@ tar -xzf campfire_VERSION_linux_ARCH.tar.gz
 sudo install -m 0755 campfire /usr/local/bin/campfire
 ```
 
+The archive also contains `campfire-mcp` for [local MCP clients](/Campfire/mcp/). The panel does not need it installed.
+
 The panel host needs operating-system CA certificates. Game hosts need a local Docker Engine and the Docker CLI. For a rootless daemon, configure its socket before running the panel's enrollment helper. See [Spark setup](/Campfire/spark-agent/#use-rootless-docker).
 
 For a systemd panel installation, run these commands from the extracted archive:

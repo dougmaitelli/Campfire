@@ -45,6 +45,7 @@ export default defineConfig({
             { label: "Notifications", slug: "notifications" },
             { label: "Public status pages", slug: "status-pages" },
             { label: "Discord integration", slug: "discord" },
+            { label: "Local MCP clients", slug: "mcp" },
           ],
         },
         {

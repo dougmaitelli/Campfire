@@ -140,6 +140,7 @@ func (a *API) Handler() http.Handler {
 	platform("GET /api/v1/provisioning", accessperm.ServersCreate, "", a.provisioning)
 	platform("GET /api/v1/provisioning/access", accessperm.ServersCreate, "", a.serverAccessOptions)
 	route("GET /api/v1/servers", "", a.listServers)
+	route("GET /api/v1/servers/summary", "", a.serverSummaryPage)
 	route("GET /api/v1/monitoring", "", a.monitoring)
 	server("GET /api/v1/servers/{id}/metrics", accessperm.ServerView, "", a.serverMetrics)
 	server("GET /api/v1/servers/{id}/events", accessperm.ServerView, "", a.gameEvents)
