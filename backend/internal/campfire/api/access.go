@@ -362,6 +362,12 @@ type editorOptions struct {
 }
 
 func (a *API) provisioning(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Has("page") || q.Has("page_size") || q.Has("spark_id") || q.Has("ember_id") {
+		a.provisioningPage(w, r)
+		return
+	}
+
 	sparks, err := a.sparks.Provisioning(r.Context(), currentUser(r))
 	if err != nil {
 		writeError(w, err)

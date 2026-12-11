@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -64,6 +65,13 @@ func availablePorts(allocations []model.PortAllocation, ports []model.ServerPort
 type ProvisioningScope struct {
 	UserID, RoleID                int64
 	Admin, IncludeConfiguredPorts bool
+	SparkID                       string // Empty for the full wizard; otherwise constrain the same eligibility query.
+}
+
+// ProvisioningCatalog counts only eligible Sparks and reads IDs and names for this page.
+func (r *SparkRepository) ProvisioningCatalog(ctx context.Context, scope ProvisioningScope, page pagination.Request) (pagination.Page[model.ProvisioningItem], error) {
+	query := eligibleSparks(r.db.WithContext(ctx), scope.UserID, scope.RoleID, scope.Admin)
+	return pagination.Read[model.ProvisioningItem](query.Select("id, name").Order("created_at, id"), page)
 }
 
 // ListProvisioning reads eligible destinations and their port reservations in one snapshot.
@@ -71,6 +79,9 @@ func (r *SparkRepository) ListProvisioning(ctx context.Context, scope Provisioni
 	var sparks []model.Spark
 	err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		eligible := eligibleSparks(tx, scope.UserID, scope.RoleID, scope.Admin).Session(&gorm.Session{})
+		if scope.SparkID != "" {
+			eligible = eligible.Where("sparks.id = ?", scope.SparkID).Session(&gorm.Session{})
+		}
 		var err error
 		sparks, err = listSparks(eligible)
 		if err != nil || len(sparks) == 0 {

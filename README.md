@@ -26,7 +26,7 @@ for an example.
 
 - [Documentation website](https://dougmaitelli.github.io/Campfire/)
 - [Panel API reference and integration guide](https://dougmaitelli.github.io/Campfire/api/)
-- [Connect a local MCP client](https://dougmaitelli.github.io/Campfire/mcp/) to inspect servers and notifications, with optional power controls.
+- [Connect a local MCP client](https://dougmaitelli.github.io/Campfire/mcp/) to diagnose server issues and, with explicit opt-in, control power or create servers, schedules, and backups.
 
 ## Features
 

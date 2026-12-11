@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -17,6 +16,11 @@ import (
 )
 
 func toolsClient(t *testing.T, allowPower bool, handler http.HandlerFunc) *sdk.ClientSession {
+	t.Helper()
+	return toolsClientWithOptions(t, Options{Power: allowPower}, handler)
+}
+
+func toolsClientWithOptions(t *testing.T, opts Options, handler http.HandlerFunc) *sdk.ClientSession {
 	t.Helper()
 
 	panelServer := httptest.NewTLSServer(handler)
@@ -30,7 +34,7 @@ func toolsClient(t *testing.T, allowPower bool, handler http.HandlerFunc) *sdk.C
 	panel.client.Transport = panelServer.Client().Transport
 	serverTransport, clientTransport := sdk.NewInMemoryTransports()
 
-	server, err := NewServer(panel, allowPower).Connect(t.Context(), serverTransport, nil)
+	server, err := NewServer(panel, opts).Connect(t.Context(), serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,9 +91,23 @@ func resultObject[T any](t *testing.T, result *sdk.CallToolResult) T {
 }
 
 func TestToolDiscovery(t *testing.T) {
-	for _, allowPower := range []bool{false, true} {
-		t.Run(strconv.FormatBool(allowPower), func(t *testing.T) {
-			client := toolsClient(t, allowPower, nil)
+	for _, tc := range []struct {
+		name string
+		opts Options
+	}{
+		{"default", Options{}}, {"power", Options{Power: true}},
+		{"console", Options{Console: true}}, {"server", Options{CreateServer: true}},
+		{"backup", Options{CreateBackup: true}}, {"schedule-power", Options{CreateSchedule: true, Power: true}},
+		{"schedule-backup", Options{CreateSchedule: true, CreateBackup: true}},
+		{"schedule-without-action", Options{CreateSchedule: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := toolsClientWithOptions(t, tc.opts, nil)
+			gated := map[string]bool{
+				"set_server_power": tc.opts.Power, "get_server_console": tc.opts.Console,
+				"create_server": tc.opts.CreateServer, "create_backup": tc.opts.CreateBackup,
+				"create_schedule": tc.opts.CreateSchedule && (tc.opts.Power || tc.opts.CreateBackup),
+			}
 
 			var names []string
 			for tool, err := range client.Tools(t.Context(), nil) {
@@ -99,7 +117,8 @@ func TestToolDiscovery(t *testing.T) {
 
 				names = append(names, tool.Name)
 				power := tool.Name == "set_server_power"
-				if tool.OutputSchema == nil || tool.Annotations == nil || tool.Annotations.ReadOnlyHint == power {
+				write := power || strings.HasPrefix(tool.Name, "create_")
+				if tool.OutputSchema == nil || tool.Annotations == nil || tool.Annotations.ReadOnlyHint == write {
 					t.Fatalf("invalid contract for %s: %+v", tool.Name, tool)
 				}
 
@@ -128,14 +147,10 @@ func TestToolDiscovery(t *testing.T) {
 				}
 			}
 
-			want := []string{"get_server_status", "list_notifications", "list_server_activity", "list_servers"}
-			if allowPower {
-				want = append(want, "set_server_power")
-			}
-
-			slices.Sort(names)
-			if !slices.Equal(names, want) {
-				t.Fatalf("advertised %v, want %v", names, want)
+			for name, enabled := range gated {
+				if slices.Contains(names, name) != enabled {
+					t.Fatalf("%s: advertised=%v, want %v", name, !enabled, enabled)
+				}
 			}
 		})
 	}

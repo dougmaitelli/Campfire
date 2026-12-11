@@ -14,7 +14,12 @@ import (
 )
 
 func main() {
-	allowPower := flag.Bool("allow-power", false, "offer server start, stop, and restart tools using the token's permissions")
+	var opts mcp.Options
+	flag.BoolVar(&opts.Power, "allow-power", false, "offer server start, stop, and restart")
+	flag.BoolVar(&opts.Console, "allow-console", false, "expose recent console output, which may contain sensitive text")
+	flag.BoolVar(&opts.CreateServer, "allow-create-server", false, "offer server creation")
+	flag.BoolVar(&opts.CreateSchedule, "allow-create-schedule", false, "offer schedule creation for enabled power or backup actions")
+	flag.BoolVar(&opts.CreateBackup, "allow-create-backup", false, "offer backup creation")
 	version := flag.Bool("version", false, "print release version and exit")
 	flag.Parse()
 
@@ -40,7 +45,7 @@ func main() {
 
 	// EOF closes a healthy stdio session. Leave signals at their OS defaults so a
 	// client that stops draining stdout cannot block process termination.
-	if err := mcp.NewServer(panel, *allowPower).Run(context.Background(), &sdk.StdioTransport{}); err != nil {
+	if err := mcp.NewServer(panel, opts).Run(context.Background(), &sdk.StdioTransport{}); err != nil {
 		slog.Error("Campfire MCP stopped", "error", err)
 		os.Exit(1)
 	}

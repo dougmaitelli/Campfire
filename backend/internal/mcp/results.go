@@ -8,8 +8,8 @@ import (
 	"campfire/internal/shared/model"
 )
 
-// Only the fields declared here cross the tool boundary. In particular, server
-// configuration, logs, raw error messages and delivery destinations never do.
+// Default tools expose only selected panel fields. The explicitly enabled
+// console tool handles sensitive output separately.
 // Cap display text in bytes without splitting a UTF-8 code point; make the
 // truncation visible rather than presenting a partial message as complete.
 const maxDisplayBytes = 512

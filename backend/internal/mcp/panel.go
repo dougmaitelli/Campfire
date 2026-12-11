@@ -70,7 +70,7 @@ func (e *panelError) Error() string {
 	}
 
 	if e.unknown {
-		msg += "; power action outcome unknown: check server status and activity before trying again"
+		msg += "; outcome unknown: inspect the related resource and activity before trying again"
 	}
 
 	return msg
@@ -108,7 +108,8 @@ func transportError(err error, write bool) error {
 	return e
 }
 
-func (p *Panel) request(ctx context.Context, method, path string, query url.Values, input, output any, expected int) error {
+// send checks the status without consuming the response. The caller owns its body.
+func (p *Panel) send(ctx context.Context, method, path string, query url.Values, input any, expected int) (*http.Response, error) {
 	u := p.origin
 	u.Path, u.RawPath, u.RawQuery = path, "", query.Encode()
 
@@ -117,7 +118,7 @@ func (p *Panel) request(ctx context.Context, method, path string, query url.Valu
 	if input != nil {
 		data, err := json.Marshal(input)
 		if err != nil {
-			return errors.New("invalid panel request payload")
+			return nil, errors.New("invalid panel request payload")
 		}
 
 		body = bytes.NewReader(data)
@@ -125,7 +126,7 @@ func (p *Panel) request(ctx context.Context, method, path string, query url.Valu
 
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
-		return errors.New("invalid panel request")
+		return nil, errors.New("invalid panel request")
 	}
 
 	req.Header.Set("Authorization", "Bearer "+p.token)
@@ -136,7 +137,7 @@ func (p *Panel) request(ctx context.Context, method, path string, query url.Valu
 	}
 
 	if err := ctx.Err(); err != nil {
-		return transportError(err, false)
+		return nil, transportError(err, false)
 	}
 
 	write := method == http.MethodPost
@@ -147,14 +148,24 @@ func (p *Panel) request(ctx context.Context, method, path string, query url.Valu
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return transportError(err, write)
+		return nil, transportError(err, write)
 	}
-
-	defer resp.Body.Close()
 
 	if resp.StatusCode != expected {
-		return statusError(resp.StatusCode, write)
+		resp.Body.Close()
+		return nil, statusError(resp.StatusCode, write)
 	}
+	return resp, nil
+}
+
+func (p *Panel) request(ctx context.Context, method, path string, query url.Values, input, output any, expected int) error {
+	resp, err := p.send(ctx, method, path, query, input, expected)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	write := method == http.MethodPost
 
 	if resp.ContentLength > maxPanelResponse {
 		return &panelError{status: expected, message: "panel response too large", unknown: write}

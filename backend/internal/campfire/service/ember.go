@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/validation"
 )
@@ -21,6 +22,7 @@ var (
 type EmberStore interface {
 	Create(context.Context, model.Ember) error
 	List(context.Context) ([]model.Ember, error)
+	ProvisioningCatalog(context.Context, pagination.Request) (pagination.Page[model.ProvisioningItem], error)
 	Get(context.Context, string) (model.Ember, error)
 	Delete(context.Context, string) error
 	Replace(context.Context, model.Ember) error
@@ -92,6 +94,20 @@ func validateEmber(ember *model.Ember) error {
 	return nil
 }
 
+// ProvisioningCatalog pages selectable IDs without deserializing template bodies.
+func (s *EmberService) ProvisioningCatalog(ctx context.Context, page pagination.Request) (pagination.Page[model.ProvisioningItem], error) {
+	return s.store.ProvisioningCatalog(ctx, page)
+}
+
+// ProvisioningChoices resolves one selected template without calculating its revision hash.
+func (s *EmberService) ProvisioningChoices(ctx context.Context, id string) (model.EmberChoices, error) {
+	ember, err := s.get(ctx, id)
+	if err != nil {
+		return model.EmberChoices{}, err
+	}
+	return ember.ProvisioningChoices(), nil
+}
+
 // List returns imported definitions.
 func (s *EmberService) List(ctx context.Context) ([]model.Ember, error) {
 	items, err := s.store.List(ctx)
@@ -105,15 +121,20 @@ func (s *EmberService) List(ctx context.Context) ([]model.Ember, error) {
 
 // Get returns a pinned definition.
 func (s *EmberService) Get(ctx context.Context, id string) (model.Ember, error) {
+	ember, err := s.get(ctx, id)
+	if err == nil {
+		ember.Revision = model.EmberHash(ember)
+	}
+	return ember, err
+}
+
+func (s *EmberService) get(ctx context.Context, id string) (model.Ember, error) {
 	ember, err := s.store.Get(ctx, id)
 	if errors.Is(err, repository.ErrEmberNotFound) {
 		return model.Ember{}, ErrEmberNotFound
 	}
 
-	ember = ember.Normalized()
-	ember.Revision = model.EmberHash(ember)
-
-	return ember, err
+	return ember.Normalized(), err
 }
 
 // Replace updates the one local definition while retaining its stable identity.

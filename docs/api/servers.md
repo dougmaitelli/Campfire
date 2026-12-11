@@ -27,6 +27,10 @@ The returned `from` is inclusive and `to` is exclusive. Both are rounded down to
 
 In `GET /monitoring`, `servers[].game.secondary_fields` optionally lists state field IDs for console details. Other readings are primary. This hint does not remove any values from `game.state`.
 
+For a bounded fleet summary, use `GET /monitoring?page=1&page_size=20`. `servers` and, when authorized, `sparks` are separate numbered pages of summary rows. The top-level `allocated` total covers all visible reservations, not just this page. Use the unpaged snapshot when you need detailed game fields rather than player counts.
+
+In paged results, `usage.has_container_error`, `usage.has_disk_error`, and `usage.has_disk_quota_error` report whether each diagnostic is present. The error text is not returned. A `null` measurement still means unavailable, not zero.
+
 Current disk readings include `disk_bytes` and `disk_quota_enforced`.
 `disk_accounting` identifies logical file sizes (`logical` or omitted), filesystem
 project charges (`project`), Btrfs referenced bytes (`qgroup`), or a Spark total

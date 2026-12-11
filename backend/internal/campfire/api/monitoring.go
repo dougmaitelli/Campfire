@@ -18,6 +18,20 @@ func (a *API) monitoring(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 
+	if values := r.URL.Query(); values.Has("page") || values.Has("page_size") {
+		page, ok := pageRequest(w, r)
+		if !ok {
+			return
+		}
+		snapshot, err := a.deployment.MonitoringPage(ctx, currentUser(r), page)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, snapshot)
+		return
+	}
+
 	snapshot, err := a.deployment.Monitoring(ctx, currentUser(r))
 	if err != nil {
 		writeError(w, err)

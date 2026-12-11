@@ -133,6 +133,7 @@ func newAccessFixtureWithServices(t *testing.T, audit bool, configure func(*serv
 	recovery := &service.BackupRecoveryService{Sessions: imports, Backups: deployment.Backups, Embers: embers, Servers: servers, Access: auth.Access()}
 	panel := api.New(sparks, embers, servers).WithStatusPages(&service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment}).WithBackupImports(recovery).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithDeployment(deployment)
 	panel.WithGameData(games.Events.Store, games.Media.Store, games.StateLabels)
+	panel.WithLogAlerts(repository.NewLogAlertRepository(db.ORM()))
 	panel.WithJobs(repository.NewJobRepository(db.ORM()))
 	panel.WithNotifications(service.NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, auth))
 	if audit {

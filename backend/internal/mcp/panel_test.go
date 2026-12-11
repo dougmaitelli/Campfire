@@ -151,7 +151,7 @@ func TestPanelAmbiguousPowerIsNeverReplayed(t *testing.T) {
 			err := p.request(ctx, http.MethodPost, "/api/v1/action", nil, "restart", new(json.RawMessage), http.StatusAccepted)
 
 			var pe *panelError
-			if !errors.As(err, &pe) || !pe.unknown || !strings.Contains(pe.Error(), "check server status and activity") || calls.Load() != 1 {
+			if !errors.As(err, &pe) || !pe.unknown || !strings.Contains(pe.Error(), "outcome unknown") || calls.Load() != 1 {
 				t.Fatalf("calls=%d, error=%v", calls.Load(), err)
 			}
 
