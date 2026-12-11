@@ -102,17 +102,11 @@ dev-ui:
 preview:
 	pnpm --dir web run preview
 
-.PHONY: test-e2e test-e2e-docker screenshots screenshots-docker
+.PHONY: test-e2e screenshots
 test-e2e:
-	pnpm --dir e2e run test:e2e
-
-test-e2e-docker:
 	sh e2e/scripts/docker.sh
 
 screenshots:
-	pnpm --dir e2e run screenshots
-
-screenshots-docker:
 	sh e2e/scripts/docker.sh --update-snapshots
 
 .PHONY: dependencies-docs docs-dev docs-check docs-build docs-preview

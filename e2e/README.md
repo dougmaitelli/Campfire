@@ -21,25 +21,19 @@ viewport captures live in `screenshots/pages/`; element-only captures live in
 Confirmation dialogs use cropped desktop screenshots only. Check their mobile
 layout and interactions with assertions without adding mobile screenshot baselines.
 
-From the repository root:
+From the repository root, with Docker and Node installed:
 
 ```sh
-make test-e2e-docker
-make screenshots-docker
-```
-
-Docker is the canonical rendering environment used by CI. The image takes its
-Playwright version from the pinned dependency in `e2e/package.json`. It also
-provides Go, Node, pnpm, Chromium, and browser dependencies.
-
-For local runs with Go, Node, and pnpm installed:
-
-```sh
-pnpm --dir web install --frozen-lockfile
-pnpm --dir e2e install --frozen-lockfile
-pnpm --dir e2e exec playwright install chromium
 make test-e2e
 make screenshots
+```
+
+Both commands run the same Linux/amd64 Playwright image as CI, using the exact
+Playwright version in `e2e/package.json`. To check a single spec without running
+the suite:
+
+```sh
+sh e2e/scripts/docker.sh backup-progress.spec.ts
 ```
 
 `screens.ts` defines shared page and drawer interactions. `ui.spec.ts` uses those
@@ -61,18 +55,15 @@ scroll area at the mobile viewport width; drawer captures include all content.
 The shared actions menu has one representative crop. Check other menus and
 mobile variants with interaction assertions instead of duplicating screenshots.
 
-Visual baselines live under the root `screenshots/` directory. Tests fail on any
-pixel difference and do not create missing baselines automatically. After an
-intentional UI change:
+Visual baselines live under the root `screenshots/` directory. Comparison runs
+do not create missing baselines. To update snapshots for an intentional change:
 
 ```sh
-make screenshots-docker
+sh e2e/scripts/docker.sh --update-snapshots backup-progress.spec.ts
 ```
 
-Review and commit the screenshot changes, then run `make test-e2e-docker` again.
-`make screenshots-docker` runs the same specs with baseline updates enabled;
-`make test-e2e-docker` only compares against those images. Use Docker for shared
-baselines; local font and browser rendering can differ by OS.
+Review the changed images and rerun the same spec without `--update-snapshots`.
+Use `make screenshots` only when you intend to refresh the whole suite.
 
 Use browser assertions for behavior, content, accessibility, and control states.
 Use screenshot comparisons for appearance, including sizing, spacing, alignment,
@@ -87,5 +78,9 @@ one disposable backend. No developer configuration or infrastructure credentials
 are read by the harness.
 
 CI publishes the HTML report, failure screenshots, traces, and videos as the
-`browser-test-results` artifact. Locally, use `pnpm --dir e2e exec playwright
-show-report` or `pnpm --dir e2e run test:e2e:ui` to investigate a failure.
+`browser-test-results` artifact. Use `pnpm --dir e2e exec playwright show-report`
+to inspect a local report. For native interaction debugging, install Go and Node,
+run `pnpm install --frozen-lockfile` in `web/` and `e2e/`, then run
+`pnpm --dir e2e exec playwright install chromium` and `pnpm --dir e2e run test:e2e:ui`.
+Outside the Docker runner, Playwright skips snapshot comparisons and updates;
+native fonts or browsers cannot overwrite the shared baselines by accident.

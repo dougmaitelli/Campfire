@@ -103,8 +103,9 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
     required_ports.slice(1).map((p) => p.container),
   );
   expect(server.ports[0]).toMatchObject({ host_port: 123, protocol: "udp" });
-  await expect(confirm.getByText(/backup settings failed/i)).toBeVisible();
-  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(drawer.getByRole("alert")).toContainText(
+    /backup settings failed.*Test backup policy failure/i,
+  );
   await drawer.getByRole("button", { name: /Resources & ports/ }).click();
   await expect(host).toHaveText(`${server.ports[0]?.bind_ip} · 123 / UDP`);
   for (const name of ["Next: Backups", "Next: Access", "Next: Review"])
@@ -127,6 +128,11 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
     "allocate_port_mappings",
   );
   await expect(drawer).toHaveCount(0);
+  const policy = await page.request.get(
+    `/api/v1/servers/${server.id}/backup-policy`,
+  );
+  expect(policy.ok(), await policy.text()).toBe(true);
+  expect(await policy.json()).toMatchObject({ policy: { local_keep_last: 9 } });
   const updated = await page.request.get(`/api/v1/sparks/${server.spark_id}`);
   expect(((await updated.json()) as Spark).port_allocations).toContainEqual({
     bind_ip: server.ports[0]?.bind_ip,
