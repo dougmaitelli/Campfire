@@ -136,11 +136,13 @@ func newAccessFixtureWithServices(t *testing.T, audit bool, configure func(*serv
 	panel.WithLogAlerts(repository.NewLogAlertRepository(db.ORM()))
 	panel.WithJobs(repository.NewJobRepository(db.ORM()))
 	panel.WithNotifications(service.NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, auth))
+
 	if audit {
 		activity := service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, auth)
 		if configure != nil {
 			configure(deployment, activity)
 		}
+
 		panel.WithActivity(activity)
 	}
 

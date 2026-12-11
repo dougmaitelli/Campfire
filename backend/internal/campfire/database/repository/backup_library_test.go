@@ -21,27 +21,33 @@ func ownerCatalogScope(roles []database.RolePermission) repository.BackupCatalog
 			return repository.BackupCatalogFilter{OwnerReadable: true}
 		}
 	}
+
 	return repository.BackupCatalogFilter{}
 }
 
 func TestBackupCatalogSnapshotDuringRoleRevocation(t *testing.T) {
 	db, _, path := authStore(t)
 	writer := db.ORM()
+
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+
 	reader := writer
 	if writer.Name() == "sqlite" {
 		// A deferred WAL reader lets the writer commit between the two reads,
 		// rather than serializing it behind SQLite's production immediate transaction.
 		var err error
+
 		reader, err = gorm.Open(sqlite.Open(path))
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		pool, err := reader.DB()
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		t.Cleanup(func() { _ = pool.Close() })
 	}
 
@@ -49,27 +55,32 @@ func TestBackupCatalogSnapshotDuringRoleRevocation(t *testing.T) {
 	if err := writer.Create(&owner).Error; err != nil {
 		t.Fatal(err)
 	}
+
 	before := database.Backup{Name: "before.tar.gz", OwnerUserID: &owner.ID}
 	if err := writer.Create(&before).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	backups := repository.NewBackupRepository(reader)
+
 	rows, err := backups.ListCatalog(t.Context(), owner.ID, false, func(roles []database.RolePermission) repository.BackupCatalogFilter {
 		err := database.Transaction(writer.WithContext(ctx), func(tx *gorm.DB) error {
 			if err := tx.Where("role_id = ? AND permission = ?", database.OwnerRole, permissions.ServerBackupsRead).Delete(&database.RolePermission{}).Error; err != nil {
 				return err
 			}
+
 			return tx.Create(&database.Backup{Name: "after.tar.gz", OwnerUserID: &owner.ID}).Error
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return ownerCatalogScope(roles)
 	})
 	if err != nil || len(rows) != 1 || rows[0].ID != before.ID {
 		t.Fatalf("in-flight listing mixed old permissions with new archives: %+v, %v", rows, err)
 	}
+
 	rows, err = backups.ListCatalog(t.Context(), owner.ID, false, ownerCatalogScope)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("next listing ignored revocation: %+v, %v", rows, err)

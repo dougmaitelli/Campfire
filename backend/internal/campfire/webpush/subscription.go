@@ -48,11 +48,14 @@ func (sub Subscription) decode() (push.Subscription, error) {
 		return push.Subscription{}, ErrInvalidSubscription
 	}
 
-	var keys push.Keys
-	var point [65]byte
+	var (
+		keys  push.Keys
+		point [65]byte
+	)
 	if !decodeKey(keys.Auth[:], sub.Keys.Auth) || !decodeKey(point[:], sub.Keys.P256dh) {
 		return push.Subscription{}, ErrInvalidSubscription
 	}
+
 	keys.P256dh, err = ecdh.P256().NewPublicKey(point[:])
 	if err != nil {
 		return push.Subscription{}, ErrInvalidSubscription
@@ -68,7 +71,9 @@ func decodeKey(dst []byte, s string) bool {
 	if len(s) != encoding.EncodedLen(len(dst)) {
 		return false
 	}
+
 	n, err := encoding.Decode(dst, []byte(s))
+
 	return err == nil && n == len(dst)
 }
 
@@ -77,25 +82,31 @@ func providerHost(host string) bool {
 	if host == "fcm.googleapis.com" {
 		return true
 	}
+
 	if len(host) > 253 {
 		return false
 	}
+
 	for label := range strings.SplitSeq(host, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}
+
 		for i := range len(label) {
 			c := label[i]
 			if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' {
 				continue
 			}
+
 			return false
 		}
 	}
+
 	for _, domain := range [...]string{"push.services.mozilla.com", "push.apple.com", "notify.windows.com"} {
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return true
 		}
 	}
+
 	return false
 }

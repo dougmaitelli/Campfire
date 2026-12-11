@@ -23,6 +23,7 @@ func (a *API) provisioningPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	q := r.URL.Query()
 	for _, key := range []string{"spark_id", "ember_id"} {
 		if ids, present := q[key]; present && (len(ids) != 1 || ids[0] == "") {
@@ -32,6 +33,7 @@ func (a *API) provisioningPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx, user := r.Context(), currentUser(r)
+
 	sparkID, emberID := q.Get("spark_id"), q.Get("ember_id")
 	if sparkID == "" && emberID == "" {
 		sparks, err := a.sparks.ProvisioningCatalog(ctx, user, page)
@@ -39,15 +41,18 @@ func (a *API) provisioningPage(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
+
 		embers, err := a.embers.ProvisioningCatalog(ctx, page)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
+
 		writeJSON(w, http.StatusOK, struct {
 			Sparks pagination.Page[model.ProvisioningItem] `json:"sparks"`
 			Embers pagination.Page[model.ProvisioningItem] `json:"embers"`
 		}{sparks, embers})
+
 		return
 	}
 
@@ -55,12 +60,14 @@ func (a *API) provisioningPage(w http.ResponseWriter, r *http.Request) {
 		Spark *provisioningSpark  `json:"spark,omitempty"`
 		Ember *model.EmberChoices `json:"ember,omitempty"`
 	}
+
 	if sparkID != "" {
 		spark, err := a.sparks.ProvisioningSpark(ctx, user, sparkID)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
+
 		ports := spark.PortAllocations
 		start := min((page.Page-1)*page.Size, len(ports))
 		selected.Spark = &provisioningSpark{
@@ -70,13 +77,16 @@ func (a *API) provisioningPage(w http.ResponseWriter, r *http.Request) {
 			PortAllocations: pagination.New(ports[start:start+min(page.Size, len(ports)-start)], page, int64(len(ports))),
 		}
 	}
+
 	if emberID != "" {
 		ember, err := a.embers.ProvisioningChoices(ctx, emberID)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
+
 		selected.Ember = &ember
 	}
+
 	writeJSON(w, http.StatusOK, selected)
 }

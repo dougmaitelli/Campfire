@@ -35,6 +35,7 @@ type backupSummary struct {
 // numeric Unix permission mask and backup_mode identifies the archive mode.
 func (b *backupSummary) UnmarshalJSON(data []byte) error {
 	type fields backupSummary
+
 	row := struct {
 		*fields
 		Mode       json.RawMessage `json:"mode"`
@@ -44,6 +45,7 @@ func (b *backupSummary) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &row); err != nil {
 		return err
 	}
+
 	if row.Kind == "file" {
 		b.Local, b.Mode = true, row.BackupMode
 	} else if len(row.Mode) != 0 {
@@ -51,9 +53,11 @@ func (b *backupSummary) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
+
 	if b.Mode == "" {
 		b.Mode = displayText(model.BackupModeFull)
 	}
+
 	return nil
 }
 
@@ -88,6 +92,7 @@ type backupReceipt struct {
 func (p *Panel) registerBackups(s *sdk.Server, opts Options) {
 	addTool(s, "list_server_backups", "List a numbered page of backups for one server, with archive sizes, modification times and available catalog metadata.", true, p.listServerBackups)
 	addTool(s, "get_backup_policy", "Read backup storage and local/remote retention for full and savedata archives. Stopping for capture is a per-schedule option, not a retention policy; manual backup dispatch does not request a stop.", true, p.getBackupPolicy)
+
 	if opts.CreateBackup {
 		addTool(s, "create_backup", "Dispatch a backup to one explicit server without requesting a stop. Confirm the target and mode: capture consumes storage, may upload data and apply retention to older backups. Acceptance is not completion. Check status, activity or backups before considering another dispatch.", false, p.createBackup)
 	}
@@ -101,10 +106,13 @@ func (p *Panel) listServerBackups(ctx context.Context, _ *sdk.CallToolRequest, i
 	if err := p.request(ctx, http.MethodGet, in.path("/backups"), nil, nil, &response, http.StatusOK); err != nil {
 		return nil, pageResult[backupSummary]{}, err
 	}
+
 	if response.ServerID != in.ServerID {
 		return nil, pageResult[backupSummary]{}, errors.New("invalid panel backup list response")
 	}
+
 	page, err := localPage(response.Entries, in.pageInput)
+
 	return nil, page, err
 }
 
@@ -113,14 +121,17 @@ func (p *Panel) getBackupPolicy(ctx context.Context, _ *sdk.CallToolRequest, in 
 	if err := p.request(ctx, http.MethodGet, in.path("/backup-policy"), nil, nil, &out, http.StatusOK); err != nil {
 		return nil, backupPolicyResult{}, err
 	}
+
 	if out.Policy.Storage == "" {
 		return nil, backupPolicyResult{}, errors.New("invalid panel backup policy response")
 	}
+
 	return nil, out, nil
 }
 
 func (p *Panel) createBackup(ctx context.Context, _ *sdk.CallToolRequest, in createBackupInput) (*sdk.CallToolResult, backupReceipt, error) {
 	var status statusFields
+
 	body := struct {
 		Action     model.ServerAction `json:"action"`
 		BackupMode model.BackupMode   `json:"backup_mode"`
@@ -128,12 +139,15 @@ func (p *Panel) createBackup(ctx context.Context, _ *sdk.CallToolRequest, in cre
 	if err := p.request(ctx, http.MethodPost, in.path("/actions"), nil, body, &status, http.StatusAccepted); err != nil {
 		return nil, backupReceipt{}, err
 	}
+
 	if status.ServerID != in.ServerID || status.State == "" {
 		return nil, backupReceipt{}, &panelError{status: http.StatusAccepted, message: "invalid panel backup dispatch response", unknown: true}
 	}
+
 	out := backupReceipt{ServerID: in.ServerID, Mode: in.Mode, Dispatched: true}
 	if status.Operation == "backup" {
 		out.OperationID, out.OperationState = status.OperationID, status.OperationState
 	}
+
 	return nil, out, nil
 }

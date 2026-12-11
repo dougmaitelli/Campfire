@@ -82,10 +82,13 @@ func TestImportedPortableBackupRestoresUninstalledServer(t *testing.T) {
 			}
 			begun := call(model.FileRequest{Operation: model.FileOperationBackupUploadBegin, Path: name, Size: int64(len(data))})
 			call(model.FileRequest{Operation: model.FileOperationBackupUploadChunk, Path: name, UploadID: begun.UploadID, Data: data})
+
 			if err := m.CanUpdate(); err == nil {
 				t.Fatal("update allowed after chunk acknowledgement but before backup publication")
 			}
+
 			call(model.FileRequest{Operation: model.FileOperationBackupUploadCommit, Path: name, UploadID: begun.UploadID})
+
 			if err := m.CanUpdate(); err != nil {
 				t.Fatal("published backup still blocks update:", err)
 			}

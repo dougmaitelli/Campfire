@@ -86,6 +86,7 @@ func (r *TransferRepository) Create(ctx context.Context, transfer model.Transfer
 		if held := server.RetainedReservation; held != nil && held.DiskMB > server.DiskMB {
 			jobData.SourceDiskMB = held.DiskMB
 		}
+
 		data, err := json.Marshal(jobData)
 		if err != nil {
 			return err

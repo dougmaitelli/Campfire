@@ -15,6 +15,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 				return err
 			}
 		}
+
 		return nil
 	},
 	9:  func(tx *gorm.DB) error { return ensureColumns(tx, &UserSession{}, "CreatedAt", "UserAgent") },
@@ -26,6 +27,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 		if err := ensureColumns(tx, &User{}, "Language"); err != nil {
 			return err
 		}
+
 		return ensureColumns(tx, &Notification{}, "Message")
 	},
 	16: func(tx *gorm.DB) error { return ensureColumns(tx, &APIToken{}, "AllowedIPs") },
@@ -52,6 +54,7 @@ func upgradeSchema(tx *gorm.DB, from int) error {
 	if err := ensureOIDCLinkEmail(tx, from); err != nil {
 		return err
 	}
+
 	if err := ensureColumns(tx, &ServerIntegration{}, "DeletedPageTitle"); err != nil {
 		return err
 	}
@@ -88,6 +91,7 @@ func ensureTables(tx *gorm.DB, rows ...any) error {
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -99,6 +103,7 @@ func ensureColumns(tx *gorm.DB, row any, fields ...string) error {
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -120,6 +125,7 @@ func migrateMFADevices(tx *gorm.DB) error {
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -127,6 +133,7 @@ func migrateStatusPageBindings(tx *gorm.DB) error {
 	if tx.Migrator().HasColumn(&ServerIntegration{}, "StatusPageID") {
 		return nil
 	}
+
 	if err := tx.Exec("ALTER TABLE server_integrations ALTER COLUMN server_id DROP NOT NULL").Error; err != nil {
 		return err
 	}
@@ -134,6 +141,7 @@ func migrateStatusPageBindings(tx *gorm.DB) error {
 	if err := tx.Migrator().AddColumn(&ServerIntegration{}, "StatusPageID"); err != nil {
 		return err
 	}
+
 	return tx.Migrator().CreateIndex(&ServerIntegration{}, "StatusPageID")
 }
 

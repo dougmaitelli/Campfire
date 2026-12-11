@@ -18,12 +18,14 @@ type ReservationSnapshot struct {
 	Revision string `json:"revision,omitempty"`
 }
 
+// Reservation returns the configured resource limits and host port bindings.
 func (c ServerConfiguration) Reservation() ResourceReservation {
 	r := ResourceReservation{CPULimit: c.CPULimit, MemoryMB: c.MemoryMB, DiskMB: c.DiskMB}
 	for _, p := range c.Ports {
 		p.ContainerPort = 0
 		r.Ports = append(r.Ports, p)
 	}
+
 	return r
 }
 
@@ -32,23 +34,28 @@ func (r ResourceReservation) Union(other ResourceReservation) ResourceReservatio
 	r.CPULimit = max(r.CPULimit, other.CPULimit)
 	r.MemoryMB = max(r.MemoryMB, other.MemoryMB)
 	r.DiskMB = max(r.DiskMB, other.DiskMB)
+
 	r.Ports = slices.Clone(r.Ports)
 	for _, p := range other.Ports {
 		if !slices.Contains(r.Ports, p) {
 			r.Ports = append(r.Ports, p)
 		}
 	}
+
 	return r
 }
 
+// Equal compares resource limits and host bindings without regard to binding order.
 func (r ResourceReservation) Equal(other ResourceReservation) bool {
 	if r.CPULimit != other.CPULimit || r.MemoryMB != other.MemoryMB || r.DiskMB != other.DiskMB || len(r.Ports) != len(other.Ports) {
 		return false
 	}
+
 	for _, p := range r.Ports {
 		if !slices.Contains(other.Ports, p) {
 			return false
 		}
 	}
+
 	return true
 }

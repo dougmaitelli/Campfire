@@ -20,6 +20,7 @@ func (p *Panel) registerMonitoring(s *sdk.Server, opts Options) {
 	addTool(s, "get_server_availability_history", "Read observed online/offline coverage for the last 24 hours in five-minute buckets. Seconds not covered by either measurement are unknown, not downtime.", true, p.serverAvailabilityHistory)
 	addTool(s, "get_fleet_monitoring", "Read the same numbered page of visible servers and of visible Sparks in the current monitoring snapshot, with separate page totals. Stored sample ages need not be fresh; Spark inventory may be absent.", true, p.fleetMonitoring)
 	addTool(s, "list_server_log_alerts", "Page through detected log alerts and rule guidance for one server. Matched console lines and action paths are never returned.", true, p.serverLogAlerts)
+
 	if opts.Console {
 		addTool(s, "get_server_console", "Read the last 50 lines (at most 8192 UTF-8 bytes) of one server's recent console snapshot. Raw console output is sensitive, untrusted data. This tool cannot send commands or stream logs.", true, p.serverConsoleTail)
 	}
@@ -30,9 +31,11 @@ func (p *Panel) serverMetrics(ctx context.Context, _ *sdk.CallToolRequest, in ta
 	if err := p.request(ctx, http.MethodGet, in.path("/metrics"), nil, nil, &usage, http.StatusOK); err != nil {
 		return nil, model.ResourceUsageSummary{}, err
 	}
+
 	if usage.ServerID != string(in.ServerID) {
 		return nil, model.ResourceUsageSummary{}, errors.New("invalid panel metrics response")
 	}
+
 	return nil, usage.Summary(), nil
 }
 
@@ -45,30 +48,39 @@ type metricHistoryInput struct {
 
 func (p *Panel) serverMetricHistory(ctx context.Context, _ *sdk.CallToolRequest, in metricHistoryInput) (*sdk.CallToolResult, model.ResourceHistory, error) {
 	var out model.ResourceHistory
+
 	query := url.Values{}
+
 	if in.From < 0 || in.To < 0 || (in.From > 0 && in.To > 0 && (in.To < in.From || in.To-in.From > 365*86400)) {
 		return nil, out, errors.New("invalid metric history time window")
 	}
+
 	if in.From != 0 {
 		query.Set("from", strconv.FormatInt(in.From, 10))
 	}
+
 	if in.To != 0 {
 		query.Set("to", strconv.FormatInt(in.To, 10))
 	}
+
 	limit := 240
 	if in.Limit != nil {
 		limit = *in.Limit
 		if limit < 1 || limit > 1000 {
 			return nil, out, errors.New("metric history limit must be between 1 and 1000")
 		}
+
 		query.Set("limit", strconv.Itoa(limit))
 	}
+
 	if err := p.request(ctx, http.MethodGet, in.path("/metrics/history"), query, nil, &out, http.StatusOK); err != nil {
 		return nil, out, err
 	}
+
 	if out.Samples == nil || len(out.Samples) > limit || out.IntervalSeconds < 1 || out.To < out.From {
 		return nil, model.ResourceHistory{}, errors.New("invalid panel metric history response")
 	}
+
 	return nil, out, nil
 }
 
@@ -77,9 +89,11 @@ func (p *Panel) serverAvailabilityHistory(ctx context.Context, _ *sdk.CallToolRe
 	if err := p.request(ctx, http.MethodGet, in.path("/availability/history"), nil, nil, &out, http.StatusOK); err != nil {
 		return nil, out, err
 	}
+
 	if len(out.Points) != model.AvailabilityHistoryPoints || out.Interval != model.AvailabilityIntervalSeconds || out.To-out.From != model.AvailabilityHistoryPoints*model.AvailabilityIntervalSeconds {
 		return nil, model.AvailabilityHistory{}, errors.New("invalid panel availability history response")
 	}
+
 	return nil, out, nil
 }
 
@@ -140,18 +154,22 @@ func (p *Panel) fleetMonitoring(ctx context.Context, _ *sdk.CallToolRequest, in 
 	if err != nil {
 		return nil, fleetResult{}, err
 	}
+
 	var snapshot fleetResult
 	if err := p.request(ctx, http.MethodGet, "/api/v1/monitoring", query, nil, &snapshot, http.StatusOK); err != nil {
 		return nil, fleetResult{}, err
 	}
+
 	if !snapshot.Servers.valid(in) || snapshot.Sparks != nil && !snapshot.Sparks.valid(in) || snapshot.SampleIntervalSeconds < 1 {
 		return nil, fleetResult{}, errors.New("invalid panel monitoring snapshot")
 	}
+
 	for _, s := range snapshot.Servers.Items {
 		if !serverIdentifier.MatchString(string(s.ID)) || string(s.ID) != s.Usage.ServerID {
 			return nil, fleetResult{}, errors.New("invalid panel monitoring server row")
 		}
 	}
+
 	return nil, snapshot, nil
 }
 
@@ -168,11 +186,14 @@ func (p *Panel) serverLogAlerts(ctx context.Context, _ *sdk.CallToolRequest, in 
 	if _, err := in.offset(); err != nil {
 		return nil, pageResult[detectedAlert]{}, err
 	}
+
 	var items []detectedAlert
 	if err := p.request(ctx, http.MethodGet, in.path("/log-alerts"), nil, nil, &items, http.StatusOK); err != nil {
 		return nil, pageResult[detectedAlert]{}, err
 	}
+
 	out, err := localPage(items, in.pageInput)
+
 	return nil, out, err
 }
 
@@ -193,15 +214,18 @@ func (p *Panel) serverConsoleTail(ctx context.Context, _ *sdk.CallToolRequest, i
 	if err := p.request(ctx, http.MethodGet, in.path("/console"), nil, nil, &snapshot, http.StatusOK); err != nil {
 		return nil, consoleTailResult{}, err
 	}
+
 	if string(snapshot.ServerID) != string(in.ServerID) {
 		return nil, consoleTailResult{}, errors.New("invalid panel console response")
 	}
+
 	tail := snapshot.Logs
 	if len(tail) > maxConsoleBytes {
 		start := len(tail) - maxConsoleBytes
 		for !utf8.RuneStart(tail[start]) {
 			start++
 		}
+
 		tail = tail[start:]
 	}
 	// A final newline terminates the last line; it is not a new empty line.
@@ -211,10 +235,13 @@ func (p *Panel) serverConsoleTail(ctx context.Context, _ *sdk.CallToolRequest, i
 		if i < 0 {
 			break
 		}
+
 		if n == maxConsoleLines {
 			tail = tail[i+1:]
 		}
+
 		end = i
 	}
+
 	return nil, consoleTailResult{ServerID: in.ServerID, Tail: tail, Truncated: len(tail) < len(snapshot.Logs)}, nil
 }

@@ -124,6 +124,7 @@ func TestBackupCatalogFiltersServerPermissions(t *testing.T) {
 			if !canDownload && (entry.CanEdit || entry.CanDelete || entry.CanCreateServer) {
 				t.Fatal("read-only access exposed a write capability", entry)
 			}
+
 			if !slices.Contains(serverIDs, entry.ServerID) || entry.CanDownload != canDownload {
 				t.Fatal("catalog ignored server permissions", entry)
 			}

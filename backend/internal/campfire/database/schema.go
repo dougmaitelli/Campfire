@@ -50,6 +50,7 @@ func migrate(db *gorm.DB) error {
 		if from == schemaVersion {
 			return nil
 		}
+
 		return tx.Model(&schemaMigration{}).Where("version = ?", from).Update("version", schemaVersion).Error
 	})
 }

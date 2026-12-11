@@ -23,12 +23,15 @@ func (a *API) monitoring(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+
 		snapshot, err := a.deployment.MonitoringPage(ctx, currentUser(r), page)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
+
 		writeJSON(w, http.StatusOK, snapshot)
+
 		return
 	}
 

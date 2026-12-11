@@ -90,12 +90,14 @@ func TestSingleDestinationUpdateDoesNotRecreateDeletedBinding(t *testing.T) {
 
 	// Commit another operator's deletion just after the update reads its binding.
 	deleted := false
+
 	if err := db.ORM().Callback().Query().After("gorm:query").Register("delete-read-destination", func(tx *gorm.DB) {
 		row, ok := tx.Statement.Dest.(*database.ServerIntegration)
 		if !deleted && ok && row.ID == id {
 			if err := store.DeleteBinding(ctx, id); err != nil {
 				t.Fatal(err)
 			}
+
 			deleted = true
 		}
 	}); err != nil {
@@ -107,6 +109,7 @@ func TestSingleDestinationUpdateDoesNotRecreateDeletedBinding(t *testing.T) {
 		if _, err := setup.SaveServerSettings(ctx, binding.ServerID, id, permissions.All(), input); !errors.Is(err, repository.ErrIntegrationNotFound) {
 			t.Fatalf("update of deleted binding: got %v, want not found", err)
 		}
+
 		if _, err := store.GetBinding(ctx, id); !errors.Is(err, repository.ErrIntegrationNotFound) {
 			t.Fatalf("deleted binding after update: got %v, want not found", err)
 		}

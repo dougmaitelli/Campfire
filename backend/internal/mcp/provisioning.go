@@ -16,6 +16,7 @@ const provisioningPath = "/api/v1/provisioning"
 func (p *Panel) registerProvisioning(s *sdk.Server, opts Options) {
 	addTool(s, "get_server_details", "Read one server's placement, resource limits, image, port mappings and restart policy; does not query Spark or return runtime commands or environment values.", true, p.serverDetails)
 	addTool(s, "get_provisioning_options", "List pages of eligible Spark and Ember IDs. Supply a spark_id and/or ember_id from the catalog to inspect free port ranges and declared template choices. Availability is checked again on creation.", true, p.provisioningOptions)
+
 	if opts.CreateServer {
 		addTool(s, "create_server", "Create a server owned by the token user. Confirm the placement, template, reservations and variables with the user. Uses existing Spark allocations only; does not install or start the server. If the outcome is unknown, check inventory before retrying.", false, p.createServer)
 	}
@@ -53,9 +54,11 @@ func (p *Panel) serverDetails(ctx context.Context, _ *sdk.CallToolRequest, in ta
 	if err := p.request(ctx, http.MethodGet, in.path(""), nil, nil, &out, http.StatusOK); err != nil {
 		return nil, serverDetailsResult{}, err
 	}
+
 	if out.ID != in.ServerID || !serverIdentifier.MatchString(string(out.SparkID)) || !serverIdentifier.MatchString(string(out.EmberID)) {
 		return nil, serverDetailsResult{}, errors.New("invalid panel server details")
 	}
+
 	return nil, out, nil
 }
 
@@ -87,28 +90,35 @@ type provisioningResult struct {
 
 func (p *Panel) provisioningOptions(ctx context.Context, _ *sdk.CallToolRequest, in provisioningInput) (*sdk.CallToolResult, provisioningResult, error) {
 	var out provisioningResult
+
 	q, err := in.query(nil)
 	if err != nil {
 		return nil, out, err
 	}
+
 	if in.SparkID != "" {
 		q.Set("spark_id", string(in.SparkID))
 	}
+
 	if in.EmberID != "" {
 		q.Set("ember_id", string(in.EmberID))
 	}
+
 	if err := p.request(ctx, http.MethodGet, provisioningPath, q, nil, &out, http.StatusOK); err != nil {
 		return nil, provisioningResult{}, err
 	}
+
 	catalog := in.SparkID == "" && in.EmberID == ""
 	if (out.Sparks != nil) != catalog || (out.Embers != nil) != catalog || (out.Spark != nil) != (in.SparkID != "") || (out.Ember != nil) != (in.EmberID != "") {
 		return nil, provisioningResult{}, errors.New("unexpected provisioning panel response")
 	}
+
 	if catalog {
 		for _, page := range []*pageResult[provisionItem]{out.Sparks, out.Embers} {
 			if !page.valid(in.pageInput) {
 				return nil, provisioningResult{}, errors.New("invalid provisioning catalog page")
 			}
+
 			for _, item := range page.Items {
 				if !serverIdentifier.MatchString(string(item.ID)) {
 					return nil, provisioningResult{}, errors.New("invalid panel provisioning identifier")
@@ -116,12 +126,15 @@ func (p *Panel) provisioningOptions(ctx context.Context, _ *sdk.CallToolRequest,
 			}
 		}
 	}
+
 	if s := out.Spark; s != nil && (s.ID != in.SparkID || !s.PortAllocations.valid(in.pageInput)) {
 		return nil, provisioningResult{}, errors.New("invalid panel Spark selection")
 	}
+
 	if e := out.Ember; e != nil && e.ID != string(in.EmberID) {
 		return nil, provisioningResult{}, errors.New("invalid panel Ember choices")
 	}
+
 	return nil, out, nil
 }
 
@@ -155,11 +168,12 @@ func (p *Panel) createServer(ctx context.Context, _ *sdk.CallToolRequest, in ser
 		serverCreateFields
 		StartupChoice string `json:"startup_command,omitempty"`
 	}{in.serverCreateFields, in.StartupChoice}
+
 	resp, err := p.send(ctx, http.MethodPost, serversPath, nil, body, http.StatusCreated)
 	if err != nil {
 		return nil, serverCreated{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	// The panel sets this origin-relative Location after creating the server.
 	// Its full configuration body can be large and contains variable values.
@@ -167,5 +181,6 @@ func (p *Panel) createServer(ctx context.Context, _ *sdk.CallToolRequest, in ser
 	if !ok || !serverIdentifier.MatchString(id) {
 		return nil, serverCreated{}, &panelError{status: http.StatusCreated, message: "invalid server creation location", unknown: true}
 	}
+
 	return nil, serverCreated{ServerID: serverID(id)}, nil
 }

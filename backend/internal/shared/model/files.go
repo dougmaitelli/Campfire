@@ -111,6 +111,7 @@ func (q *FileRequest) ReadChunkLimit(fileSize int64) int64 {
 	if q.Size > 0 {
 		count = min(count, q.Size)
 	}
+
 	return min(count, fileSize-q.Offset)
 }
 
@@ -155,9 +156,11 @@ func (r *FileResult) ValidReadChunk(q *FileRequest, fileSize int64) bool {
 	if q.Revision == "" || r.Revision != q.Revision || r.Size != fileSize || q.Offset < 0 || q.Offset > fileSize {
 		return false
 	}
+
 	if len(r.Data) == 0 {
 		return q.Offset == fileSize
 	}
+
 	return int64(len(r.Data)) <= q.ReadChunkLimit(fileSize)
 }
 

@@ -150,6 +150,7 @@ func (s *SparkService) ProvisioningCatalog(ctx context.Context, principal Princi
 	if !principal.Allows(accessperm.ServersCreate) {
 		return pagination.New[model.ProvisioningItem](nil, page, 0), nil
 	}
+
 	return s.store.ProvisioningCatalog(ctx, provisioningScope(principal), page)
 }
 
@@ -158,13 +159,16 @@ func (s *SparkService) ProvisioningSpark(ctx context.Context, principal Principa
 	if id == "" {
 		return model.Spark{}, ErrSparkNotFound
 	}
+
 	sparks, err := s.provisioning(ctx, principal, id)
 	if err != nil {
 		return model.Spark{}, err
 	}
+
 	if len(sparks) == 0 {
 		return model.Spark{}, ErrSparkNotFound
 	}
+
 	return sparks[0], nil
 }
 
@@ -172,8 +176,10 @@ func (s *SparkService) provisioning(ctx context.Context, principal Principal, id
 	if !principal.Allows(accessperm.ServersCreate) {
 		return []model.Spark{}, nil
 	}
+
 	scope := provisioningScope(principal)
 	scope.SparkID = id
+
 	return s.withFleetConnectivity(s.store.ListProvisioning(ctx, scope))
 }
 

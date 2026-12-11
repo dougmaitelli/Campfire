@@ -179,6 +179,7 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	s.mu.Lock()
 	delete(s.delivered, id)
 	s.mu.Unlock()
+
 	receipt, err := dispatch.Deploy(ctx, node.ID, deployment)
 	if err != nil {
 		return model.ConfigurationReceipt{}, errors.Join(ErrDeploymentUnavailable, err)

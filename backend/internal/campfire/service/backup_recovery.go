@@ -86,22 +86,22 @@ func (s *BackupRecoveryService) matchEmber(ctx context.Context, source model.Emb
 	return source, true, nil
 }
 
-func recoveryRestriction(principal Principal, ember model.Ember, missing bool, configuration model.ServerConfiguration) string {
+func recoveryRestriction(principal Principal, ember model.Ember, missing bool, configuration model.ServerConfiguration) error {
 	if principal.Allows(accessperm.EmbersManage) {
-		return ""
+		return nil
 	}
 
 	if missing {
-		return "backup.import.ember_required"
+		return validation.New("backup.import.ember_required")
 	}
 
 	for _, variable := range ember.Variables {
 		if value, exists := configuration.Variables[variable.Name]; variable.Hidden && exists && value != variable.Default {
-			return "backup.import.hidden_overrides"
+			return validation.New("backup.import.hidden_overrides")
 		}
 	}
 
-	return ""
+	return nil
 }
 
 // Preview inspects the receipt and retains untargeted archives even if they cannot be used to create a server.
@@ -139,8 +139,8 @@ func (s *BackupRecoveryService) Preview(ctx context.Context, principal Principal
 
 		configuration := definition.Configuration
 		if upload.Target == "" && !upload.LibraryOnly {
-			if reason := recoveryRestriction(principal, ember, missing, configuration); reason != "" {
-				return model.FileProblem(model.FileInvalid, validation.New(reason))
+			if err := recoveryRestriction(principal, ember, missing, configuration); err != nil {
+				return model.FileProblem(model.FileInvalid, err)
 			}
 		}
 
@@ -191,7 +191,7 @@ func (s *BackupRecoveryService) CreateServer(ctx context.Context, principal Prin
 			return err
 		}
 
-		if recoveryRestriction(principal, ember, missing, definition.Configuration) != "" {
+		if recoveryRestriction(principal, ember, missing, definition.Configuration) != nil {
 			return repository.ErrAccessDenied
 		}
 

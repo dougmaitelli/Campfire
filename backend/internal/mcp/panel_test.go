@@ -61,6 +61,7 @@ func TestPanelTLSAndTypedResponse(t *testing.T) {
 	}
 
 	var result struct{ Name string }
+
 	query := url.Values{"page": {"1"}}
 	if err := untrusted.request(t.Context(), http.MethodGet, "/api/v1/servers", query, nil, &result, http.StatusOK); err == nil || strings.Contains(err.Error(), s.URL) {
 		t.Fatal("untrusted TLS connection accepted or URL leaked")
@@ -81,6 +82,7 @@ func TestPanelRejectsRedirects(t *testing.T) {
 	})
 
 	var result json.RawMessage
+
 	err := p.request(t.Context(), http.MethodGet, "/api/v1/servers", nil, nil, &result, http.StatusOK)
 
 	var pe *panelError
@@ -168,6 +170,7 @@ func TestPanelAmbiguousPowerIsNeverReplayed(t *testing.T) {
 
 func TestPanelExpiredRead(t *testing.T) {
 	p, _ := trustedTestPanel(t, func(http.ResponseWriter, *http.Request) { t.Error("expired request sent") })
+
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 

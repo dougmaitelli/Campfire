@@ -32,6 +32,7 @@ func TestIntegrationCardUsesCurrentPlacementAndMonitoringFreshnessWithoutNetwork
 	}
 
 	deployment.WithGameState(games)
+
 	if err := games.register(t.Context(), "node", "game", model.GameRegistration{
 		Revision: 1, StateFields: model.GameFieldLabels{"invite_code": "Invite code", "player_names": "Online players"},
 	}); err != nil {

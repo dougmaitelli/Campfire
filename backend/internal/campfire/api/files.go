@@ -178,8 +178,10 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 				writeFileError(w, err)
 				return
 			}
+
 			panic(http.ErrAbortHandler)
 		}
+
 		if !result.ValidReadChunk(&request, info.Size) {
 			panic(http.ErrAbortHandler)
 		}

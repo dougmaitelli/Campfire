@@ -122,14 +122,17 @@ func TestUploadedArchiveSurvivesWizardCancellationAndCreatesServer(t *testing.T)
 	expectAccess(t, bearerAPI(f.panel, targetOnly), "POST", publishPath, `{}`, http.StatusForbidden)
 
 	var published bytes.Buffer
+
 	f.runtime.files = func(q model.FileRequest) (model.FileResult, error) {
 		if q.Operation == model.FileOperationBackupUploadChunk {
 			published.Write(q.Data)
 		}
+
 		return model.FileResult{ServerID: q.ServerID, UploadID: "upload", Path: q.Path, Entries: []model.FileEntry{}}, nil
 	}
 	_, replacement := createTestAPIToken(t, f.admin, `["*"]`)
 	expectAccess(t, bearerAPI(f.panel, replacement), "POST", publishPath, `{}`, http.StatusCreated)
+
 	if !bytes.Equal(published.Bytes(), data) {
 		t.Fatal("replacement token did not publish the prepared archive bytes")
 	}

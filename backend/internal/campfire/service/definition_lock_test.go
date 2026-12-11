@@ -99,7 +99,7 @@ func (s *definitionEditBarrier) Get(ctx context.Context, id string) (model.Ember
 	ember, err := s.EmberStore.Get(ctx, id)
 	s.mu.Lock()
 	s.reads++
-	// BeforeEdit and Update each resolve hidden variables before save takes
+	// The runtime guard and Update each resolve hidden variables before save takes
 	// the definition lock. Wait until both have read the old definition.
 	if s.reads == 2 {
 		close(s.read)

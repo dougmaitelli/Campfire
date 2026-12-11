@@ -181,6 +181,7 @@ func configure(directory string, d model.Deployment) error {
 		values := make(map[string]string, len(config.Values))
 
 		env := environment(d)
+
 		if config.Parser != model.ConfigParserJSON && config.Parser != model.ConfigParserYAML {
 			remaining := 1 << 20
 			for key, value := range config.Values {

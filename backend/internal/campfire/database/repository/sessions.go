@@ -40,5 +40,6 @@ func revokeSessionBindings(tx *gorm.DB, predicate string, args ...any) error {
 			return err
 		}
 	}
+
 	return nil
 }

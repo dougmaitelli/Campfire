@@ -280,8 +280,10 @@ func (s *importMemoryStore) ProvisioningCatalog(_ context.Context, page paginati
 	for i, e := range s.saved {
 		items[i] = model.ProvisioningItem{ID: e.ID, Name: e.Name}
 	}
+
 	slices.SortStableFunc(items, func(a, b model.ProvisioningItem) int { return strings.Compare(a.Name, b.Name) })
 	start := min(len(items), (page.Page-1)*page.Size)
+
 	return pagination.New(items[start:start+min(page.Size, len(items)-start)], page, int64(len(items))), nil
 }
 func (s *importMemoryStore) Get(_ context.Context, id string) (model.Ember, error) {

@@ -284,11 +284,14 @@ func (r *Runtime) destinationPayload(ctx context.Context, entry *transferRecord)
 	if exceedsDiskLimit(payload.Runtime) {
 		return payload, fileError(model.FileLimitExceeded, "Transferred files exceed the destination disk allocation.")
 	}
+
 	payload.Runtime.ActiveResources, payload.Runtime.ActiveRevision = nil, ""
+
 	payload.Runtime.AppliedDiskMB = nil
 	if payload.Runtime.State != model.RuntimeStateNotInstalled {
 		payload.Runtime.AppliedDiskMB = new(staged.Deployment.Configuration.DiskMB)
 	}
+
 	return payload, nil
 }
 
@@ -297,6 +300,7 @@ func (r *Runtime) activateTransfer(ctx context.Context, entry *transferRecord) e
 	if err != nil {
 		return err
 	}
+
 	payload.Runtime.Logs += timestampLog("[Mock Spark] Server transfer completed.\n")
 
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

@@ -84,6 +84,7 @@ func (r *AuthRepository) UpdateProfile(ctx context.Context, session database.Use
 			if err := revokeSessionBindings(tx, "user_id = ? AND hash <> ?", user.ID, current.Hash); err != nil {
 				return err
 			}
+
 			if err := tx.Model(&database.PushSubscription{}).Where("user_id = ? AND hash = ? AND credential_version = ?", user.ID, current.Hash, user.CredentialVersion).Update("credential_version", user.CredentialVersion+1).Error; err != nil {
 				return err
 			}

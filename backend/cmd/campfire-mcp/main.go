@@ -20,7 +20,9 @@ func main() {
 	flag.BoolVar(&opts.CreateServer, "allow-create-server", false, "offer server creation")
 	flag.BoolVar(&opts.CreateSchedule, "allow-create-schedule", false, "offer schedule creation for enabled power or backup actions")
 	flag.BoolVar(&opts.CreateBackup, "allow-create-backup", false, "offer backup creation")
+
 	version := flag.Bool("version", false, "print release version and exit")
+
 	flag.Parse()
 
 	if flag.NArg() != 0 {

@@ -50,7 +50,9 @@ func enableAPIMFA(t *testing.T, handler http.Handler, cookie *http.Cookie, csrf 
 func TestMFAEnrollmentReportsUnavailableStorage(t *testing.T) {
 	auth, handler, setup := authFixture(t, "")
 	auth.WithMFASecrets(secretstore.Store{})
+
 	state, cookie := readAuthResponse(t, authRequest(handler, "POST", "/api/v1/auth/setup", setupBody(t, setup), nil, "", ""))
+
 	response := authRequest(handler, "POST", "/api/v1/auth/mfa/enroll", `{"name":"Phone"}`, cookie, state.CSRF, "")
 	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), `"auth.mfa_storage"`) {
 		t.Fatal(response.Code, response.Body)

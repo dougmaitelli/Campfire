@@ -171,12 +171,14 @@ func (r *Runtime) load(ctx context.Context, spark, id string) (runtimeRecord, er
 	err := r.db.WithContext(ctx).Where("server_id = ? AND spark_id = ?", id, spark).Take(&record).Error
 
 	baselineMissing := false
+
 	if err == nil {
 		// Existing mock databases and seed fixtures predate separate disk tracking.
 		if record.AppliedDiskMB == nil && (record.State == model.RuntimeStateRunning || record.State == model.RuntimeStateStopped) {
 			record.AppliedDiskMB = new(record.Deployment.Configuration.DiskMB)
 			baselineMissing = true
 		}
+
 		if record.State == model.RuntimeStateRunning && record.ActiveResources == nil && (record.ActiveRevision == "" || record.ActiveRevision == model.ContainerRevision(record.Deployment)) {
 			record.ActiveResources = record.Deployment.Configuration.RunningResources()
 			record.ActiveRevision = model.ContainerRevision(record.Deployment)
@@ -300,6 +302,7 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 		if exceedsDiskLimit(record) {
 			return model.RuntimeStatus{}, fileError(model.FileLimitExceeded, "Game data exceeds the saved disk allocation.")
 		}
+
 		if record.Deployment.Ember.Installer.IsSteamCMD() {
 			record.SteamBuild = mockSteamPublicBuild
 			record.StoppedAt = r.now().Unix()
@@ -320,6 +323,7 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 		if exceedsDiskLimit(record) {
 			return model.RuntimeStatus{}, fileError(model.FileLimitExceeded, "Game data exceeds the saved disk allocation.")
 		}
+
 		record.State = model.RuntimeStateStarting
 		if request.Action == model.ServerActionRestart {
 			record.State = model.RuntimeStateRestarting
@@ -400,14 +404,17 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 
 	status := model.RuntimeStatus{ServerID: record.ServerID, State: record.State, Ready: record.State == model.RuntimeStateRunning, Busy: record.TransitionAt != 0, FileSystemBusy: record.TransitionAt != 0 && record.Operation.LocksFileSystem(), OperationID: record.OperationID, Operation: record.Operation, DiskQuotaEnforced: quotaEnforced(record)}
 	status.SteamCMD = record.Deployment.Ember.Installer.IsSteamCMD()
+
 	status.GameUpdateAvailable = status.SteamCMD && record.State == model.RuntimeStateRunning && record.SteamBuild != 0 && record.SteamBuild != mockSteamPublicBuild
 	if record.State == model.RuntimeStateRunning {
 		status.ActiveRevision = record.ActiveRevision
 	}
+
 	status.ContainerAbsent = record.State == model.RuntimeStateNotInstalled || record.State == model.RuntimeStateDeleted
 	if record.SparkID != "mock-america" || (record.State == model.RuntimeStateRunning && record.ActiveRevision == model.ContainerRevision(record.Deployment)) {
 		status.VerifiedDiskMB = record.AppliedDiskMB
 	}
+
 	status.RestartRequired = record.State == model.RuntimeStateRunning && record.ActiveRevision != model.ContainerRevision(record.Deployment)
 
 	if record.State == model.RuntimeStateRunning && record.ActiveResources != nil {
@@ -415,6 +422,7 @@ func (r *Runtime) Action(ctx context.Context, spark string, request model.Runtim
 		active.DiskMB = record.AppliedDiskMB
 		status.RunningResources = &active
 	}
+
 	status.LogObservation = record.LogObservation
 	if status.Busy {
 		status.OperationState = model.OperationRunning

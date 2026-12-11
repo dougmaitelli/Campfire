@@ -1,3 +1,4 @@
+// Package mcp exposes Campfire panel operations as Model Context Protocol tools.
 package mcp
 
 import (
@@ -152,9 +153,10 @@ func (p *Panel) send(ctx context.Context, method, path string, query url.Values,
 	}
 
 	if resp.StatusCode != expected {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return nil, statusError(resp.StatusCode, write)
 	}
+
 	return resp, nil
 }
 
@@ -163,7 +165,7 @@ func (p *Panel) request(ctx context.Context, method, path string, query url.Valu
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	write := method == http.MethodPost
 

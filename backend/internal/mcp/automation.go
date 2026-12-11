@@ -86,6 +86,7 @@ func (p *Panel) registerAutomation(s *sdk.Server, opts Options) {
 	addTool(s, "list_schedules", "List one page of visible schedule definitions for an explicit server, with timing, time zone and enabled state. Times are Unix seconds. Console command text is excluded.", true, p.listSchedules)
 	addTool(s, "list_schedule_executions", "List a panel page of execution history for one server, optionally filtered by schedule ID. Times are Unix seconds; zero means not started or finished.", true, p.listExecutions)
 	addTool(s, "list_server_jobs", "List a panel page of visible copy and transfer jobs for one server, with status, step and byte progress. Times are Unix seconds; unfinished jobs have a null finish time.", true, p.listServerJobs)
+
 	if opts.CreateSchedule && (opts.Power || opts.CreateBackup) {
 		addTool(s, "create_schedule", "Create a one-time or recurring schedule. Confirm the target, action, enabled state and timing with the user. Start/stop/restart require power opt-in; backup requires backup creation opt-in and additionally power opt-in if stopping the server. No commands or kill. A created schedule is not a completed execution.", false, p.createSchedule(opts))
 	}
@@ -96,7 +97,9 @@ func (p *Panel) listSchedules(ctx context.Context, _ *sdk.CallToolRequest, in se
 	if err := p.request(ctx, http.MethodGet, schedulesPath, url.Values{"server_id": {string(in.ServerID)}}, nil, &items, http.StatusOK); err != nil {
 		return nil, pageResult[scheduleSummary]{}, err
 	}
+
 	page, err := localPage(items, in.pageInput)
+
 	return nil, page, err
 }
 
@@ -105,6 +108,7 @@ func (p *Panel) listExecutions(ctx context.Context, _ *sdk.CallToolRequest, in e
 	if in.ScheduleID != "" {
 		query.Set("schedule_id", string(in.ScheduleID))
 	}
+
 	return readPage[executionSummary](ctx, p, schedulesPath+"/executions", in.pageInput, query)
 }
 
@@ -115,11 +119,13 @@ func (p *Panel) listServerJobs(ctx context.Context, _ *sdk.CallToolRequest, in s
 func (p *Panel) createSchedule(opts Options) sdk.ToolHandlerFor[createScheduleInput, scheduleSummary] {
 	return func(ctx context.Context, _ *sdk.CallToolRequest, in createScheduleInput) (*sdk.CallToolResult, scheduleSummary, error) {
 		var out scheduleSummary
+
 		switch in.Action {
 		case model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart:
 			if !opts.Power {
 				return nil, out, errors.New("power schedules require --allow-power")
 			}
+
 			if in.BackupMode != "" || in.BackupStopServer {
 				return nil, out, errors.New("backup options require the backup action")
 			}
@@ -127,22 +133,27 @@ func (p *Panel) createSchedule(opts Options) sdk.ToolHandlerFor[createScheduleIn
 			if in.BackupStopServer && !opts.Power {
 				return nil, out, errors.New("stopping the server during a scheduled backup requires --allow-power")
 			}
+
 			if !opts.CreateBackup {
 				return nil, out, errors.New("backup schedules require --allow-create-backup")
 			}
 		default:
 			return nil, out, errors.New("schedule action must be start, stop, restart or backup")
 		}
+
 		recurring := strings.TrimSpace(in.CronExpression) != ""
 		if (!recurring && in.NextRunAt <= 0) || (recurring && in.NextRunAt != 0) {
 			return nil, out, errors.New("provide exactly one trigger: cron_expression or positive next_run_at in Unix seconds")
 		}
+
 		if err := p.request(ctx, http.MethodPost, schedulesPath, nil, in, &out, http.StatusCreated); err != nil {
 			return nil, scheduleSummary{}, err
 		}
+
 		if !serverIdentifier.MatchString(string(out.ID)) || out.ServerID != opaqueID(in.ServerID) || out.Action != displayText(in.Action) {
 			return nil, scheduleSummary{}, &panelError{status: http.StatusCreated, message: "invalid panel schedule creation response", unknown: true}
 		}
+
 		return nil, out, nil
 	}
 }

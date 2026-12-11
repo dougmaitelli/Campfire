@@ -97,14 +97,19 @@ func (s *DeploymentService) monitoring(ctx context.Context, principal Principal,
 	history := s.History
 
 	snapshot := MonitoringSnapshot{CollectedAt: time.Now().Unix(), SampleIntervalSeconds: int64(history.Interval.Seconds()), Servers: []MonitoredServer{}}
-	var nodes []model.Spark
-	var sparkIDs []string
+
+	var (
+		nodes    []model.Spark
+		sparkIDs []string
+	)
 	if window != nil {
 		sparkIDs = []string{} // group even a server-only view into one allocation total
 	}
+
 	if principal.Admin && principal.Allows(accessperm.SparksManage) {
 		if window == nil {
 			var err error
+
 			nodes, err = s.Sparks.List(ctx)
 			if err != nil {
 				return snapshot, err
@@ -114,7 +119,9 @@ func (s *DeploymentService) monitoring(ctx context.Context, principal Principal,
 			if err != nil {
 				return snapshot, err
 			}
+
 			window.sparks = &pagination.Page[monitoringSparkSummary]{Pagination: page.Pagination, Items: make([]monitoringSparkSummary, 0, len(page.Items))}
+
 			nodes = make([]model.Spark, 0, len(page.Items))
 			for _, row := range page.Items {
 				node := model.Spark{ID: row.ID, Name: row.Name, Disabled: row.Disabled, SparkSettings: model.SparkSettings{CPULimit: row.CPULimit, MemoryMB: row.MemoryMB, DiskMB: row.DiskMB}}
@@ -122,35 +129,43 @@ func (s *DeploymentService) monitoring(ctx context.Context, principal Principal,
 			}
 		}
 	}
+
 	for _, node := range nodes {
 		sparkIDs = append(sparkIDs, node.ID)
 	}
 
 	var allocations map[string]model.ResourceReservation
+
 	if principal.tokenAllows(accessperm.ServerView) {
 		var err error
+
 		groups := sparkIDs
 		if window == nil {
 			groups = nil
 		}
+
 		allocations, err = history.Store.MonitoringAllocations(ctx, principal.UserID, principal.Admin, groups)
 		if err != nil {
 			return snapshot, err
 		}
+
 		for _, a := range allocations {
 			snapshot.Allocated.CPULimit += a.CPULimit
 			snapshot.Allocated.MemoryMB += a.MemoryMB
 			snapshot.Allocated.DiskMB += a.DiskMB
 		}
+
 		var targets []model.ResourceTarget
 		if window == nil {
 			targets, err = history.Store.Targets(ctx, principal.UserID, principal.Admin)
 		} else {
 			var page pagination.Page[model.ResourceTarget]
+
 			page, err = history.Store.TargetsPage(ctx, principal.UserID, principal.Admin, window.Request)
 			targets = page.Items
 			window.servers = pagination.Page[monitoringServerSummary]{Pagination: page.Pagination, Items: make([]monitoringServerSummary, 0, len(targets))}
 		}
+
 		if err != nil {
 			return snapshot, err
 		}
@@ -167,6 +182,7 @@ func (s *DeploymentService) monitoring(ctx context.Context, principal Principal,
 
 		for _, target := range targets {
 			info := monitoredServerInfo{ResourceTarget: target}
+
 			usage := unknownUsage(target.ID)
 			if sample, ok := samples[target.ID]; ok && sample.SparkID == target.SparkID {
 				usage = ageResourceUsage(sample.Usage, sample.ReceivedAt, snapshot.CollectedAt)
@@ -186,6 +202,7 @@ func (s *DeploymentService) monitoring(ctx context.Context, principal Principal,
 		if window == nil {
 			snapshot.Sparks = make([]MonitoredSpark, 0, len(nodes))
 		}
+
 		samples, err := history.Store.LatestSparks(ctx, sparkIDs)
 		if err != nil {
 			return snapshot, err
@@ -241,6 +258,7 @@ type monitoringSparkSummary struct {
 	Usage     model.ResourceUsageSummary `json:"usage"`
 }
 
+// MonitoringPage groups paginated resource summaries with their collection metadata.
 type MonitoringPage struct {
 	Allocated             model.ResourceReservation                `json:"allocated"`
 	CollectedAt           int64                                    `json:"collected_at"`
@@ -250,12 +268,16 @@ type MonitoringPage struct {
 	Sparks                *pagination.Page[monitoringSparkSummary] `json:"sparks,omitempty"`
 }
 
+// MonitoringPage returns server summaries visible to the principal and includes
+// Spark summaries for administrators with permission to manage Sparks.
 func (s *DeploymentService) MonitoringPage(ctx context.Context, principal Principal, request pagination.Request) (MonitoringPage, error) {
 	window := monitoringWindow{Request: request, servers: pagination.New[monitoringServerSummary](nil, request, 0)}
+
 	snapshot, err := s.monitoring(ctx, principal, &window)
 	if err != nil {
 		return MonitoringPage{}, err
 	}
+
 	return MonitoringPage{
 		Allocated: snapshot.Allocated, CollectedAt: snapshot.CollectedAt, SampleIntervalSeconds: snapshot.SampleIntervalSeconds,
 		Incomplete: snapshot.Incomplete, Servers: window.servers, Sparks: window.sparks,

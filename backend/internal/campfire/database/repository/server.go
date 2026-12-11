@@ -67,6 +67,7 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 		}
 
 		var retained *model.ReservationSnapshot
+
 		if !create {
 			var current database.Server
 			if err := tx.Where("id = ?", server.ID).Take(&current).Error; err != nil {
@@ -78,6 +79,7 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 			}
 
 			retained = server.RetainedReservation
+
 			configuration := model.ServerConfiguration{SparkID: current.SparkID, EmberID: current.EmberID, Image: current.Image, StartupCommand: current.StartupCommand, StartupOverride: current.StartupOverride, RestartPolicy: current.RestartPolicy, GameIntegration: current.GameIntegration, Variables: current.Variables, CPULimit: current.CPULimit, MemoryMB: current.MemoryMB, DiskMB: current.DiskMB, Ports: current.Ports}
 			if model.SameRuntimeConfiguration(configuration, server.ServerConfiguration) && current.EmberHash == server.EmberHash {
 				if nameConflict != nil {
@@ -153,16 +155,19 @@ func (r *ServerRepository) save(ctx context.Context, server model.Server, create
 	})
 }
 
-// Do not apply an observation to a newer edit or placement.
+// UpdateRetainedReservation saves an observation unless the server's runtime
+// configuration, Ember hash, or retained reservation has changed.
 func (r *ServerRepository) UpdateRetainedReservation(ctx context.Context, expected model.Server, next *model.ReservationSnapshot) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		current, err := NewServerRepository(tx).Get(ctx, expected.ID)
 		if err != nil {
 			return err
 		}
+
 		if current.EmberHash != expected.EmberHash || !model.SameRuntimeConfiguration(current.ServerConfiguration, expected.ServerConfiguration) || !reflect.DeepEqual(current.RetainedReservation, expected.RetainedReservation) {
 			return nil
 		}
+
 		return tx.Model(&database.Server{}).Where("id = ?", expected.ID).Select("RetainedReservation").Updates(&database.Server{RetainedReservation: next}).Error
 	})
 }

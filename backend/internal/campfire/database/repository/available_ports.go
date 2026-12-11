@@ -77,32 +77,41 @@ func (r *SparkRepository) ProvisioningCatalog(ctx context.Context, scope Provisi
 // ListProvisioning reads eligible destinations and their port reservations in one snapshot.
 func (r *SparkRepository) ListProvisioning(ctx context.Context, scope ProvisioningScope) ([]model.Spark, error) {
 	var sparks []model.Spark
+
 	err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		eligible := eligibleSparks(tx, scope.UserID, scope.RoleID, scope.Admin).Session(&gorm.Session{})
 		if scope.SparkID != "" {
 			eligible = eligible.Where("sparks.id = ?", scope.SparkID).Session(&gorm.Session{})
 		}
+
 		var err error
+
 		sparks, err = listSparks(eligible)
 		if err != nil || len(sparks) == 0 {
 			return err
 		}
+
 		rows, err := provisioningReservations(tx, eligible)
 		if err != nil {
 			return err
 		}
+
 		ports := make(map[string][]model.ServerPort)
 		for _, row := range rows {
 			ports[row.SparkID] = append(ports[row.SparkID], effectiveReservation(row).Ports...)
 		}
+
 		for i := range sparks {
 			spark := &sparks[i]
 			if scope.IncludeConfiguredPorts {
 				spark.ConfiguredPortAllocations = spark.PortAllocations
 			}
+
 			spark.PortAllocations = availablePorts(spark.PortAllocations, ports[spark.ID])
 		}
+
 		return nil
 	})
+
 	return sparks, err
 }

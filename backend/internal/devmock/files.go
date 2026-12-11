@@ -151,6 +151,7 @@ func (r *Runtime) files(ctx context.Context, spark string, request model.FileReq
 			if exceedsDiskLimit(record) {
 				return model.FileResult{}, fileError(model.FileLimitExceeded, "Game data exceeds the saved disk allocation.")
 			}
+
 			record.AppliedDiskMB = new(record.Deployment.Configuration.DiskMB)
 			if err := r.db.WithContext(ctx).Model(&record).Update("applied_disk_mb", *record.AppliedDiskMB).Error; err != nil {
 				return model.FileResult{}, err

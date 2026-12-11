@@ -381,6 +381,7 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 			if status.DiskQuotaError != "" {
 				status.DiskQuotaError += " "
 			}
+
 			status.DiskQuotaError += "The previous disk reservation is still held. Update Spark and restart the server with the saved allocation to confirm the change."
 			status.DiskQuotaErrorCode = model.RuntimeQuotaUnavailable
 		}

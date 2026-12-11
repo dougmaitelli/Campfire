@@ -16,12 +16,12 @@ function sameBindings(a: ServerPort[], b: ServerPort[]) {
 export type ResourceReading<T> =
   { state: "unknown" | "confirmed" } | { state: "different"; current: T };
 
-export interface ResourceComparison {
+export type ResourceComparison = {
   cpu: ResourceReading<number>;
   memory: ResourceReading<number>;
   disk: ResourceReading<number>;
   ports: ResourceReading<ServerPort[]>;
-}
+};
 
 function compare<T>(
   current: T | undefined,

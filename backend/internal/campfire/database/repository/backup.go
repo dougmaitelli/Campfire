@@ -77,6 +77,7 @@ type BackupCatalogFilter struct {
 // ListCatalog resolves readable roles and selects their archives from the same snapshot.
 func (r *BackupRepository) ListCatalog(ctx context.Context, userID int64, admin bool, scope func([]database.RolePermission) BackupCatalogFilter) ([]CatalogBackupRow, error) {
 	var items []CatalogBackupRow
+
 	err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		permissions, err := catalogRolePermissions(tx, userID, admin)
 		if err != nil {
@@ -84,8 +85,10 @@ func (r *BackupRepository) ListCatalog(ctx context.Context, userID int64, admin 
 		}
 
 		items, err = catalogRows(tx, userID, admin, scope(permissions))
+
 		return err
 	})
+
 	return items, err
 }
 

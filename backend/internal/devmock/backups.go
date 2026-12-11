@@ -146,6 +146,7 @@ func (r *Runtime) backupAction(ctx context.Context, record *runtimeRecord, reque
 			if exceedsDiskLimit(*record) {
 				return fileError(model.FileLimitExceeded, "Game data exceeds the saved disk allocation.")
 			}
+
 			record.State = model.RuntimeStateStopped
 
 			record.Logs += timestampLog("[Mock Spark] Server stopped for backup.\n")

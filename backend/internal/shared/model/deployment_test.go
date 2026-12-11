@@ -68,6 +68,7 @@ func TestEmberValidatesTypedConfigReferences(t *testing.T) {
 				t.Fatalf("%s rejected %s: %v", parser, template, err)
 			}
 		}
+
 		e.Configs[0].Values["password"] = "{{string:UNDECLARED}}"
 		if err := e.Validate(); err == nil {
 			t.Fatalf("%s accepted undeclared typed reference", parser)

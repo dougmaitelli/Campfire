@@ -115,8 +115,10 @@ func (s *ConfigurationStore) Files(ctx context.Context, id string, request model
 		if s.Runtime != nil && (request.Operation == model.FileOperationBackupList || request.Operation == model.FileOperationBackupRead || request.Operation == model.FileOperationBackupDelete) {
 			return s.Runtime.Files(ctx, model.Deployment{ServerID: request.ServerID}, request)
 		}
+
 		return model.FileResult{}, &model.FileError{Code: model.FileNotFound, Message: "Install the server before managing its files."}
 	}
+
 	if errors.Is(err, errDeploymentUnreadable) {
 		return model.FileResult{}, model.FileProblem(model.FileIO, err)
 	}
@@ -165,6 +167,7 @@ func (s *ConfigurationStore) action(ctx context.Context, id string, request mode
 		if request.Action == model.ServerActionStatus {
 			return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateNotInstalled, ContainerAbsent: true, VerifiedDiskMB: new(int64)}, nil
 		}
+
 		return model.RuntimeStatus{ServerID: request.ServerID, State: model.RuntimeStateDeleted}, nil
 	}
 

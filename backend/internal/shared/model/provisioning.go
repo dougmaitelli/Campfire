@@ -48,9 +48,11 @@ func (e Ember) ProvisioningChoices() EmberChoices {
 	if out.StartupChoices == nil {
 		out.StartupChoices = []string{}
 	}
+
 	for i, port := range e.RequiredPorts {
 		out.RequiredPorts[i] = ProvisioningPort{port.Container, port.Protocol, port.Primary}
 	}
+
 	for _, v := range e.Variables {
 		if v.Editable && !v.Hidden {
 			out.Variables = append(out.Variables, ProvisioningVariable{
@@ -59,5 +61,6 @@ func (e Ember) ProvisioningChoices() EmberChoices {
 			})
 		}
 	}
+
 	return out
 }

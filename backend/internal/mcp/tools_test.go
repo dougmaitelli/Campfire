@@ -110,6 +110,7 @@ func TestToolDiscovery(t *testing.T) {
 			}
 
 			var names []string
+
 			for tool, err := range client.Tools(t.Context(), nil) {
 				if err != nil {
 					t.Fatal(err)
@@ -117,6 +118,7 @@ func TestToolDiscovery(t *testing.T) {
 
 				names = append(names, tool.Name)
 				power := tool.Name == "set_server_power"
+
 				write := power || strings.HasPrefix(tool.Name, "create_")
 				if tool.OutputSchema == nil || tool.Annotations == nil || tool.Annotations.ReadOnlyHint == write {
 					t.Fatalf("invalid contract for %s: %+v", tool.Name, tool)
@@ -141,6 +143,7 @@ func TestToolDiscovery(t *testing.T) {
 					}
 
 					slices.Sort(schema.Required)
+
 					if !slices.Equal(schema.Required, []string{"action", "server_id"}) || !slices.Equal(schema.Properties["action"].Enum, []string{"start", "stop", "restart"}) {
 						t.Fatalf("unsafe advertised power contract: %s", data)
 					}
@@ -299,6 +302,7 @@ func TestPowerDispatchAndLiveReadiness(t *testing.T) {
 	}
 
 	bad := callTool(t, client, "set_server_power", map[string]string{"server_id": "uncertain", "action": "start"})
+
 	data, err := json.Marshal(bad.Content)
 	if err != nil || !bad.IsError || !strings.Contains(string(data), "outcome unknown") {
 		t.Fatalf("missing uncertainty on invalid 202: %s (%v)", data, err)
@@ -308,7 +312,7 @@ func TestPowerDispatchAndLiveReadiness(t *testing.T) {
 func TestStopReceiptDoesNotClaimInterruptedOperation(t *testing.T) {
 	for _, op := range []string{"install", "reinstall", "update"} {
 		t.Run(op, func(t *testing.T) {
-			client := toolsClient(t, true, func(w http.ResponseWriter, r *http.Request) {
+			client := toolsClient(t, true, func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusAccepted)
 				_, _ = fmt.Fprintf(w, `{"server_id":"s","state":"stopping","operation":%q,"operation_id":"existing-installer","operation_state":"running"}`, op)
 			})
@@ -334,11 +338,12 @@ func TestStatusReportsErrorsWithoutExposingDiagnosticText(t *testing.T) {
 		{"no error", `"has_error":true,"logs":"PRIVATE_SENTINEL"`, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client := toolsClient(t, false, func(w http.ResponseWriter, r *http.Request) {
+			client := toolsClient(t, false, func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = fmt.Fprintf(w, `{"server_id":"s","state":"unknown",%s}`, tc.fields)
 			})
 
 			got := resultObject[map[string]any](t, callTool(t, client, "get_server_status", map[string]string{"server_id": "s"}))
+
 			code, present := got["error_code"]
 			if got["has_error"] != tc.hasError || present != (tc.wantCode != "") || (present && code != tc.wantCode) {
 				t.Fatalf("incorrect status diagnostics: %+v", got)

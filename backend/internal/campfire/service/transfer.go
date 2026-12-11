@@ -117,7 +117,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 		return model.TransferWork{}, err
 	}
 
-	if status.Busy || (status.State != model.RuntimeStateStopped && !(status.State == model.RuntimeStateNotInstalled && status.ContainerAbsent)) {
+	if status.Busy || (status.State != model.RuntimeStateStopped && (status.State != model.RuntimeStateNotInstalled || !status.ContainerAbsent)) {
 		return model.TransferWork{}, ErrServerActive
 	}
 

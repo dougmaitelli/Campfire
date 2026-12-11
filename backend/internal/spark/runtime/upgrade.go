@@ -64,6 +64,7 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 	e.mu.Lock()
 
 	e.Installed, e.Revision = false, ""
+
 	e.RunningResources, e.AccountedDiskMB, e.LastVerifiedQuotaMB = nil, nil, nil
 	if steamUpdate {
 		e.UpdateIncomplete = true

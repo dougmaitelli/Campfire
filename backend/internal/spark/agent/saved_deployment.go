@@ -26,6 +26,7 @@ func (s *ConfigurationStore) savedDeployment(sparkID, serverID string) (model.De
 	if errors.Is(err, os.ErrNotExist) {
 		return model.Deployment{}, errDeploymentMissing
 	}
+
 	if err != nil {
 		return model.Deployment{}, errDeploymentUnreadable
 	}

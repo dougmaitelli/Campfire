@@ -3,6 +3,7 @@ package sftp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -636,7 +637,7 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 	}
 
 	for _, offset := range []int64{int64(len(data)), int64(len(data)) + 10} {
-		if n, err := partial.ReadAt(make([]byte, 1), offset); n != 0 || err != io.EOF {
+		if n, err := partial.ReadAt(make([]byte, 1), offset); n != 0 || !errors.Is(err, io.EOF) {
 			t.Fatalf("read at offset %d: got %d, %v; want EOF", offset, n, err)
 		}
 	}
@@ -644,7 +645,8 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 	remote.mu.Lock()
 	remote.data = remote.data[:len(data)-1]
 	remote.mu.Unlock()
-	if n, err := partial.ReadAt(make([]byte, 1), 0); n != 0 || err == nil || err == io.EOF {
+
+	if n, err := partial.ReadAt(make([]byte, 1), 0); n != 0 || err == nil || errors.Is(err, io.EOF) {
 		t.Fatalf("accepted inconsistent chunk: got %d, %v", n, err)
 	}
 
