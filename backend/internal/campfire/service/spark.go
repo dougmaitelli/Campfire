@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
@@ -35,6 +36,7 @@ type SparkStore interface {
 	Create(context.Context, model.Spark) error
 	List(context.Context) ([]model.Spark, error)
 	ListProvisioning(context.Context, repository.ProvisioningScope) ([]model.Spark, error)
+	ProvisioningCatalog(context.Context, repository.ProvisioningScope, pagination.Request) (pagination.Page[model.ProvisioningItem], error)
 	Get(context.Context, string) (model.Spark, error)
 	Update(context.Context, string, model.SparkChanges) (model.Spark, error)
 	Delete(context.Context, string) error
@@ -136,13 +138,43 @@ func (s *SparkService) withFleetConnectivity(sparks []model.Spark, err error) ([
 
 // Provisioning returns selectable destinations with current connectivity and free ports.
 func (s *SparkService) Provisioning(ctx context.Context, principal Principal) ([]model.Spark, error) {
+	return s.provisioning(ctx, principal, "")
+}
+
+func provisioningScope(principal Principal) repository.ProvisioningScope {
+	return repository.ProvisioningScope{UserID: principal.UserID, RoleID: principal.RoleID, Admin: principal.Admin, IncludeConfiguredPorts: principal.Allows(accessperm.SparksManage)}
+}
+
+// ProvisioningCatalog counts and pages only destinations this creator can select.
+func (s *SparkService) ProvisioningCatalog(ctx context.Context, principal Principal, page pagination.Request) (pagination.Page[model.ProvisioningItem], error) {
+	if !principal.Allows(accessperm.ServersCreate) {
+		return pagination.New[model.ProvisioningItem](nil, page, 0), nil
+	}
+	return s.store.ProvisioningCatalog(ctx, provisioningScope(principal), page)
+}
+
+// ProvisioningSpark resolves an eligible destination and its currently free ranges.
+func (s *SparkService) ProvisioningSpark(ctx context.Context, principal Principal, id string) (model.Spark, error) {
+	if id == "" {
+		return model.Spark{}, ErrSparkNotFound
+	}
+	sparks, err := s.provisioning(ctx, principal, id)
+	if err != nil {
+		return model.Spark{}, err
+	}
+	if len(sparks) == 0 {
+		return model.Spark{}, ErrSparkNotFound
+	}
+	return sparks[0], nil
+}
+
+func (s *SparkService) provisioning(ctx context.Context, principal Principal, id string) ([]model.Spark, error) {
 	if !principal.Allows(accessperm.ServersCreate) {
 		return []model.Spark{}, nil
 	}
-	return s.withFleetConnectivity(s.store.ListProvisioning(ctx, repository.ProvisioningScope{
-		UserID: principal.UserID, RoleID: principal.RoleID, Admin: principal.Admin,
-		IncludeConfiguredPorts: principal.Allows(accessperm.SparksManage),
-	}))
+	scope := provisioningScope(principal)
+	scope.SparkID = id
+	return s.withFleetConnectivity(s.store.ListProvisioning(ctx, scope))
 }
 
 // Get returns a registered node or ErrSparkNotFound.

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 )
 
@@ -274,6 +275,15 @@ func (s *importMemoryStore) Create(_ context.Context, e model.Ember) error {
 	return nil
 }
 func (s *importMemoryStore) List(context.Context) ([]model.Ember, error) { return s.saved, nil }
+func (s *importMemoryStore) ProvisioningCatalog(_ context.Context, page pagination.Request) (pagination.Page[model.ProvisioningItem], error) {
+	items := make([]model.ProvisioningItem, len(s.saved))
+	for i, e := range s.saved {
+		items[i] = model.ProvisioningItem{ID: e.ID, Name: e.Name}
+	}
+	slices.SortStableFunc(items, func(a, b model.ProvisioningItem) int { return strings.Compare(a.Name, b.Name) })
+	start := min(len(items), (page.Page-1)*page.Size)
+	return pagination.New(items[start:start+min(page.Size, len(items)-start)], page, int64(len(items))), nil
+}
 func (s *importMemoryStore) Get(_ context.Context, id string) (model.Ember, error) {
 	for _, e := range s.saved {
 		if e.ID == id {

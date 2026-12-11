@@ -21,25 +21,25 @@ type ConfigurationDispatcher interface {
 
 // DeploymentService assembles saved configurations and dispatches them to their assigned node.
 type DeploymentService struct {
-	MaxUploadBytes int64
-	Servers        *ServerService
-	Sparks         *SparkService
-	Embers         *EmberService
-	Remote         ConfigurationDispatcher
-	Activity       *ActivityService
-	Transfers      *TransferService
-	Copies         *CopyService
-	Backups        *BackupService
-	History        *ResourceHistoryService
-	gameState      *GameIntegrationService
+	MaxUploadBytes   int64
+	Servers          *ServerService
+	Sparks           *SparkService
+	Embers           *EmberService
+	Remote           ConfigurationDispatcher
+	Activity         *ActivityService
+	Transfers        *TransferService
+	Copies           *CopyService
+	Backups          *BackupService
+	History          *ResourceHistoryService
+	gameState        *GameIntegrationService
 	ObserveLogAlerts func(context.Context, string, string, *model.LogObservation) error
-	Crashes        *repository.CrashRepository
-	mu             sync.Mutex
-	locks          map[string]*deliveryLock
-	statuses       map[string]model.RuntimeStatus
-	observed       map[string]time.Time
-	statusSparks   map[string]string
-	delivered      map[string]string
+	Crashes          *repository.CrashRepository
+	mu               sync.Mutex
+	locks            map[string]*deliveryLock
+	statuses         map[string]model.RuntimeStatus
+	observed         map[string]time.Time
+	statusSparks     map[string]string
+	delivered        map[string]string
 }
 
 // WithGameState configures game state tracking before the service starts.

@@ -227,9 +227,10 @@ func main() {
 		auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
 		remote := seed(ctx, db, auth)
 		panel = app.New(db, auth, app.Options{
-			Runtime:  remote,
-			StateDir: filepath.Join(root, fmt.Sprintf("state-%d", generation)),
-			Discord:  discord.NewClient(discordAPI.URL, discordAPI.Client()),
+			Runtime:     remote,
+			StateDir:    filepath.Join(root, fmt.Sprintf("state-%d", generation)),
+			PushSubject: "https://panel.example.test",
+			Discord:     discord.NewClient(discordAPI.URL, discordAPI.Client()),
 		})
 		panel.Jobs.Start(ctx)
 		must(panel.Statuses.Collect(ctx))

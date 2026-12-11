@@ -40,6 +40,7 @@ type API struct {
 	activity       *service.ActivityService
 	serverActivity *repository.ServerActivityRepository
 	notifications  *service.NotificationService
+	push           *service.PushService
 	integrations   *integrationservice.DiscordIntegrationService
 	backupImports  *service.BackupRecoveryService
 	statusPages    *service.StatusPageService
@@ -58,6 +59,12 @@ func (a *API) WithClock(now func() time.Time) *API {
 // WithNotifications enables personal inboxes and monitoring notification controls.
 func (a *API) WithNotifications(notifications *service.NotificationService) *API {
 	a.notifications = notifications
+	return a
+}
+
+// WithPush enables browser-session-bound subscriptions for installed apps.
+func (a *API) WithPush(push *service.PushService) *API {
+	a.push = push
 	return a
 }
 

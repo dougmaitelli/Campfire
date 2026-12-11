@@ -25,6 +25,29 @@ games do not produce downtime alerts.
 
 ## External delivery
 
+### Push on this device
+
+[Install Campfire](/Campfire/authentication/#install-campfire-as-an-app) and open
+it from its app icon. Choose **Enable notifications** on the first launch and
+accept the browser's permission prompt, or choose **Not now**. You can change
+this later in **My profile → Push notifications on this device**. If permission
+is already granted, push turns on automatically unless you opted out. If
+notifications are blocked, allow them in the device's site or app settings first.
+On iPhone and iPad, use the Home Screen app on iOS/iPadOS 16.4 or later.
+
+Every **new** message in your inbox is eligible, including while the app is
+closed. The lock-screen notification opens Campfire's Notifications page; it
+does not expose the message contents or mark it read. Turning push off on your
+phone leaves your desktop and your inbox unchanged. Signing out or revoking the
+device's session stops future sends for that session.
+
+The panel needs a trusted HTTPS origin (`CAMPFIRE_PUBLIC_URL`) and outbound
+HTTPS to the browser's push provider, not inbound public internet access.
+Your device can receive notifications away from your LAN; opening a private
+panel still requires its usual network or VPN access. Preserve the panel state
+directory when migrating: it holds the signing identity browsers subscribed to.
+Delivery is best-effort; the inbox remains the record if a device is offline.
+
 ### Apprise monitoring messages
 
 In-app notifications work without an external service. To also send monitoring

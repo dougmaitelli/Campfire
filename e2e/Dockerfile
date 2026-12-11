@@ -10,4 +10,4 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --global pnpm@11.28.5
 WORKDIR /work/e2e
-ENV CI=true
+ENV CI=true CAMPFIRE_E2E_RENDERER=docker

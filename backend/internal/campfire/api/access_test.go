@@ -99,6 +99,11 @@ func newAccessFixture(t *testing.T) *accessFixture {
 
 func newAccessFixtureWithAudit(t *testing.T, audit bool) *accessFixture {
 	t.Helper()
+	return newAccessFixtureWithServices(t, audit, nil)
+}
+
+func newAccessFixtureWithServices(t *testing.T, audit bool, configure func(*service.DeploymentService, *service.ActivityService)) *accessFixture {
+	t.Helper()
 
 	db, err := database.Open(context.Background(), filepath.Join(t.TempDir(), "panel.db"))
 	if err != nil {
@@ -128,9 +133,15 @@ func newAccessFixtureWithAudit(t *testing.T, audit bool) *accessFixture {
 	recovery := &service.BackupRecoveryService{Sessions: imports, Backups: deployment.Backups, Embers: embers, Servers: servers, Access: auth.Access()}
 	panel := api.New(sparks, embers, servers).WithStatusPages(&service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment}).WithBackupImports(recovery).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithDeployment(deployment)
 	panel.WithGameData(games.Events.Store, games.Media.Store, games.StateLabels)
+	panel.WithLogAlerts(repository.NewLogAlertRepository(db.ORM()))
 	panel.WithJobs(repository.NewJobRepository(db.ORM()))
+	panel.WithNotifications(service.NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, auth))
 	if audit {
-		panel.WithActivity(service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, auth))
+		activity := service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, auth)
+		if configure != nil {
+			configure(deployment, activity)
+		}
+		panel.WithActivity(activity)
 	}
 
 	admin := authenticatedTestAPI(t, db, panel)

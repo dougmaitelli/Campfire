@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -86,6 +87,12 @@ func (r *EmberRepository) Create(ctx context.Context, ember model.Ember) error {
 	}
 
 	return nil
+}
+
+// ProvisioningCatalog pages stable template identities without loading definition JSON.
+func (r *EmberRepository) ProvisioningCatalog(ctx context.Context, page pagination.Request) (pagination.Page[model.ProvisioningItem], error) {
+	query := r.db.WithContext(ctx).Model(&database.Ember{}).Select("id, name").Order("name, created_at, id")
+	return pagination.Read[model.ProvisioningItem](query, page)
 }
 
 // List returns imported definitions in name order.

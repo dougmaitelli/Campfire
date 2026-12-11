@@ -20,13 +20,13 @@ Use `make dev` instead when your change depends on real Spark behavior: installi
 
 Start with the smallest test that covers the change. Put regression tests beside the production behavior they protect; use `dev-mock` for manual validation rather than testing its seed data or simulated transitions.
 
-| Change                                       | What to run                                                                                                                                                                                               |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Go package                                   | Run the affected package, e.g. `go -C backend test -race ./internal/spark/runtime`.                                                                                                                       |
-| Repository queries or migrations             | Also run `make test-postgres` with `CAMPFIRE_TEST_POSTGRES` set to a **disposable** database URL with `CREATE SCHEMA` access.                                                                             |
-| Frontend logic or components                 | `pnpm --dir web run test:unit` or `pnpm --dir web run test:functional`.                                                                                                                                   |
-| Browser interactions, layout, or screenshots | `make test-e2e-docker`. Use the [browser testing guide](https://github.com/dougmaitelli/Campfire/blob/master/e2e/README.md) to run a single flow or update baselines in the canonical Docker environment. |
-| Before submitting                            | `make check` runs formatting checks, vet, lint, Go race tests, frontend checks, and the build. Browser, PostgreSQL, and documentation checks are separate.                                                |
+| Change                                       | What to run                                                                                                                                                                                         |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Go package                                   | Run the affected package, e.g. `go -C backend test -race ./internal/spark/runtime`.                                                                                                                 |
+| Repository queries or migrations             | Also run `make test-postgres` with `CAMPFIRE_TEST_POSTGRES` set to a **disposable** database URL with `CREATE SCHEMA` access.                                                                       |
+| Frontend logic or components                 | `pnpm --dir web run test:unit` or `pnpm --dir web run test:functional`.                                                                                                                             |
+| Browser interactions, layout, or screenshots | `make test-e2e`. Use the [browser testing guide](https://github.com/dougmaitelli/Campfire/blob/master/e2e/README.md) to run a single flow or update baselines in the same Docker environment as CI. |
+| Before submitting                            | `make check` runs formatting checks, vet, lint, Go race tests, frontend checks, and the build. Browser, PostgreSQL, and documentation checks are separate.                                          |
 
 ## Mock scenarios
 
@@ -54,11 +54,12 @@ Sign in as `mfa-demo` with the shared mock password. Use the development-only TO
 
 - **Translations:** Catalogs live in `web/src/i18n/locales/` and `backend/internal/shared/locales/`. Run `make test` to check keys and placeholders.
 - **Spark file operations:** Classify new requests in `backend/internal/shared/model/file_execution.go` and check authorization and negotiated capabilities. Test cancellation and conflicts for long operations, and verify whether a failed operation should leave partial files or publish nothing.
+- **MCP:** `make test-mcp-integration` builds the CLI and exercises it over stdio against an authenticated panel. `make test-backend` includes this uncached check.
 - **Crash diagnostics:** To exercise real Docker restart and OOM behavior, have `node:26-bookworm-slim` available locally and run `CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go -C backend test -race ./internal/spark/runtime -run TestLiveDockerCrashEvidenceAcrossAutomaticRestarts -count=1`. This opt-in test does not pull the image.
 
 ## Build
 
-`make build` produces `bin/campfire` and `bin/spark` with the panel UI and Spark installer bundles embedded in Campfire. Production hosts do not need Node.js or pnpm.
+`make build` produces `bin/campfire`, `bin/spark`, and `bin/campfire-mcp`. Campfire embeds the panel UI and Spark installer bundles. Use `make build-campfire-mcp` to build only the local MCP server. Production hosts do not need Node.js or pnpm.
 
 Linux/amd64 Sparks use `ghcr.io/dougmaitelli/campfire-images/steamcmd:latest` for managed SteamCMD installations. Reinstall/update operations pull the current image; ordinary game starts do not run the installer. There is no installer build argument or digest-resolution step in Campfire release CI. The GHCR package must be published with public visibility before using SteamCMD installations, but is not needed to build Campfire.
 

@@ -261,10 +261,11 @@ func (r *AuthRepository) HasOIDCAdmin(ctx context.Context, issuer string) (bool,
 
 // PruneLoginProviders permanently revokes sessions disallowed by the new policy.
 func (r *AuthRepository) PruneLoginProviders(ctx context.Context, issuer string, disableLocal bool) error {
-	query := r.db.WithContext(ctx).Where("provider != '' AND provider != ?", issuer)
-	if disableLocal {
-		query = query.Or("provider = ''")
-	}
-
-	return query.Delete(&database.UserSession{}).Error
+	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		predicate := "provider != '' AND provider != ?"
+		if disableLocal {
+			predicate += " OR provider = ''"
+		}
+		return revokeSessionBindings(tx, predicate, issuer)
+	})
 }

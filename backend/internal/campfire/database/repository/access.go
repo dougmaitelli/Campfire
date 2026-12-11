@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -262,7 +263,7 @@ func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, roleID *int
 			return err
 		}
 
-		return tx.Where("user_id = ?", id).Delete(&database.UserSession{}).Error
+		return revokeSessionBindings(tx, "user_id = ?", id)
 	}))
 }
 
@@ -291,7 +292,7 @@ func (r *AccessRepository) DeleteUser(ctx context.Context, id int64) error {
 			return err
 		}
 
-		for _, record := range []any{&database.UserSession{}, &database.UserMFA{}, &database.APIToken{}, &database.UserSSHKey{}, &database.ServerAccessGrant{}, &database.SparkAccessGrant{}, &database.NotificationRecipient{}} {
+		for _, record := range []any{&database.UserSession{}, &database.PushSubscription{}, &database.UserMFA{}, &database.APIToken{}, &database.UserSSHKey{}, &database.ServerAccessGrant{}, &database.SparkAccessGrant{}, &database.NotificationRecipient{}} {
 			if err := tx.Where("user_id = ?", id).Delete(record).Error; err != nil {
 				return err
 			}
@@ -315,6 +316,37 @@ func (r *AccessRepository) Owner(ctx context.Context, serverID string) (*databas
 	}
 
 	return &user, err
+}
+
+// ServerSummary is the inventory projection; runtime status comes from the panel cache.
+type ServerSummary struct {
+	ID     string             `json:"id"`
+	Name   string             `json:"name"`
+	Status model.RuntimeState `json:"status"`
+}
+
+// ServerSummaryPage resolves the owner role, count and rows from the same access snapshot.
+func (r *AccessRepository) ServerSummaryPage(ctx context.Context, userID int64, admin bool, ownerCanView func(database.Role) bool, request pagination.Request) (pagination.Page[ServerSummary], error) {
+	page := pagination.New[ServerSummary](nil, request, 0)
+	err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		role, err := NewAccessRepository(tx).Role(ctx, database.OwnerRole)
+		if err != nil {
+			return err
+		}
+
+		query := authorizedServers(tx.Table("servers"), userID, admin)
+		if !ownerCanView(role) {
+			if admin {
+				return nil
+			}
+			// Ownership takes precedence over a member grant on the same server.
+			query = query.Where("(servers.owner_user_id IS NULL OR servers.owner_user_id <> ?)", userID)
+		}
+
+		page, err = pagination.Read[ServerSummary](query.Select("servers.id, servers.name").Order("servers.created_at, servers.id"), request)
+		return err
+	})
+	return page, err
 }
 
 // Members lists explicit server grants.
