@@ -2,10 +2,7 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"path"
 	"regexp"
@@ -37,8 +34,7 @@ type EmberCatalog struct {
 const catalogTTL = 5 * time.Minute
 
 var officialCatalog = catalogCache{load: func(ctx context.Context) (EmberCatalog, error) {
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return listEmberCatalog(ctx, client)
+	return listEmberCatalog(ctx, githubMetadataClient)
 }}
 
 type catalogRefresh struct {
@@ -108,39 +104,6 @@ func (c *catalogCache) reload(ctx context.Context, r *catalogRefresh) {
 	close(r.done)
 }
 
-func catalogJSON(ctx context.Context, client *http.Client, path string, target any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, catalogAPI+path, nil)
-	if err != nil {
-		return err
-	}
-
-	req.Header.Set("Accept", "application/vnd.github+json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("catalog returned HTTP %d", resp.StatusCode)
-	}
-
-	const limit = 4 << 20
-
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return err
-	}
-
-	if len(raw) > limit {
-		return errors.New("catalog response too large")
-	}
-
-	return json.Unmarshal(raw, target)
-}
-
 func listEmberCatalog(ctx context.Context, client *http.Client) (EmberCatalog, error) {
 	var (
 		ref struct {
@@ -150,7 +113,7 @@ func listEmberCatalog(ctx context.Context, client *http.Client) (EmberCatalog, e
 		}
 		catalog EmberCatalog
 	)
-	if err := catalogJSON(ctx, client, "ref/heads/"+catalogBranch, &ref); err != nil {
+	if err := githubJSON(ctx, client, catalogAPI+"ref/heads/"+catalogBranch, 4<<20, &ref); err != nil {
 		return catalog, err
 	}
 
@@ -162,7 +125,7 @@ func listEmberCatalog(ctx context.Context, client *http.Client) (EmberCatalog, e
 		Truncated bool                                `json:"truncated"`
 		Tree      []struct{ Path, Mode, Type string } `json:"tree"`
 	}
-	if err := catalogJSON(ctx, client, "trees/"+ref.Object.SHA+"?recursive=1", &listing); err != nil {
+	if err := githubJSON(ctx, client, catalogAPI+"trees/"+ref.Object.SHA+"?recursive=1", 4<<20, &listing); err != nil {
 		return catalog, err
 	}
 

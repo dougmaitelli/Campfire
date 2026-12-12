@@ -2,6 +2,13 @@
 title: Upgrades and recovery
 ---
 
+## Panel update notices
+
+When a newer stable Campfire release is available, administrators see a link
+to its release notes next to the installed version in the sidebar. The panel
+checks GitHub for releases; development builds skip the check. Opening the
+link does not install anything. Follow the upgrade steps below when ready.
+
 ## Duplicate OIDC subjects during upgrade
 
 Schema 12 allows one subject per issuer for each Campfire user. If an older

@@ -6,6 +6,24 @@ import type { MonitoringSnapshot } from "../web/src/api/monitoring";
 import { Permission } from "../web/src/contracts/permissions";
 import { login, openServerTab, openScreen, inspectServer } from "./screens";
 
+test("admin can open panel release notes from desktop and mobile navigation", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/panel/update-status", (route) =>
+    route.fulfill({ json: { available_version: "v1.2.3" } }),
+  );
+  await login(page);
+  const release = page.getByRole("link", { name: /v1\.2\.3/ });
+  await expect(release).toBeInViewport();
+  await expect(release).toHaveAttribute(
+    "href",
+    "https://github.com/dougmaitelli/Campfire/releases/tag/v1.2.3",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(release).toBeInViewport();
+});
+
 test("short desktop navigation scrolls without moving the account controls", async ({
   page,
 }) => {
