@@ -5,6 +5,7 @@ import type { NavigationItem } from "../../routing/navigation";
 import { NavigationIcon } from "./NavigationIcon";
 import { CampfireMark } from "./CampfireMark";
 import { useAuthentication } from "../../hooks/useAuthentication";
+import { usePanelUpdate } from "../../hooks/usePanelUpdate";
 import { AccountMenu } from "./AccountMenu";
 import { Button } from "../forms/Button";
 import { formatVersion } from "../../utils/formatVersion";
@@ -23,27 +24,41 @@ export function Sidebar({
 }) {
   const { t } = useTranslation();
   const auth = useAuthentication();
+  const availableVersion = usePanelUpdate();
   return (
     <aside className={className ? `sidebar ${className}` : "sidebar"}>
       <div className="sidebar-header">
-        <a
-          className="brand"
-          href="#dashboard"
-          aria-label={t("sidebar.campfireDashboard")}
-          onClick={onNavigate}
-        >
-          <span className="brand-mark">
-            <CampfireMark />
-          </span>
-          <span className="brand-text">
-            <span>{t("sidebar.campfire")}</span>
-            {auth.session?.version && (
-              <span className="brand-version" title={auth.session.version}>
-                {formatVersion(auth.session.version)}
-              </span>
-            )}
-          </span>
-        </a>
+        <div className="sidebar-brand">
+          <a
+            className="brand"
+            href="#dashboard"
+            aria-label={t("sidebar.campfireDashboard")}
+            onClick={onNavigate}
+          >
+            <span className="brand-mark">
+              <CampfireMark />
+            </span>
+            <span className="brand-text">
+              <span>{t("sidebar.campfire")}</span>
+              {auth.session?.version && (
+                <span className="brand-version" title={auth.session.version}>
+                  {formatVersion(auth.session.version)}
+                </span>
+              )}
+            </span>
+          </a>
+          {availableVersion && (
+            <a
+              className="panel-update-link"
+              href={`https://github.com/dougmaitelli/Campfire/releases/tag/${encodeURIComponent(availableVersion)}`}
+              target="_blank"
+              rel="noreferrer"
+              title={t("sidebar.releaseNotes")}
+            >
+              {t("sidebar.updateAvailable", { version: availableVersion })}
+            </a>
+          )}
+        </div>
         {onClose && (
           <Button
             iconOnly

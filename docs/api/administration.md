@@ -13,6 +13,12 @@ Paths are relative to `/api/v1`. Platform scopes narrow the token owner's existi
 
 Entries retain the version 1 shape. `tokens` includes validated, normalized appearance properties, not the raw optional `appearance` object from disk. An empty installation returns `[]`; built-in themes ship with the panel and are not listed. See [installed panel themes](/Campfire/configuration/#installed-panel-themes) for the file format.
 
+## Panel updates
+
+| Method and path            | Access                 | Result                                                                                                           |
+| -------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET /panel/update-status` | Administrator with `*` | `{"available_version":"v1.2.3"}` when a newer stable Campfire release is known; otherwise `{}`. No installation. |
+
 ## Provisioning and access
 
 | Method and path                                | Access                          | Request and result                                                                                                                                                                      |

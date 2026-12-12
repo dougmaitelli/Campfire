@@ -24,6 +24,19 @@
   );
 }
 
+:where(.sidebar) .sidebar-brand {
+  min-width: 0;
+}
+
+:where(.sidebar) .panel-update-link {
+  display: inline-block;
+  margin: 4px 0 0 50px;
+  color: var(--accent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-underline-offset: 2px;
+}
+
 :where(.sidebar) .brand {
   display: flex;
   align-items: center;

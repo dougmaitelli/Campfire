@@ -1762,7 +1762,9 @@
   "sidebar": {
     "campfire": "Campfire",
     "campfireDashboard": "Visão geral do Campfire",
-    "mainNavigation": "Navegação principal"
+    "mainNavigation": "Navegação principal",
+    "releaseNotes": "Ler notas da versão",
+    "updateAvailable": "Atualização disponível: {{version}}"
   },
   "sparkConnectionState": {
     "connected": "Conectado",

@@ -1,4 +1,5 @@
 import { DevicePushProvider } from "./hooks/useDevicePush";
+import { PanelUpdateProvider } from "./hooks/usePanelUpdate";
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { ResourceInspectionProvider } from "./routing/ResourceInspection";
@@ -53,7 +54,9 @@ function AuthenticationGate() {
       <DevicePushProvider
         user={auth.session.view_as ? null : auth.session.user_id}
       >
-        <ManagementApp />
+        <PanelUpdateProvider>
+          <ManagementApp />
+        </PanelUpdateProvider>
       </DevicePushProvider>
     </ConnectionStatusProvider>
   ) : (
