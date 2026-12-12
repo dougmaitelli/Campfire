@@ -4,6 +4,8 @@ packages:
 # astro2tsx uses emnapi core 1.x; its WASM bridge needs the matching runtime.
 overrides:
   "@emnapi/runtime": 1.11.3
+  # SVGO 4 and css-select 6 still request the vulnerable 7.x selector parser.
+  "css-what@^7.0.0": 8.1.0
 
 allowBuilds:
   esbuild: true
