@@ -47,6 +47,7 @@ func (d *transferDocker) Run(_ context.Context, _ io.Reader, args ...string) (st
 		if d.registryOffline {
 			return "", errors.New("registry unavailable")
 		}
+
 		d.image = args[1]
 	case "inspect":
 		if d.state == "" {
@@ -62,6 +63,7 @@ func (d *transferDocker) Run(_ context.Context, _ io.Reader, args ...string) (st
 		if !slices.Contains(args, d.image) {
 			return "", errors.New("runtime image not present")
 		}
+
 		d.state = "created"
 	case "start":
 		d.state = "running"
@@ -128,9 +130,10 @@ func TestTransferCanQueueBeforeTheFirstConfigurationAcknowledgement(t *testing.T
 		t.Fatal("valid unsynchronized server could not queue a transfer", job, err)
 	}
 
-	f.target.Docker.(*transferDocker).registryOffline = true
+	f.targetDocker(t).registryOffline = true
 	startTestRunner(t, transferRunner(f.service))
 	waitTransfer(t, f.service, job.ID, model.TransferPhaseComplete)
+
 	if status := waitIdleReservationStatus(t, d, fresh.ID); status.State != model.RuntimeStateNotInstalled {
 		t.Fatalf("transferring an uninstalled server changed its installation state: %+v", status)
 	}
@@ -217,23 +220,26 @@ func TestTransferChecksumFailureRecopiesWithoutChangingPlacement(t *testing.T) {
 func TestTransferRetriesMissingRuntimeImageBeforeChangingPlacement(t *testing.T) {
 	f := newTransferFixture(t)
 	ctx := t.Context()
-	target := f.target.Docker.(*transferDocker)
+	target := f.targetDocker(t)
 	target.registryOffline = true
 
 	job, err := f.service.Begin(ctx, f.server.ID, "target", f.ports)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	startTestRunner(t, transferRunner(f.service))
 
 	failed := waitTransfer(t, f.service, job.ID, model.TransferPhaseFailed)
 	if failed.ResumePhase != model.TransferPhaseImporting || !strings.Contains(failed.Error, f.server.Image) {
 		t.Fatal("missing image did not leave a retryable import failure", failed)
 	}
+
 	server, err := f.service.Deployment.Servers.Get(ctx, f.server.ID)
 	if err != nil || server.SparkID != "source" {
 		t.Fatal("failed import changed placement", server.SparkID, err)
 	}
+
 	if _, err := os.Stat(filepath.Join(f.target.Directory, server.ID, "data", "world.bin")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("failed import published the destination world", err)
 	}
@@ -241,13 +247,17 @@ func TestTransferRetriesMissingRuntimeImageBeforeChangingPlacement(t *testing.T)
 	target.mu.Lock()
 	target.registryOffline = false
 	target.mu.Unlock()
+
 	if err := f.service.Store.Retry(ctx, job.ID); err != nil {
 		t.Fatal(err)
 	}
+
 	waitTransfer(t, f.service, job.ID, model.TransferPhaseComplete)
+
 	if _, err := f.service.Deployment.Action(ctx, server.ID, model.ServerActionStart); err != nil {
 		t.Fatal(err)
 	}
+
 	if status := waitIdleReservationStatus(t, f.service.Deployment, server.ID); status.State != model.RuntimeStateRunning {
 		t.Fatal("destination could not start with its transferred files and runtime image", status)
 	}
@@ -328,6 +338,17 @@ type transferFixture struct {
 	world          []byte
 }
 
+func (f *transferFixture) targetDocker(t *testing.T) *transferDocker {
+	t.Helper()
+
+	docker, ok := f.target.Docker.(*transferDocker)
+	if !ok {
+		t.Fatalf("unexpected target Docker implementation: %T", f.target.Docker)
+	}
+
+	return docker
+}
+
 func transferManager(t *testing.T, directory string) *runtime.Manager {
 	t.Helper()
 
@@ -351,7 +372,11 @@ func newTransferFixture(t *testing.T) *transferFixture {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 
 	sparks := NewSparkService(repository.NewSparkRepository(db.ORM()), nil)
 	for _, id := range []string{"source", "target"} {
@@ -479,7 +504,7 @@ func waitTransfer(t *testing.T, s *TransferService, id string, phase model.Trans
 func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 	f := newTransferFixture(t)
 	ctx := context.Background()
-	target := f.target.Docker.(*transferDocker)
+	target := f.targetDocker(t)
 	target.image, target.registryOffline = f.server.Image, true
 
 	item, err := f.service.Begin(ctx, f.server.ID, "target", f.ports)

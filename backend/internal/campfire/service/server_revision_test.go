@@ -135,37 +135,49 @@ func TestRunningMemoryDecreaseRetainsCapacityUntilStopOrRestart(t *testing.T) {
 			d, ctx := f.service.Deployment, t.Context()
 			wait := func(state model.RuntimeState, pending bool) model.RuntimeStatus {
 				t.Helper()
+
 				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
 					status, err := d.Action(ctx, f.server.ID, model.ServerActionStatus)
 					if err != nil {
 						t.Fatal(err)
 					}
+
 					if !status.Busy && status.State == state && status.RestartRequired == pending {
 						return status
 					}
+
 					time.Sleep(10 * time.Millisecond)
 				}
+
 				t.Fatalf("did not reach %s (restart required: %t)", state, pending)
+
 				return model.RuntimeStatus{}
 			}
+
 			if _, err := d.Action(ctx, f.server.ID, model.ServerActionStart); err != nil {
 				t.Fatal(err)
 			}
+
 			original := wait(model.RuntimeStateRunning, false)
+
 			input := f.server.ServerConfiguration
 			for _, limit := range []int64{96, 64} {
 				input.MemoryMB = limit
+
 				saved, err := d.Servers.Update(ctx, f.server.ID, input)
 				if err != nil || saved.MemoryMB != limit || saved.RetainedReservation == nil || saved.RetainedReservation.MemoryMB != 128 {
 					t.Fatalf("memory edit: %#v, %v", saved, err)
 				}
 			}
+
 			competitor := input
 			competitor.Name = "Another world"
+
 			competitor.Ports = append([]model.ServerPort(nil), input.Ports...)
 			competitor.Ports[0].HostPort++
 			assertHeld := func() {
 				t.Helper()
+
 				if _, err := d.Servers.Create(ctx, competitor); !errors.Is(err, ErrServerConflict) {
 					t.Fatalf("expected capacity conflict, got %v", err)
 				}
@@ -173,21 +185,28 @@ func TestRunningMemoryDecreaseRetainsCapacityUntilStopOrRestart(t *testing.T) {
 			// Status on the old deployment is not evidence that the edit applied.
 			wait(model.RuntimeStateRunning, false)
 			assertHeld()
+
 			if err := d.syncChanged(ctx, f.server.ID); err != nil {
 				t.Fatal(err)
 			}
+
 			if status := wait(model.RuntimeStateRunning, true); status.OperationID != original.OperationID {
 				t.Fatal("save restarted the server")
 			}
+
 			assertHeld()
+
 			if _, err := d.Action(ctx, f.server.ID, action); err != nil {
 				t.Fatal(err)
 			}
+
 			state := model.RuntimeStateStopped
 			if action == model.ServerActionRestart {
 				state = model.RuntimeStateRunning
 			}
+
 			wait(state, false)
+
 			if _, err := d.Servers.Create(ctx, competitor); err != nil {
 				t.Fatalf("capacity not released: %v", err)
 			}
@@ -221,6 +240,7 @@ func TestEmberReviewRetainsBusyAndReservationGuards(t *testing.T) {
 
 	input.Ports = append([]model.ServerPort(nil), input.Ports...)
 	input.Ports[0].HostPort++
+
 	saved, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, ember.ID, input)
 	if err != nil || saved.RetainedReservation == nil || saved.RetainedReservation.Ports[0].HostPort != f.server.Ports[0].HostPort {
 		t.Fatal("running Ember update did not retain active port", err)

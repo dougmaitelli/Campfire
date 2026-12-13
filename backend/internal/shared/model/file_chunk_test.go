@@ -27,6 +27,7 @@ func TestValidReadChunk(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := FileRequest{Revision: "rev", Offset: tc.offset, Size: tc.count}
+
 			result := FileResult{Revision: tc.revision, Size: tc.reportedSize, Data: data[:tc.bytes]}
 			if got := result.ValidReadChunk(&request, tc.fileSize); got != tc.valid {
 				t.Fatalf("ValidReadChunk = %t, want %t", got, tc.valid)

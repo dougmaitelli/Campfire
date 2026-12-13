@@ -13,10 +13,10 @@ type waitingEditGuard struct {
 	entered chan struct{}
 }
 
-func (g *waitingEditGuard) BeforeEdit(ctx context.Context, id string, input model.ServerConfiguration) (*serverEditLock, error) {
+func (g *waitingEditGuard) beforeEdit(ctx context.Context, id string, input model.ServerConfiguration, revision bool) (*serverEditLock, error) {
 	close(g.entered)
 
-	return g.DeploymentService.BeforeEdit(ctx, id, input)
+	return g.DeploymentService.beforeEdit(ctx, id, input, revision)
 }
 
 func hiddenEditFixture(t *testing.T) (*DeploymentService, model.Server) {

@@ -88,6 +88,7 @@ func structuredConfig(old []byte, config model.ConfigFile, env map[string]string
 		if err != nil {
 			return nil, err
 		}
+
 		expansionBudget -= len(replacement.text)
 
 		object, err = setConfigValue(object, strings.Split(key, "."), replacement, &budget, true)
@@ -254,12 +255,15 @@ func renderConfigReplacement(key, template string, env map[string]string, limit 
 		if len(text) > limit {
 			return configReplacement{}, errors.New("expanded template exceeds its size limit")
 		}
+
 		return configReplacement{text: text, forceString: true}, nil
 	}
+
 	text, err := renderBounded(template, env, limit)
 	if err != nil {
 		return configReplacement{}, err
 	}
+
 	return parseConfigReplacement(text), nil
 }
 
@@ -273,6 +277,7 @@ func (value configReplacement) forExisting(existing any, present bool) any {
 	if value.forceString {
 		return value.text
 	}
+
 	switch existing.(type) {
 	case bool:
 		if value.isBool {

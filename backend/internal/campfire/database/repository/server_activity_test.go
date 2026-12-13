@@ -341,6 +341,7 @@ func TestNumericFieldFiltersAgreeAcrossHistoryAndSubscriptions(t *testing.T) {
 	history := repository.NewGameEventRepository(db.ORM())
 	activity := repository.NewServerActivityRepository(db.ORM())
 	ctx, now := t.Context(), time.Now()
+
 	events := []model.GameEvent{
 		{ID: "number", Title: "number", Type: "game.score", OccurredAt: now, Data: map[string]any{"score": float64(1)}},
 		{ID: "text", Title: "text", Type: "game.score", OccurredAt: now, Data: map[string]any{"score": "1.0"}},
@@ -356,6 +357,7 @@ func TestNumericFieldFiltersAgreeAcrossHistoryAndSubscriptions(t *testing.T) {
 	} {
 		t.Run(tc.filter, func(t *testing.T) {
 			fields := map[string]string{"score": tc.filter}
+
 			rule := integrations.Subscription{Category: integrations.GameEvents, Rules: []integrations.EventRule{{Fields: fields}}}
 			for _, event := range events {
 				if rule.Matches(integrations.GameEvent("first", event)) != (event.ID == tc.want) {
@@ -367,10 +369,12 @@ func TestNumericFieldFiltersAgreeAcrossHistoryAndSubscriptions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			page, err := activity.List(ctx, "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{Fields: fields})
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if tc.want == "" {
 				if len(game.Items) != 0 || len(page.Items) != 0 {
 					t.Fatal("unexpected history matches", game.Items, page.Items)

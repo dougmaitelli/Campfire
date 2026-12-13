@@ -33,6 +33,7 @@ func resourceHistoryStore(t *testing.T) (*database.Database, *repository.Resourc
 
 func TestMonitoringPageCountsRetainedReservations(t *testing.T) {
 	db, store := resourceHistoryStore(t)
+
 	update := database.Server{
 		CPULimit: 2, MemoryMB: 512, DiskMB: 100,
 		RetainedReservation: &model.ReservationSnapshot{ResourceReservation: model.ResourceReservation{CPULimit: 1, MemoryMB: 768, DiskMB: 300}},
@@ -40,14 +41,17 @@ func TestMonitoringPageCountsRetainedReservations(t *testing.T) {
 	if err := db.ORM().Model(&database.Server{}).Where("id = ?", "game").Updates(update).Error; err != nil {
 		t.Fatal(err)
 	}
+
 	page, err := store.TargetsPage(t.Context(), 0, true, pagination.Request{Page: 1, Size: 1})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal(page, err)
 	}
+
 	row := page.Items[0]
 	if row.CPULimit != 2 || row.MemoryMB != 768 || row.DiskMB != 300 {
 		t.Fatalf("page used saved limits instead of effective holds: %+v", row)
 	}
+
 	totals, err := store.MonitoringAllocations(t.Context(), 0, true, []string{"other-node"})
 	if err != nil || len(totals) != 1 || totals[""].CPULimit != row.CPULimit || totals[""].MemoryMB != row.MemoryMB || totals[""].DiskMB != row.DiskMB {
 		t.Fatalf("off-page reservation lost: %+v (%v)", totals, err)

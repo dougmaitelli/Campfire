@@ -172,56 +172,70 @@ func TestMonitoringPageProjectsLargeFleetAndCountsOnlyVisibleReservations(t *tes
 	create := func() string {
 		t.Helper()
 		response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
 		var server model.Server
 		if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &server) != nil {
 			t.Fatal(response.Code, response.Body)
 		}
+
 		return server.ID
 	}
 	visible := create()
 	input.Name = "Other server"
 	input.Ports[0].HostPort++
+
 	create()
 	expectAccess(t, f.admin, "POST", "/api/v1/servers/"+visible+"/members", `{"username":"monitor","role_id":5}`, http.StatusOK)
+
 	if err := f.db.ORM().Model(&database.Spark{}).Where("id = ?", spark.ID).Update("description", strings.Repeat("private diagnostic", 70000)).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	const path = "/api/v1/monitoring"
+
 	full := request(f.admin, "GET", path, "")
 	if full.Code != http.StatusOK || full.Body.Len() <= 1<<20 {
 		t.Fatalf("unpaged response: status %d, bytes %d", full.Code, full.Body.Len())
 	}
+
 	get := func(h http.Handler, page int) service.MonitoringPage {
 		t.Helper()
+
 		response := request(h, "GET", fmt.Sprintf("%s?page=%d&page_size=1", path, page), "")
 		if response.Code != http.StatusOK || response.Body.Len() > 8192 || strings.Contains(response.Body.String(), "port_allocations") || strings.Contains(response.Body.String(), "private diagnostic") {
 			t.Fatalf("page: status %d, bytes %d", response.Code, response.Body.Len())
 		}
+
 		for _, field := range []string{`"container_error":`, `"disk_error":`, `"disk_quota_error":`} {
 			if strings.Contains(response.Body.String(), field) {
 				t.Fatalf("compact monitoring response exposes diagnostic field %s", field)
 			}
 		}
+
 		var out service.MonitoringPage
 		if err := json.Unmarshal(response.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
 		}
+
 		return out
 	}
+
 	admin := get(f.admin, 1)
 	if len(admin.Servers.Items) != 1 || admin.Servers.Pagination.TotalItems != 2 || admin.Sparks == nil || admin.Sparks.Pagination.TotalItems != 1 || len(admin.Sparks.Items) != 1 || admin.Sparks.Items[0].ID != spark.ID || admin.Allocated.MemoryMB != 2048 || admin.Sparks.Items[0].Allocated.MemoryMB != 2048 {
 		t.Fatalf("privileged totals/placement: %+v", admin)
 	}
+
 	for _, usage := range []model.ResourceUsageSummary{admin.Servers.Items[0].Usage, admin.Sparks.Items[0].Usage} {
 		if !usage.HasContainerError || !usage.HasDiskError || usage.HasDiskQuotaError || usage.MemoryBytes != nil {
 			t.Fatalf("incorrect summary for missing sample: %+v", usage)
 		}
 	}
+
 	last := get(f.admin, 2)
 	if len(last.Servers.Items) != 1 || last.Servers.Items[0].ID == admin.Servers.Items[0].ID || last.Sparks == nil || len(last.Sparks.Items) != 0 || last.Sparks.Pagination.TotalPages != 1 || last.Allocated.MemoryMB != 2048 {
 		t.Fatalf("independent page boundaries: %+v", last)
 	}
+
 	own := get(member, 1)
 	if own.Sparks != nil || own.Servers.Pagination.TotalItems != 1 || len(own.Servers.Items) != 1 || own.Servers.Items[0].ID != visible || own.Allocated.MemoryMB != 1024 {
 		t.Fatalf("member snapshot escaped server scope: %+v", own)

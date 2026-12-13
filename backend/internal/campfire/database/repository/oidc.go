@@ -266,6 +266,7 @@ func (r *AuthRepository) PruneLoginProviders(ctx context.Context, issuer string,
 		if disableLocal {
 			predicate += " OR provider = ''"
 		}
+
 		return revokeSessionBindings(tx, predicate, issuer)
 	})
 }

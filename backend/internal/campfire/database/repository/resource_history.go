@@ -25,7 +25,9 @@ func NewResourceHistoryRepository(db *gorm.DB, publishers ...*EventPublisher) *R
 // Targets avoids loading Ember definitions and per-server permission queries.
 func (r *ResourceHistoryRepository) Targets(ctx context.Context, userID int64, admin bool) ([]model.ResourceTarget, error) {
 	var targets []model.ResourceTarget
+
 	err := r.targets(ctx, userID, admin).Scan(&targets).Error
+
 	return targets, err
 }
 
@@ -35,10 +37,12 @@ func (r *ResourceHistoryRepository) targets(ctx context.Context, userID int64, a
 		Joins("JOIN sparks ON sparks.id = servers.spark_id").Order("servers.id")
 }
 
+// TargetsPage lists visible server resource targets in server ID order.
 func (r *ResourceHistoryRepository) TargetsPage(ctx context.Context, userID int64, admin bool, page pagination.Request) (pagination.Page[model.ResourceTarget], error) {
 	return pagination.Read[model.ResourceTarget](r.targets(ctx, userID, admin), page)
 }
 
+// SparkTargetsPage lists Sparks and their capacity limits in creation order.
 func (r *ResourceHistoryRepository) SparkTargetsPage(ctx context.Context, page pagination.Request) (pagination.Page[database.Spark], error) {
 	return pagination.Read[database.Spark](r.db.WithContext(ctx).Model(&database.Spark{}).
 		Select("id, name, disabled, cpu_limit, memory_mb, disk_mb").Order("created_at, id"), page)
@@ -49,11 +53,13 @@ func (r *ResourceHistoryRepository) heldLimit(current, document, key, typ string
 	if r.db.Name() == "postgres" {
 		return "GREATEST(" + current + ", COALESCE(CAST(" + document + "::jsonb ->> '" + key + "' AS " + typ + "), 0))"
 	}
+
 	return "MAX(" + current + ", COALESCE(json_extract(" + document + ", '$." + key + "'), 0))"
 }
 
 func (r *ResourceHistoryRepository) currentLimits() string {
 	column := "servers.retained_reservation"
+
 	return r.heldLimit("servers.cpu_limit", column, "cpu_limit", "double precision") + " AS cpu_limit, " +
 		r.heldLimit("servers.memory_mb", column, "memory_mb", "bigint") + " AS memory_mb, " +
 		r.heldLimit("servers.disk_mb", column, "disk_mb", "bigint") + " AS disk_mb"
@@ -71,18 +77,22 @@ func (r *ResourceHistoryRepository) MonitoringAllocations(ctx context.Context, u
 	opposite := visible().Joins("JOIN (?) AS moving ON moving.source_server_id = servers.id", jobs).
 		Select("CASE WHEN servers.spark_id = moving.target_spark_id THEN moving.source_spark_id ELSE moving.target_spark_id END AS spark_id, servers.cpu_limit, servers.memory_mb, CASE WHEN servers.spark_id = moving.target_spark_id THEN " +
 			r.heldLimit("servers.disk_mb", "moving.data", "source_disk_mb", "bigint") + " ELSE servers.disk_mb END AS disk_mb")
+
 	holds := db.Table("(? UNION ALL ?) AS holds", current, opposite)
 	if sparkIDs != nil {
 		holds = db.Table("(?) AS grouped", holds.Select("CASE WHEN spark_id IN ? THEN spark_id ELSE '' END AS spark_id, cpu_limit, memory_mb, disk_mb", sparkIDs))
 	}
+
 	var rows []model.ResourceTarget
 	if err := holds.Select("spark_id, SUM(cpu_limit) AS cpu_limit, SUM(memory_mb) AS memory_mb, SUM(disk_mb) AS disk_mb").Group("spark_id").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
+
 	out := make(map[string]model.ResourceReservation)
 	for _, row := range rows {
 		out[row.SparkID] = model.ResourceReservation{CPULimit: row.CPULimit, MemoryMB: row.MemoryMB, DiskMB: row.DiskMB}
 	}
+
 	return out, nil
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
+
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -42,6 +43,7 @@ func (key activityEntryKey) valid() bool {
 	if !ok || len(key) > 256 {
 		return false
 	}
+
 	switch kind {
 	case "game_event", "notification", "integration_message":
 		n, err := strconv.ParseInt(id, 10, 64)
@@ -123,26 +125,33 @@ func (p *Panel) registerActivity(s *sdk.Server, _ Options) {
 
 func (p *Panel) listActivity(ctx context.Context, _ *sdk.CallToolRequest, in activityInput) (*sdk.CallToolResult, pageResult[activitySummary], error) {
 	q := url.Values{}
+
 	if len(in.Data) > limits.GameFields || len(in.Search) > limits.GameFieldStringLength || len(in.Kind) > 32 || len(in.State) > 32 || in.Type != "" && !model.ValidGameEventType(in.Type) {
 		return nil, pageResult[activitySummary]{}, errors.New("invalid activity filters")
 	}
+
 	for name, value := range in.Data {
 		if !model.ValidGameEventType(name) || len(value) > limits.GameFieldStringLength {
 			return nil, pageResult[activitySummary]{}, errors.New("invalid game data filter")
 		}
+
 		q.Set("data."+name, value)
 	}
+
 	for name, value := range map[string]string{"kind": in.Kind, "state": in.State, "type": in.Type, "search": in.Search} {
 		if value != "" {
 			q.Set(name, value)
 		}
 	}
+
 	if in.From != 0 {
 		q.Set("from", strconv.FormatInt(in.From, 10))
 	}
+
 	if in.To != 0 {
 		q.Set("to", strconv.FormatInt(in.To, 10))
 	}
+
 	return readPage[activitySummary](ctx, p, in.path("/activity"), in.pageInput, q)
 }
 
@@ -151,12 +160,15 @@ func (p *Panel) getActivity(ctx context.Context, _ *sdk.CallToolRequest, in acti
 	if !in.Key.valid() {
 		return nil, out, errors.New("invalid activity entry key")
 	}
+
 	if err := p.request(ctx, http.MethodGet, in.path("/activity/"+string(in.Key)), nil, nil, &out, http.StatusOK); err != nil {
 		return nil, activityDetail{}, err
 	}
+
 	if activityEntryKey(out.Key) != in.Key || out.Kind == "" {
 		return nil, activityDetail{}, errors.New("invalid panel activity response")
 	}
+
 	return nil, out, nil
 }
 
@@ -164,12 +176,15 @@ func (p *Panel) listAudit(ctx context.Context, _ *sdk.CallToolRequest, in auditI
 	if len(in.Action) > 256 || len(in.Target) > 512 {
 		return nil, pageResult[auditSummary]{}, errors.New("audit filter too long")
 	}
+
 	q := url.Values{}
 	if in.Action != "" {
 		q.Set("action", in.Action)
 	}
+
 	if in.Target != "" {
 		q.Set("target", in.Target)
 	}
+
 	return readPage[auditSummary](ctx, p, "/api/v1/audit", in.pageInput, q)
 }

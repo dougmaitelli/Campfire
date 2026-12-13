@@ -471,9 +471,11 @@ func (p copyDestinationPeer) SparkFeatures(id string) (int, string, []string) {
 	if !p.Connected(id) {
 		return 0, "", nil
 	}
+
 	if id == "target" && !p.restartPolicy {
 		return protocol.ProtocolVersion, "prior", nil
 	}
+
 	return protocol.ProtocolVersion, "current", []string{protocol.CapabilityRestartPolicy}
 }
 
@@ -497,17 +499,21 @@ func TestSettingsOnlyCopyChecksDestinationRestartPolicy(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
+
 			saved, err := copies.Create(ctx, f.server.ID, input, 1, false, false, nil)
 			if tc.reject {
 				if !errors.Is(err, ErrInvalidServer) {
 					t.Fatalf("expected unsupported restart policy to reject the copy, got %v", err)
 				}
+
 				servers, err := copies.Deployment.Servers.List(ctx)
 				if err != nil || len(servers) != 1 || servers[0].ID != f.server.ID {
 					t.Fatalf("failed copy changed the server list: %+v, %v", servers, err)
 				}
+
 				return
 			}
+
 			if err != nil || saved.RestartPolicy != tc.policy || saved.SparkID != "target" {
 				t.Fatalf("copy did not preserve the restart policy on its destination: %+v, %v", saved, err)
 			}

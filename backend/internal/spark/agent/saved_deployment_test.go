@@ -87,19 +87,23 @@ func TestUnreadableSavedDeploymentReportsStorageFailure(t *testing.T) {
 			t.Fatalf("%s: expected a path-free storage error, got %v", op, err)
 		}
 	}
+
 	for _, action := range []model.ServerAction{model.ServerActionStatus, model.ServerActionDelete, model.ServerActionMetrics, model.ServerActionStart} {
 		if _, err := store.Action(t.Context(), "node", model.RuntimeRequest{ServerID: "game", Action: action}); !errors.Is(err, errDeploymentUnreadable) {
 			t.Fatalf("%s: expected storage error, got %v", action, err)
 		}
 	}
+
 	for _, op := range []model.JobOperation{model.JobOperationDiscard, model.JobOperationRelease, model.JobOperationImport} {
 		if _, err := store.Job(t.Context(), "node", model.JobRequest{ServerID: "game", Operation: op}); !errors.Is(err, errDeploymentUnreadable) {
 			t.Fatalf("%s: expected storage error, got %v", op, err)
 		}
 	}
+
 	if err := store.streamConsole(t.Context(), "node", "game", nil); !errors.Is(err, errDeploymentUnreadable) {
 		t.Fatalf("console: expected storage error, got %v", err)
 	}
+
 	if store.savedGame("node", "game") {
 		t.Fatal("authorized game integration for an unreadable deployment")
 	}

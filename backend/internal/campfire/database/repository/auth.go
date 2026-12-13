@@ -114,9 +114,11 @@ func (r *AuthRepository) CreateSession(ctx context.Context, session database.Use
 		if err := tx.Where("hash = ? AND user_id <> ?", previous, session.UserID).Delete(&database.PushSubscription{}).Error; err != nil {
 			return err
 		}
+
 		if err := tx.Model(&database.PushSubscription{}).Where("hash = ? AND user_id = ? AND credential_version = ?", previous, session.UserID, session.CredentialVersion).Updates(map[string]any{"hash": session.Hash, "provider": session.Provider}).Error; err != nil {
 			return err
 		}
+
 		if err := tx.Where("hash = ? OR expires_at <= ? OR last_seen_at <= ?", previous, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).Delete(&database.UserSession{}).Error; err != nil {
 			return err
 		}

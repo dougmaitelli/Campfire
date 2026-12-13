@@ -23,6 +23,7 @@ type pushFixture struct {
 func setupPush(t *testing.T) *pushFixture {
 	t.Helper()
 	db, _ := historyStore(t)
+
 	f := &pushFixture{t: t, db: db, r: repository.NewPushRepository(db.ORM()), now: time.Now()}
 	for _, row := range []any{
 		&database.User{ID: 1, Username: "one", RoleID: database.AdminRole},
@@ -30,14 +31,17 @@ func setupPush(t *testing.T) *pushFixture {
 	} {
 		f.must(db.ORM().Create(row).Error)
 	}
+
 	for hash, user := range map[string]int64{"first": 1, "second": 1, "other": 2} {
 		f.must(db.ORM().Create(&database.UserSession{Hash: hash, UserID: user, LastSeenAt: f.now.Unix(), ExpiresAt: f.now.Add(48 * time.Hour).Unix()}).Error)
 	}
+
 	return f
 }
 
 func (f *pushFixture) must(err error) {
 	f.t.Helper()
+
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -51,6 +55,7 @@ func (f *pushFixture) emit(target notification.Target, id string) int64 {
 	f.t.Helper()
 	n := database.Notification{TargetType: target, TargetID: id, CreatedAt: f.now.Unix(), Title: "inbox"}
 	f.must(repository.NewNotificationRepository(f.db.ORM()).Emit(f.t.Context(), &n, false))
+
 	return n.ID
 }
 
@@ -58,9 +63,11 @@ func (f *pushFixture) claim(now time.Time, want int64) *repository.PushDelivery 
 	f.t.Helper()
 	d, err := f.r.Claim(f.t.Context(), now)
 	f.must(err)
+
 	if want == 0 && d != nil || want != 0 && (d == nil || d.NotificationID != want) {
 		f.t.Fatalf("unexpected delivery for notification %d", want)
 	}
+
 	return d
 }
 
@@ -72,25 +79,31 @@ func TestPushRegistrationAndDeviceLifecycle(t *testing.T) {
 	f.must(f.sub(1, "first", "phone", "a"))
 	f.must(f.sub(1, "first", "laptop", "b"))
 	f.must(f.sub(2, "other", "tablet", "c"))
+
 	if !errors.Is(f.sub(1, "other", "tablet", "c"), repository.ErrPushSession) || !errors.Is(f.sub(1, "first", "tablet", "c"), repository.ErrPushEndpointConflict) {
 		t.Fatal("session mismatch or endpoint theft accepted")
 	}
+
 	id := f.emit("account", "1")
 	f.must(f.sub(1, "first", "phone", "a"))        // idempotent even while queued
 	f.must(f.r.Disable(ctx, 1, "second", "phone")) // wrong session cannot remove
 	f.must(f.r.Disable(ctx, 1, "first", "laptop"))
+
 	d := f.claim(now, id)
 	if d.Subscription.Endpoint != "phone" {
 		t.Fatal("wrong installation")
 	}
+
 	f.must(f.sub(1, "second", "phone", "rotated"))
 	f.must(f.r.Finish(ctx, d, time.Time{}, true)) // late 410 from superseded keys
 	f.claim(now, 0)
 	id = f.emit("account", "1")
+
 	d = f.claim(now, id)
 	if d.Subscription.Keys.P256dh != "rotated" {
 		t.Fatal("obsolete keys")
 	}
+
 	f.must(repository.NewAuthRepository(f.db.ORM()).Revoke(ctx, "second"))
 	f.claim(now.Add(time.Hour), 0)
 	id = f.emit("account", "2")
@@ -108,18 +121,22 @@ func TestPushRetryAndLeaseOwnership(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	current := f.claim(now, id)
 	f.must(f.r.Finish(ctx, old, time.Time{}, true))
+
 	for attempt := 2; attempt <= 8; attempt++ {
 		if current.Attempts != attempt {
 			t.Fatal("wrong attempt", current.Attempts)
 		}
+
 		next := now.Add(time.Minute)
 		f.must(f.r.Finish(ctx, current, next, false))
 		f.claim(now, 0)
+
 		now = next
 		if attempt < 8 {
 			current = f.claim(now, id)
 		}
 	}
+
 	f.claim(now, 0)
 	id = f.emit("account", "1")
 	current = f.claim(now, id)
@@ -136,6 +153,7 @@ func TestPushRechecksRecipientAndAccount(t *testing.T) {
 			id := f.emit("spark", "node")
 			db := f.db.ORM()
 			user := db.Model(&database.User{}).Where("id = ?", 1)
+
 			switch reason {
 			case "demoted":
 				f.must(user.Update("role_id", database.UserRole).Error)
@@ -146,9 +164,12 @@ func TestPushRechecksRecipientAndAccount(t *testing.T) {
 			case "changed credentials":
 				f.must(user.Update("credential_version", 1).Error)
 			}
+
 			f.claim(f.now.Add(time.Second), 0)
+
 			var jobs int64
 			f.must(db.Model(&database.PushJob{}).Count(&jobs).Error)
+
 			if jobs != 0 {
 				t.Fatal("inaccessible job retained")
 			}
@@ -158,35 +179,44 @@ func TestPushRechecksRecipientAndAccount(t *testing.T) {
 
 func TestPushMigrationDoesNotBackfill(t *testing.T) {
 	source := testDatabaseSource(t)
+
 	db, err := database.Open(t.Context(), source)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	n := database.Notification{Title: "old", TargetType: "account", TargetID: "1"}
 	if err := db.ORM().Create(&n).Error; err != nil {
 		t.Fatal(err)
 	}
+
 	if err := db.ORM().Migrator().DropTable(&database.PushJob{}, &database.PushSubscription{}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := db.ORM().Exec("UPDATE schema_migrations SET version = 20").Error; err != nil {
 		t.Fatal(err)
 	}
+
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
+
 	for range 2 {
 		reopened, err := database.Open(t.Context(), source)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		var count int64
 		if err := reopened.ORM().Model(&database.PushJob{}).Count(&count).Error; err != nil || count != 0 {
 			t.Fatal(count, err)
 		}
+
 		if err := reopened.ORM().First(&database.Notification{}, n.ID).Error; err != nil {
 			t.Fatal(err)
 		}
+
 		if err := reopened.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -199,6 +229,7 @@ func TestPushRechecksServerMembership(t *testing.T) {
 	f.must(db.Create(&database.Spark{ID: "node", Name: "node"}).Error)
 	f.must(db.Create(&database.Ember{ID: "game", Name: "game"}).Error)
 	f.must(db.Create(&database.Server{ID: "game", Name: "game", SparkID: "node", EmberID: "game", Variables: map[string]string{}, Ports: []model.ServerPort{}}).Error)
+
 	uid := int64(2)
 	grant := database.ServerAccessGrant{ServerID: "game", UserID: &uid, AccessRoleID: database.OperatorRole}
 	f.must(db.Create(&grant).Error)
@@ -211,13 +242,16 @@ func TestPushRechecksServerMembership(t *testing.T) {
 func TestPushQueueFailureRollsBackInbox(t *testing.T) {
 	f := setupPush(t)
 	f.must(f.db.ORM().Migrator().DropTable(&database.PushJob{}))
+
 	item := database.Notification{TargetType: notification.TargetAccount, TargetID: "1", CreatedAt: f.now.Unix()}
 	if err := repository.NewNotificationRepository(f.db.ORM()).Emit(t.Context(), &item, false); err == nil {
 		t.Fatal("unexpected success without a durable push queue")
 	}
+
 	for _, table := range []any{&database.Notification{}, &database.NotificationRecipient{}} {
 		var count int64
 		f.must(f.db.ORM().Model(table).Count(&count).Error)
+
 		if count != 0 {
 			t.Fatal("partial publication after push failure")
 		}
@@ -227,6 +261,7 @@ func TestPushQueueFailureRollsBackInbox(t *testing.T) {
 func TestPushOutlivesIdleCookieButNeverRenewsLogin(t *testing.T) {
 	f := setupPush(t)
 	ctx := t.Context()
+
 	f.must(f.sub(1, "first", "phone", "a"))
 	f.must(f.sub(1, "second", "laptop", "b"))
 	f.must(f.sub(2, "other", "tablet", "c"))
@@ -238,39 +273,48 @@ func TestPushOutlivesIdleCookieButNeverRenewsLogin(t *testing.T) {
 	f.must(f.db.ORM().Model(&database.UserSession{}).Where("hash = ?", "second").Update("last_seen_at", f.now.Add(-limits.SessionIdleTimeout).Unix()).Error)
 	id := f.emit("account", "1")
 	seen := map[string]bool{}
+
 	for range 2 {
 		d := f.claim(now, id)
 		seen[d.Subscription.Endpoint] = true
 		f.must(f.r.Finish(ctx, d, time.Time{}, false))
 	}
+
 	if !seen["phone"] || !seen["laptop"] {
 		t.Fatal("expired installation missed notification")
 	}
+
 	for _, hash := range []string{"first", "second"} {
 		if _, _, err := auth.Session(ctx, hash, f.now); !errors.Is(err, repository.ErrAuthentication) {
 			t.Fatalf("push revived expired login: %v", err)
 		}
+
 		if err := f.sub(1, hash, "new", "x"); !errors.Is(err, repository.ErrPushSession) {
 			t.Fatal("expired login could register")
 		}
 	}
+
 	login := func(hash, previous string, uid int64) {
 		t.Helper()
 		f.must(auth.CreateSession(ctx, database.UserSession{Hash: hash, UserID: uid, LastSeenAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix()}, previous, now))
 	}
 	login("fresh", "", 2) // normal global expiry purge, including both owner logins
+
 	id = f.emit("account", "1")
 	f.must(auth.RevokeOwnedSession(ctx, 2, "second")) // different account cannot detach it
 	login("switched", "first", 2)                     // stale previous cookie, but a different user
+
 	d := f.claim(now, id)
 	if d.Subscription.Endpoint != "laptop" {
 		t.Fatal("account switch leaked a queued notification")
 	}
+
 	f.must(f.r.Finish(ctx, d, time.Time{}, false))
 	f.claim(now, 0)
 	f.must(auth.Revoke(ctx, "second")) // explicit logout works with a pruned session row
 	f.emit("account", "1")
 	f.claim(now, 0)
+
 	id = f.emit("account", "2")
 	if f.claim(now, id).Subscription.Endpoint != "tablet" {
 		t.Fatal("other account's installation lost")
@@ -280,6 +324,7 @@ func TestPushOutlivesIdleCookieButNeverRenewsLogin(t *testing.T) {
 func TestPushRenewedSessionKeepsPendingDeliveryOnce(t *testing.T) {
 	f := setupPush(t)
 	ctx := t.Context()
+
 	f.must(f.sub(1, "first", "phone", "a"))
 	f.must(f.sub(1, "second", "laptop", "b"))
 	id := f.emit("account", "1")
@@ -288,10 +333,12 @@ func TestPushRenewedSessionKeepsPendingDeliveryOnce(t *testing.T) {
 	f.must(f.sub(1, "renewed", "phone", "a"))
 	f.must(auth.RevokeOtherSessions(ctx, database.UserSession{Hash: "renewed", UserID: 1}))
 	f.must(auth.Revoke(ctx, "first"))
+
 	d := f.claim(f.now.Add(time.Minute), id)
 	if d.Subscription.Endpoint != "phone" {
 		t.Fatal("renewed binding did not follow device")
 	}
+
 	f.must(f.r.Finish(ctx, d, time.Time{}, false))
 	f.claim(f.now.Add(time.Minute), 0)
 }

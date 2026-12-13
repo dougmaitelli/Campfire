@@ -170,7 +170,9 @@ func localPage[T any](items []T, in pageInput) (pageResult[T], error) {
 	if items == nil {
 		items = []T{}
 	}
+
 	total, size := int64(len(items)), int64(in.PageSize)
+
 	return pageResult[T]{
 		Items:      items[min(offset, total):min(offset+size, total)],
 		Pagination: pageMetadata{in.Page, in.PageSize, total, (total + size - 1) / size},
@@ -188,6 +190,7 @@ func (in pageInput) query(query url.Values) (url.Values, error) {
 
 	query.Set("page", strconv.FormatInt(int64(in.Page), 10))
 	query.Set("page_size", strconv.FormatInt(int64(in.PageSize), 10))
+
 	return query, nil
 }
 
@@ -197,15 +200,18 @@ func (page pageResult[T]) valid(in pageInput) bool {
 		p.Page != in.Page || p.PageSize != in.PageSize || p.TotalItems < 0 {
 		return false
 	}
+
 	var pages int64
 	if p.TotalItems > 0 {
 		pages = 1 + (p.TotalItems-1)/int64(in.PageSize)
 	}
+
 	return p.TotalPages == pages
 }
 
 func readPage[T any](ctx context.Context, p *Panel, path string, in pageInput, query url.Values) (*sdk.CallToolResult, pageResult[T], error) {
 	var out pageResult[T]
+
 	query, err := in.query(query)
 	if err != nil {
 		return nil, out, err

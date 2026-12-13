@@ -21,6 +21,7 @@ func (s *ConfigurationStore) Job(ctx context.Context, id string, request model.J
 		case model.JobOperationRelease:
 			return model.JobResult{ID: request.ID, ServerID: request.ServerID, State: model.JobStateReleased}, nil
 		}
+
 		return model.JobResult{}, errors.New("deliver server configuration before transferring")
 	}
 

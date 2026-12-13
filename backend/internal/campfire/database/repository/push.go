@@ -46,13 +46,16 @@ const activePushLogin = `users.disabled = false AND users.deleted_at IS NULL
 
 func pushLogin(tx *gorm.DB, userID int64, hash string) (database.UserSession, error) {
 	now := time.Now()
+
 	var login database.UserSession
+
 	err := tx.Select("user_sessions.provider, user_sessions.credential_version").Joins("JOIN users ON users.id = user_sessions.user_id").
 		Where(activePushLogin, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).
 		Where("user_sessions.user_id = ? AND user_sessions.hash = ?", userID, hash).Take(&login).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return login, ErrPushSession
 	}
+
 	return login, err
 }
 
@@ -63,8 +66,11 @@ func (r *PushRepository) Upsert(ctx context.Context, userID int64, hash string, 
 		if err != nil {
 			return err
 		}
+
 		digest := endpointDigest(sub.Endpoint)
+
 		var old database.PushSubscription
+
 		err = tx.Where("endpoint_digest = ?", digest).Take(&old).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
@@ -76,12 +82,14 @@ func (r *PushRepository) Upsert(ctx context.Context, userID int64, hash string, 
 			if old.SessionHash == hash {
 				return nil
 			}
+
 			return tx.Model(&old).Updates(map[string]any{"hash": hash, "provider": login.Provider}).Error
 		default:
 			if err := tx.Delete(&old).Error; err != nil {
 				return err
 			}
 		}
+
 		return tx.Create(&database.PushSubscription{UserID: userID, CredentialVersion: login.CredentialVersion, Provider: login.Provider, SessionHash: hash, EndpointDigest: digest, Endpoint: sub.Endpoint, P256dh: sub.Keys.P256dh, Auth: sub.Keys.Auth}).Error
 	})
 }
@@ -92,6 +100,7 @@ func (r *PushRepository) Disable(ctx context.Context, userID int64, hash, endpoi
 		if _, err := pushLogin(tx, userID, hash); err != nil {
 			return err
 		}
+
 		return tx.Where("user_id = ? AND hash = ? AND endpoint_digest = ?", userID, hash, endpointDigest(endpoint)).Delete(&database.PushSubscription{}).Error
 	})
 }
@@ -119,49 +128,65 @@ type PushDelivery struct {
 // access is restored. All checks use the actual session owner, never a preview identity.
 func (r *PushRepository) Claim(ctx context.Context, now time.Time) (*PushDelivery, error) {
 	for {
-		var result *PushDelivery
-		var discarded bool
+		var (
+			result    *PushDelivery
+			discarded bool
+		)
+
 		err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 			var job database.PushJob
+
 			err := tx.Preload("Subscription").Where("next_attempt_at <= ?", now.Unix()).Order("next_attempt_at, id").Take(&job).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
 			}
+
 			if err != nil {
 				return err
 			}
+
 			discarded = true
 			sub := job.Subscription
+
 			var owner struct {
 				UserID    int64
 				RoleID    int64
 				SparkView bool
 			}
+
 			err = tx.Model(&database.User{}).Select("users.id AS user_id, users.role_id, EXISTS (SELECT 1 FROM role_permissions WHERE role_id = users.role_id AND permission = ?) AS spark_view", accessperm.SparksManage).Where("users.id = ? AND users.credential_version = ? AND users.disabled = false", sub.UserID, sub.CredentialVersion).Take(&owner).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return tx.Delete(&sub).Error
 			}
+
 			if err != nil {
 				return err
 			}
+
 			if job.ExpiresAt <= now.Unix() || job.Attempts >= pushAttempts {
 				return tx.Delete(&job).Error
 			}
+
 			admin := owner.RoleID == database.AdminRole
+
 			var count int64
 			if err := notificationVisible(tx, NotificationAccess{UserID: owner.UserID, Admin: admin, ServerView: true, SparkView: admin || owner.SparkView}).Where("notifications.id = ?", job.NotificationID).Count(&count).Error; err != nil {
 				return err
 			}
+
 			if count == 0 {
 				return tx.Delete(&job).Error
 			}
+
 			discarded = false
 			result = &PushDelivery{ID: job.ID, NotificationID: job.NotificationID, Subscription: webpush.Subscription{Endpoint: sub.Endpoint, Keys: webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth}}, Attempts: job.Attempts + 1, ExpiresAt: time.Unix(job.ExpiresAt, 0), Lease: rand.Text()}
+
 			return tx.Model(&job).Updates(map[string]any{"lease": result.Lease, "attempts": result.Attempts, "next_attempt_at": now.Add(pushLease).Unix()}).Error
 		})
 		if err != nil {
 			return nil, err
 		}
+
 		if !discarded {
 			return result, nil
 		}
@@ -175,9 +200,11 @@ func (r *PushRepository) Finish(ctx context.Context, d *PushDelivery, retryAt ti
 		if invalidSubscription {
 			return tx.Where("id IN (?)", job.Select("subscription_id")).Delete(&database.PushSubscription{}).Error
 		}
+
 		if retryAt.IsZero() || !retryAt.Before(d.ExpiresAt) || d.Attempts >= pushAttempts {
 			return job.Delete(&database.PushJob{}).Error
 		}
+
 		return job.Updates(map[string]any{"next_attempt_at": retryAt.Unix(), "lease": ""}).Error
 	})
 }

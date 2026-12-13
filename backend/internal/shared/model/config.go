@@ -26,14 +26,17 @@ func ResolveConfigString(key, template string, env map[string]string) (string, b
 	if !ok {
 		return "", false, nil
 	}
+
 	name, ok := strings.CutSuffix(rest, "}}")
 	if !ok || strings.ContainsAny(name, "{}") {
 		return "", false, nil
 	}
+
 	value, known := env[name]
 	if !known {
 		return "", false, validation.New("runtime.config.unknown_string_variable", key, name)
 	}
+
 	return value, true, nil
 }
 

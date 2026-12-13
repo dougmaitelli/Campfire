@@ -105,6 +105,7 @@ func (s *EmberService) ProvisioningChoices(ctx context.Context, id string) (mode
 	if err != nil {
 		return model.EmberChoices{}, err
 	}
+
 	return ember.ProvisioningChoices(), nil
 }
 
@@ -125,6 +126,7 @@ func (s *EmberService) Get(ctx context.Context, id string) (model.Ember, error) 
 	if err == nil {
 		ember.Revision = model.EmberHash(ember)
 	}
+
 	return ember, err
 }
 

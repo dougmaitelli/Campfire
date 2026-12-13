@@ -104,6 +104,7 @@ type RunningResources struct {
 	DiskMB   *int64       `json:"disk_mb,omitempty"` // only when the current disk limit is known
 }
 
+// RunningResources reports the runtime CPU and memory limits and port bindings.
 func (c RuntimeConfiguration) RunningResources() *RunningResources {
 	return &RunningResources{CPULimit: c.CPULimit, MemoryMB: c.MemoryMB, Ports: append([]ServerPort{}, c.Ports...)}
 }

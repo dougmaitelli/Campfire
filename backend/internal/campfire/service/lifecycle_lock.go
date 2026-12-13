@@ -20,17 +20,8 @@ func (l *serverEditLock) applyReservation(server *model.Server) {
 	}
 }
 
-// BeforeEdit allows saved configuration changes without disturbing the running
-// process. Reservations already in use must remain held until the server stops.
-func (s *DeploymentService) BeforeEdit(ctx context.Context, id string, input model.ServerConfiguration) (*serverEditLock, error) {
-	return s.beforeEdit(ctx, id, input, false)
-}
-
-// BeforeApplyEmber checks operations and reservations even for definition-only updates.
-func (s *DeploymentService) BeforeApplyEmber(ctx context.Context, id string, input model.ServerConfiguration) (*serverEditLock, error) {
-	return s.beforeEdit(ctx, id, input, true)
-}
-
+// beforeEdit holds the lifecycle lock across a configuration save. Ember
+// revisions require runtime checks even for definition-only changes.
 func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input model.ServerConfiguration, revision bool) (*serverEditLock, error) {
 	release, err := s.lockServer(ctx, id)
 	if err != nil {
@@ -48,6 +39,7 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 		release()
 		return nil, err
 	}
+
 	lock := &serverEditLock{release: release}
 	// Display metadata never alters the runtime or its reservations.
 	if !revision && model.SameRuntimeConfiguration(server.ServerConfiguration, input) {
@@ -74,19 +66,22 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 		return nil, ErrServerActive
 	}
 
-	previous, desired := server.ServerConfiguration.Reservation(), input.Reservation()
+	previous, desired := server.Reservation(), input.Reservation()
 	if previous.Equal(desired) {
 		return lock, nil
 	}
+
 	node, err := s.Sparks.Get(ctx, server.SparkID)
 	if err != nil {
 		release()
 		return nil, err
 	}
+
 	if configureUpgradeRequired(node) && !previous.Union(desired).Equal(desired) {
 		release()
 		return nil, validation.Detail(ErrServerActive, "lifecycle.reservation.spark_unavailable")
 	}
+
 	lock.resourcesChanged = true
 	lock.retained = s.reservationBeforeEdit(server, status)
 
@@ -96,20 +91,25 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 func (s *DeploymentService) acknowledged(server model.Server) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return !server.EmberReviewRequired && !server.DeploymentSyncRequired && server.EmberHash != "" && s.delivered[server.ID] == server.EmberHash
 }
 
 // Preserve the observed generation, not each intermediate drawer save. If the
 // observation is ambiguous, keep everything the old runtime might still use.
 func (s *DeploymentService) reservationBeforeEdit(server model.Server, status model.RuntimeStatus) *model.ReservationSnapshot {
-	previous := server.ServerConfiguration.Reservation()
+	previous := server.Reservation()
 	held := server.RetainedReservation
+
 	r := previous
 	if held != nil {
 		r = r.Union(held.ResourceReservation)
 	}
+
 	disk := r.DiskMB
+
 	var revision string
+
 	if status.ServerID == server.ID {
 		switch status.State {
 		case model.RuntimeStateDeleted:
@@ -136,6 +136,7 @@ func (s *DeploymentService) reservationBeforeEdit(server model.Server, status mo
 			disk = max(previous.DiskMB, *verified)
 		}
 	}
+
 	r.DiskMB = disk
 	// Even an empty snapshot marks this edit as awaiting delivery. A fallback
 	// local start must not reuse bindings that admission has already released.
@@ -146,7 +147,9 @@ func (s *DeploymentService) reconcileReservation(ctx context.Context, server mod
 	if status.ServerID != server.ID || status.Busy || !s.acknowledged(server) {
 		return nil
 	}
+
 	remaining := *server.RetainedReservation
+
 	switch status.State {
 	case model.RuntimeStateRunning:
 		if !status.RestartRequired {
@@ -156,6 +159,7 @@ func (s *DeploymentService) reconcileReservation(ctx context.Context, server mod
 		if !status.ContainerAbsent {
 			return nil
 		}
+
 		fallthrough
 	case model.RuntimeStateStopped:
 		remaining = model.ReservationSnapshot{ResourceReservation: model.ResourceReservation{DiskMB: remaining.DiskMB}}
@@ -173,16 +177,20 @@ func (s *DeploymentService) reconcileReservation(ctx context.Context, server mod
 		remaining.DiskMB = min(remaining.DiskMB, *verified)
 		quotaApplied = *verified == server.DiskMB
 	}
+
 	if remaining.DiskMB <= server.DiskMB || quotaApplied {
 		remaining.DiskMB = 0
 	}
+
 	var next *model.ReservationSnapshot
-	if !remaining.ResourceReservation.Equal(model.ResourceReservation{}) {
+	if !remaining.Equal(model.ResourceReservation{}) {
 		next = &remaining
 	}
-	if next != nil && next.Revision == server.RetainedReservation.Revision && next.ResourceReservation.Equal(server.RetainedReservation.ResourceReservation) {
+
+	if next != nil && next.Revision == server.RetainedReservation.Revision && next.Equal(server.RetainedReservation.ResourceReservation) {
 		return nil
 	}
+
 	return s.Servers.store.UpdateRetainedReservation(ctx, server, next)
 }
 

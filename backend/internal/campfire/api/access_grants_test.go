@@ -224,47 +224,60 @@ func TestProvisioningFleetReadsDoNotGrowPerSpark(t *testing.T) {
 	f := newAccessFixture(t)
 	_, creator := f.user("fleet-creator", database.CreatorRole)
 	source, _, input := serverFixture(t, f.admin)
+
 	var server model.Server
+
 	created := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
 	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &server) != nil {
 		t.Fatal(created.Code, created.Body)
 	}
+
 	grant := func(id, subject string) {
 		t.Helper()
 		expectAccess(t, f.admin, "POST", "/api/v1/sparks/"+id+"/access/grants", subject, http.StatusNoContent)
 	}
 	direct := `{"username":"fleet-creator","access_role_id":2}`
 	role := fmt.Sprintf(`{"role_id":%d,"access_role_id":2}`, database.CreatorRole)
+
 	grant(source.ID, direct)
 
 	var reads atomic.Int64
+
 	count := func(*gorm.DB) { reads.Add(1) }
 	if err := f.db.ORM().Callback().Query().After("gorm:query").Register("provisioning_reads", count); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := f.db.ORM().Callback().Row().After("gorm:row").Register("provisioning_reads", count); err != nil {
 		t.Fatal(err)
 	}
+
 	list := func(h http.Handler) ([]model.Spark, int64) {
 		t.Helper()
+
 		before := reads.Load()
 		resp := request(h, "GET", "/api/v1/provisioning", "")
+
 		var options struct{ Sparks []model.Spark }
 		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &options) != nil {
 			t.Fatal(resp.Code, resp.Body)
 		}
+
 		return options.Sparks, reads.Load() - before
 	}
 	_, baseline := list(creator)
 
 	add := func(name string, disabled bool) string {
 		t.Helper()
+
 		body := fmt.Sprintf(`{"name":%q,"disabled":%t,"port_allocations":[{"bind_ip":"0.0.0.0","start":25565,"end":25570,"protocol":"tcp"}]}`, name, disabled)
 		resp := request(f.admin, "POST", "/api/v1/sparks", body)
+
 		var spark model.Spark
 		if resp.Code != http.StatusCreated || json.Unmarshal(resp.Body.Bytes(), &spark) != nil {
 			t.Fatal(resp.Code, resp.Body)
 		}
+
 		return spark.ID
 	}
 	target := add("Role-granted target", false)
@@ -272,11 +285,14 @@ func TestProvisioningFleetReadsDoNotGrowPerSpark(t *testing.T) {
 	grant(target, direct) // Matching both grants must not duplicate the target.
 	add("Ungranted", false)
 	grant(add("Disabled", true), role)
+
 	hold := model.TransferJobData{SourcePorts: input.Ports, TargetPorts: []model.ServerPort{{BindIP: "127.0.0.1", HostPort: 25570, ContainerPort: 25565, Protocol: model.NetworkTCP}}}
+
 	data, err := json.Marshal(hold)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := f.db.ORM().Create(&database.ServerJob{ID: "transfer", Type: model.JobTransfer, SourceServerID: server.ID, TargetServerID: server.ID, SourceSparkID: source.ID, TargetSparkID: target, Status: model.JobPending, Step: model.JobPreparing, Data: string(data)}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -285,13 +301,16 @@ func TestProvisioningFleetReadsDoNotGrowPerSpark(t *testing.T) {
 	if expanded > baseline || len(nodes) != 2 || nodes[0].ID != source.ID || nodes[1].ID != target {
 		t.Fatalf("unexpected visible fleet or read growth: %v, %d vs %d reads", nodes, expanded, baseline)
 	}
+
 	wantRanges := [][2]int{{25566, 25570}, {25565, 25569}}
+
 	for i, n := range nodes {
 		ports := n.PortAllocations
 		if len(n.ConfiguredPortAllocations) != 0 || len(ports) != 1 || [2]int{ports[0].Start, ports[0].End} != wantRanges[i] {
 			t.Fatal("incorrect port projection for creator", n)
 		}
 	}
+
 	nodes, _ = list(f.admin)
 	if len(nodes) != 3 || len(nodes[0].ConfiguredPortAllocations) != 1 || nodes[0].ConfiguredPortAllocations[0].Start != 25565 {
 		t.Fatal("admin lost a destination or configured port range", nodes)

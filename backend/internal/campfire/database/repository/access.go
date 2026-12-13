@@ -344,8 +344,10 @@ func (r *AccessRepository) ServerSummaryPage(ctx context.Context, userID int64, 
 		}
 
 		page, err = pagination.Read[ServerSummary](query.Select("servers.id, servers.name").Order("servers.created_at, servers.id"), request)
+
 		return err
 	})
+
 	return page, err
 }
 
@@ -599,8 +601,10 @@ func eligibleSparks(tx *gorm.DB, userID, roleID int64, admin bool) *gorm.DB {
 	if admin {
 		return query
 	}
+
 	grants := tx.Model(&database.SparkAccessGrant{}).Select("spark_id").
 		Joins("JOIN users ON users.id = ? AND users.deleted_at IS NULL AND users.disabled = false", userID).
 		Where("spark_access_grants.user_id = ? OR spark_access_grants.role_id = ?", userID, roleID)
+
 	return query.Where("sparks.id IN (?)", grants)
 }

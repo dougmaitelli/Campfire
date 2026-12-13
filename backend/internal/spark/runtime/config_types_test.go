@@ -70,17 +70,20 @@ func TestStructuredConfigStringPlaceholder(t *testing.T) {
 		if output, err := structuredConfig([]byte(`{}`), config, nil); err == nil || output != nil {
 			t.Fatalf("%s rendered an unknown typed reference", parser)
 		}
+
 		for _, value := range []string{"", "123", "false", "{{VALUE}}", "a\"b\nc"} {
 			updated, err := structuredConfig([]byte(`{"existing":1}`), config, map[string]string{"VALUE": value})
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			var actual map[string]any
 			if parser == model.ConfigParserJSON {
 				err = json.Unmarshal(updated, &actual)
 			} else {
 				err = yaml.Unmarshal(updated, &actual)
 			}
+
 			if err != nil || actual["new"] != value || actual["existing"] != value {
 				t.Fatalf("%s: expected string %q, got %s (%v)", parser, value, updated, err)
 			}

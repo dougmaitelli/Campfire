@@ -171,6 +171,7 @@ func TestServerConfigurationLifecycle(t *testing.T) {
 func TestServerInventoryReturnsEmptyArrayForPersistedNullPorts(t *testing.T) {
 	f := newAccessFixture(t)
 	_, _, input := serverFixture(t, f.admin)
+
 	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
 	if response.Code != http.StatusCreated {
 		t.Fatal(response.Code, response.Body)
@@ -182,6 +183,7 @@ func TestServerInventoryReturnsEmptyArrayForPersistedNullPorts(t *testing.T) {
 	}
 
 	response = request(f.admin, "GET", "/api/v1/servers", "")
+
 	var servers []struct {
 		Ports json.RawMessage `json:"ports"`
 	}

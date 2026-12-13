@@ -81,6 +81,7 @@ func TestLargeFileDownloadUsesBoundedChunksAndServerPermissions(t *testing.T) {
 
 	data = nil
 	chunks = 0
+
 	response = request(f.admin, "GET", endpoint, "")
 	if response.Code != http.StatusOK || response.Body.Len() != 0 || response.Header().Get("Content-Length") != "0" || chunks != 1 {
 		t.Fatal("empty download did not verify EOF", response.Code, response.Body.Len(), chunks)

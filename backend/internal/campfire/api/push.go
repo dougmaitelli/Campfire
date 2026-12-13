@@ -14,6 +14,7 @@ func (a *API) pushEnabled(next http.HandlerFunc) http.HandlerFunc {
 			writePushError(w, webpush.ErrUnavailable)
 			return
 		}
+
 		next(w, r)
 	}
 }
@@ -24,6 +25,7 @@ func (a *API) pushPublicKey(w http.ResponseWriter, _ *http.Request) {
 		writePushError(w, err)
 		return
 	}
+
 	writeJSON(w, http.StatusOK, map[string]string{"public_key": key})
 }
 
@@ -32,10 +34,12 @@ func (a *API) subscribePush(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &sub, 8192) {
 		return
 	}
+
 	if err := a.push.Subscribe(r.Context(), currentUser(r).UserID, browserToken(r), sub); err != nil {
 		writePushError(w, err)
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -46,10 +50,12 @@ func (a *API) unsubscribePush(w http.ResponseWriter, r *http.Request) {
 	if !decodeRequest(w, r, &input, 8192) {
 		return
 	}
+
 	if err := a.push.Unsubscribe(r.Context(), currentUser(r).UserID, browserToken(r), input.Endpoint); err != nil {
 		writePushError(w, err)
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }
 

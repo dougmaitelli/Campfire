@@ -17,8 +17,10 @@ import (
 )
 
 func TestProfilePushSubscriptionsArePrivateAndSessionBound(t *testing.T) {
-	const path = "/api/v1/auth/profile/push"
-	const endpoint = "https://fcm.googleapis.com/fcm/send/private-device-token"
+	const (
+		path     = "/api/v1/auth/profile/push"
+		endpoint = "https://fcm.googleapis.com/fcm/send/private-device-token"
+	)
 
 	f := newAccessFixture(t)
 	push := service.NewPushService(repository.NewPushRepository(f.db.ORM()), t.TempDir(), "https://panel.example.test")
@@ -28,16 +30,19 @@ func TestProfilePushSubscriptionsArePrivateAndSessionBound(t *testing.T) {
 	user, browser := f.user("device-owner", database.UserRole)
 
 	response := request(browser, "GET", path, "")
+
 	var key struct {
 		PublicKey string `json:"public_key"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &key); err != nil || response.Code != http.StatusOK {
 		t.Fatal("cannot obtain application-server key", response.Code, response.Body)
 	}
+
 	public, err := base64.RawURLEncoding.DecodeString(key.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := ecdh.P256().NewPublicKey(public); err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +51,7 @@ func TestProfilePushSubscriptionsArePrivateAndSessionBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	sub := fmt.Sprintf(`{"endpoint":%q,"keys":{"p256dh":%q,"auth":"MDEyMzQ1Njc4OWFiY2RlZg"}}`, endpoint, base64.RawURLEncoding.EncodeToString(client.PublicKey().Bytes()))
 	remove := fmt.Sprintf(`{"endpoint":%q}`, endpoint)
 	expectAccess(t, browser, "PUT", path, strings.Replace(sub, endpoint, "http://127.0.0.1/private", 1), http.StatusBadRequest)
@@ -55,6 +61,7 @@ func TestProfilePushSubscriptionsArePrivateAndSessionBound(t *testing.T) {
 	expectAccess(t, admin, "PUT", path, sub, http.StatusConflict)
 
 	_, preview := previewAs(t, admin, user.ID)
+
 	_, raw := createTestAPIToken(t, f.admin, `["*"]`)
 	for _, actor := range []http.Handler{preview, bearerAPI(f.panel, raw)} {
 		expectAccess(t, actor, "GET", path, "", http.StatusForbidden)

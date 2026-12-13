@@ -101,6 +101,7 @@ func TestVisibleInventoryBatchesGrantsAndRedactsHiddenValues(t *testing.T) {
 
 func TestServerSummaryPageSkipsConfiguration(t *testing.T) {
 	db, auth, _ := authStore(t)
+
 	owner := database.User{ID: 10, Username: "owner", RoleID: database.UserRole}
 	for _, record := range []any{&owner, &database.Spark{ID: "node", Name: "Node"}, &database.Ember{ID: "game", Name: "Game"}} {
 		if err := db.ORM().Create(record).Error; err != nil {
@@ -111,23 +112,28 @@ func TestServerSummaryPageSkipsConfiguration(t *testing.T) {
 	// More than 1 MiB of configuration belongs to this caller. Reading a short
 	// summary page must not require deserializing any of those configurations.
 	config := map[string]string{"SETTING": strings.Repeat("x", 8192)}
+
 	rows := make([]database.Server, 140)
 	for i := range rows {
 		id := fmt.Sprintf("server-%03d", i)
 		rows[i] = database.Server{ID: id, Name: "Game " + id, SparkID: "node", EmberID: "game", OwnerUserID: &owner.ID, Variables: config, CreatedAt: "2026-01-01T00:00:00Z"}
 	}
+
 	if err := db.ORM().Omit("Spark", "Ember", "Owner").CreateInBatches(rows, 20).Error; err != nil {
 		t.Fatal(err)
 	}
+
 	if err := db.ORM().Exec("UPDATE servers SET variables = ? WHERE id = ?", "invalid JSON", rows[138].ID).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	access := service.NewAuthService(auth).Access()
+
 	result, err := access.ServerSummaryPage(t.Context(), service.Principal{UserID: owner.ID}, pagination.Request{Page: 47, Size: 3})
 	if err != nil || result.Pagination.TotalItems != 140 || result.Pagination.TotalPages != 47 || len(result.Items) != 2 {
 		t.Fatal(result, err)
 	}
+
 	for i, item := range result.Items {
 		if row := rows[138+i]; item.ID != row.ID || item.Name != row.Name {
 			t.Fatalf("unexpected summary: %+v", item)

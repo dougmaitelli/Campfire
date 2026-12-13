@@ -213,6 +213,7 @@ func (m *Manager) loadState(id string) (*entry, error) {
 		if e.LastVerifiedQuotaMB == nil {
 			e.LastVerifiedQuotaMB = e.Status.VerifiedDiskMB
 		}
+
 		if e.Status.Busy {
 			switch e.Status.Operation {
 			case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionRestore:
@@ -774,6 +775,7 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 					return model.RuntimeStatus{}, err
 				}
 			}
+
 			status.DiskQuotaEnforced = d.Configuration.DiskMB > 0
 		} else {
 			if d.Configuration.DiskMB > 0 {
@@ -790,8 +792,10 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 	if m.Quota == nil && e.AccountedDiskMB != nil && *e.AccountedDiskMB == d.Configuration.DiskMB && e.Revision == model.ContainerRevision(d) {
 		status.VerifiedDiskMB = e.AccountedDiskMB
 	}
+
 	if state == "missing" {
 		status.ContainerAbsent = true
+
 		status.State = model.RuntimeStateNotInstalled
 		if e.Installed {
 			status.State = model.RuntimeStateStopped
@@ -820,14 +824,18 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 		if active == nil && e.Revision == model.ContainerRevision(d) {
 			active = d.Configuration.RunningResources()
 		}
+
 		if active != nil {
 			observed := *active
+
 			observed.DiskMB = status.VerifiedDiskMB
 			if m.Quota == nil {
 				observed.DiskMB = e.AccountedDiskMB
 			}
+
 			status.RunningResources = &observed
 		}
+
 		status.ActiveRevision = e.Revision
 		status.RestartRequired = e.Revision != model.ContainerRevision(d)
 		status.Ready = (d.Ember.Ready == "" && d.Ember.Readiness == nil) || ready
@@ -1168,6 +1176,7 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 		e.mu.Lock()
 		e.Revision = model.ContainerRevision(d)
 		e.RunningResources = d.Configuration.RunningResources()
+
 		e.AccountedDiskMB = nil
 		if m.Quota == nil {
 			e.AccountedDiskMB = &d.Configuration.DiskMB

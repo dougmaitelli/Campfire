@@ -12,16 +12,21 @@ func TestPushIdentitySurvivesRestartAndRejectsDamage(t *testing.T) {
 	for _, change := range []string{"damaged", "missing", "public permissions", "mismatch"} {
 		t.Run(change, func(t *testing.T) {
 			state := t.TempDir()
+
 			const subject = "https://campfire.example.org"
+
 			first, err := NewSender(state, subject)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			next, err := NewSender(state, subject)
 			if err != nil || next.PublicKey() != first.PublicKey() {
 				t.Fatal("restart did not retain the VAPID identity", err)
 			}
+
 			path := filepath.Join(state, "webpush", keyFile)
+
 			switch change {
 			case "damaged":
 				err = os.WriteFile(path, []byte(`{}`), 0600)
@@ -39,12 +44,15 @@ func TestPushIdentitySurvivesRestartAndRejectsDamage(t *testing.T) {
 				if keyErr != nil {
 					t.Fatal(keyErr)
 				}
+
 				data = []byte(strings.Replace(string(data), first.PublicKey(), other.PublicKey(), 1))
 				err = os.WriteFile(path, data, 0600)
 			}
+
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if _, err := NewSender(state, subject); !errors.Is(err, ErrUnavailable) {
 				t.Fatal("broken identity was used or silently replaced", err)
 			}

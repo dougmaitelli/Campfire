@@ -172,6 +172,7 @@ func TestSparseSaveBackupTransferAndFileWrites(t *testing.T) {
 	if err := os.WriteFile(target.transferArchive(d.ServerID, job.ID), archive, 0600); err != nil {
 		t.Fatal(err)
 	}
+
 	targetEntry, err := target.load(d.ServerID)
 	if err != nil {
 		t.Fatal(err)

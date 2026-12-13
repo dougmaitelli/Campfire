@@ -35,10 +35,7 @@ export function ViewAsBanner() {
       <div>
         <strong>
           {t("viewAs.viewingAs", {
-            user: formatUserLabel({
-              name: session.name ?? "",
-              username: session.username ?? "",
-            }),
+            user: formatUserLabel(session),
           })}
         </strong>
         <p>{t("viewAs.readOnly")}</p>

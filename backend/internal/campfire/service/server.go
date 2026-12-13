@@ -61,8 +61,7 @@ func (s *ServerService) WithSparks(sparks *SparkService) *ServerService {
 }
 
 type serverEditGuard interface {
-	BeforeApplyEmber(context.Context, string, model.ServerConfiguration) (*serverEditLock, error)
-	BeforeEdit(context.Context, string, model.ServerConfiguration) (*serverEditLock, error)
+	beforeEdit(context.Context, string, model.ServerConfiguration, bool) (*serverEditLock, error)
 }
 
 // WithRuntimeGuard serializes edits with lifecycle and reservation changes.
@@ -81,12 +80,14 @@ func NewServerService(store ServerStore, embers *EmberService) *ServerService {
 func (s ServerService) withCreationStores(stores repository.ServerCreationStores) ServerService {
 	embers := *s.embers
 	embers.store = stores.Embers
+
 	s.store, s.embers = stores.Servers, &embers
 	if s.sparks != nil {
 		sparks := *s.sparks
 		sparks.store = stores.Sparks
 		s.sparks = &sparks
 	}
+
 	return s
 }
 
@@ -106,12 +107,14 @@ func (s *ServerService) CreateOwned(ctx context.Context, input model.ServerConfi
 // Update changes a configuration while preserving placement and game identity.
 func (s *ServerService) Update(ctx context.Context, id string, input model.ServerConfiguration) (model.Server, error) {
 	var edit *serverEditLock
+
 	if s.runtime != nil {
-		lock, err := s.runtime.BeforeEdit(ctx, id, input)
+		lock, err := s.runtime.beforeEdit(ctx, id, input, false)
 		if err != nil {
 			return model.Server{}, err
 		}
 		defer lock.release()
+
 		edit = lock
 	}
 
@@ -133,6 +136,7 @@ func (s *ServerService) Update(ctx context.Context, id string, input model.Serve
 	server.ServerConfiguration = input
 
 	edit.applyReservation(&server)
+
 	return s.save(ctx, server, false, false, previous)
 }
 
@@ -174,7 +178,7 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 		return model.Server{}, ErrDeploymentUnavailable
 	}
 
-	lock, err := s.runtime.BeforeApplyEmber(ctx, id, input)
+	lock, err := s.runtime.beforeEdit(ctx, id, input, true)
 	if err != nil {
 		return model.Server{}, err
 	}
@@ -235,6 +239,7 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 	server.ServerConfiguration = input
 
 	lock.applyReservation(&server)
+
 	return s.save(ctx, server, false, true, previous)
 }
 

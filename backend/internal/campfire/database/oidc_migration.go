@@ -27,6 +27,7 @@ func ensureOIDCLinkEmail(tx *gorm.DB, from int) error {
 			return err
 		}
 	}
+
 	return nil
 }
 
@@ -56,5 +57,6 @@ func reconcileOIDCLinks(tx *gorm.DB, from int) error {
 			return err
 		}
 	}
+
 	return nil
 }
