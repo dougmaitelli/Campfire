@@ -38,7 +38,12 @@ for (const [action, state] of [
     const editor = await openProperties(page);
     await expect(editor).toBeEditable();
     await editor.fill("motd=Community server maintenance\n");
+    const unsaved = page
+      .getByRole("status")
+      .filter({ hasText: "Unsaved changes" });
+    await expect(unsaved).toBeVisible();
     await page.getByRole("button", { name: "Save file", exact: true }).click();
+    await expect(unsaved).toBeHidden();
     await page.reload();
     await page
       .getByRole("button", { name: "server.properties", exact: true })
