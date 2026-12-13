@@ -19,8 +19,10 @@ func panelReleaseResponse(tag string) *http.Response {
 
 func TestPanelUpdateVersionComparison(t *testing.T) {
 	calls := 0
+
 	cache := panelReleaseCache{client: &http.Client{Transport: definitionTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
+
 		if r.Method != http.MethodGet || r.URL.String() != "https://api.github.com/repos/dougmaitelli/Campfire/releases/latest" {
 			t.Errorf("unexpected release request: %s %s", r.Method, r.URL)
 		}
