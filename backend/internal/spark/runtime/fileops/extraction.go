@@ -918,6 +918,7 @@ func (s *extractionSession) stop(state model.ExtractionState, message string) {
 func (s *extractionSession) cleanup() {
 	if s.temporary != "" {
 		_ = os.RemoveAll(s.temporary)
+
 		s.temporary = ""
 		if s.temporaryLock != nil {
 			_ = s.temporaryLock.Close()

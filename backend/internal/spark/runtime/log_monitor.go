@@ -136,6 +136,7 @@ func (m *Manager) WatchLogs(d model.Deployment) error {
 
 	m.logMu.Lock()
 	defer m.logMu.Unlock()
+
 	return m.watchLogsLocked(d)
 }
 
@@ -278,6 +279,7 @@ func (m *logMonitor) restoreState() {
 func (m *Manager) stopLogMonitor(id string) {
 	m.logMu.Lock()
 	defer m.logMu.Unlock()
+
 	m.stopLogMonitorLocked(id)
 }
 
@@ -373,10 +375,12 @@ func (m *logMonitor) sourceLocked(phase model.LogPhase, source ProcessState) *lo
 	state := m.state.Sources[phase]
 	if state == nil || state.ExecutionID != source.executionID() {
 		state = &logSourceState{ContainerID: source.ID, StartedAt: source.StartedAt, ExecutionID: source.executionID(), Cursor: source.StartedAt}
+
 		m.state.Sources[phase] = state
 		if phase == model.LogInstallation {
 			m.state.ImportedInstallerExecution = ""
 		}
+
 		m.saveLocked()
 	}
 
@@ -595,6 +599,7 @@ func (m *logMonitor) consumeLine(phase model.LogPhase, execution, text string) {
 		id := logHash(m.serverID + "\x00" + execution + "\x00" + rule.key)
 
 		seen := false
+
 		for _, alert := range m.state.Alerts {
 			if alert.ExecutionID == execution && alert.RuleKey == rule.key && alert.Phase == phase {
 				seen = true

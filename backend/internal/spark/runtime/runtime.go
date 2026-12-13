@@ -125,6 +125,7 @@ func newManager(ctx context.Context, directory string, host Host, local bool) *M
 		m.probeNamespace = m.inspectDockerNamespace
 		scratch = "" // standalone Sparks use the system temporary directory
 	}
+
 	m.Ownership = m.ownership
 	m.FileOwner = m.assignFileOwner
 	m.fileOperations = m.newFileOperations(scratch)
@@ -418,6 +419,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 
 	if q.Action == model.ServerActionLogs {
 		name, lookupErr := m.consoleContainer(ctx, d.ServerID, e.pendingConsole(), false)
+
 		result := e.Status
 		if lookupErr == nil && name != "" {
 			result.Logs, err = m.containers().ContainerLogs(ctx, name, LogWindow{Tail: consolePreloadLines})
@@ -428,12 +430,14 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		if err != nil {
 			return model.RuntimeStatus{}, err
 		}
+
 		if data == nil {
 			result.Logs = "Installer output is not available yet."
 			return result, nil
 		}
 
 		result.Logs = string(data)
+
 		return result, nil
 	}
 

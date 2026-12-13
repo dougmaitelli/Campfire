@@ -88,18 +88,22 @@ func (h *preflightConsoleHost) PullImage(ctx context.Context, _ string, progress
 		if _, err := io.WriteString(progress, line); err != nil {
 			return err
 		}
+
 		select {
 		case <-h.advancePull:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
+
 	_, err := io.WriteString(progress, "Pull finished\n")
+
 	return errors.Join(h.pullErr, err)
 }
 
 func (h *preflightConsoleHost) RunInstaller(ctx context.Context, _ InstallerContainerSpec) (string, error) {
 	close(h.installerStarted)
+
 	select {
 	case <-h.installerRead:
 		return "Installed", nil
@@ -117,10 +121,12 @@ func (h *preflightConsoleHost) ContainerExists(ctx context.Context, name string)
 			return false, nil
 		}
 	}
+
 	_, err := h.ContainerStatus(ctx, name)
 	if errors.Is(err, ErrContainerNotFound) {
 		return false, nil
 	}
+
 	return err == nil, err
 }
 
@@ -128,6 +134,7 @@ func (h *preflightConsoleHost) Follow(_ context.Context, name string, emit func(
 	if strings.HasSuffix(name, "-install") {
 		close(h.installerRead)
 	}
+
 	return emit(name + " console\n")
 }
 
@@ -156,22 +163,28 @@ func TestConsoleFollowsLiveSteamUpdate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			e.Installed = true
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
+
 			if _, err := m.Execute(ctx, d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionUpdate, OperationID: "update"}); err != nil {
 				t.Fatal(err)
 			}
 
 			var received strings.Builder
+
 			err = m.StreamConsole(ctx, d, func(text string) error {
 				received.WriteString(text)
+
 				if text == "Downloading\n" || text == "Verifying\n" {
 					host.advancePull <- struct{}{}
 				}
+
 				return nil
 			})
+
 			want := "Downloading\nVerifying\nPull finished\n" + game + tc.wantSuffix + " console\n"
 			if err != nil || received.String() != want {
 				t.Fatalf("console = %q, %v; want %q", received.String(), err, want)

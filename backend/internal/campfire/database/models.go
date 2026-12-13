@@ -128,6 +128,7 @@ type Ember struct {
 func (e *Ember) AfterFind(_ *gorm.DB) error {
 	e.Definition = e.Definition.Normalized()
 	e.Definition.UpgradeStoredSavedataPaths()
+
 	return nil
 }
 

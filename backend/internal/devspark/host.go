@@ -138,6 +138,7 @@ func newContainerHost(dir string, opts Options) (*containerHost, error) {
 		}
 	}
 	h.mu.Unlock()
+
 	if err != nil {
 		h.close()
 		return nil, err
@@ -266,6 +267,7 @@ func (h *containerHost) resumeConsoleExitLocked(c *hostContainer) error {
 
 	c.stopSent = true
 	run := c.currentRun()
+
 	h.stops.Go(func() {
 		if err := h.delayExit(context.Background(), c, run, gameConsoleExit, deadline); err != nil {
 			slog.Error("Development game shutdown", "container", c.Name, "error", err)

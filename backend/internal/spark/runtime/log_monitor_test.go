@@ -78,6 +78,7 @@ func (d *monitoredDocker) Run(ctx context.Context, input io.Reader, args ...stri
 	if len(args) != 4 || args[0] != "inspect" || args[2] != inspectProcessFormat {
 		return d.fakeDocker.Run(ctx, input, args...)
 	}
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
 

@@ -91,6 +91,7 @@ func (m *Manager) recoverCommittedRestore(id string, e *entry) error {
 	// The durable marker commits the replacement, even if a subsequent
 	// state write or cleanup fails. No game upload belongs to the new volume.
 	e.closeGameUploads()
+
 	e.Installed = true
 	if err := m.persist(id, e); err != nil {
 		return err

@@ -151,6 +151,7 @@ func validateBackupMap(m backuparchive.Manifest, files map[string]string) error 
 		kind := byte(tar.TypeReg)
 		if strings.HasSuffix(key, "/") {
 			kind = tar.TypeDir
+
 			if content != "" {
 				return fmt.Errorf("file contents at directory %q", key)
 			}

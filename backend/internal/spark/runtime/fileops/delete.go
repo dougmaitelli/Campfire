@@ -127,6 +127,7 @@ func unlinkEntry(ctx context.Context, parent *os.File, name string, kind model.F
 		dir, err = openRetiredDir(parent, name, mode)
 		childMode = removeRetired
 	}
+
 	if err != nil {
 		return err
 	}

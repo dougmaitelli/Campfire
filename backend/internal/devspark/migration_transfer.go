@@ -292,6 +292,7 @@ func importJob(ctx context.Context, tx *gorm.DB, stage string, peers []transferR
 		if err != nil {
 			return err
 		}
+
 		if sd.Configuration.EmberID != current.Configuration.EmberID {
 			return errors.New("transfer snapshot Ember mismatch")
 		}
@@ -340,19 +341,24 @@ func importJob(ctx context.Context, tx *gorm.DB, stage string, peers []transferR
 	// The source can finish exporting before the coordinator's first Prepare.
 	// Saving history must not reserve the destination or skip its preflight.
 	dest := record
+
 	dest.SparkID = job.TargetSparkID
 	if target != nil {
 		dest.SparkID = target.SparkID
 	}
+
 	var containerID string
 	if p := placements[source.ServerID]; p.spark == source.SparkID && record.StartedAt != 0 &&
 		p.startedAt == record.StartedAt && p.legacyExecution == legacyRuntimeExecution(record.LogObservation) {
 		containerID = p.containerID
 	}
+
 	dest.ContainerAbsent = dest.State != model.RuntimeStateStopped || dest.Logs == "" && containerID == ""
 
 	pendingHistory := target == nil
+
 	var received int64
+
 	if target != nil {
 		target.Size, target.Digest = source.Size, source.Digest
 		switch target.State {
@@ -444,6 +450,7 @@ type frozenTransferHistory struct {
 func stageTransferHistory(path string, r runtimeRecord, containerID string) error {
 	normalizeLegacyRuntime(&r)
 	frozen := frozenTransferHistory{Target: r.SparkID}
+
 	window := sparkruntime.ImportedLogWindow{Process: sparkruntime.ProcessState{ID: containerID}}
 	if r.State == model.RuntimeStateStopped && !r.ContainerAbsent {
 		frozen.Game = (&containerHost{}).importedGameContainer(r, &window)
@@ -452,17 +459,21 @@ func stageTransferHistory(path string, r runtimeRecord, containerID string) erro
 	}
 
 	var err error
+
 	frozen.Monitor, err = sparkruntime.EncodeImportedLogHistory(r.LogObservation, window)
 	if err != nil {
 		return err
 	}
+
 	data, err := json.Marshal(&frozen)
 	if err != nil {
 		return err
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
+
 	return os.WriteFile(path, data, 0600)
 }
 
@@ -484,29 +495,37 @@ func (h *containerHost) RestoreTransferHistory(server string, data []byte) error
 	if err := json.Unmarshal(data, &frozen); err != nil {
 		return err
 	}
+
 	if frozen.Target != filepath.Base(h.dir) {
 		return errors.New("frozen transfer history belongs to another Spark")
 	}
+
 	dir := filepath.Join(h.dir, "runtime", server)
 	if len(frozen.Monitor) != 0 {
 		if err := agentidentity.WritePrivate(filepath.Join(dir, "log-state.json"), frozen.Monitor); err != nil {
 			return err
 		}
 	}
+
 	if frozen.Installer != "" {
 		if err := agentidentity.WritePrivate(filepath.Join(dir, "installer.log"), []byte(frozen.Installer)); err != nil {
 			return err
 		}
 	}
+
 	if c := frozen.Game; c != nil {
 		if c.Server != server || c.Name != "campfire-"+server || c.Status != "exited" {
 			return errors.New("invalid frozen game container identity")
 		}
+
 		c.wake = make(chan struct{})
+
 		h.mu.Lock()
 		defer h.mu.Unlock()
+
 		return h.registerLocked(c)
 	}
+
 	return nil
 }
 

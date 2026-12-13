@@ -46,6 +46,7 @@ func (p *installerMarkerProbe) Run(ctx context.Context, input io.Reader, args ..
 func uploadManifest(d model.Deployment, mode model.BackupMode) backuparchive.Manifest {
 	ember := model.Ember{ID: d.Configuration.EmberID, Schema: 1, Name: "Test game", Images: map[string]string{"default": d.Configuration.Image}, Startup: d.Ember.Startup, WorkDir: d.Ember.WorkDir, User: d.Ember.User, Variables: []model.Variable{{Name: "SECONDS", Default: "3600", Editable: true}}, Installer: d.Ember.Installer}
 	configuration := model.ServerConfiguration{Name: "Test server", EmberID: ember.ID, Image: d.Configuration.Image, Variables: map[string]string{"SECONDS": "3600"}, CPULimit: 1, MemoryMB: 128}
+
 	options := model.BackupOptions{Mode: mode, Definition: model.NewBackupDefinition(model.Server{ServerConfiguration: configuration}, ember)}
 	if mode == model.BackupModeSavedata {
 		options.Paths = []model.SavedataPath{{Path: "world", Required: true}}
@@ -67,17 +68,21 @@ func TestPortableUploadTreePublication(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, d := fileTestManager(t)
+
 			metadata, err := json.Marshal(uploadManifest(d, model.BackupModeSavedata))
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			var data bytes.Buffer
+
 			z := gzip.NewWriter(&data)
 			w := tar.NewWriter(z)
+
 			for _, name := range append([]string{model.BackupMetadataName}, tc.members...) {
 				header := tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0600}
 				content := []byte("saved world")
+
 				switch {
 				case name == model.BackupMetadataName:
 					content = metadata
@@ -85,17 +90,21 @@ func TestPortableUploadTreePublication(t *testing.T) {
 					header.Typeflag = tar.TypeDir
 					content = nil
 				}
+
 				header.Size = int64(len(content))
 				if err := w.WriteHeader(&header); err != nil {
 					t.Fatal(err)
 				}
+
 				if _, err := w.Write(content); err != nil {
 					t.Fatal(err)
 				}
 			}
+
 			if err := w.Close(); err != nil {
 				t.Fatal(err)
 			}
+
 			if err := z.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -105,35 +114,45 @@ func TestPortableUploadTreePublication(t *testing.T) {
 				q.ServerID, q.Path = d.ServerID, name
 				return m.Files(t.Context(), d, q)
 			}
+
 			begun, err := call(model.FileRequest{Operation: model.FileOperationBackupUploadBegin, Size: int64(data.Len())})
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if _, err := call(model.FileRequest{Operation: model.FileOperationBackupUploadChunk, UploadID: begun.UploadID, Data: data.Bytes()}); err != nil {
 				t.Fatal(err)
 			}
+
 			_, err = call(model.FileRequest{Operation: model.FileOperationBackupUploadCommit, UploadID: begun.UploadID})
 			published := filepath.Join(m.root(d.ServerID), "backups", name)
+
 			if !tc.valid {
 				if err == nil {
 					t.Fatal("published a file as its descendant's directory")
 				}
+
 				if _, err := os.Stat(published); !os.IsNotExist(err) {
 					t.Fatalf("invalid tree reached backup directory: %v", err)
 				}
+
 				return
 			}
+
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			archive, err := os.ReadFile(published)
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			dir := t.TempDir()
 			if err := extractBackup(t.Context(), bytes.NewReader(archive), dir, backupBytes, int64(len(archive)), nil); err != nil {
 				t.Fatal(err)
 			}
+
 			if got, err := os.ReadFile(filepath.Join(dir, "world/region/save")); err != nil || string(got) != "saved world" {
 				t.Fatalf("restored save: %q, %v", got, err)
 			}
@@ -146,6 +165,7 @@ func TestImportedPortableBackupRestoresUninstalledServer(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			m, d := fileTestManager(t)
 			m.Ownership = func(string, string) error { return nil }
+
 			metadata, err := json.Marshal(uploadManifest(d, mode))
 			if err != nil {
 				t.Fatal(err)

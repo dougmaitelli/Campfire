@@ -73,8 +73,10 @@ func TestSteamUpdateRetainedDataRotation(t *testing.T) {
 			rotating := filepath.Join(volume, "autosave.tmp")
 
 			var err error
+
 			if tc.upload {
 				var started model.FileResult
+
 				started, err = m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationUploadBegin, Path: "incoming", Revision: "absent", Size: -1})
 				rotating = filepath.Join(volume, fileops.UploadStagingPrefix+started.UploadID)
 			} else if tc.directory {
@@ -103,6 +105,7 @@ func TestSteamUpdateRetainedDataRotation(t *testing.T) {
 					m.expireIdleUploads(time.Now().Add(time.Hour))
 					return
 				}
+
 				if err := os.Remove(rotating); err != nil {
 					t.Fatal(err)
 				}

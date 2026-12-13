@@ -415,9 +415,11 @@ func mirrorGameLog(directory, output string, publish bool) error {
 	if st, err := logs.Lstat(latest); err != nil || !st.Mode().IsRegular() {
 		return err // Only mirror to a regular file provisioned by this game.
 	}
+
 	if err := writeHostStage(logs, gameLogStage, output); err != nil {
 		return err
 	}
+
 	defer func() { _ = logs.Remove(gameLogStage) }()
 
 	return logs.Rename(gameLogStage, latest)

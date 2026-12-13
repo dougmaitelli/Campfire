@@ -74,6 +74,7 @@ func TestTransferArchiveGamePathLimits(t *testing.T) {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			directory := t.TempDir()
 			relative := transferGamePathOfSize(size)
+
 			name := filepath.Join("data", relative)
 			if err := os.MkdirAll(filepath.Join(directory, filepath.Dir(name)), 0700); err != nil {
 				t.Fatal(err)
@@ -84,10 +85,12 @@ func TestTransferArchiveGamePathLimits(t *testing.T) {
 			}
 
 			var encoded bytes.Buffer
+
 			deployment := model.Deployment{ServerID: "server"}
 			deployment.Configuration.EmberID = "ember"
 			// Migration supplies original modes to this same encoder.
 			modes := map[string]uint32{relative: 0640}
+
 			err := encodeTransfer(t.Context(), &transferWriter{Writer: &encoded}, directory, deployment, "transfer", true, modes)
 			if size > 1024 {
 				if err == nil {

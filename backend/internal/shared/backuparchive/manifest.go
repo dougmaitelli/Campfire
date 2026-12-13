@@ -114,6 +114,7 @@ func (t Tree) Add(m Manifest, raw string, kind byte) (string, error) {
 	}
 
 	t[name] = kind
+
 	return name, nil
 }
 

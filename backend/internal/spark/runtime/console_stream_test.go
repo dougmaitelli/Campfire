@@ -68,6 +68,7 @@ func TestConsoleWaitsForInstallerContainer(t *testing.T) {
 	}
 
 	state.Status.Busy, state.Status.Operation = true, "install"
+
 	if err := writeAtomic(filepath.Join(m.root(d.ServerID), "installer.log"), []byte("Previous attempt"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +76,12 @@ func TestConsoleWaitsForInstallerContainer(t *testing.T) {
 	docker.lookupErr = errors.New("container lookup unavailable")
 	assertRetainedConsole(t, m, d, "", docker.lookupErr)
 	docker.lookupErr = nil
+
 	snapshot, err := m.Execute(t.Context(), d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionLogs})
 	if err != nil || strings.Contains(snapshot.Logs, "Previous attempt") {
 		t.Fatalf("pending installer snapshot: %q, %v", snapshot.Logs, err)
 	}
+
 	select {
 	case <-docker.checked: // wait below for the stream's own lookup
 	default:
@@ -88,7 +91,9 @@ func TestConsoleWaitsForInstallerContainer(t *testing.T) {
 	defer cancel()
 
 	finished := make(chan error, 1)
+
 	var output strings.Builder
+
 	go func() {
 		finished <- m.StreamConsole(ctx, d, func(text string) error { output.WriteString(text); return nil })
 	}()
@@ -190,6 +195,7 @@ func (h *offlineConsoleHost) ContainerExists(context.Context, string) (bool, err
 
 func assertRetainedConsole(t *testing.T, m *Manager, d model.Deployment, want string, wantErr error) {
 	t.Helper()
+
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 
@@ -199,6 +205,7 @@ func assertRetainedConsole(t *testing.T, m *Manager, d model.Deployment, want st
 	}
 
 	var out strings.Builder
+
 	err = m.StreamConsole(ctx, d, func(text string) error { out.WriteString(text); return nil })
 	if !errors.Is(err, wantErr) || out.String() != want {
 		t.Errorf("stream = %q, %v; want %q, %v", out.String(), err, want, wantErr)
@@ -217,14 +224,17 @@ func TestRetainedConsoleSnapshotDuringStalledLookup(t *testing.T) {
 	host := stalledConsoleHost{dockerHost{&fakeDocker{states: make(map[string]string), failInstaller: true}}}
 	m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: host})
 	t.Cleanup(m.Close)
+
 	if status := awaitOperation(t, m, d, "install", "failed"); status.ErrorCode != model.RuntimeInstallerFailed {
 		t.Fatal(status)
 	}
 
 	synctest.Test(t, func(t *testing.T) {
 		req := model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionLogs}
+
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
+
 		snapshot, err := m.Execute(ctx, d, req)
 		if err != nil || snapshot.Logs != "password=private-value" {
 			t.Fatalf("snapshot = %q, %v", snapshot.Logs, err)
@@ -232,8 +242,10 @@ func TestRetainedConsoleSnapshotDuringStalledLookup(t *testing.T) {
 
 		ctx, cancel = context.WithCancel(t.Context())
 		defer cancel()
+
 		timer := time.AfterFunc(time.Second, cancel)
 		defer timer.Stop()
+
 		snapshot, err = m.Execute(ctx, d, req)
 		if !errors.Is(err, context.Canceled) || snapshot.Logs != "" {
 			t.Fatalf("canceled snapshot = %q, %v", snapshot.Logs, err)
@@ -269,11 +281,13 @@ func TestRetainedConsoleDuringDockerOutage(t *testing.T) {
 			if tc.fail && status.ErrorCode != model.RuntimeInstallerFailed || !tc.fail && status.OperationState != model.OperationSucceeded {
 				t.Fatalf("install: %+v", status)
 			}
+
 			if tc.nextAction == "stop" {
 				if s := awaitOperation(t, m, d, "start", "start"); s.Error != "" {
 					t.Fatal(s.Error)
 				}
 			}
+
 			if tc.nextAction != "" {
 				if s := awaitOperation(t, m, d, tc.nextAction, tc.nextAction); s.Error != "" {
 					t.Fatal(s.Error)
@@ -290,9 +304,11 @@ func TestRetainedConsoleDuringDockerOutage(t *testing.T) {
 				assertRetainedConsole(t, m, d, "", context.Canceled)
 
 				host.lookupErr = outage
+
 				if err := os.Remove(filepath.Join(m.root(d.ServerID), "installer.log")); err != nil {
 					t.Fatal(err)
 				}
+
 				assertRetainedConsole(t, m, d, "", outage)
 			}
 		})

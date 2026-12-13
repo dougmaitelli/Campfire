@@ -138,8 +138,10 @@ func TestDelayedStopsDoNotKillReplacement(t *testing.T) {
 }
 
 func TestPendingConsoleStopSurvivesReopen(t *testing.T) {
-	const name = "campfire-game"
-	const delay = 10 * time.Second
+	const (
+		name  = "campfire-game"
+		delay = 10 * time.Second
+	)
 
 	for _, tc := range []struct {
 		name     string
@@ -166,13 +168,17 @@ func TestPendingConsoleStopSurvivesReopen(t *testing.T) {
 				}
 
 				deadline := time.Now().Add(delay)
+
 				if err := h.Input(t.Context(), name, "stop"); err != nil {
 					t.Fatal(err)
 				}
 
 				time.Sleep(2 * time.Second)
+
 				closing := time.Now()
+
 				h.close()
+
 				if time.Since(closing) != 0 {
 					t.Fatal("host close waited for the shutdown deadline")
 				}
@@ -181,6 +187,7 @@ func TestPendingConsoleStopSurvivesReopen(t *testing.T) {
 
 				// Restore the accepted deadline, even if the new runner has no delay.
 				opts.PowerInterval = 0
+
 				next, err := newContainerHost(h.dir, opts)
 				if err != nil {
 					t.Fatal(err)
@@ -222,18 +229,22 @@ func TestPendingConsoleStopSurvivesReopen(t *testing.T) {
 
 func TestRestoredConsoleStopDoesNotKillReplacement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const name = "campfire-game"
-		const delay = 10 * time.Second
+		const (
+			name  = "campfire-game"
+			delay = 10 * time.Second
+		)
 
 		d := deployment("spark", "game")
 		d.Ember.Stop = "stop"
 		d.Configuration.RestartPolicy = model.RestartNever
+
 		h := runningGameHost(t, d, Options{PowerInterval: delay})
 		if err := h.Input(t.Context(), name, "stop"); err != nil {
 			t.Fatal(err)
 		}
 
 		h.close()
+
 		next, err := newContainerHost(h.dir, Options{})
 		if err != nil {
 			t.Fatal(err)

@@ -14,6 +14,7 @@ import (
 func TestDiskScanPinsListedDirectory(t *testing.T) {
 	base := t.TempDir()
 	volume := filepath.Join(base, "volume")
+
 	saves := filepath.Join(volume, "saves")
 	if err := os.MkdirAll(saves, 0700); err != nil {
 		t.Fatal(err)
@@ -73,6 +74,7 @@ func TestDiskScanRequiresVolumeDirectory(t *testing.T) {
 
 func TestDiskScanCountsLogicalFileNames(t *testing.T) {
 	volume := t.TempDir()
+
 	private := filepath.Join(volume, ".campfire-upload-save")
 	if err := os.WriteFile(private, nil, 0600); err != nil {
 		t.Fatal(err)
@@ -103,6 +105,7 @@ func TestDiskScanSkipsNestedBindMount(t *testing.T) {
 	m, d := fileTestManager(t)
 	d.Configuration.DiskMB = 1
 	volume, outside := filepath.Join(m.root(d.ServerID), "data"), t.TempDir()
+
 	mount := filepath.Join(volume, "mount")
 	if err := os.Mkdir(mount, 0700); err != nil {
 		t.Fatal(err)
@@ -152,6 +155,7 @@ func TestDiskScanSkipsNestedBindMount(t *testing.T) {
 
 	write.Path = "extra"
 	_, err := m.Files(t.Context(), d, write)
+
 	var fileErr *model.FileError
 	if !errors.As(err, &fileErr) || fileErr.Code != model.FileLimitExceeded {
 		t.Fatalf("write beyond same-mount allocation: %v", err)

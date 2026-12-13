@@ -90,6 +90,7 @@ func (m *Manager) exportTransfer(ctx context.Context, d model.Deployment, t *loc
 	defer func() { _ = file.Close(); _ = os.Remove(file.Name()) }()
 
 	hash := sha256.New()
+
 	output := &transferWriter{Writer: io.MultiWriter(file, hash)}
 	if err := encodeTransfer(ctx, output, m.root(d.ServerID), d, t.ID, t.Installed, nil); err != nil {
 		return err

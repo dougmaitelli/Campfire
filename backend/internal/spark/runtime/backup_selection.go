@@ -33,6 +33,7 @@ func writeBackupManifest(archive interface {
 	options.StopServer = false
 
 	options.Mode = options.Mode.Normalized()
+
 	manifest := backupManifest{Format: 1, BackupOptions: options}
 	if options.Definition != nil {
 		manifest.Format = backuparchive.Format

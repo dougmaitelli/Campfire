@@ -109,6 +109,7 @@ func TestDisableRestartFailureReconcilesOriginalContainer(t *testing.T) {
 	for _, state := range []string{"running", "paused", "restarting", "exited", "missing", "replaced"} {
 		t.Run(state, func(t *testing.T) {
 			const original = "on-failure:5"
+
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
@@ -117,6 +118,7 @@ func TestDisableRestartFailureReconcilesOriginalContainer(t *testing.T) {
 			want := original
 			host.afterDisable = func() error {
 				cancel()
+
 				switch state {
 				case "missing":
 					host.id = ""
@@ -128,6 +130,7 @@ func TestDisableRestartFailureReconcilesOriginalContainer(t *testing.T) {
 
 				return disableErr
 			}
+
 			switch state {
 			case "missing", "exited":
 				want = "no"
@@ -136,11 +139,12 @@ func TestDisableRestartFailureReconcilesOriginalContainer(t *testing.T) {
 			}
 
 			m := &Manager{containerHost: host}
+
 			err := m.withRestartDisabled(ctx, "server", func() error {
 				t.Fatal("stop attempted after disabling restart failed")
 				return nil
 			})
-			if err != disableErr || host.policy != want {
+			if !errors.Is(err, disableErr) || host.policy != want {
 				t.Fatalf("got policy %q, err %v; want %q, original update error", host.policy, err, want)
 			}
 		})

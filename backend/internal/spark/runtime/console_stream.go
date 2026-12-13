@@ -126,6 +126,7 @@ func (m *Manager) consoleContainer(ctx context.Context, id string, pending model
 		if exists, err := m.containers().ContainerExists(ctx, name); exists || err != nil {
 			return name, err
 		}
+
 		if waitForInstaller {
 			return "", nil
 		}
@@ -162,6 +163,7 @@ func (m *Manager) retainedConsole(ctx context.Context, id string, e *entry, look
 		if lookupErr != nil {
 			return nil, lookupErr // no usable saved tail; keep the inspection failure
 		}
+
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
@@ -260,6 +262,7 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 				if !ok {
 					return errors.New("console streaming unavailable")
 				}
+
 				return provider.Follow(ctx, name, emit)
 			}
 

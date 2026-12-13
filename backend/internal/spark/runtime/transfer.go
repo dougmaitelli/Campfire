@@ -273,9 +273,11 @@ func (m *Manager) removeTransferReceipt(t *localTransfer) error {
 			return err
 		}
 	}
+
 	if err := os.Remove(m.transferArchive(t.ServerID, t.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+
 	return nil
 }
 
@@ -287,13 +289,16 @@ func (m *Manager) restoreTransferHistory(d model.Deployment, t *localTransfer) e
 	if !ok {
 		return nil
 	}
+
 	data, err := os.ReadFile(host.TransferHistoryPath(t.ServerID, t.ID))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+
 	if err != nil {
 		return err
 	}
+
 	return m.replaceTransferLogs(d, func() error { return host.RestoreTransferHistory(t.ServerID, data) })
 }
 
@@ -302,21 +307,26 @@ func (m *Manager) restoreTransferHistory(d model.Deployment, t *localTransfer) e
 func (m *Manager) replaceTransferLogs(d model.Deployment, restore func() error) error {
 	m.logMu.Lock()
 	defer m.logMu.Unlock()
+
 	watching := m.logMonitors[d.ServerID] != nil
 	m.stopLogMonitorLocked(d.ServerID)
+
 	for _, name := range []string{"log-state.json", "installer.log"} {
 		if err := os.Remove(filepath.Join(m.root(d.ServerID), name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
+
 	if restore != nil {
 		if err := restore(); err != nil {
 			return err
 		}
 	}
+
 	if watching || restore != nil {
 		return m.watchLogsLocked(d)
 	}
+
 	return nil
 }
 

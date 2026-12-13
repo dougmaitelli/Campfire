@@ -197,6 +197,7 @@ func TestRunnerWorldLeaseSpansInitializationAndShutdown(t *testing.T) {
 
 func TestMockRestartDoesNotEditNewDiscordMessageWithRetainedCardID(t *testing.T) {
 	world := t.TempDir()
+
 	for _, entry := range os.Environ() {
 		if k, v, ok := strings.Cut(entry, "="); ok && strings.HasPrefix(k, "CAMPFIRE_") {
 			t.Setenv(k, v)
@@ -215,7 +216,12 @@ func TestMockRestartDoesNotEditNewDiscordMessageWithRetainedCardID(t *testing.T)
 			if err != nil {
 				return err
 			}
-			defer r.(*devspark.Runtime).Close()
+
+			spark, ok := r.(*devspark.Runtime)
+			if !ok {
+				return fmt.Errorf("expected development Spark runtime, got %T", r)
+			}
+			defer spark.Close()
 
 			var binding database.ServerIntegration
 			if err := db.ORM().Where("server_id = ? AND destination_id = ?", "survival", "400").Take(&binding).Error; err != nil {
@@ -235,6 +241,7 @@ func TestMockRestartDoesNotEditNewDiscordMessageWithRetainedCardID(t *testing.T)
 			if binding.ExternalMessageID == "" {
 				return errors.New("missing retained live card")
 			}
+
 			if err := opts.Discord.TestMessage(ctx, fixture.DiscordToken, "200", "400"); err != nil {
 				return err
 			}

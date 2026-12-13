@@ -24,12 +24,16 @@ func assertConsoleContains(t *testing.T, r *Runtime, spark, server, want string)
 	defer cancel()
 
 	var out strings.Builder
+
 	found := errors.New("received expected history")
+
 	err := r.Console(ctx, spark, server, func(event model.ConsoleEvent) error {
 		out.WriteString(event.Content)
+
 		if strings.Contains(out.String(), want) {
 			return found
 		}
+
 		return nil
 	})
 	if !errors.Is(err, found) {
@@ -42,13 +46,16 @@ func TestSameVersionSparkReinstallReplacesConsoleTransport(t *testing.T) {
 	install(t, r, deployment("spark", "game"))
 	lifecycleAction(t, r, model.ServerActionStart, "start", "")
 	awaitSuccess(t, r, "spark", "game")
+
 	if err := r.ReinstallSpark(t.Context(), "spark", fixtureSparkVersion); err != nil {
 		t.Fatal(err)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+
 	attached := make(chan struct{}, 1)
+
 	ended := make(chan error, 1)
 	go func() {
 		ended <- r.Console(ctx, "spark", "game", func(event model.ConsoleEvent) error {
@@ -58,9 +65,11 @@ func TestSameVersionSparkReinstallReplacesConsoleTransport(t *testing.T) {
 				default:
 				}
 			}
+
 			return nil
 		})
 	}()
+
 	select {
 	case <-attached:
 	case err := <-ended:
@@ -72,6 +81,7 @@ func TestSameVersionSparkReinstallReplacesConsoleTransport(t *testing.T) {
 	if err := r.ReinstallSpark(ctx, "spark", fixtureSparkVersion); err != nil {
 		t.Fatal(err)
 	}
+
 	select {
 	case err := <-ended:
 		if !errors.Is(err, context.Canceled) {
@@ -84,6 +94,7 @@ func TestSameVersionSparkReinstallReplacesConsoleTransport(t *testing.T) {
 	if _, version, _ := r.SparkFeatures("spark"); version != fixtureSparkVersion {
 		t.Fatalf("replacement reported version %q", version)
 	}
+
 	assertConsoleContains(t, r, "spark", "game", "Server ready")
 }
 
@@ -99,9 +110,11 @@ func TestConsoleAfterRejectedSteamUpdateShowsRunningGame(t *testing.T) {
 	world := strings.Repeat("w", 1<<20)
 	upload := stageGameFile(t, r, "game", "world", world, int64(len(world)))
 	uploadFileOp(t, r, model.FileOperationUploadCommit, upload)
+
 	d.Configuration.DiskMB = 1
 	deploy(t, r, d)
 	lifecycleAction(t, r, model.ServerActionUpdate, "oversized", "")
+
 	if s := awaitIdle(t, r, "spark", "game"); s.OperationState != model.OperationFailed || s.State != model.RuntimeStateRunning || !strings.Contains(s.Error, "disk allocation") {
 		t.Fatalf("expected preflight to reject update before stopping the game: %+v", s)
 	}

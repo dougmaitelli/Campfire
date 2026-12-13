@@ -29,6 +29,7 @@ func TestLegacyInstallerConsoleWithoutPhase(t *testing.T) {
 			if s := lifecycleAction(t, host, model.ServerActionStatus, "", ""); !s.ContainerAbsent || s.State != model.RuntimeStateStopped {
 				t.Fatalf("legacy installation acquired an empty game container: %+v", s)
 			}
+
 			assertConsoleContains(t, host, "spark", "game", r.Logs)
 		})
 	}
@@ -76,14 +77,19 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 			if tc.state == model.JobStateReceiving {
 				receipt = payload[:10]
 			}
+
 			frozenLogs := source.Logs
+
 			const sourceOnly = "output after the snapshot"
+
 			source.Logs += "2024-10-27T03:33:21Z " + sourceOnly + "\n"
 			hash := sha256.Sum256(payload)
 			digest := hex.EncodeToString(hash[:])
 			peers := []transferRecord{{ID: "move", SparkID: "source", ServerID: "world", State: model.JobStateReady, Size: int64(len(payload)), Digest: digest, Data: payload}}
+
 			if tc.state == model.JobStateAbsent {
 				receipt = nil
+
 				job := database.ServerJob{ID: "move", Type: model.JobTransfer, SourceServerID: "world", TargetServerID: "world", SourceSparkID: "source", TargetSparkID: "target", Status: model.JobRunning, Step: model.JobExporting}
 				if err := db.ORM().Create(&job).Error; err != nil {
 					t.Fatal(err)
@@ -91,7 +97,9 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 			} else {
 				peers = append(peers, transferRecord{ID: "move", SparkID: "target", ServerID: "world", State: tc.state, Size: int64(len(payload)), Digest: digest, Data: receipt})
 			}
+
 			insertLegacyRows(t, db, &source, &transferDeployment{ServerID: target.ServerID, SparkID: "target", Deployment: target}, &peers)
+
 			server := database.Server{ID: source.ServerID, SparkID: "source", Name: "World", EmberID: target.Configuration.EmberID, Variables: map[string]string{}, Ports: []model.ServerPort{}}
 			for _, row := range []any{&database.Ember{ID: server.EmberID, Name: "Game", Definition: model.Ember{Schema: 1}}, &server} {
 				if err := db.ORM().Omit("Spark", "Ember", "Owner").Create(row).Error; err != nil {
@@ -108,22 +116,28 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			t.Cleanup(r.Close)
 
 			checkFrozen := func(spark string) string {
 				t.Helper()
+
 				s := action(t, r, spark, model.RuntimeRequest{ServerID: server.ID, Action: model.ServerActionStatus})
 				if s.State != model.RuntimeStateStopped || s.Ready || s.LogObservation == nil {
 					t.Fatalf("%s did not retain the stopped game: %+v", spark, s)
 				}
+
 				obs := s.LogObservation
+
 				id := obs.Executions[model.LogRuntime]
 				if id == "" || len(obs.Alerts) != 1 || obs.Alerts[0].ID != warning.ID || obs.Alerts[0].ExecutionID != id {
 					t.Fatalf("%s lost the current occurrence: %+v", spark, obs)
 				}
+
 				if err := issues.Observe(ctx, spark, server.ID, *obs, false); err != nil {
 					t.Fatal(err)
 				}
+
 				active, err := issues.List(ctx, server.ID, true)
 				if err != nil || len(active) != 1 || active[0].ID != warning.ID || active[0].ExecutionID != id || active[0].Line != warning.Line {
 					t.Fatalf("active issues on %s: %+v, %v", spark, active, err)
@@ -132,20 +146,25 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 				want := source.Logs
 				if spark == "target" {
 					want = frozenLogs
+
 					snapshot := action(t, r, spark, model.RuntimeRequest{ServerID: server.ID, Action: model.ServerActionLogs})
 					if strings.Contains(snapshot.Logs, sourceOnly) {
 						t.Fatal("destination used live source output instead of the frozen export")
 					}
 				}
+
 				assertConsoleContains(t, r, spark, server.ID, want)
+
 				return id
 			}
 			checkEmpty := func(spark string) {
 				t.Helper()
+
 				status := action(t, r, spark, model.RuntimeRequest{ServerID: server.ID, Action: model.ServerActionStatus})
 				if obs := status.LogObservation; obs != nil && (len(obs.Executions) != 0 || len(obs.Alerts) != 0) {
 					t.Fatalf("%s inherited a frozen execution: %+v", spark, obs)
 				}
+
 				snapshot := action(t, r, spark, model.RuntimeRequest{ServerID: server.ID, Action: model.ServerActionLogs})
 				if strings.Contains(snapshot.Logs, "world warning") {
 					t.Fatalf("%s inherited frozen output: %q", spark, snapshot.Logs)
@@ -153,27 +172,35 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 			}
 			frozen := checkFrozen("source")
 			move := transferTestJob{t: t, runtime: r, id: "move", server: server.ID}
+
 			if tc.state != model.JobStateImported {
 				checkEmpty("target")
+
 				r = reopenRuntime(t, r)
 				move.runtime = r
 			}
+
 			if tc.state == model.JobStateAbsent {
 				if got := move.call("target", model.JobRequest{Operation: model.JobOperationStatus}); got.State != model.JobStateAbsent {
 					t.Fatalf("migration prepared the destination: %+v", got)
 				}
+
 				if tc.resume {
 					archive := move.call("source", model.JobRequest{Operation: model.JobOperationExport})
 					move.call("target", model.JobRequest{Operation: model.JobOperationPrepare, Size: archive.Size, Digest: archive.Digest})
 				}
 			}
+
 			if tc.resume {
 				p := move.call("target", model.JobRequest{Operation: model.JobOperationStatus})
+
 				chunk := move.call("source", model.JobRequest{Operation: model.JobOperationRead, Offset: p.Offset})
 				if p.Offset != int64(len(receipt)) || int64(len(chunk.Data))+p.Offset != p.Size {
 					t.Fatalf("cannot resume partial receipt: offset %d, remaining %d, size %d", p.Offset, len(chunk.Data), p.Size)
 				}
+
 				move.call("target", model.JobRequest{Operation: model.JobOperationWrite, Offset: p.Offset, Data: chunk.Data})
+
 				if got := move.call("target", model.JobRequest{Operation: model.JobOperationImport}); got.State != model.JobStateImported {
 					t.Fatal(got)
 				}
@@ -182,15 +209,18 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 				r = reopenRuntime(t, r)
 				move.runtime = r
 			}
+
 			spark := "source"
 			if tc.commit {
 				spark = "target"
 				if got := move.call(spark, model.JobRequest{Operation: model.JobOperationActivate}); got.State != model.JobStateActive {
 					t.Fatal(got)
 				}
+
 				if err := db.ORM().Model(&server).Update("spark_id", spark).Error; err != nil {
 					t.Fatal(err)
 				}
+
 				if got := move.call("source", model.JobRequest{Operation: model.JobOperationCleanup}); got.State != model.JobStateRetired {
 					t.Fatal(got)
 				}
@@ -201,6 +231,7 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 						t.Fatal(got)
 					}
 				}
+
 				if got := move.call("source", model.JobRequest{Operation: model.JobOperationRelease}); got.State != model.JobStateReleased {
 					t.Fatal(got)
 				}
@@ -210,9 +241,11 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 			if _, err := os.Stat(frozenHistoryPath(filepath.Join(root, "nodes"), server.ID, move.id)); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("finished move retained its private history receipt: %v", err)
 			}
+
 			if got := checkFrozen(spark); got != frozen {
 				t.Fatalf("frozen game execution changed from %s to %s", frozen, got)
 			}
+
 			if tc.commit {
 				checkEmpty("source")
 			} else {
@@ -221,22 +254,27 @@ func TestMigrationPreservesImportedStoppedMoveConsole(t *testing.T) {
 				// cannot revive the cancelled move's host-local checkpoint.
 				reuse := transferTestJob{t: t, runtime: r, id: "next-move", server: server.ID}
 				reuse.upload("source", "target")
+
 				if got := reuse.call("target", model.JobRequest{Operation: model.JobOperationImport}); got.State != model.JobStateImported {
 					t.Fatal(got)
 				}
+
 				checkEmpty("target")
 				reuse.call("target", model.JobRequest{Operation: model.JobOperationDiscard})
 				reuse.call("source", model.JobRequest{Operation: model.JobOperationRelease})
 			}
 
 			action(t, r, spark, model.RuntimeRequest{ServerID: server.ID, Action: model.ServerActionStart, OperationID: "new-start"})
+
 			obs := awaitSuccess(t, r, spark, server.ID).LogObservation
 			if obs == nil || obs.Executions[model.LogRuntime] == "" || obs.Executions[model.LogRuntime] == frozen {
 				t.Fatalf("new run did not get its own execution: %+v", obs)
 			}
+
 			if err := issues.Observe(ctx, spark, server.ID, *obs, false); err != nil {
 				t.Fatal(err)
 			}
+
 			if active, err := issues.List(ctx, server.ID, true); err != nil || len(active) != 0 {
 				t.Fatalf("new run inherited old issues: %+v, %v", active, err)
 			}

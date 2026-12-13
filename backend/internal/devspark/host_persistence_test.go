@@ -174,7 +174,9 @@ func TestStartSaveFailureLeavesNoTrace(t *testing.T) {
 	if err := os.WriteFile(stage, []byte("partial"), 0600); err != nil {
 		t.Fatal(err)
 	}
+
 	checkReopenedHost(t, h, name, after)
+
 	if _, err := os.Lstat(stage); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("interrupted log stage survived reopen: %v", err)
 	}
@@ -195,10 +197,12 @@ func TestStartGameLogPermissions(t *testing.T) {
 
 		cmd := exec.CommandContext(t.Context(), "/proc/self/fd/3", "-test.run=^TestStartGameLogPermissions$")
 		cmd.ExtraFiles = []*os.File{bin}
+
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("unprivileged startup: %v\n%s", err, out)
 		}
+
 		return
 	}
 
@@ -213,10 +217,12 @@ func TestStartGameLogPermissions(t *testing.T) {
 			d := deployment("spark", "game")
 			install(t, r, d)
 			volume := r.nodes["spark"].host.volume(d.ServerID)
+
 			logPath := filepath.Join(volume, "logs", "latest.log")
 			if err := os.MkdirAll(filepath.Dir(logPath), 0700); err != nil {
 				t.Fatal(err)
 			}
+
 			if err := os.WriteFile(logPath, []byte("previous log"), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -225,14 +231,17 @@ func TestStartGameLogPermissions(t *testing.T) {
 			if err := os.Chmod(readOnly, 0555); err != nil {
 				t.Fatal(err)
 			}
+
 			t.Cleanup(func() { _ = os.Chmod(readOnly, 0700) })
 
 			lifecycleAction(t, r, model.ServerActionStart, "start", "")
 			awaitSuccess(t, r, "spark", "game")
+
 			got := lifecycleAction(t, reopenRuntime(t, r), model.ServerActionStatus, "", "")
 			if got.State != model.RuntimeStateRunning || got.ActiveRevision != model.ContainerRevision(d) || got.RunningResources == nil || got.RunningResources.MemoryMB != d.Configuration.MemoryMB {
 				t.Fatalf("committed start did not survive reopen: %+v", got)
 			}
+
 			if b, err := os.ReadFile(logPath); err != nil || string(b) != tc.wantLog {
 				t.Fatalf("latest.log = %q, %v; want %q", b, err, tc.wantLog)
 			}

@@ -59,8 +59,10 @@ func (w *volumeSizeWalk) directory(ctx context.Context, dir *os.File) error {
 }
 
 func (w *volumeSizeWalk) entry(dir *os.File, name string) (*os.File, error) {
-	var fd int
-	var err error
+	var (
+		fd  int
+		err error
+	)
 	if w.legacyMount == "" {
 		fd, err = openWithinMount(int(dir.Fd()), name, unix.O_PATH)
 		if errors.Is(err, unix.EXDEV) {

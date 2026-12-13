@@ -42,6 +42,7 @@ func (d *storedDeployment) UnmarshalJSON(data []byte) error {
 	}
 
 	*d = storedDeployment(projected)
+
 	return nil
 }
 

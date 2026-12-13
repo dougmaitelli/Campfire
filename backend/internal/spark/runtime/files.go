@@ -141,6 +141,7 @@ func scanDisk(ctx context.Context, directory string, limitMB int64, ignoreVanish
 		}
 
 		remaining -= size
+
 		return nil
 	})
 }

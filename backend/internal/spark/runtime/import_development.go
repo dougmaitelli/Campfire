@@ -59,6 +59,7 @@ func ImportState(directory string, status model.RuntimeStatus, installed bool, r
 // still-in-transit legacy execution. It never changes the source observation.
 func EncodeImportedLogHistory(history *model.LogObservation, window ImportedLogWindow) ([]byte, error) {
 	state := logMonitorState{Sources: map[model.LogPhase]*logSourceState{}}
+
 	if history != nil {
 		if err := history.Validate(); err != nil {
 			return nil, err
@@ -79,12 +80,14 @@ func EncodeImportedLogHistory(history *model.LogObservation, window ImportedLogW
 		// Keep occurrence IDs stable for acknowledgements. Only detections
 		// belonging to the materialized execution receive its new identity.
 		cloned := false
+
 		for i, alert := range state.Alerts {
 			if alert.Phase == model.LogRuntime && alert.ExecutionID == history.Executions[model.LogRuntime] && alert.ExecutionID != execution {
 				if !cloned {
 					state.Alerts = slices.Clone(state.Alerts)
 					cloned = true
 				}
+
 				state.Alerts[i].ExecutionID = execution
 			}
 		}

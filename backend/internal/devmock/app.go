@@ -104,6 +104,7 @@ func run(ctx context.Context, args []string, directory string, start func(contex
 				slog.Info("Initial mock username: " + Username)
 				slog.Info("Initial mock password: " + Password)
 			}
+
 			discord.LogSetup()
 			slog.Info("Mock panel: http://127.0.0.1:8081")
 		}
@@ -111,6 +112,7 @@ func run(ctx context.Context, args []string, directory string, start func(contex
 		if err != nil && runtime != nil {
 			runtime.Close()
 		}
+
 		return runtime, err
 	}})
 }

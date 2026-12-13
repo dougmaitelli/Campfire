@@ -241,6 +241,7 @@ func (d *Discord) createMessage(w http.ResponseWriter, r *http.Request, channelI
 	id := strconv.FormatUint(uint64(d.namespace)<<32|uint64(d.sequence), 10)
 
 	message := map[string]any{"id": id, "channel_id": channelID, "timestamp": time.Now().UTC(), "author": map[string]string{"id": "100"}, "content": payload.Content, "embeds": payload.Embeds}
+
 	if len(attachments) > 0 {
 		for index := range attachments {
 			attachments[index].URL = "/mock/discord/messages/" + id + "/attachments/" + attachments[index].ID

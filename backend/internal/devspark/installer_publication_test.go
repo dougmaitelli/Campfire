@@ -19,8 +19,10 @@ import (
 )
 
 func TestInterruptedHostPublicationReclaimed(t *testing.T) {
-	const child = "CAMPFIRE_TEST_INTERRUPT_HOST_PUBLICATION"
-	const body = "published contents"
+	const (
+		child = "CAMPFIRE_TEST_INTERRUPT_HOST_PUBLICATION"
+		body  = "published contents"
+	)
 
 	if os.Getenv(child) == "1" {
 		root, err := os.OpenRoot(".")
@@ -48,9 +50,11 @@ func TestInterruptedHostPublicationReclaimed(t *testing.T) {
 	}
 
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestInterruptedHostPublicationReclaimed$")
+
 	cmd.Dir, cmd.Env = dir, append(os.Environ(), child+"=1")
 
 	out, err := cmd.CombinedOutput()
+
 	var exited *exec.ExitError
 	if !errors.As(err, &exited) || exited.ExitCode() != 86 {
 		t.Fatalf("interrupted writer: %v: %s", err, out)
@@ -58,6 +62,7 @@ func TestInterruptedHostPublicationReclaimed(t *testing.T) {
 
 	// Both links share their modification time. Recovery must only unlink the stage.
 	old := time.Now().Add(-2 * time.Hour)
+
 	game := filepath.Join(dir, "nested", "game.jar")
 	if err := os.Chtimes(game, old, old); err != nil {
 		t.Fatal(err)
