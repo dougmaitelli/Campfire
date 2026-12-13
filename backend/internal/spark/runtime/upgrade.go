@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +8,7 @@ import (
 	"path/filepath"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/spark/runtime/fileops"
 )
 
 // Pull each configured reference once, including when it is already cached.
@@ -36,8 +36,34 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 		return errors.New("previous restore data requires operator recovery before reinstalling")
 	}
 
+	volume, err := m.volume(d.ServerID)
+	if err != nil {
+		return err
+	}
+
+	checkRetainedData := func(scan diskScan) error {
+		if clean || d.Configuration.DiskMB == 0 {
+			return nil
+		}
+
+		// An install retry may not have created the game directory yet.
+		if _, err := os.Lstat(volume); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+
+		return m.checkDiskAllocationWithScan(ctx, volume, d.Configuration.DiskMB, scan)
+	}
+
 	steamUpdate := action == model.ServerActionUpdate && d.Ember.Installer.IsSteamCMD()
 	if steamUpdate {
+		// Reject known excess without stopping the game, but allow transient
+		// game files to disappear while a software counter is walking the tree.
+		if err := checkRetainedData(liveDiskCheck); err != nil {
+			return err
+		}
+
 		image := installerImage(d.Ember.Installer)
 		m.progress(d.ServerID, e, "Fetching current SteamCMD installer before stopping game")
 
@@ -56,8 +82,13 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 		return err
 	}
 
-	output, err := m.Docker.Run(ctx, nil, "rm", container(d.ServerID))
-	if err != nil && !bytes.Contains(bytes.ToLower([]byte(output)), []byte("no such")) {
+	// The stopped volume includes any world save written during shutdown.
+	if err := checkRetainedData(diskCheck); err != nil {
+		return err
+	}
+
+	err = m.containers().RemoveContainer(ctx, container(d.ServerID), false)
+	if err != nil && !errors.Is(err, ErrContainerNotFound) {
 		return err
 	}
 
@@ -85,41 +116,16 @@ func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entr
 	if clean {
 		m.progress(d.ServerID, e, "Removing game files for clean install")
 
-		output, err := m.Docker.Run(ctx, nil, "rm", "--force", container(d.ServerID)+"-install")
-		if err != nil && !bytes.Contains(bytes.ToLower([]byte(output)), []byte("no such")) {
+		if err := m.containers().RemoveContainer(ctx, container(d.ServerID)+"-install", true); err != nil && !errors.Is(err, ErrContainerNotFound) {
 			return err
 		}
 
-		volume, err := m.volume(d.ServerID)
-		if err != nil {
+		e.mu.Lock()
+		e.closeGameUploads()
+		e.mu.Unlock()
+
+		if err := fileops.ClearRetiredDirectory(ctx, volume); err != nil {
 			return err
-		}
-		// Keep the volume directory itself so its quota assignment is preserved.
-		root, err := os.OpenRoot(volume)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-
-		if err == nil {
-			defer func() { _ = root.Close() }()
-
-			dir, err := root.Open(".")
-			if err != nil {
-				return err
-			}
-
-			names, readErr := dir.Readdirnames(-1)
-			_ = dir.Close()
-
-			if readErr != nil {
-				return readErr
-			}
-
-			for _, name := range names {
-				if err := root.RemoveAll(name); err != nil {
-					return err
-				}
-			}
 		}
 	}
 

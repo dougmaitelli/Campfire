@@ -45,16 +45,5 @@ func (e *entry) hostConsoleWriter() io.Writer {
 }
 
 func (m *Manager) pullImage(ctx context.Context, e *entry, image string) error {
-	log := e.hostConsoleWriter()
-
-	if docker, ok := m.Docker.(interface {
-		runTo(context.Context, io.Reader, io.Writer, ...string) error
-	}); ok {
-		return docker.runTo(ctx, nil, log, "pull", image)
-	}
-
-	output, err := m.Docker.Run(ctx, nil, "pull", image)
-	_, _ = io.WriteString(log, output)
-
-	return err
+	return m.containers().PullImage(ctx, image, e.hostConsoleWriter())
 }

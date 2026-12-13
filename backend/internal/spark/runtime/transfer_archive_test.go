@@ -6,10 +6,122 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"campfire/internal/shared/model"
 )
+
+func TestTransferRetiresInterruptedStageWithLockedDirectory(t *testing.T) {
+	parent := t.TempDir()
+	stage := filepath.Join(parent, ".transfer-stage-job-interrupted")
+
+	locked := filepath.Join(stage, "data", "locked")
+	if err := os.MkdirAll(locked, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(locked, "save"), []byte("partial"), 0000); err != nil {
+		t.Fatal(err)
+	}
+
+	outside := filepath.Join(parent, "keep")
+	if err := os.Mkdir(outside, 0750); err != nil {
+		t.Fatal(err)
+	}
+
+	marker := filepath.Join(outside, "marker")
+	if err := os.WriteFile(marker, []byte("unrelated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(outside, filepath.Join(locked, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(locked, 0000); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
+
+	if err := (&Manager{}).removeTransferStage(t.Context(), stage); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(stage); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("interrupted import stage remains: %v", err)
+	}
+
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "unrelated" {
+		t.Fatalf("retiring the stage disturbed linked data: %q, %v", data, err)
+	}
+}
+
+// Keep each component below filesystem limits, and exercise bytes rather than rune counts.
+func transferGamePathOfSize(size int) string {
+	dirs := strings.Repeat(strings.Repeat("é", 125)+"/", 4)
+
+	return dirs + strings.Repeat("s", size-len(dirs))
+}
+
+func TestTransferArchiveGamePathLimits(t *testing.T) {
+	for _, size := range []int{1019, 1020, 1024, 1025} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			directory := t.TempDir()
+			relative := transferGamePathOfSize(size)
+			name := filepath.Join("data", relative)
+			if err := os.MkdirAll(filepath.Join(directory, filepath.Dir(name)), 0700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(directory, name), []byte("game save"), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			var encoded bytes.Buffer
+			deployment := model.Deployment{ServerID: "server"}
+			deployment.Configuration.EmberID = "ember"
+			// Migration supplies original modes to this same encoder.
+			modes := map[string]uint32{relative: 0640}
+			err := encodeTransfer(t.Context(), &transferWriter{Writer: &encoded}, directory, deployment, "transfer", true, modes)
+			if size > 1024 {
+				if err == nil {
+					t.Fatal("export accepted an overlong game path")
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			target := t.TempDir()
+			if _, err := extractTransfer(t.Context(), &encoded, target, deployment, "transfer", 0); err != nil {
+				t.Fatal(err)
+			}
+
+			extracted := filepath.Join(target, name)
+			if got, err := os.ReadFile(extracted); err != nil || string(got) != "game save" {
+				t.Fatalf("extracted save: %q, %v", got, err)
+			}
+
+			info, err := os.Stat(extracted)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := info.Mode().Perm(); got != 0640 {
+				t.Fatalf("extracted mode = %o, want 640", got)
+			}
+		})
+	}
+}
 
 func TestTransferArchiveRejectsUnsafeEntries(t *testing.T) {
 	for _, test := range []struct {
@@ -20,6 +132,15 @@ func TestTransferArchiveRejectsUnsafeEntries(t *testing.T) {
 	}{
 		{name: "traversal", header: tar.Header{Name: "data/../../escape", Typeflag: tar.TypeReg}},
 		{name: "absolute", header: tar.Header{Name: "/data/escape", Typeflag: tar.TypeReg}},
+		{name: "overlong game path", header: tar.Header{Name: "data/" + transferGamePathOfSize(1025), Typeflag: tar.TypeReg}},
+		{name: "empty component", header: tar.Header{Name: "data//save", Typeflag: tar.TypeReg}},
+		{name: "dot component", header: tar.Header{Name: "data/./save", Typeflag: tar.TypeReg}},
+		{name: "reserved component", header: tar.Header{Name: "data/.campfire-build-pending/save", Typeflag: tar.TypeReg}},
+		{name: "backslash", header: tar.Header{Name: `data/world\save`, Typeflag: tar.TypeReg}},
+		{name: "lookalike namespace", header: tar.Header{Name: "database/save", Typeflag: tar.TypeReg}},
+		{name: "malformed root", header: tar.Header{Name: "data//", Typeflag: tar.TypeDir}},
+		{name: "regular root", header: tar.Header{Name: "data", Typeflag: tar.TypeReg}},
+		{name: "invalid backup", header: tar.Header{Name: "backups/world/save", Typeflag: tar.TypeReg}},
 		{name: "symlink", header: tar.Header{Name: "data/link", Typeflag: tar.TypeSymlink, Linkname: "../../escape"}},
 		{name: "hardlink", header: tar.Header{Name: "data/link", Typeflag: tar.TypeLink, Linkname: "data/file"}},
 		{name: "device", header: tar.Header{Name: "data/device", Typeflag: tar.TypeChar}},

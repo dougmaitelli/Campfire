@@ -20,14 +20,12 @@ func TestCrashOOMAttributionRequiresRecentFatalExitAndNoStopIntent(t *testing.T)
 		{name: "intentional stop after child OOM", code: 137, oomAge: time.Millisecond, intentional: true},
 		{name: "unrelated error after recent child OOM", code: 1, oomAge: time.Millisecond, crash: true, reason: model.CrashReasonUnknown},
 		{name: "stale OOM before fatal exit", code: 137, oomAge: crashOOMExitWindow + time.Second, crash: true, reason: model.CrashReasonUnknown},
-		{name: "inspect flag without OOM event", code: 137, crash: true, reason: model.CrashReasonUnknown},
+		{name: "fatal exit without OOM event", code: 137, crash: true, reason: model.CrashReasonUnknown},
 		{name: "recent OOM followed by fatal exit", code: 137, oomAge: time.Millisecond, crash: true, reason: model.CrashReasonOutOfMemory},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			m, observer, docker, d := crashFixture(t)
 			now := time.Now()
-			// Docker's flag may remain true after a child OOM, even on a clean exit.
-			docker.oom = new(true)
 
 			docker.finished = now
 			if test.oomAge > 0 {

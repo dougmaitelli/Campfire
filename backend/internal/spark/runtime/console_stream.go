@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strings"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -16,11 +16,11 @@ import (
 
 const consoleContainerPollInterval = 250 * time.Millisecond
 const consoleInspectTimeout = 3 * time.Second
-const consolePreloadLines = "1000"
+const consolePreloadLines = 1000
 
 // Follow relays Docker's demultiplexed stdout and stderr with bounded chunks.
 func (Docker) Follow(ctx context.Context, name string, emit func(string) error) error {
-	command, err := dockerCommand(ctx, "logs", "--timestamps", "--follow", "--tail", consolePreloadLines, name)
+	command, err := dockerCommand(ctx, "logs", "--timestamps", "--follow", "--tail", strconv.Itoa(consolePreloadLines), name)
 	if err != nil {
 		return err
 	}
@@ -94,6 +94,77 @@ func followCommand(ctx context.Context, command *exec.Cmd, emit func(string) err
 	return result
 }
 
+// A requested action need not have reached its container: a Steam update can
+// still be checking the running game. The action only tells the stream which
+// process may appear. Read under the entry lock.
+func (e *entry) pendingConsole() model.LogPhase {
+	if e.Status.Busy {
+		switch e.Status.Operation {
+		case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall:
+			return model.LogInstallation
+		case model.ServerActionRestore:
+			if !e.Installed { // a portable save-data restore may install the game
+				return model.LogInstallation
+			}
+		case model.ServerActionStart, model.ServerActionRestart:
+			return model.LogRuntime
+		}
+	}
+
+	return ""
+}
+
+// Prefer an actual container (including an exited game) to retained output.
+func (m *Manager) consoleContainer(ctx context.Context, id string, pending model.LogPhase) (string, error) {
+	game := container(id)
+	if pending == model.LogInstallation {
+		name := game + "-install"
+		if exists, err := m.containers().ContainerExists(ctx, name); exists || err != nil {
+			return name, err
+		}
+	}
+
+	if exists, err := m.containers().ContainerExists(ctx, game); exists || err != nil {
+		return game, err
+	}
+
+	return "", nil
+}
+
+// With no container, the installer tail is the only retained console. If Docker
+// cannot answer, require a completed operation that actually observed the game
+// absent; a failed Steam preflight, for example, may have left it running.
+// The caller holds the entry lock, so an incoming install cannot reuse an old tail.
+func (m *Manager) retainedConsole(ctx context.Context, id string, e *entry, lookupErr error) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	if e.pendingConsole() != "" || errors.Is(lookupErr, context.Canceled) {
+		return nil, lookupErr
+	}
+
+	s := &e.Status
+	if lookupErr != nil && (s.Busy || !s.ContainerAbsent || s.OperationState == "" ||
+		(s.State != model.RuntimeStateNotInstalled && s.State != model.RuntimeStateStopped)) {
+		return nil, lookupErr
+	}
+
+	data, err := readInstallerTail(m.root(id))
+	if err != nil {
+		if lookupErr != nil {
+			return nil, lookupErr // no usable saved tail; keep the inspection failure
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+
+		return nil, errors.New("installer output unavailable")
+	}
+
+	return data, ctx.Err()
+}
+
 // StreamConsole follows the current game or installer without holding lifecycle locks.
 func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit func(string) error) error {
 	if !utils.IsValidResourceID(d.ServerID) {
@@ -110,13 +181,6 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 
 	stop := context.AfterFunc(m.ctx, cancel)
 	defer stop()
-
-	provider, ok := m.Docker.(interface {
-		Follow(context.Context, string, func(string) error) error
-	})
-	if !ok {
-		return errors.New("console streaming unavailable")
-	}
 
 	ticker := time.NewTicker(consoleContainerPollInterval)
 	defer ticker.Stop()
@@ -146,8 +210,12 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 	}
 
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
 		if state.mu.TryLock() {
-			installed, busy, operation, failure := state.Installed, state.Status.Busy, state.Status.Operation, state.Status.Error
+			pending, operationID := state.pendingConsole(), state.Status.OperationID
 			log := state.hostConsole
 			state.mu.Unlock()
 
@@ -155,42 +223,22 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 				return err
 			}
 
-			name := container(d.ServerID)
-
-			installer := !installed || operation == model.ServerActionInstall || operation == model.ServerActionUpdate || operation == model.ServerActionReinstall
-			if installer {
-				name += "-install"
-
-				if !busy {
-					data, err := readInstallerTail(m.root(d.ServerID))
-					if err == nil {
-						return emit(string(data))
-					}
-
-					if !errors.Is(err, os.ErrNotExist) {
-						return errors.New("installer output unavailable")
-					}
-
-					if failure != "" {
-						return emit(failure + "\n")
-					}
-
-					return nil
-				}
-			}
-
 			check, cancel := context.WithTimeout(ctx, consoleInspectTimeout)
-			output, err := m.Docker.Run(check, nil, "ps", "--all", "--filter", "name=^/"+name+"$", "--format", "{{.ID}}")
-
+			name, lookupErr := m.consoleContainer(check, d.ServerID, pending)
 			cancel()
 
-			if err != nil {
+			if err := ctx.Err(); err != nil {
 				return err
 			}
 
-			if strings.TrimSpace(output) != "" {
+			state.mu.Lock()
+			if state.Status.OperationID != operationID || state.pendingConsole() != pending {
+				state.mu.Unlock()
+				continue
+			}
+
+			if lookupErr == nil && name != "" {
 				// The pull may have finished while Docker was checking the container.
-				state.mu.Lock()
 				log = state.hostConsole
 				state.mu.Unlock()
 
@@ -198,10 +246,32 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 					return err
 				}
 
+				provider, ok := m.hostProvider().(interface {
+					Follow(context.Context, string, func(string) error) error
+				})
+				if !ok {
+					return errors.New("console streaming unavailable")
+				}
 				return provider.Follow(ctx, name, emit)
 			}
 
-			if !busy {
+			data, err := m.retainedConsole(ctx, d.ServerID, state, lookupErr)
+			failure := state.Status.Error
+			state.mu.Unlock()
+
+			if err != nil {
+				return err
+			}
+
+			if pending == "" {
+				if data != nil {
+					return emit(string(data))
+				}
+
+				if failure != "" {
+					return emit(failure + "\n")
+				}
+
 				return nil
 			}
 		}

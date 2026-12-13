@@ -439,6 +439,79 @@ func TestQuotaRestoreProjectsFollowRenameAndAreNotRecycled(t *testing.T) {
 	}
 }
 
+func TestServerDeleteRetiresQuotaAndLockedGameDataButKeepsBackups(t *testing.T) {
+	m, d := fileTestManager(t)
+	quota, kernel, _ := quotaFixture(t)
+	m.Quota = quota
+	root := m.root(d.ServerID)
+
+	volume := filepath.Join(root, "data")
+	if err := quota.Prepare(t.Context(), volume, d.Configuration.DiskMB); err != nil {
+		t.Fatal(err)
+	}
+
+	backups := filepath.Join(root, "backups")
+	if err := os.Mkdir(backups, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	name := model.BackupModeFull.ArchiveName("retained")
+	if err := os.WriteFile(filepath.Join(backups, name), []byte("independent archive"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	parent := filepath.Join(volume, "world")
+
+	locked := filepath.Join(parent, "private")
+	if err := os.MkdirAll(locked, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(locked, "save"), []byte("game data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(backups, filepath.Join(locked, "archives")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = os.Chmod(parent, 0700)
+		_ = os.Chmod(locked, 0700)
+	})
+
+	for _, dir := range []string{locked, parent} {
+		if err := os.Chmod(dir, 0000); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	kernel.setError = syscall.EIO
+
+	if s := awaitOperation(t, m, d, "delete", "first"); s.OperationState != model.OperationFailed {
+		t.Fatalf("ignored quota retirement failure: %+v", s)
+	}
+
+	if info, err := os.Stat(parent); err != nil || info.Mode().Perm() != 0 {
+		t.Fatalf("changed protected data before retiring quota: %v, %v", info, err)
+	}
+
+	kernel.setError = nil
+
+	if s := awaitOperation(t, m, d, "delete", "retry"); s.OperationState != model.OperationSucceeded {
+		t.Fatalf("could not retire locked data: %+v", s)
+	}
+
+	if _, err := os.Stat(volume); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("retired data still present: %v", err)
+	}
+
+	got, err := m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationBackupRead, Path: name})
+	if err != nil || string(got.Data) != "independent archive" {
+		t.Fatalf("lost retained backup: %q, %v", got.Data, err)
+	}
+}
+
 func TestLifecycleUsesAllocatedBytesForSparseGames(t *testing.T) {
 	m, d := fileTestManager(t)
 	m.Quota = &accountingQuota{DiskQuota: m.Quota, bytes: 4096}

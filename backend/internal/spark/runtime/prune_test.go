@@ -87,7 +87,9 @@ func TestPrunePreservesServersSharedImagesAndData(t *testing.T) {
 
 	for _, call := range docker.calls {
 		joined := strings.Join(call, " ")
-		if slices.Contains(call, "--force") || strings.Contains(joined, "system prune") || joined == "container rm game" || joined == "container rm active" || joined == "image rm --no-prune "+docker.shared || joined == "volume rm used-campfire-volume" {
+
+		remove := strings.TrimPrefix(joined, "container ")
+		if slices.Contains(call, "--force") || strings.Contains(joined, "system prune") || remove == "rm game" || remove == "rm active" || joined == "image rm --no-prune "+docker.shared || joined == "volume rm used-campfire-volume" {
 			t.Fatal("unsafe cleanup command", call)
 		}
 	}
@@ -144,8 +146,37 @@ func TestImageInventoryRetainsPreviousVersions(t *testing.T) {
 	}
 }
 
-type imageInventoryDocker struct{ image string }
+type imageInventoryDocker struct {
+	image string
+	err   error
+}
 
 func (d *imageInventoryDocker) Run(context.Context, io.Reader, ...string) (string, error) {
-	return d.image, nil
+	return d.image, d.err
+}
+
+func TestImageCacheMissRequiresExplicitNotFound(t *testing.T) {
+	failure := errors.New("image inspection failed")
+	for _, tc := range []struct {
+		name   string
+		output string
+		err    error
+		found  bool
+		failed bool
+	}{
+		{name: "cached", output: "sha256:" + strings.Repeat("a", 64) + "\n", found: true},
+		{name: "missing", output: "Error response from daemon: No such image: game:latest", err: failure},
+		{name: "unavailable", output: "Cannot connect to the Docker daemon", err: failure, failed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestManager(t.Context(), t.TempDir())
+			t.Cleanup(m.Close)
+			m.Docker = &imageInventoryDocker{image: tc.output, err: tc.err}
+
+			id, found, err := m.containers().LookupImage(t.Context(), "game:latest")
+			if found != tc.found || (err != nil) != tc.failed || (found && id != strings.TrimSpace(tc.output)) {
+				t.Fatalf("unexpected cache result: id=%q, found=%v, err=%v", id, found, err)
+			}
+		})
+	}
 }

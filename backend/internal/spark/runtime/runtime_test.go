@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -81,8 +82,9 @@ func (f *fakeDocker) Run(ctx context.Context, input io.Reader, args ...string) (
 			return "Error: No such object", errors.New("missing")
 		}
 
-		if len(args) > 2 && args[2] == "{{json .State}}" {
-			return `{"Status":"` + state + `","StartedAt":"2026-01-01T00:00:00Z","FinishedAt":"0001-01-01T00:00:00Z"}`, nil
+		if len(args) > 2 && args[2] == inspectProcessFormat {
+			data, err := json.Marshal(ProcessState{ID: name, Status: state, Running: state == "running", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+			return string(data), err
 		}
 
 		if len(args) > 2 && args[2] == inspectStopPolicy {
@@ -434,7 +436,7 @@ func TestInterruptInstaller(t *testing.T) {
 
 			want := []string{"stop", "--time", "10", container(d.ServerID) + "-install"}
 			if action == "kill" {
-				want = []string{"stop", "--signal", "SIGKILL", "--time", "0", container(d.ServerID) + "-install"}
+				want = []string{"stop", "--time", "0", "--signal", "SIGKILL", container(d.ServerID) + "-install"}
 			}
 
 			if !slices.ContainsFunc(calls, func(args []string) bool { return slices.Equal(args, want) }) {
@@ -544,7 +546,7 @@ func TestConfigurationContainmentAndDiskAllocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := diskCheck(directory, 1); err == nil {
+	if err := diskCheck(t.Context(), directory, 1); err == nil {
 		t.Fatal("disk allocation exceeded without error")
 	}
 }

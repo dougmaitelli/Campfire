@@ -1,11 +1,11 @@
 package archivemanifest
 
 import (
-	"campfire/internal/spark/runtime/fileops/gamepath"
 	"fmt"
 	"io/fs"
 	"strings"
 
+	"campfire/internal/shared/gamepath"
 	"campfire/internal/shared/model"
 )
 

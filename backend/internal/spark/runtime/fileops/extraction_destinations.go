@@ -39,7 +39,7 @@ func (s *extractionSession) buffer(item *extractionItem, reader io.Reader) error
 
 	var err error
 	if s.temporary == "" {
-		s.temporary, err = os.MkdirTemp("", "campfire-extraction-")
+		s.temporary, s.temporaryLock, err = newExtractionBuffer(s.temporaryParent)
 	}
 
 	temporary := s.temporary

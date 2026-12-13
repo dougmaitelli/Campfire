@@ -46,6 +46,7 @@ const (
 	ConsoleFrameBytes         = 8 << 10
 	ConsoleErrorBytes         = 256
 	ConsoleStreamIDLength     = 128
+	ConsoleStreamsPerSpark    = 16
 	DocumentNodes             = 100000
 	GameMediaNameLength       = 128
 	GameMediaIDLength         = 64

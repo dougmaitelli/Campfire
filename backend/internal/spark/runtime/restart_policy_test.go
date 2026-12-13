@@ -67,6 +67,86 @@ func TestFailedManualStopPolicy(t *testing.T) {
 	}
 }
 
+// policyFailureHost models an update whose acknowledgement fails after the
+// change is visible, possibly after the server name has been reused.
+type policyFailureHost struct {
+	ContainerHost
+	id, state, policy string
+	afterDisable      func() error
+}
+
+func (h *policyFailureHost) ContainerStatus(ctx context.Context, key string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	if h.id == "" || (key != h.id && key != container("server")) {
+		return "", ErrContainerNotFound
+	}
+
+	return h.state, nil
+}
+
+func (h *policyFailureHost) RestartPolicy(ctx context.Context, key string) (string, string, error) {
+	_, err := h.ContainerStatus(ctx, key)
+	return h.id, h.policy, err
+}
+
+func (h *policyFailureHost) SetRestartPolicy(ctx context.Context, key, policy string) error {
+	if _, err := h.ContainerStatus(ctx, key); err != nil {
+		return err
+	}
+
+	h.policy = policy
+	if policy == "no" {
+		return h.afterDisable()
+	}
+
+	return nil
+}
+
+func TestDisableRestartFailureReconcilesOriginalContainer(t *testing.T) {
+	for _, state := range []string{"running", "paused", "restarting", "exited", "missing", "replaced"} {
+		t.Run(state, func(t *testing.T) {
+			const original = "on-failure:5"
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			disableErr := errors.New("failed after publishing policy")
+			host := &policyFailureHost{id: "original-id", state: "running", policy: original}
+			want := original
+			host.afterDisable = func() error {
+				cancel()
+				switch state {
+				case "missing":
+					host.id = ""
+				case "replaced":
+					host.id, host.policy = "replacement-id", "always"
+				default:
+					host.state = state
+				}
+
+				return disableErr
+			}
+			switch state {
+			case "missing", "exited":
+				want = "no"
+			case "replaced":
+				want = "always"
+			}
+
+			m := &Manager{containerHost: host}
+			err := m.withRestartDisabled(ctx, "server", func() error {
+				t.Fatal("stop attempted after disabling restart failed")
+				return nil
+			})
+			if err != disableErr || host.policy != want {
+				t.Fatalf("got policy %q, err %v; want %q, original update error", host.policy, err, want)
+			}
+		})
+	}
+}
+
 func TestInvalidStopCommandPreservesRestartPolicy(t *testing.T) {
 	m, d := fileTestManager(t)
 	d.Ember.Stop = "quit {{REASON}}"

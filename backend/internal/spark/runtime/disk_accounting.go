@@ -35,6 +35,10 @@ func (m *Manager) logicalDiskLimitMB(configured int64) int64 {
 }
 
 func (m *Manager) checkDiskAllocation(ctx context.Context, directory string, megabytes int64) error {
+	return m.checkDiskAllocationWithScan(ctx, directory, megabytes, diskCheck)
+}
+
+func (m *Manager) checkDiskAllocationWithScan(ctx context.Context, directory string, megabytes int64, scan diskScan) error {
 	if megabytes == 0 {
 		return nil
 	}
@@ -54,7 +58,7 @@ func (m *Manager) checkDiskAllocation(ctx context.Context, directory string, meg
 		}
 	}
 
-	return diskCheck(directory, megabytes)
+	return scan(ctx, directory, megabytes)
 }
 
 // DiskUsage reads the kernel's byte charge, including allocated metadata and

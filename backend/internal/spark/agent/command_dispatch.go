@@ -16,16 +16,29 @@ type commandDispatch struct {
 	scans   sync.WaitGroup
 }
 
+func (s *ConfigurationStore) admit(cmd protocol.Command) (func(), *protocol.CommandError) {
+	if cmd.Name == protocol.DiagnoseSpark {
+		// A stuck filesystem probe keeps its store-wide slot across reconnects.
+		if !s.diagnosticSlot.TryLock() {
+			return nil, &protocol.CommandError{Code: protocol.ErrorRuntimeRejected, Message: "Host sample already in progress"}
+		}
+
+		return s.diagnosticSlot.Unlock, nil
+	}
+
+	return s.fileCoordinator.admit(cmd)
+}
+
 // dispatch returns an inline reply, or nil when a worker will send its own.
 func (d *commandDispatch) dispatch(ctx context.Context, cancel context.CancelFunc, cmd protocol.Command) *protocol.CommandResponse {
-	release, refusal := d.store.fileCoordinator.admit(cmd)
+	release, refusal := d.store.admit(cmd)
 	if refusal != nil {
 		return &protocol.CommandResponse{ID: cmd.ID, Error: refusal}
 	}
 
 	if release != nil {
 		work := func() { reply := d.execute(cmd); release(); d.reply(ctx, cancel, reply) }
-		if cmd.Files.Operation.IsReadScan() {
+		if cmd.Files != nil && cmd.Files.Operation.IsReadScan() {
 			d.scans.Go(work)
 		} else {
 			go work()
@@ -35,15 +48,6 @@ func (d *commandDispatch) dispatch(ctx context.Context, cancel context.CancelFun
 	}
 
 	switch cmd.Name {
-	case protocol.DiagnoseSpark:
-		if !d.store.diagnosticSlot.TryLock() {
-			return &protocol.CommandResponse{ID: cmd.ID, Error: &protocol.CommandError{Code: protocol.ErrorRuntimeRejected, Message: "Host sample already in progress"}}
-		}
-		// A stuck filesystem probe must not hold up reconnect. Its store-wide slot
-		// remains reserved until the worker actually finishes.
-		go func() { defer d.store.diagnosticSlot.Unlock(); d.reply(ctx, cancel, d.execute(cmd)) }()
-
-		return nil
 	case protocol.UpdateSpark, protocol.ReinstallSpark, protocol.PruneSpark:
 		response := updateWithHeartbeats(ctx, func() protocol.CommandResponse { return d.execute(cmd) }, d.send)
 		return &response

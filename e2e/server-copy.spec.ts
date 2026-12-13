@@ -42,6 +42,58 @@ async function openCopy(
   return drawer;
 }
 
+test("transfer preserves game files and downloadable backups on the new Spark", async ({
+  page,
+  baseURL,
+}) => {
+  await login(page);
+  const endpoint = "/api/v1/servers/creative";
+  const { csrf_token } = await readAuthenticatedSession(
+    await page.request.get("/api/v1/auth/session"),
+  );
+  const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
+  const source = (await (await page.request.get(endpoint)).json()) as Server;
+  expect(source.spark_id).toBe("mock-europe");
+  const world = Buffer.from([0xff, 0x00, 0xfe, 0x42]);
+  const write = await page.request.post(`${endpoint}/files`, {
+    headers,
+    data: {
+      operation: "write",
+      path: "/migration.bin",
+      data: world.toString("base64"),
+      revision: "absent",
+    },
+  });
+  expect(write.ok(), await write.text()).toBeTruthy();
+  async function download(path: string) {
+    const response = await page.request.get(`${endpoint}/${path}`);
+    expect(response.status()).toBe(200);
+    return response.body();
+  }
+  const file = "files/download?path=/migration.bin";
+  const backup = "backups/mock-nightly.tar.gz";
+  expect(await download(file)).toEqual(world);
+  const archive = await download(backup);
+  expect(archive.length).toBeGreaterThan(0);
+
+  const started = await page.request.post(`${endpoint}/transfers`, {
+    headers,
+    data: { target_spark_id: "mock-america", ports: source.ports },
+  });
+  expect(started.status(), await started.text()).toBe(202);
+  const job = (await started.json()) as ServerJob;
+  const activity = await openServerJob(page, source.id, job.id);
+  await expect(activity.getByText("Complete", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  expect(await (await page.request.get(endpoint)).json()).toMatchObject({
+    id: source.id,
+    spark_id: "mock-america",
+  });
+  expect(await download(file)).toEqual(world);
+  expect(await download(backup)).toEqual(archive);
+});
+
 test("Copy prefills the creation wizard and creates an independent settings-only server", async ({
   page,
 }) => {

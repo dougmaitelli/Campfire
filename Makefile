@@ -46,6 +46,7 @@ test: test-backend test-frontend
 
 test-backend: test-mcp-integration
 	go -C backend test -race ./...
+	go -C backend test -race -tags=e2e ./e2e
 
 # The stdio integration test builds the CLI as a subprocess, outside Go's test cache.
 test-mcp-integration:
@@ -102,6 +103,10 @@ dev:
 
 dev-mock:
 	node scripts/dev.mjs --mock
+
+.PHONY: dev-mock-reset
+dev-mock-reset:
+	node scripts/dev.mjs --mock --reset
 
 dev-ui:
 	pnpm --dir web run dev

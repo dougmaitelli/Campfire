@@ -2,13 +2,27 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"strings"
 	"testing"
 
+	"campfire/internal/shared/model"
 	"campfire/internal/shared/settings"
 )
+
+func TestMissingContainerStartRetainsDockerFailure(t *testing.T) {
+	host := dockerHost{&imageInventoryDocker{
+		image: "Error response from daemon: No such container: campfire-game",
+		err:   &runtimeFailure{code: model.RuntimeDockerFailed, message: "Docker could not complete the operation."},
+	}}
+
+	err := host.StartContainer(t.Context(), "campfire-game")
+	if !errors.Is(err, ErrContainerNotFound) || runtimeErrorCode(err) != model.RuntimeDockerFailed {
+		t.Fatalf("missing container: code=%s, err=%v", runtimeErrorCode(err), err)
+	}
+}
 
 func TestDockerConfigurationUsesOneLocalEndpoint(t *testing.T) {
 	for _, test := range []struct {
@@ -108,6 +122,8 @@ func (d infoDocker) Run(context.Context, io.Reader, ...string) (string, error) {
 
 func TestDockerNamespacePreflight(t *testing.T) {
 	m := &Manager{Docker: infoDocker(`{"SecurityOptions":["name=seccomp,profile=builtin"]}`)}
+
+	m.probeNamespace = m.inspectDockerNamespace
 	if err := m.ConfigureDocker(t.Context()); err != nil || m.namespace != nil {
 		t.Fatal("rootful preflight", err)
 	}

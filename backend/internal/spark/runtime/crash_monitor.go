@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -34,7 +33,7 @@ type crashMonitor struct {
 
 // SupportsCrashMonitoring reports whether the Docker adapter supplies events.
 func (m *Manager) SupportsCrashMonitoring() bool {
-	_, ok := m.Docker.(crashEventProvider)
+	_, ok := m.hostProvider().(crashEventProvider)
 	return ok
 }
 
@@ -45,7 +44,7 @@ func (m *Manager) WatchCrashes(d model.Deployment) error {
 		return errors.New("invalid crash monitoring identity")
 	}
 
-	provider, ok := m.Docker.(crashEventProvider)
+	provider, ok := m.hostProvider().(crashEventProvider)
 	if !ok {
 		return nil
 	}
@@ -105,7 +104,7 @@ func (c *crashMonitor) run(provider crashEventProvider) {
 	defer func() { <-pruned }()
 
 	for ctx.Err() == nil {
-		_ = provider.followCrashEvents(ctx, c.observe)
+		_ = provider.FollowCrashEvents(ctx, c.observe)
 		if ctx.Err() != nil {
 			return
 		}
@@ -126,13 +125,13 @@ func (c *crashMonitor) run(provider crashEventProvider) {
 	}
 }
 
-func (c *crashMonitor) observe(event crashEvent) error {
-	id := event.Actor.Attributes["campfire.server"]
-	if !utils.IsValidResourceID(id) || event.Actor.Attributes["name"] != container(id) || len(event.Actor.ID) != 64 || event.TimeNano <= 0 {
+func (c *crashMonitor) observe(event ContainerEvent) error {
+	id := event.ServerID
+	if !utils.IsValidResourceID(id) || event.Name != container(id) || len(event.ContainerID) != 64 || event.TimeNano <= 0 {
 		return nil
 	}
 
-	if _, err := hex.DecodeString(event.Actor.ID); err != nil {
+	if _, err := hex.DecodeString(event.ContainerID); err != nil {
 		return nil
 	}
 	// Valid incoming traffic establishes stream recovery independently of whether
@@ -175,29 +174,29 @@ func (c *crashMonitor) observe(event crashEvent) error {
 
 	switch event.Action {
 	case "start":
-		state.ContainerID = event.Actor.ID
-		if state.IntentID == event.Actor.ID && event.TimeNano > state.IntentAt {
+		state.ContainerID = event.ContainerID
+		if state.IntentID == event.ContainerID && event.TimeNano > state.IntentAt {
 			state.IntentID = ""
 		}
 	case "oom":
-		state.ContainerID = event.Actor.ID
+		state.ContainerID = event.ContainerID
 	case "kill":
-		switch event.Actor.Attributes["signal"] {
+		switch event.Signal {
 		case "2", "9", "15":
-			state.IntentID, state.IntentAt, state.IntentUntil = event.Actor.ID, event.TimeNano, time.Unix(0, event.TimeNano).Add(2*time.Minute).Unix()
+			state.IntentID, state.IntentAt, state.IntentUntil = event.ContainerID, event.TimeNano, time.Unix(0, event.TimeNano).Add(2*time.Minute).Unix()
 		}
 	case "die":
-		code, err := strconv.Atoi(event.Actor.Attributes["exitCode"])
-		if err != nil || code < 0 || code > 255 {
+		code := event.ExitCode
+		if code < 0 || code > 255 {
 			return errors.New("invalid Docker exit code")
 		}
 
 		exited := time.Unix(0, event.TimeNano)
 
-		intentional := state.IntentID == event.Actor.ID && event.TimeNano >= state.IntentAt && exited.Unix() <= state.IntentUntil
+		intentional := state.IntentID == event.ContainerID && event.TimeNano >= state.IntentAt && exited.Unix() <= state.IntentUntil
 		if !intentional && code != 0 && exited.After(time.Now().Add(-model.CrashRetention)) {
 			reason := model.CrashReasonUnknown
-			if code == 137 && state.ContainerID == event.Actor.ID && state.LastAction == "oom" && state.LastEvent > 0 && event.TimeNano-state.LastEvent <= int64(crashOOMExitWindow) {
+			if code == 137 && state.ContainerID == event.ContainerID && state.LastAction == "oom" && state.LastEvent > 0 && event.TimeNano-state.LastEvent <= int64(crashOOMExitWindow) {
 				reason = model.CrashReasonOutOfMemory
 			}
 
@@ -211,7 +210,7 @@ func (c *crashMonitor) observe(event crashEvent) error {
 			}
 		}
 
-		if state.IntentID == event.Actor.ID {
+		if state.IntentID == event.ContainerID {
 			state.IntentID = ""
 		}
 	default:
@@ -226,33 +225,24 @@ func (c *crashMonitor) observe(event crashEvent) error {
 	return nil
 }
 
-func (c *crashMonitor) capture(event crashEvent, code int, reason model.CrashReason) model.CrashRecord {
-	hash := sha256.Sum256([]byte(event.Actor.ID + ":" + strconv.FormatInt(event.TimeNano, 10)))
+func (c *crashMonitor) capture(event ContainerEvent, code int, reason model.CrashReason) model.CrashRecord {
+	hash := sha256.Sum256([]byte(event.ContainerID + ":" + strconv.FormatInt(event.TimeNano, 10)))
 	exited := time.Unix(0, event.TimeNano)
-	record := model.CrashRecord{ID: hex.EncodeToString(hash[:]), ContainerID: event.Actor.ID, ExitedAt: exited.Unix(), ExitCode: code, Reason: reason}
+	record := model.CrashRecord{ID: hex.EncodeToString(hash[:]), ContainerID: event.ContainerID, ExitedAt: exited.Unix(), ExitCode: code, Reason: reason}
 
 	ctx, cancel := context.WithTimeout(c.manager.ctx, 3*time.Second)
 	defer cancel()
 	// The inspect OOM flag can remain true after a nonfatal child OOM, so it is
 	// not a crash-cause signal. Inspect only scopes console capture transiently.
-	var startedAt time.Time
+	window := LogWindow{Tail: 200, Until: exited}
+	host := c.manager.containers()
 
-	text, err := c.manager.Docker.Run(ctx, nil, "inspect", "--format", "{{json .State}}", event.Actor.ID)
-	if err == nil {
-		var inspected struct{ StartedAt, FinishedAt time.Time }
-		if json.Unmarshal([]byte(text), &inspected) == nil && !inspected.FinishedAt.IsZero() && !inspected.FinishedAt.After(exited) && inspected.FinishedAt.Unix() == record.ExitedAt && !inspected.StartedAt.After(exited) {
-			startedAt = inspected.StartedAt
-		}
+	process, err := host.InspectProcess(ctx, event.ContainerID)
+	if err == nil && !process.FinishedAt.IsZero() && !process.FinishedAt.After(exited) && process.FinishedAt.Unix() == record.ExitedAt && !process.StartedAt.After(exited) {
+		window.Since = process.StartedAt
 	}
 
-	args := []string{"logs", "--timestamps", "--tail", "200", "--until", exited.UTC().Format(time.RFC3339Nano)}
-	if !startedAt.IsZero() {
-		args = append(args, "--since", startedAt.UTC().Format(time.RFC3339Nano))
-	}
-
-	args = append(args, event.Actor.ID)
-
-	output, err := c.manager.Docker.Run(ctx, nil, args...)
+	output, err := host.ContainerLogs(ctx, event.ContainerID, window)
 	if err != nil {
 		record.ConsoleUnavailable = true
 		return record
@@ -315,16 +305,10 @@ func (m *Manager) expectCrashStop(ctx context.Context, id string) func() {
 		return func() {}
 	}
 
-	text, err := m.Docker.Run(ctx, nil, "inspect", "--format", `{"id":{{json .Id}},"running":{{json .State.Running}}}`, container(id))
-	if err != nil {
-		return func() {}
-	}
+	host := m.containers()
 
-	var inspected struct {
-		ID      string
-		Running bool
-	}
-	if json.Unmarshal([]byte(text), &inspected) != nil || !inspected.Running {
+	process, err := host.InspectProcess(ctx, container(id))
+	if err != nil || !process.Running || process.ID == "" {
 		return func() {}
 	}
 
@@ -340,7 +324,7 @@ func (m *Manager) expectCrashStop(ctx context.Context, id string) func() {
 	}
 
 	intentAt := time.Now().UnixNano()
-	state.IntentID, state.IntentAt, state.IntentUntil = inspected.ID, intentAt, time.Now().Add(2*time.Minute).Unix()
+	state.IntentID, state.IntentAt, state.IntentUntil = process.ID, intentAt, time.Now().Add(2*time.Minute).Unix()
 	_ = observer.save(id, state)
 	state.mu.Unlock()
 
@@ -348,15 +332,15 @@ func (m *Manager) expectCrashStop(ctx context.Context, id string) func() {
 		check, cancel := context.WithTimeout(m.ctx, 3*time.Second)
 		defer cancel()
 
-		text, err := m.Docker.Run(check, nil, "inspect", "--format", "{{.State.Running}}", inspected.ID)
-		if err != nil || strings.TrimSpace(text) != "true" {
+		current, err := host.InspectProcess(check, process.ID)
+		if err != nil || !current.Running || current.ID != process.ID {
 			return
 		}
 
 		state.mu.Lock()
 		defer state.mu.Unlock()
 
-		if !state.retired && state.IntentID == inspected.ID && state.IntentAt == intentAt {
+		if !state.retired && state.IntentID == process.ID && state.IntentAt == intentAt {
 			state.IntentID = ""
 			_ = observer.save(id, state)
 		}

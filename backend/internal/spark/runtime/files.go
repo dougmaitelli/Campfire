@@ -1,7 +1,7 @@
 package runtime
 
 import (
-	"campfire/internal/shared/model"
+	"context"
 	"crypto/rand"
 	"errors"
 	"io"
@@ -11,6 +11,9 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+
+	"campfire/internal/shared/model"
+	"campfire/internal/spark/runtime/fileops"
 )
 
 func writeAtomic(path string, data []byte, mode fs.FileMode) error {
@@ -73,6 +76,12 @@ func (m *Manager) ownership(directory, user string) error {
 			return errors.New("server contains special files")
 		}
 
+		// An injected host without ownership mapping can validate the tree
+		// without read access to the contents of every game file.
+		if m.chown == nil {
+			return nil
+		}
+
 		rel, err := filepath.Rel(directory, path)
 		if err != nil {
 			return err
@@ -94,36 +103,44 @@ func (m *Manager) ownership(directory, user string) error {
 			return errors.New("server contains special files")
 		}
 
-		return file.Chown(uid, gid)
+		return m.chown(file, uid, gid)
 	})
 }
 
-func diskCheck(directory string, limitMB int64) error {
+type diskScan func(context.Context, string, int64) error
+
+func diskCheck(ctx context.Context, directory string, limitMB int64) error {
+	return scanDisk(ctx, directory, limitMB, false)
+}
+
+func liveDiskCheck(ctx context.Context, directory string, limitMB int64) error {
+	return scanDisk(ctx, directory, limitMB, true)
+}
+
+func scanDisk(ctx context.Context, directory string, limitMB int64, ignoreVanished bool) error {
 	if limitMB == 0 {
 		return nil
 	}
 
-	var total int64
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
-	return filepath.WalkDir(directory, func(_ string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+	root, err := openQuotaDir(filepath.Clean(directory))
+	if err != nil {
+		return err
+	}
 
-		if entry.Type()&os.ModeSymlink != 0 || entry.IsDir() {
-			return nil
-		}
+	defer func() { _ = root.Close() }()
 
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
+	remaining := limitMB << 20
 
-		total += info.Size()
-		if total > limitMB*1024*1024 {
+	return fileops.WalkVolumeFileSizes(ctx, root, ignoreVanished, func(size int64) error {
+		if size > remaining {
 			return errors.New("server data exceeds its disk allocation")
 		}
 
+		remaining -= size
 		return nil
 	})
 }

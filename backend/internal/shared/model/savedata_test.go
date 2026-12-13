@@ -15,7 +15,7 @@ func TestBackupModeArchiveNames(t *testing.T) {
 }
 
 func TestSavedataPathsValidation(t *testing.T) {
-	for _, name := range []string{"", ".", "/world", "../world", "world/../config", "world//save", "world/", "world\\save", "world/*", "world/$SAVE", BackupMetadataName, "world\n"} {
+	for _, name := range []string{"", ".", "/world", "../world", "world/../config", "world//save", "world/", "world\\save", "world/*", "world/$SAVE", BackupMetadataName, "world\n", ".campfire-build-tmp", "world/.campfire-archive-tmp", "world/.campfire-upload-tmp/chunk"} {
 		if err := ValidateSavedataPaths([]SavedataPath{{Path: name}}); err == nil {
 			t.Errorf("accepted unsafe or ambiguous path %q", name)
 		}

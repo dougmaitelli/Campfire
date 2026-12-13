@@ -42,16 +42,16 @@ type metricsDocker struct {
 
 func (d *metricsDocker) Run(ctx context.Context, input io.Reader, args ...string) (string, error) {
 	out, err := d.fakeDocker.Run(ctx, input, args...)
-	if err != nil || len(args) < 3 || args[2] != "{{json .State}}" {
+	if err != nil || len(args) < 3 || args[2] != inspectProcessFormat {
 		return out, err
 	}
 
-	var state map[string]any
+	var state ProcessState
 	if err := json.Unmarshal([]byte(out), &state); err != nil {
 		return "", err
 	}
 
-	state["StartedAt"], state["FinishedAt"] = d.started, d.stopped
+	state.StartedAt, state.FinishedAt = d.started, d.stopped
 	data, err := json.Marshal(state)
 
 	return string(data), err

@@ -16,6 +16,7 @@ func crashFixture(db *database.Database, w http.ResponseWriter, req *http.Reques
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+
 	var input struct {
 		ServerID string            `json:"server_id"`
 		Record   model.CrashRecord `json:"record"`
@@ -24,14 +25,17 @@ func crashFixture(db *database.Database, w http.ResponseWriter, req *http.Reques
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+
 	var server database.Server
-	if err := db.ORM().Take(&server, "id = ?", input.ServerID).Error; err != nil {
+	if err := db.ORM().WithContext(req.Context()).Take(&server, "id = ?", input.ServerID).Error; err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
+
 	if err := repository.NewCrashRepository(db.ORM()).Observe(req.Context(), server.SparkID, server.ID, []model.CrashRecord{input.Record}); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }

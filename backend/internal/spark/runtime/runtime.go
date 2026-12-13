@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,8 +30,13 @@ type Manager struct {
 	fileOperations   *fileops.Manager
 	// GameIntegrationMount creates an isolated directory mounted into game containers.
 	GameIntegrationMount func(string) (string, error)
-	Docker               Executor
+	Docker               Executor // CLI transport on a standalone Spark; absent on injected hosts.
+	containerHost        ContainerHost
 	namespace            *dockerNamespace
+	probeNamespace       func(context.Context) error
+	chown                func(*os.File, int, int) error
+	backupTransport      http.RoundTripper
+	restoreDecoder       func(io.Reader, int64) (RestoreMember, error)
 	Ownership            func(string, string) error
 	FileOwner            func(*os.File, string) error
 	Quota                DiskQuota
@@ -74,19 +81,53 @@ type entry struct {
 	Status                  model.RuntimeStatus     `json:"status"`
 }
 
+// Host supplies external services for a manager with an already configured
+// container host. Containers is required. With no quota service, Spark checks disk
+// usage in software. A nil Chown keeps files owned by the current process; a
+// nil BackupTransport disables downloads rather than using the default network.
+type Host struct {
+	Containers      ContainerHost
+	Quota           DiskQuota
+	Chown           func(*os.File, int, int) error
+	BackupTransport http.RoundTripper
+	// RestoreDecoder optionally selects a member decoder for a recognized archive.
+	// The reader spans the original immutable bytes and respects cancellation.
+	RestoreDecoder func(io.Reader, int64) (RestoreMember, error)
+}
+
 // New constructs a manager whose background operations follow the process lifetime.
 func New(ctx context.Context, directory string) *Manager {
+	return newManager(ctx, directory, Host{Chown: (*os.File).Chown, BackupTransport: http.DefaultTransport}, true)
+}
+
+// NewWithHost starts the same runtime workers as New, without probing for
+// host quotas or a Docker namespace. Scratch files stay under directory.
+func NewWithHost(ctx context.Context, directory string, host Host) *Manager {
+	if directory == "" || host.Containers == nil {
+		panic("runtime.NewWithHost requires a directory and container host")
+	}
+
+	return newManager(ctx, directory, host, false)
+}
+
+func newManager(ctx context.Context, directory string, host Host, local bool) *Manager {
 	ctx, cancel := context.WithCancel(ctx)
 
 	removeAbandonedBackupUploads(directory)
 
-	quota, err := detectDiskQuota(ctx, directory)
+	m := &Manager{measurementSlots: make(chan struct{}, 2), Directory: directory, containerHost: host.Containers, chown: host.Chown, Quota: host.Quota, backupTransport: host.BackupTransport, restoreDecoder: host.RestoreDecoder, ctx: ctx, cancel: cancel, entries: make(map[string]*entry)}
 
-	m := &Manager{measurementSlots: make(chan struct{}, 2), Directory: directory, Docker: Docker{}, ctx: ctx, cancel: cancel, entries: make(map[string]*entry)}
-	m.setInitialQuota(quota, err)
+	scratch := directory
+
+	if local {
+		m.Docker = Docker{}
+		m.setInitialQuota(detectDiskQuota(ctx, directory))
+		m.probeNamespace = m.inspectDockerNamespace
+		scratch = "" // standalone Sparks use the system temporary directory
+	}
 	m.Ownership = m.ownership
 	m.FileOwner = m.assignFileOwner
-	m.fileOperations = m.newFileOperations()
+	m.fileOperations = m.newFileOperations(scratch)
 	m.wg.Go(m.watchIdleUploads)
 	m.wg.Go(m.watchSteamBuilds)
 
@@ -121,13 +162,26 @@ func (m *Manager) Close() {
 
 	for _, e := range entries {
 		e.mu.Lock()
-		e.files.Close()
-
-		for id, upload := range e.backupUploads {
-			upload.buffer.Close()
-			delete(e.backupUploads, id)
-		}
+		e.closeUploads()
 		e.mu.Unlock()
+	}
+}
+
+// closeGameUploads releases buffers tied to the old volume, not backup uploads.
+// The caller holds the server entry lock.
+func (e *entry) closeGameUploads() {
+	e.files.Close()
+	e.files = nil
+	e.uploadQuotaMB = nil
+}
+
+// closeUploads releases unpublished buffers with the server entry locked.
+func (e *entry) closeUploads() {
+	e.closeGameUploads()
+
+	for id, upload := range e.backupUploads {
+		upload.buffer.Close()
+		delete(e.backupUploads, id)
 	}
 }
 
@@ -362,33 +416,23 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	}
 
 	if q.Action == model.ServerActionLogs {
-		if !e.Installed {
-			result := e.Status
-
-			data, err := readInstallerTail(m.root(d.ServerID))
-			if err == nil {
-				result.Logs = string(data)
-				return result, nil
-			}
-
-			output, err := m.Docker.Run(ctx, nil, "logs", "--timestamps", "--tail", consolePreloadLines, container(d.ServerID)+"-install")
-			if err != nil {
-				output = "Installer output is not available yet."
-			}
-
-			result.Logs = output
-
-			return result, nil
+		name, lookupErr := m.consoleContainer(ctx, d.ServerID, e.pendingConsole())
+		result := e.Status
+		if lookupErr == nil && name != "" {
+			result.Logs, err = m.containers().ContainerLogs(ctx, name, LogWindow{Tail: consolePreloadLines})
+			return result, err
 		}
 
-		output, err := m.Docker.Run(ctx, nil, "logs", "--timestamps", "--tail", consolePreloadLines, container(d.ServerID))
+		data, err := m.retainedConsole(ctx, d.ServerID, e, lookupErr)
 		if err != nil {
 			return model.RuntimeStatus{}, err
 		}
+		if data == nil {
+			result.Logs = "Installer output is not available yet."
+			return result, nil
+		}
 
-		result := e.Status
-		result.Logs = output
-
+		result.Logs = string(data)
 		return result, nil
 	}
 
@@ -406,7 +450,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 			return model.RuntimeStatus{}, errors.New("server is not running")
 		}
 
-		input, ok := m.Docker.(interface {
+		input, ok := m.hostProvider().(interface {
 			Input(context.Context, string, string) error
 		})
 		if !ok {
@@ -440,13 +484,13 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 			cancel := e.cancel
 			e.mu.Unlock()
 
-			args := []string{"stop", "--time", "10", container(d.ServerID) + "-install"}
+			stop := ContainerStop{ServerID: d.ServerID, Installer: true, TimeoutSeconds: 10}
 			if q.Action == model.ServerActionKill {
-				args = []string{"stop", "--signal", "SIGKILL", "--time", "0", container(d.ServerID) + "-install"}
+				stop.Signal, stop.TimeoutSeconds = "SIGKILL", 0
 			}
 			// Cleanup removes the container even if stopping fails or preparation
 			// has not created it yet. Keep it until then to preserve its output.
-			_, _ = m.Docker.Run(ctx, nil, args...)
+			_ = m.containers().StopContainer(ctx, stop)
 
 			cancel()
 			e.mu.Lock()
@@ -659,34 +703,25 @@ func (m *Manager) ConfirmServerAbsent(ctx context.Context, id string) error {
 		return err
 	}
 
-	// Resource IDs contain only ASCII alphanumerics, hyphens and underscores.
-	// Separate searches: Docker combines a name and a label filter with AND.
-	for _, filter := range []string{"label=campfire.server=" + id, "name=^/" + container(id) + "(-install)?$"} {
-		out, err := m.Docker.Run(ctx, nil, "container", "ls", "--all", "--quiet", "--filter", filter)
-		if err != nil {
-			return err
-		}
+	found, err := m.containers().HasServerContainers(ctx, id)
+	if err != nil {
+		return err
+	}
 
-		if strings.TrimSpace(out) != "" {
-			return errors.New("server container remains without saved configuration; operator recovery required")
-		}
+	if found {
+		return errors.New("server container remains without saved configuration; operator recovery required")
 	}
 
 	return nil
 }
 
 func (m *Manager) inspect(ctx context.Context, id string) (string, error) {
-	out, err := m.Docker.Run(ctx, nil, "inspect", "--format", "{{.State.Status}}", container(id))
-	if err != nil {
-		lower := strings.ToLower(out)
-		if strings.Contains(lower, "no such object") || strings.Contains(lower, "no such container") {
-			return "missing", nil
-		}
-
-		return "", err
+	state, err := m.containers().ContainerStatus(ctx, container(id))
+	if errors.Is(err, ErrContainerNotFound) {
+		return "missing", nil
 	}
 
-	return strings.TrimSpace(out), nil
+	return state, err
 }
 
 func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (model.RuntimeStatus, error) {
@@ -696,10 +731,10 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 
 	var err error
 
-	if provider, ok := m.Docker.(logProvider); monitored && ok {
-		var source logContainer
+	if monitored {
+		var source ProcessState
 
-		source, err = provider.inspectLogContainer(ctx, container(d.ServerID))
+		source, err = observeProcess(ctx, m.containers(), container(d.ServerID))
 
 		state = source.Status
 		if execution := source.executionID(); execution != observation.Executions[model.LogRuntime] {
@@ -826,8 +861,7 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 		}
 
 		return m.withRestartDisabled(ctx, d.ServerID, func() error {
-			_, err := m.Docker.Run(ctx, nil, "stop", "--signal", "SIGKILL", "--time", "0", container(d.ServerID))
-			return err
+			return m.containers().StopContainer(ctx, ContainerStop{ServerID: d.ServerID, Signal: "SIGKILL"})
 		})
 	case model.ServerActionDelete:
 		defer m.folderSizes.Invalidate(d.ServerID, ".")
@@ -836,8 +870,7 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 		m.progress(d.ServerID, e, "Removing containers")
 
 		for _, name := range []string{container(d.ServerID) + "-install", container(d.ServerID)} {
-			out, err := m.Docker.Run(ctx, nil, "rm", "--force", name)
-			if err != nil && !strings.Contains(strings.ToLower(out), "no such container") && !strings.Contains(strings.ToLower(out), "no such object") {
+			if err := m.containers().RemoveContainer(ctx, name, true); err != nil && !errors.Is(err, ErrContainerNotFound) {
 				return err
 			}
 		}
@@ -855,13 +888,7 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 		}
 
 		e.mu.Lock()
-		// Preserve completed archives, not incomplete upload buffers.
-		for id, upload := range e.backupUploads {
-			upload.buffer.Close()
-			delete(e.backupUploads, id)
-		}
-
-		e.files.Close()
+		e.closeUploads()
 		e.Installed, e.UpdateIncomplete = false, false
 		e.Revision = ""
 		e.RunningResources = nil
@@ -899,15 +926,6 @@ func environment(d model.Deployment) map[string]string {
 	env["SERVER_SWAP"] = "0"
 
 	return env
-}
-
-func environmentArgs(env map[string]string) []string {
-	args := make([]string, 0, 2*len(env))
-	for key, value := range env {
-		args = append(args, "--env", key+"="+value)
-	}
-
-	return args
 }
 
 func (m *Manager) volume(id string) (string, error) {
@@ -962,24 +980,23 @@ func (m *Manager) installWithPreparedImages(ctx context.Context, d model.Deploym
 			return err
 		}
 
-		output, cleanupErr := m.Docker.Run(ctx, nil, "rm", "--force", container(d.ServerID)+"-install")
-		if cleanupErr != nil && !strings.Contains(strings.ToLower(output), "no such container") && !strings.Contains(strings.ToLower(output), "no such object") {
-			return cleanupErr
+		name := container(d.ServerID) + "-install"
+		if err := m.containers().RemoveContainer(ctx, name, true); err != nil && !errors.Is(err, ErrContainerNotFound) {
+			return err
 		}
 
 		m.progress(d.ServerID, e, "Running Ember installer")
-		args := make([]string, 0, 40+2*len(d.Configuration.Variables))
-		args = append(args, "run", "--name", container(d.ServerID)+"-install", "--label", "campfire.server="+d.ServerID, "--memory", strconv.FormatInt(d.Configuration.MemoryMB, 10)+"m", "--cpus", strconv.FormatFloat(d.Configuration.CPULimit, 'f', -1, 64), "--pids-limit", "128", "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER", "--mount", "type=bind,source="+volume+",target=/mnt/server", "--workdir", "/mnt/server", "--security-opt", "seccomp="+seccomp)
-		args, input := installerCommand(d, args)
-		output, runErr := m.Docker.Run(ctx, input, args...)
-		m.rememberImage(d.ServerID, installerImage(installer), e)
+
+		image := installerImage(installer)
+		output, runErr := m.containers().RunInstaller(ctx, InstallerContainerSpec{Deployment: d, Volume: volume, SeccompProfile: seccomp, Image: image})
+		m.rememberImage(d.ServerID, image, e)
 
 		err = runErr
 		if runErr != nil {
 			err = &runtimeFailure{code: model.RuntimeInstallerFailed, cause: runErr, message: "The installer script failed. Review the installer output for details."}
 		}
 
-		if logs, ok := m.Docker.(interface {
+		if logs, ok := m.hostProvider().(interface {
 			TimestampedLogs(context.Context, string) (string, error)
 		}); ok {
 			capture, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -994,11 +1011,11 @@ func (m *Manager) installWithPreparedImages(ctx context.Context, d model.Deploym
 		m.drainInstallerLogs(d.ServerID)
 
 		cleanup, stop := context.WithTimeout(context.Background(), 15*time.Second)
-		cleanupOutput, cleanupErr := m.Docker.Run(cleanup, nil, "rm", "--force", container(d.ServerID)+"-install")
+		cleanupErr := m.containers().RemoveContainer(cleanup, name, true)
 
 		stop()
 
-		if cleanupErr != nil && !installerMissing(cleanupOutput) {
+		if cleanupErr != nil && !errors.Is(cleanupErr, ErrContainerNotFound) {
 			return errors.Join(err, cleanupErr)
 		}
 
@@ -1050,7 +1067,9 @@ func (m *Manager) installWithPreparedImages(ctx context.Context, d model.Deploym
 }
 
 func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error {
-	command, err := model.Startup(d.Ember.Startup, environment(d))
+	env := environment(d)
+
+	startup, err := model.Startup(d.Ember.Startup, env)
 	if err != nil {
 		return err
 	}
@@ -1074,7 +1093,7 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	}
 
 	if state != "missing" {
-		if _, err := m.Docker.Run(ctx, nil, "rm", container(d.ServerID)); err != nil {
+		if err := m.containers().RemoveContainer(ctx, container(d.ServerID), false); err != nil {
 			return err
 		}
 	}
@@ -1100,7 +1119,6 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 		return err
 	}
 
-	env := environment(d)
 	if err := m.prepareQuota(ctx, volume, d.Configuration.DiskMB); err != nil {
 		return err
 	}
@@ -1109,8 +1127,6 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	if err != nil {
 		return err
 	}
-
-	startup := command
 
 	if err := m.AllowDockerTraversal(ctx, m.root(d.ServerID)); err != nil {
 		return err
@@ -1124,7 +1140,7 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	// Images may launch their own Tini beneath Docker's PID 1 init process.
 	env["TINI_SUBREAPER"] = "1"
 
-	args := []string{"create", "--pull=never", "--name", container(d.ServerID), "--label", "campfire.server=" + d.ServerID, "--interactive", "--init", "--user", d.Ember.User, "--memory", strconv.FormatInt(d.Configuration.MemoryMB, 10) + "m", "--memory-swap", strconv.FormatInt(d.Configuration.MemoryMB, 10) + "m", "--cpus", strconv.FormatFloat(d.Configuration.CPULimit, 'f', -1, 64), "--pids-limit", "512", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--restart", string(d.Configuration.RestartPolicy.Effective()), "--log-driver", "local", "--log-opt", "max-size=10m", "--log-opt", "max-file=3", "--mount", "type=bind,source=" + volume + ",target=" + d.Ember.WorkDir, "--workdir", d.Ember.WorkDir}
+	spec := GameContainerSpec{Deployment: d, Volume: volume, SeccompProfile: seccomp, Startup: startup, Environment: env}
 	if d.Configuration.GameIntegration && m.GameIntegrationMount != nil {
 		directory, err := m.GameIntegrationMount(d.ServerID)
 		if err != nil {
@@ -1135,39 +1151,19 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 			return errors.New("invalid game integration mount")
 		}
 
-		args = append(args, "--mount", "type=bind,source="+directory+",target=/run/campfire-game,readonly")
+		spec.IntegrationDirectory = directory
 		env["CAMPFIRE_GAME_SOCKET"] = "/run/campfire-game/publish.sock"
-	}
-
-	// Image entrypoints may create user-specific files in /tmp. Hide baked-in
-	// root-owned files with a fresh writable mount, bounded independently of disk.
-	args = append(args, "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=100m,mode=1777")
-	args = append(args, environmentArgs(env)...)
-
-	args = append(args, "--security-opt", "seccomp="+seccomp)
-	for _, port := range d.Configuration.Ports {
-		args = append(args, "--publish", fmt.Sprintf("%s:%d:%d/%s", formatIP(port.BindIP), port.HostPort, port.ContainerPort, port.Protocol))
-	}
-
-	args = append(args, d.Configuration.Image)
-	if d.Ember.StartupMode != model.StartupImage && startup != "" {
-		shell := d.Ember.StartupShell
-		if shell == "" {
-			shell = "sh"
-		}
-
-		args = append(args, shell, "-c", startup)
 	}
 
 	m.progress(d.ServerID, e, "Creating container")
 
-	if _, err := m.Docker.Run(ctx, nil, args...); err != nil {
+	if err := m.containers().CreateGame(ctx, spec); err != nil {
 		return err
 	}
 
 	m.rememberImage(d.ServerID, d.Configuration.Image, e)
 
-	_, err = m.Docker.Run(ctx, nil, "start", container(d.ServerID))
+	err = m.containers().StartContainer(ctx, container(d.ServerID))
 	if err == nil {
 		e.mu.Lock()
 		e.Revision = model.ContainerRevision(d)
@@ -1180,14 +1176,6 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	}
 
 	return err
-}
-
-func formatIP(ip string) string {
-	if strings.Contains(ip, ":") {
-		return "[" + ip + "]"
-	}
-
-	return ip
 }
 
 func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
@@ -1208,14 +1196,14 @@ func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
 	var sendCommand func() error
 
 	if state == "running" && d.Ember.Stop != "" && !strings.HasPrefix(d.Ember.Stop, "^") {
-		input, ok := m.Docker.(interface {
+		input, ok := m.hostProvider().(interface {
 			Input(context.Context, string, string) error
 		})
 		if !ok {
 			return errors.New("ember stop command requires console input")
 		}
 
-		command, err := stopCommand(d)
+		command, err := StopCommand(d)
 		if err != nil {
 			return err
 		}
@@ -1227,13 +1215,12 @@ func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
 }
 
 func (m *Manager) stopGame(ctx context.Context, id, signal string, sendCommand func() error) error {
-	args := []string{"stop", "--time", "30"}
+	stop := ContainerStop{ServerID: id, TimeoutSeconds: 30}
 
 	if sendCommand != nil {
 		if err := sendCommand(); err != nil {
 			// A crash between inspect and attach must not prevent a manual stop.
-			_, stopErr := m.Docker.Run(ctx, nil, "stop", "--time", "30", container(id))
-			return stopErr
+			return m.containers().StopContainer(ctx, stop)
 		}
 
 		deadline := time.NewTimer(30 * time.Second)
@@ -1266,12 +1253,7 @@ func (m *Manager) stopGame(ctx context.Context, id, signal string, sendCommand f
 		}
 	}
 
-	if signal != "" {
-		args = append(args, "--signal", signal)
-	}
+	stop.Signal = signal
 
-	args = append(args, container(id))
-	_, err := m.Docker.Run(ctx, nil, args...)
-
-	return err
+	return m.containers().StopContainer(ctx, stop)
 }

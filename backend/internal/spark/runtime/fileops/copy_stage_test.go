@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"campfire/internal/spark/runtime/fileops/gamepath"
+	"campfire/internal/shared/gamepath"
 )
 
 func TestOldCopyStageCleanupRemovesOnlyVerifiedWork(t *testing.T) {

@@ -4,6 +4,7 @@
 package integrations
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,8 @@ import (
 
 	"campfire/internal/campfire/service/integrations/discord"
 	fixture "campfire/internal/devfixture/integrations"
+
+	"gorm.io/gorm"
 )
 
 // Discord owns the disposable provider and its local inspection routes.
@@ -23,6 +26,29 @@ type Discord struct {
 func NewDiscord() *Discord {
 	provider := fixture.NewDiscord()
 	return &Discord{fixture: provider, server: httptest.NewServer(provider.Handler())}
+}
+
+// BeginSession reserves a disjoint range of message IDs in the retained world
+// before the panel can deliver or reconcile cards. The upper half of the
+// uint64 space never overlaps a legacy fixture's signed integer IDs.
+func (d *Discord) BeginSession(ctx context.Context, db *gorm.DB) error {
+	tx := db.WithContext(ctx)
+	if err := tx.Exec(`CREATE TABLE IF NOT EXISTS mock_discord_epoch (
+		id INTEGER PRIMARY KEY CHECK (id = 1),
+		epoch INTEGER NOT NULL CHECK (epoch BETWEEN 2147483648 AND 4294967295)
+	)`).Error; err != nil {
+		return err
+	}
+
+	var epoch uint32
+	if err := tx.Raw(`INSERT INTO mock_discord_epoch (id, epoch) VALUES (1, 2147483648)
+		ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1 RETURNING epoch`).Row().Scan(&epoch); err != nil {
+		return err
+	}
+
+	d.fixture.SetMessageNamespace(epoch)
+
+	return nil
 }
 
 // Client exercises the real adapter against the local provider.

@@ -1,7 +1,6 @@
 package fileops
 
 import (
-	"campfire/internal/spark/runtime/fileops/gamepath"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"campfire/internal/shared/gamepath"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 )

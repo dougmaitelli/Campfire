@@ -9,8 +9,6 @@ Paths are relative to `/api/v1`. Game file paths are rooted at the server's data
 
 Spark's file-management capability (`server.files.v2`) includes uploads and downloads, file and folder copying, archive creation and extraction (including ZIP creation and additional tar formats), filename and content search, checksums, folder sizes, archive browsing and progress tracking, extraction conflict resolution, and ordinary and recursive chmod. Copy, folder size measurement, and recursive chmod require safe directory traversal on the Spark host. If it is unavailable, those operations fail without disabling the other file operations. Capabilities do not replace the caller's server scopes.
 
-The development simulator supports archive creation and browsing, but not extraction or conflict resolution. Test those operations on a real Spark.
-
 | Method and path                    | Required server scope  | Request and result                                                                                                                                                |
 | ---------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /servers/{id}/files`          | `server.files.read`    | Optional `path` query parameter. Returns `server_id`, `path`, and `entries` when present. Entries include `name`, `kind`, byte `size`, `mode`, and `modified_at`. |

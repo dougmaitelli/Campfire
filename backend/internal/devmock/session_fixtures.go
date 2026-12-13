@@ -3,6 +3,7 @@
 package devmock
 
 import (
+	"campfire/internal/devfixture"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -21,7 +22,7 @@ const sessionsSeedMarkerID = 18
 func seedSessionFixtures(ctx context.Context, db *gorm.DB) error {
 	return database.Transaction(db.WithContext(ctx), func(tx *gorm.DB) error {
 		var count int64
-		if err := tx.Model(&seedMarker{}).Where("id = ?", sessionsSeedMarkerID).Count(&count).Error; err != nil || count > 0 {
+		if err := tx.Model(&devfixture.SeedMarker{}).Where("id = ?", sessionsSeedMarkerID).Count(&count).Error; err != nil || count > 0 {
 			return err
 		}
 
@@ -48,6 +49,6 @@ func seedSessionFixtures(ctx context.Context, db *gorm.DB) error {
 			}
 		}
 
-		return tx.Create(&seedMarker{ID: sessionsSeedMarkerID}).Error
+		return tx.Create(&devfixture.SeedMarker{ID: sessionsSeedMarkerID}).Error
 	})
 }

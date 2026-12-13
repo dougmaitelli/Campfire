@@ -99,7 +99,11 @@ func (m *Manager) assignFileOwner(file *os.File, user string) error {
 		return err
 	}
 
-	return file.Chown(uid, gid)
+	if m.chown != nil {
+		return m.chown(file, uid, gid)
+	}
+
+	return nil
 }
 
 // AllowDockerTraversal grants only the daemon account search access to a
@@ -127,8 +131,10 @@ func (m *Manager) AllowDockerTraversal(ctx context.Context, directory string) er
 // ConfigureDocker reads the local daemon's actual user namespace before
 // accepting work. Only kernel-provided mappings are used for host chowns.
 func (m *Manager) ConfigureDocker(ctx context.Context) error {
-	if err := m.inspectDockerNamespace(ctx); err != nil {
-		return err
+	if m.probeNamespace != nil {
+		if err := m.probeNamespace(ctx); err != nil {
+			return err
+		}
 	}
 
 	return m.AllowDockerTraversal(ctx, m.Directory)

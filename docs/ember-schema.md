@@ -461,6 +461,11 @@ commands. Detection continues without an open browser. See
 Use at most 64 distinct, non-overlapping paths. Directories include their contents
 recursively. Absolute paths, `..`, globs, shell expansion, symbolic links, special
 files, the data root itself, and `.campfire-backup.json` are not allowed.
+No component of a selected path may start with `.campfire-upload-`,
+`.campfire-build-`, or `.campfire-archive-`; Spark reserves these names for
+unfinished file operations. When reading an existing Ember, obsolete **optional**
+declarations under those prefixes are ignored. A **required** declaration must
+be corrected explicitly; it is never silently dropped from the backup policy.
 
 Missing optional paths are recorded; restoring such a snapshot removes a path
 created there afterward. At least one selected path must exist. Include saves,

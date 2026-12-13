@@ -4,13 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
 	"campfire/internal/shared/model"
 )
 
-type crashEvent struct {
+// ContainerEvent reports a container lifecycle observation. For a die event,
+// ExitCode is -1 if the host did not report a valid code.
+type ContainerEvent struct {
+	Action, ContainerID, ServerID, Name string
+	TimeNano                            int64
+	Signal                              string
+	ExitCode                            int
+}
+
+type dockerEvent struct {
 	Action   string `json:"Action"`
 	TimeNano int64  `json:"timeNano"`
 	Actor    struct {
@@ -20,12 +30,13 @@ type crashEvent struct {
 }
 
 type crashEventProvider interface {
-	followCrashEvents(context.Context, func(crashEvent) error) error
+	FollowCrashEvents(context.Context, func(ContainerEvent) error) error
 }
 
 var _ crashEventProvider = Docker{}
 
-func (Docker) followCrashEvents(ctx context.Context, emit func(crashEvent) error) error {
+// FollowCrashEvents streams lifecycle evidence for managed containers.
+func (Docker) FollowCrashEvents(ctx context.Context, emit func(ContainerEvent) error) error {
 	// Docker retains only a bounded event history. Reconnects replay what Docker
 	// still has; per-server durable cursors suppress duplicates. This is not a
 	// guarantee to recover every exit while Docker or Spark was unavailable.
@@ -50,12 +61,12 @@ func (Docker) followCrashEvents(ctx context.Context, emit func(crashEvent) error
 
 			pending = rest
 
-			var event crashEvent
+			var event dockerEvent
 			if err := json.Unmarshal([]byte(line), &event); err != nil {
 				return errors.New("invalid Docker event")
 			}
 
-			if err := emit(event); err != nil {
+			if err := emit(event.observation()); err != nil {
 				return err
 			}
 		}
@@ -66,4 +77,16 @@ func (Docker) followCrashEvents(ctx context.Context, emit func(crashEvent) error
 
 		return nil
 	})
+}
+
+func (d dockerEvent) observation() ContainerEvent {
+	attr := d.Actor.Attributes
+
+	code, err := strconv.Atoi(attr["exitCode"])
+	if err != nil || code < 0 || code > 255 {
+		code = -1
+	}
+
+	return ContainerEvent{Action: d.Action, ContainerID: d.Actor.ID, TimeNano: d.TimeNano,
+		ServerID: attr["campfire.server"], Name: attr["name"], Signal: attr["signal"], ExitCode: code}
 }

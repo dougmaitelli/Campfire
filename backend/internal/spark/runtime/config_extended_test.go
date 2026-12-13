@@ -106,12 +106,12 @@ func TestReadinessAlternativesRegexANSIAndStopTemplates(t *testing.T) {
 	d.Ember.Stop = "quit {{REASON}}"
 
 	d.Configuration.Variables = map[string]string{"REASON": "maintenance"}
-	if command, err := stopCommand(d); err != nil || command != "quit maintenance" {
+	if command, err := StopCommand(d); err != nil || command != "quit maintenance" {
 		t.Fatal("stop template mismatch", command, err)
 	}
 
 	d.Configuration.Variables["REASON"] = "maintenance\nmalicious command"
-	if _, err := stopCommand(d); err == nil {
+	if _, err := StopCommand(d); err == nil {
 		t.Fatal("stop template allowed command injection")
 	}
 }

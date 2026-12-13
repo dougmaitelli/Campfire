@@ -53,6 +53,9 @@ export async function login(page: Page, username = "admin") {
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
   ).toBeVisible();
+  // Retire the logged-in document before replacing its database; it must
+  // not continue polling the old dashboard while the new world opens.
+  await page.goto("about:blank");
   expect(
     (
       await page.request.post("/__test/reset?keep_session=true", {
@@ -60,7 +63,7 @@ export async function login(page: Page, username = "admin") {
       })
     ).ok(),
   ).toBeTruthy();
-  await page.reload();
+  await page.goto("/");
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
   ).toBeVisible();

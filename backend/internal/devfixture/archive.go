@@ -37,6 +37,12 @@ func BackupFiles(files map[string]string, serverID, name string) map[string]stri
 
 // Archive builds the same downloadable fixture bytes for development and tests.
 func Archive(files map[string]string, createdAt time.Time) ([]byte, error) {
+	return ArchiveWithModes(files, createdAt, nil)
+}
+
+// ArchiveWithModes captures the supplied game file permissions. A nil lookup
+// retains the private permissions used by the downloadable development fixtures.
+func ArchiveWithModes(files map[string]string, createdAt time.Time, mode func(string) uint32) ([]byte, error) {
 	var buffer bytes.Buffer
 
 	zipped := gzip.NewWriter(&buffer)
@@ -61,6 +67,10 @@ func Archive(files map[string]string, createdAt time.Time) ([]byte, error) {
 
 		if strings.HasSuffix(name, "/") {
 			header.Typeflag, header.Mode, header.Size = tar.TypeDir, 0700, 0
+		}
+
+		if mode != nil && name != model.BackupMetadataName {
+			header.Mode = int64(mode(name) & 0777)
 		}
 
 		if err := archive.WriteHeader(header); err != nil {

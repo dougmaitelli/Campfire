@@ -25,7 +25,7 @@ type Docker struct{}
 
 // TimestampedLogs captures original Docker log timestamps for saved installer output.
 func (d Docker) TimestampedLogs(ctx context.Context, name string) (string, error) {
-	return d.Run(ctx, nil, "logs", "--timestamps", name)
+	return (dockerHost{d}).ContainerLogs(ctx, name, LogWindow{})
 }
 
 // ValidateDockerConfiguration rejects transports unsupported by the node runtime.

@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,7 +40,12 @@ func CheckPermissions(path string) error {
 	return nil
 }
 
+// ErrUnsyncedReplacement means the new file is visible at its destination,
+// but its directory entry could not be synchronized for crash durability.
+var ErrUnsyncedReplacement = errors.New("private file replaced but directory not synchronized")
+
 // WritePrivate atomically writes a private file and synchronizes its contents.
+// Only an ErrUnsyncedReplacement error occurs after the rename.
 func WritePrivate(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -72,10 +78,14 @@ func WritePrivate(path string, data []byte) error {
 
 	directory, err := os.Open(filepath.Dir(path))
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrUnsyncedReplacement, err)
 	}
 
 	defer func() { _ = directory.Close() }()
 
-	return directory.Sync()
+	if err := directory.Sync(); err != nil {
+		return fmt.Errorf("%w: %w", ErrUnsyncedReplacement, err)
+	}
+
+	return nil
 }

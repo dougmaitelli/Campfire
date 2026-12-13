@@ -1,12 +1,19 @@
 import { spawn } from "node:child_process";
 import { watch } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mock = process.argv.includes("--mock");
+if (mock && process.platform !== "linux") {
+  console.error(
+    "dev-mock requires Linux for Spark filesystem operations. Run it in a Linux VM or WSL2; see docs/development.md.",
+  );
+  process.exit(1);
+}
+let resetWorld = mock && process.argv.includes("--reset");
 const backendDirectory = join(root, "backend");
 const database =
   process.env.CAMPFIRE_DATABASE ?? join(root, "data", "panel.db");
@@ -107,6 +114,13 @@ async function rebuild() {
       await stop(previous);
       if (stopping) return;
       if (dirty) continue;
+      if (resetWorld) {
+        const code = await completed(start(binary, ["reset"]));
+        if (stopping) return;
+        if (code !== 0) throw new Error("Could not reset the mock world.");
+        resetWorld = false;
+        console.log("[dev] Started a fresh mock session.");
+      }
       console.log("[dev] Starting backend at http://127.0.0.1:8080");
       const running = start(binary, mock ? [] : ["--database", database]);
       backend = running;
@@ -157,11 +171,6 @@ process.on("SIGTERM", () => {
 
 try {
   await mkdir(join(root, "bin"), { recursive: true });
-  if (mock) {
-    // Reset once per dev session; watcher-triggered rebuilds reuse this state.
-    await rm(join(root, "data", "mock"), { recursive: true, force: true });
-    console.log("[dev] Started a fresh mock session.");
-  }
   if (!stopping) {
     watcher = watch(backendDirectory, { recursive: true }, scheduleRebuild);
     watcher.on("error", (error) => {

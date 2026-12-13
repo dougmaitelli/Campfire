@@ -147,6 +147,7 @@ test("actionable errors can be authored, detected without an open console, acted
       ember_id: ember.id,
       image: "alpine:3.22",
       variables: {},
+      game_integration: true,
       cpu_limit: 0.5,
       memory_mb: 512,
       disk_mb: 0,
@@ -156,28 +157,31 @@ test("actionable errors can be authored, detected without an open console, acted
   expect(created.ok(), await created.text()).toBeTruthy();
   const server = (await created.json()) as Server;
   const endpoint = `/api/v1/servers/${server.id}`;
-  expect(
-    (
-      await page.request.post(`${endpoint}/actions`, {
-        headers,
-        data: { action: "install" },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  expect(
-    (
-      await page.request.post(`${endpoint}/actions`, {
-        headers,
-        data: { action: "start" },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  await expect
-    .poll(
-      async () =>
-        (await (await page.request.get(`${endpoint}/status`)).json()).state,
-    )
-    .toBe("running");
+  const status = async () =>
+    (await (await page.request.get(`${endpoint}/status`)).json()).state;
+  const action = (action: string) =>
+    page.request.post(`${endpoint}/actions`, { headers, data: { action } });
+  const installing = await action("install");
+  expect(installing.ok(), await installing.text()).toBeTruthy();
+  await expect.poll(status).toBe("stopped");
+
+  // This generic Ember doesn't provide the file referenced by our alert rule.
+  await page.goto(`/#servers/${server.id}/files`);
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Upload Files", exact: true }).click(),
+  ]);
+  await chooser.setFiles({
+    name: "eula.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("eula=false\n"),
+  });
+  await expect(
+    page.getByRole("button", { name: "eula.txt", exact: true }),
+  ).toBeVisible();
+  await openScreen(page, "embers", "Embers");
+  expect((await action("start")).ok()).toBeTruthy();
+  await expect.poll(status).toBe("running");
   for (let i = 0; i < 2; i++)
     expect(
       (
@@ -187,10 +191,12 @@ test("actionable errors can be authored, detected without an open console, acted
         })
       ).ok(),
     ).toBeTruthy();
-  let issues = (await (
-    await page.request.get(`${endpoint}/log-alerts`)
-  ).json()) as DetectedLogAlert[];
-  expect(issues).toHaveLength(1);
+  const detected = async () =>
+    (await (
+      await page.request.get(`${endpoint}/log-alerts`)
+    ).json()) as DetectedLogAlert[];
+  await expect.poll(detected).toHaveLength(1);
+  const issues = await detected();
   const firstID = issues[0]!.id;
   const { items: inbox } = (await (
     await page.request.get("/api/v1/notifications")
@@ -284,20 +290,8 @@ test("actionable errors can be authored, detected without an open console, acted
   await settings.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(settings).toHaveCount(0);
 
-  expect(
-    (
-      await page.request.post(`${endpoint}/actions`, {
-        headers,
-        data: { action: "restart" },
-      })
-    ).ok(),
-  ).toBeTruthy();
-  await expect
-    .poll(
-      async () =>
-        (await (await page.request.get(`${endpoint}/status`)).json()).state,
-    )
-    .toBe("running");
+  expect((await action("restart")).ok()).toBeTruthy();
+  await expect.poll(status).toBe("running");
   expect(
     (
       await page.request.post(`${endpoint}/console`, {
@@ -306,9 +300,7 @@ test("actionable errors can be authored, detected without an open console, acted
       })
     ).ok(),
   ).toBeTruthy();
-  issues = (await (
-    await page.request.get(`${endpoint}/log-alerts`)
-  ).json()) as DetectedLogAlert[];
-  expect(issues).toHaveLength(1);
-  expect(issues[0]!.id).not.toBe(firstID);
+  await expect
+    .poll(async () => (await detected()).map((issue) => issue.id))
+    .toEqual([expect.not.stringMatching(new RegExp(`^${firstID}$`))]);
 });

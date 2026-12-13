@@ -191,6 +191,10 @@ func (m *Manager) publicSteamBuild(ctx context.Context, app uint32) (uint64, err
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
+	return m.containers().PublicSteamBuild(ctx, app)
+}
+
+func (h dockerHost) PublicSteamBuild(ctx context.Context, app uint32) (uint64, error) {
 	name := "campfire-steam-check-" + rand.Text()
 	id := strconv.FormatUint(uint64(app), 10)
 	// No game mount, credentials or app_update. The inner timeout also bounds a
@@ -202,7 +206,7 @@ func (m *Manager) publicSteamBuild(ctx context.Context, app uint32) (uint64, err
 		err  error
 	)
 
-	if d, ok := m.Docker.(interface {
+	if d, ok := h.Executor.(interface {
 		runTo(context.Context, io.Reader, io.Writer, ...string) error
 	}); ok {
 		var out steamMetadata
@@ -210,14 +214,14 @@ func (m *Manager) publicSteamBuild(ctx context.Context, app uint32) (uint64, err
 		err = d.runTo(ctx, nil, &out, args...)
 		text = out.data.String()
 	} else {
-		text, err = m.Docker.Run(ctx, nil, args...)
+		text, err = h.Run(ctx, nil, args...)
 	}
 
 	if ctx.Err() != nil {
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer stop()
 
-		_, _ = m.Docker.Run(cleanup, nil, "rm", "--force", name)
+		_ = h.RemoveContainer(cleanup, name, true)
 	}
 
 	if err != nil {

@@ -7,7 +7,8 @@ import (
 	"campfire/internal/shared/model"
 )
 
-func stopCommand(d model.Deployment) (string, error) {
+// StopCommand resolves the configured console command for a graceful shutdown.
+func StopCommand(d model.Deployment) (string, error) {
 	command, err := renderBounded(d.Ember.Stop, environment(d), 1024)
 	if err != nil {
 		return "", err

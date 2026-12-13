@@ -11,7 +11,8 @@ description: Understand Campfire's components, trust boundaries, storage, and ex
 | `backend/internal/campfire/`   | Panel API, services, repositories, agent coordination, and embedded UI assets |
 | `backend/internal/spark/`      | Agent connections and game runtime                                            |
 | `backend/internal/shared/`     | Contracts and utilities used by both production executables                   |
-| `backend/internal/devmock/`    | Development-only simulator and mock application composition                   |
+| `backend/internal/devmock/`    | Interactive development runner, credentials, and optional panel examples      |
+| `backend/internal/devspark/`   | Isolated Spark nodes and synthetic containers for dev-mock and browser tests  |
 | `backend/internal/devfixture/` | Development and test fixtures, including the fake Discord viewer              |
 | `web/`                         | React and TypeScript frontend                                                 |
 | `config/`, `deploy/`           | Configuration examples and systemd units                                      |
@@ -29,6 +30,12 @@ moving that code into `shared`. Panel authorization and game-field presentation
 belong to the panel; archive codecs belong to Spark. Production components do not
 import development packages or each other's implementations. Tests check these
 source boundaries and the build-tag-selected dependency graphs.
+
+Dev-mock and browser tests use Spark's real agent and runtime. The runtime asks a
+container host to run installers, start games, read logs, and inspect resources.
+The production host translates those operations into Docker commands. The
+development host supplies their results without parsing Docker commands or running
+Ember scripts. Files, backups, and transfers still use real local storage.
 
 For setup and testing commands, see [Local development](/Campfire/development/).
 

@@ -75,6 +75,11 @@ func TestDiscordViewerSharesMessageEditsAndDeletionWithProvider(t *testing.T) {
 	if state := fixtureRequest(viewer, "GET", "/mock/discord/state", "", nil); !strings.Contains(state.Body.String(), `"messages":[]`) {
 		t.Fatal("reset retained provider messages", state.Body.String())
 	}
+
+	first := fixtureRequest(api, "POST", "/channels/400/messages", `{"content":"new world"}`, bot)
+	if first.Code != http.StatusOK || !strings.Contains(first.Body.String(), `"id":"500"`) {
+		t.Fatal("isolated reset did not restart message numbering", first.Code, first.Body.String())
+	}
 }
 
 func TestDiscordViewerControlsRequireLocalIntentAndIsolateChannels(t *testing.T) {

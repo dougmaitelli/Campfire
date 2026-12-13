@@ -22,7 +22,6 @@ type crashDockerFixture struct {
 	stopError bool
 	logs      string
 	logsError bool
-	oom       *bool
 	finished  time.Time
 	calls     [][]string
 }
@@ -43,17 +42,15 @@ func (d *crashDockerFixture) Run(_ context.Context, _ io.Reader, args ...string)
 			}
 
 			return "exited", nil
-		case "{{.State.Running}}":
-			return strconv.FormatBool(d.running), nil
-		case "{{json .State}}":
-			value, _ := json.Marshal(struct {
-				StartedAt, FinishedAt time.Time
-				OOMKilled             *bool
-			}{d.finished.Add(-time.Minute), d.finished, d.oom})
+		case inspectProcessFormat:
+			process := ProcessState{ID: strings.Repeat("a", 64), Status: "exited", Running: d.running, StartedAt: d.finished.Add(-time.Minute), FinishedAt: d.finished}
+			if d.running {
+				process.Status = "running"
+			}
 
-			return string(value), nil
-		default:
-			return `{"id":"` + strings.Repeat("a", 64) + `","running":` + strconv.FormatBool(d.running) + `}`, nil
+			value, err := json.Marshal(process)
+
+			return string(value), err
 		}
 	case "logs":
 		if d.logsError {
@@ -95,14 +92,12 @@ func crashFixture(t *testing.T) (*Manager, *crashMonitor, *crashDockerFixture, m
 	return m, observer, docker, d
 }
 
-func crashTestEvent(id, action string, at time.Time, code int) crashEvent {
-	var event crashEvent
+func crashTestEvent(id, action string, at time.Time, code int) ContainerEvent {
+	wire := dockerEvent{Action: action, TimeNano: at.UnixNano()}
+	wire.Actor.ID = strings.Repeat("a", 64)
+	wire.Actor.Attributes = map[string]string{"campfire.server": id, "name": container(id), "exitCode": strconv.Itoa(code)}
 
-	event.Action, event.TimeNano = action, at.UnixNano()
-	event.Actor.ID = strings.Repeat("a", 64)
-	event.Actor.Attributes = map[string]string{"campfire.server": id, "name": container(id), "exitCode": strconv.Itoa(code)}
-
-	return event
+	return wire.observation()
 }
 
 func TestCrashEventsPersistDeduplicateAndNeverInferOOMFrom137(t *testing.T) {
@@ -199,7 +194,6 @@ func TestCrashCaptureBoundsEvidenceAndReportsUnavailableLogs(t *testing.T) {
 	now := time.Now()
 	docker.logs = strings.Repeat("é", model.CrashConsoleBytes) + "\xff"
 	docker.finished = now
-	docker.oom = new(false)
 
 	if err := observer.observe(crashTestEvent(d.ServerID, "die", now.Add(time.Nanosecond), 1)); err != nil {
 		t.Fatal(err)
@@ -227,7 +221,7 @@ func TestCrashMonitorIgnoresInstallersSuccessfulExitsAndDeletedServers(t *testin
 	now := time.Now()
 	event := crashTestEvent(d.ServerID, "die", now, 1)
 
-	event.Actor.Attributes["name"] += "-install"
+	event.Name += "-install"
 	if err := observer.observe(event); err != nil {
 		t.Fatal(err)
 	}

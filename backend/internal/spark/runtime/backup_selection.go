@@ -33,13 +33,13 @@ func writeBackupManifest(archive interface {
 	options.StopServer = false
 
 	options.Mode = options.Mode.Normalized()
-	if err := options.Validate(); err != nil {
-		return err
-	}
-
 	manifest := backupManifest{Format: 1, BackupOptions: options}
 	if options.Definition != nil {
 		manifest.Format = backuparchive.Format
+	}
+
+	if err := manifest.Validate(); err != nil {
+		return err
 	}
 
 	for _, item := range options.Paths {
@@ -131,7 +131,7 @@ func preserveInstallation(ctx context.Context, volume, stage string, options mod
 
 	var copier sparseFileCopier
 
-	return fs.WalkDir(source.FS(), ".", func(name string, item fs.DirEntry, err error) error {
+	return walkPublishedData(source.FS(), func(name string, item fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

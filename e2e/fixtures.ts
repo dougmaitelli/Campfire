@@ -5,6 +5,16 @@ import {
   type Page,
 } from "@playwright/test";
 import type { AuthState } from "../web/src/api/auth";
+import type { RuntimeStatus } from "../web/src/api/runtime";
+
+export async function runtimeStatus(
+  page: Page,
+  id: string,
+): Promise<RuntimeStatus> {
+  const response = await page.request.get(`/api/v1/servers/${id}/status`);
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+}
 
 export const test = base.extend<{ guard: void }>({
   guard: [

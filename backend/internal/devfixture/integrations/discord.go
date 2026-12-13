@@ -5,6 +5,7 @@ package integrations
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,7 +26,8 @@ type Discord struct {
 	nonces      map[string]map[string]any
 	attempts    map[string]int
 	failures    map[string]string
-	sequence    int
+	namespace   uint32
+	sequence    uint32
 	attachments map[string][]discordAttachment
 	mediaBytes  int
 }
@@ -47,9 +49,19 @@ func (d *Discord) Reset() {
 	d.nonces = map[string]map[string]any{}
 	d.attempts = map[string]int{}
 	d.failures = map[string]string{}
+	d.namespace = 0
 	d.sequence = 499
 	d.attachments = map[string][]discordAttachment{}
 	d.mediaBytes = 0
+}
+
+// SetMessageNamespace assigns a retained world's startup epoch before serving
+// any messages. Disposable fixtures use namespace zero and start at ID 500.
+func (d *Discord) SetMessageNamespace(namespace uint32) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.namespace = namespace
 }
 
 // DiscordHandler preserves the small HTTP-fixture entry point for service tests.
@@ -119,7 +131,7 @@ func (d *Discord) serveAPI(w http.ResponseWriter, r *http.Request) {
 		}
 	case "GET /channels/400/messages", "GET /channels/402/messages":
 		page := []map[string]any{}
-		before, _ := strconv.Atoi(r.URL.Query().Get("before"))
+		before, _ := strconv.ParseUint(r.URL.Query().Get("before"), 10, 64)
 
 		for i := len(d.messages) - 1; i >= 0 && len(page) < 100; i-- {
 			message := d.messages[i]
@@ -129,7 +141,7 @@ func (d *Discord) serveAPI(w http.ResponseWriter, r *http.Request) {
 
 			rawID, _ := message["id"].(string)
 
-			id, _ := strconv.Atoi(rawID)
+			id, _ := strconv.ParseUint(rawID, 10, 64)
 			if before == 0 || id < before {
 				page = append(page, message)
 			}
@@ -220,11 +232,16 @@ func (d *Discord) createMessage(w http.ResponseWriter, r *http.Request, channelI
 		return previous
 	}
 
-	d.sequence++
+	if d.sequence == math.MaxUint32 {
+		discordError(w, http.StatusInsufficientStorage, 0, "Mock Discord message IDs exhausted")
+		return nil
+	}
 
-	message := map[string]any{"id": strconv.Itoa(d.sequence), "channel_id": channelID, "timestamp": time.Now().UTC(), "author": map[string]string{"id": "100"}, "content": payload.Content, "embeds": payload.Embeds}
+	d.sequence++
+	id := strconv.FormatUint(uint64(d.namespace)<<32|uint64(d.sequence), 10)
+
+	message := map[string]any{"id": id, "channel_id": channelID, "timestamp": time.Now().UTC(), "author": map[string]string{"id": "100"}, "content": payload.Content, "embeds": payload.Embeds}
 	if len(attachments) > 0 {
-		id := strconv.Itoa(d.sequence)
 		for index := range attachments {
 			attachments[index].URL = "/mock/discord/messages/" + id + "/attachments/" + attachments[index].ID
 			d.mediaBytes += len(attachments[index].Data)

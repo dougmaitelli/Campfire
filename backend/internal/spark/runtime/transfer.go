@@ -520,18 +520,17 @@ func (m *Manager) finishTransfer(ctx context.Context, d model.Deployment, e *ent
 
 	if operation != model.JobOperationRelease {
 		for _, name := range []string{container(d.ServerID), container(d.ServerID) + "-install"} {
-			output, err := m.Docker.Run(ctx, nil, "rm", "--force", name)
-			if err != nil && !bytes.Contains(bytes.ToLower([]byte(output)), []byte("no such")) {
+			if err := m.containers().RemoveContainer(ctx, name, true); err != nil && !errors.Is(err, ErrContainerNotFound) {
 				return model.JobResult{}, err
 			}
 		}
 
-		if err := m.removeGameData(ctx, filepath.Join(m.root(d.ServerID), "data")); err != nil {
-			return model.JobResult{}, err
-		}
+		e.closeUploads()
 
-		if err := os.RemoveAll(filepath.Join(m.root(d.ServerID), "backups")); err != nil {
-			return model.JobResult{}, err
+		for _, name := range []string{"data", "backups"} {
+			if err := m.removeTransferTree(ctx, m.root(d.ServerID), name); err != nil {
+				return model.JobResult{}, err
+			}
 		}
 
 		e.Installed, e.Revision = false, ""

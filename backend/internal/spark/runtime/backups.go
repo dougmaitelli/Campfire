@@ -3,7 +3,6 @@ package runtime
 import (
 	"archive/tar"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,14 +15,15 @@ import (
 	"time"
 
 	"campfire/internal/shared/backuparchive"
+	"campfire/internal/shared/gamepath"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 	"campfire/internal/shared/workprogress"
 	filearchive "campfire/internal/spark/runtime/fileops/archive"
 )
 
-const backupBytes int64 = 100 << 30
-const backupEntries = 100000
+const backupBytes = backuparchive.ExpandedLimit
+const backupEntries = backuparchive.EntryLimit
 const restoreCommitMarker = "restore-committed"
 
 // If publication was interrupted between renames, preserve both directories
@@ -88,6 +88,9 @@ func (m *Manager) recoverCommittedRestore(id string, e *entry) error {
 		return errors.New("invalid restoration commit mode")
 	}
 
+	// The durable marker commits the replacement, even if a subsequent
+	// state write or cleanup fails. No game upload belongs to the new volume.
+	e.closeGameUploads()
 	e.Installed = true
 	if err := m.persist(id, e); err != nil {
 		return err
@@ -331,6 +334,22 @@ func (m *Manager) backupPhase(e *entry, state model.RuntimeState, progress strin
 	e.Status.WorkProgress = nil
 }
 
+// walkPublishedData excludes private file-operation staging from durable
+// snapshots, including a staged directory and everything under it.
+func walkPublishedData(root fs.FS, visit fs.WalkDirFunc) error {
+	return fs.WalkDir(root, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && gamepath.IsStagingName(entry.Name()) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+
+			return nil
+		}
+
+		return visit(name, entry, err)
+	})
+}
+
 func (m *Manager) createBackup(ctx context.Context, d model.Deployment, id string, e *entry, options model.BackupOptions) error {
 	m.progress(d.ServerID, e, "Creating backup")
 	ctx = runtimeProgress(ctx, e)
@@ -373,7 +392,7 @@ func (m *Manager) createBackup(ctx context.Context, d model.Deployment, id strin
 	var total int64
 
 	count := 0
-	err = fs.WalkDir(root.FS(), ".", func(name string, item fs.DirEntry, walkErr error) error {
+	err = walkPublishedData(root.FS(), func(name string, item fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -399,7 +418,7 @@ func (m *Manager) createBackup(ctx context.Context, d model.Deployment, id strin
 			return nil
 		}
 
-		if name == model.BackupMetadataName {
+		if name == model.BackupMetadataName || strings.HasPrefix(name, model.BackupMetadataName+"/") {
 			return errors.New("game data contains the reserved backup metadata filename")
 		}
 
@@ -486,7 +505,11 @@ func syncBackupDirectory(directory string) error {
 	return file.Sync()
 }
 
-func extractBackup(ctx context.Context, input io.Reader, directory string, limit, inputSize int64) error {
+// RestoreMember supplies the logical bytes and size of a regular file in a
+// recognized archive. Path policy, quotas and publication remain Spark's.
+type RestoreMember func(string, io.Reader, int64) (io.Reader, int64, error)
+
+func extractBackup(ctx context.Context, input io.Reader, directory string, limit, inputSize int64, decode RestoreMember) error {
 	archive, err := filearchive.NewTarGzipReader(ctx, backupReader{ctx, input}, inputSize)
 	if err != nil {
 		return err
@@ -499,7 +522,7 @@ func extractBackup(ctx context.Context, input io.Reader, directory string, limit
 	}
 	defer func() { _ = root.Close() }()
 
-	seen := make(map[string]bool)
+	tree := make(backuparchive.Tree)
 
 	type directoryMode struct {
 		name string
@@ -525,50 +548,39 @@ func extractBackup(ctx context.Context, input io.Reader, directory string, limit
 			return err
 		}
 
-		name := strings.TrimSuffix(header.Name, "/")
-		if name == model.BackupMetadataName && count == 0 {
-			if header.Typeflag != tar.TypeReg || header.Size < 1 || header.Size > backupMetadataLimit {
-				return errors.New("invalid backup metadata")
-			}
-
-			data, err := io.ReadAll(archive)
+		if header.Name == model.BackupMetadataName && count == 0 {
+			manifest, err = backuparchive.Decode(archive, header)
 			if err != nil {
-				return err
-			}
-
-			manifest = backupManifest{}
-			if err := json.Unmarshal(data, &manifest); err != nil {
-				return err
-			}
-
-			if err := manifest.Validate(); err != nil {
 				return err
 			}
 
 			continue
 		}
 
-		if name == model.BackupMetadataName || !manifest.Includes(name) {
-			return errors.New("backup entry is outside its captured paths")
+		name, err := tree.Add(manifest, header.Name, header.Typeflag)
+		if err != nil {
+			return err
 		}
 
-		for _, missing := range manifest.Missing {
-			if name == missing || strings.HasPrefix(name, missing+"/") {
-				return errors.New("backup contains a path recorded as missing")
-			}
-		}
-
-		entryLimit := backupEntries
-		if manifest.Format > 0 {
-			entryLimit++
-		}
-
-		if count >= entryLimit || !filePath(name, false) || seen[name] || (header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeDir) || header.Size < 0 || header.Size > limit-total {
+		if header.Size < 0 {
 			return errors.New("invalid backup entry or archive limit exceeded")
 		}
 
-		seen[name] = true
-		total += header.Size
+		var content io.Reader = archive
+
+		size := header.Size
+		if decode != nil && header.Typeflag == tar.TypeReg {
+			content, size, err = decode(name, content, size)
+			if err != nil {
+				return err
+			}
+		}
+
+		if size < 0 || size > limit-total {
+			return errors.New("invalid backup entry or archive limit exceeded")
+		}
+
+		total += size
 
 		if err := ctx.Err(); err != nil {
 			return err
@@ -593,7 +605,7 @@ func extractBackup(ctx context.Context, input io.Reader, directory string, limit
 			return err
 		}
 
-		copyErr := copier.copy(file, backupReader{ctx, archive}, header.Size)
+		copyErr := copier.copy(file, backupReader{ctx, content}, size)
 		modeErr := file.Chmod(importedMode(fs.FileMode(header.Mode)))
 		syncErr := file.Sync()
 
@@ -603,7 +615,7 @@ func extractBackup(ctx context.Context, input io.Reader, directory string, limit
 		}
 	}
 
-	if err := manifest.ValidateCapturedRoots(seen); err != nil {
+	if _, err := tree.Validate(manifest); err != nil {
 		return err
 	}
 
@@ -694,7 +706,15 @@ func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name st
 		limit = min(limit, logicalMB<<20)
 	}
 
-	if err := extractBackup(ctx, file, stage, limit, info.Size()); err != nil {
+	var decode RestoreMember
+	if m.restoreDecoder != nil {
+		decode, err = m.restoreDecoder(backupReader{ctx, io.NewSectionReader(file, 0, info.Size())}, info.Size())
+		if err != nil {
+			return errors.New("could not prepare backup contents; original game data was preserved")
+		}
+	}
+
+	if err := extractBackup(ctx, file, stage, limit, info.Size(), decode); err != nil {
 		return errors.New("backup validation failed; original game data was preserved")
 	}
 
@@ -774,7 +794,7 @@ func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name st
 	}
 
 	if state != "missing" {
-		if _, err := m.Docker.Run(ctx, nil, "rm", container(d.ServerID)); err != nil {
+		if err := m.containers().RemoveContainer(ctx, container(d.ServerID), false); err != nil {
 			return errors.New("could not remove stopped container; original game data was preserved")
 		}
 	}

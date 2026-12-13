@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"strings"
 	"syscall"
 	"time"
 
@@ -155,33 +154,19 @@ func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.Resour
 			name += "-install"
 		}
 
-		out, inspectErr := m.Docker.Run(ctx, nil, "inspect", "--format", "{{json .State}}", name)
+		process, inspectErr := observeProcess(ctx, m.containers(), name)
 
-		var dockerState struct {
-			Status     string
-			StartedAt  time.Time
-			FinishedAt time.Time
-		}
-
-		actual := "unknown"
-
+		actual := process.Status
 		if inspectErr == nil {
-			inspectErr = json.Unmarshal([]byte(out), &dockerState)
-			if inspectErr == nil {
-				actual = dockerState.Status
-				if dockerState.StartedAt.Unix() > 0 {
-					entry.usage.StartedAt = dockerState.StartedAt.Unix()
-				}
-
-				if dockerState.FinishedAt.Unix() > 0 {
-					entry.usage.StoppedAt = dockerState.FinishedAt.Unix()
-				}
+			if process.StartedAt.Unix() > 0 {
+				entry.usage.StartedAt = process.StartedAt.Unix()
 			}
-		}
 
-		if inspectErr != nil && (strings.Contains(strings.ToLower(out), "no such object") || strings.Contains(strings.ToLower(out), "no such container")) {
-			actual = "missing"
-			inspectErr = nil
+			if process.FinishedAt.Unix() > 0 {
+				entry.usage.StoppedAt = process.FinishedAt.Unix()
+			}
+		} else {
+			actual = "unknown"
 		}
 
 		entry.usage.State = model.RuntimeState(actual)
@@ -189,7 +174,7 @@ func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.Resour
 			entry.usage.State = model.RuntimeStateUnknown
 			entry.usage.ContainerError = "Docker state unavailable."
 		} else if actual == "running" || actual == "paused" {
-			provider, ok := m.Docker.(interface {
+			provider, ok := m.hostProvider().(interface {
 				Stats(context.Context, string) (ContainerSample, error)
 			})
 			if !ok {

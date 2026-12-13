@@ -98,7 +98,7 @@ func (h *Hub) openConsole(ctx context.Context, node, server string, sparkLogs bo
 		p.consoles = make(map[string]*consoleSubscription)
 	}
 
-	if len(p.consoles) >= 16 {
+	if len(p.consoles) >= limits.ConsoleStreamsPerSpark {
 		p.mu.Unlock()
 		return errors.New("spark console stream limit reached")
 	}
