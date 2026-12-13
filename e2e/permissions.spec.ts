@@ -3,7 +3,12 @@ import { test, expect, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { Role } from "../web/src/api/access";
 import type { PermissionDefinition } from "../web/src/api/permissions";
-import { login, openFileActions, openScreen } from "./screens";
+import {
+  login,
+  openFileActions,
+  openScreen,
+  waitForRootFolderSizes,
+} from "./screens";
 
 test("server permission presets replace the selection with their complete grants", async ({
   page,
@@ -266,6 +271,7 @@ test("file reader layout on desktop and mobile", async ({
     page.getByRole("button", { name: "eula.txt", exact: true }),
   ).toBeVisible();
   await page.setViewportSize({ width: 1400, height: 1200 });
+  await waitForRootFolderSizes(page);
   await screenshot(page, "file-reader.png");
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "file-reader-mobile.png");

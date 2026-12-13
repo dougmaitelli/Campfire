@@ -1,14 +1,24 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { login, openServerTab } from "./screens";
 
+async function seedTheme(page: Page, baseURL: string, theme: string) {
+  await page.addInitScript(
+    ({ origin, theme }) => {
+      if (window === window.top && location.origin === origin)
+        localStorage.setItem("campfire:theme", theme);
+    },
+    { origin: new URL(baseURL).origin, theme },
+  );
+}
+
 test("profile retries unavailable themes and distinguishes colliding names", async ({
   page,
+  baseURL,
 }) => {
   let attempts = 0;
   let online = false;
-  await page.addInitScript(() =>
-    localStorage.setItem("campfire:theme", "first.json"),
-  );
+  await seedTheme(page, baseURL!, "first.json");
   await page.route("**/api/v1/public/themes", (route) => {
     attempts++;
     if (!online) return route.abort("timedout");
@@ -72,10 +82,9 @@ for (const [kind, background] of [
 ] as const) {
   test(`buttons share the ${kind} theme surface across variants and states`, async ({
     page,
+    baseURL,
   }) => {
-    await page.addInitScript(() =>
-      localStorage.setItem("campfire:theme", "buttons.json"),
-    );
+    await seedTheme(page, baseURL!, "buttons.json");
     await page.route("**/api/v1/public/themes", (route) =>
       route.fulfill({
         json: [

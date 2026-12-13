@@ -2,6 +2,14 @@ import type { Page } from "@playwright/test";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import { expect } from "./fixtures";
 
+// Root directory measurements arrive together, after the listing is visible.
+export async function waitForRootFolderSizes(page: Page) {
+  const folder = page.getByRole("row").filter({
+    has: page.getByRole("button", { name: "config", exact: true }),
+  });
+  await expect(folder).toContainText(/\d+ B/);
+}
+
 export async function openFileActions(page: Page, name: string) {
   const label = `Actions for ${name}`;
   await page.getByRole("button", { name: label, exact: true }).click();
