@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"campfire/internal/shared/model"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -98,7 +100,9 @@ func TestDiskScanCountsLogicalFileNames(t *testing.T) {
 }
 
 func TestDiskScanSkipsNestedBindMount(t *testing.T) {
-	volume, outside := t.TempDir(), t.TempDir()
+	m, d := fileTestManager(t)
+	d.Configuration.DiskMB = 1
+	volume, outside := filepath.Join(m.root(d.ServerID), "data"), t.TempDir()
 	mount := filepath.Join(volume, "mount")
 	if err := os.Mkdir(mount, 0700); err != nil {
 		t.Fatal(err)
@@ -127,9 +131,29 @@ func TestDiskScanSkipsNestedBindMount(t *testing.T) {
 		}
 	})
 
-	for _, scan := range []diskScan{liveDiskCheck, diskCheck} {
-		if err := scan(t.Context(), volume, 1); err != nil {
-			t.Fatalf("charged files on a nested mount: %v", err)
-		}
+	if err := liveDiskCheck(t.Context(), volume, 1); err != nil {
+		t.Fatalf("live check charged files on a nested mount: %v", err)
+	}
+
+	m.Ownership = func(string, string) error { return nil }
+	if status := awaitOperation(t, m, d, "install", "install"); status.OperationState != model.OperationSucceeded {
+		t.Fatalf("install under software allocation: %+v", status)
+	}
+
+	write := model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationWrite, Path: "notes", Revision: "absent", Data: []byte("a")}
+	if _, err := m.Files(t.Context(), d, write); err != nil {
+		t.Fatalf("small write charged files on a nested mount: %v", err)
+	}
+
+	// Fill the game data mount to its exact logical limit.
+	if err := os.Truncate(filepath.Join(volume, "notes"), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+
+	write.Path = "extra"
+	_, err := m.Files(t.Context(), d, write)
+	var fileErr *model.FileError
+	if !errors.As(err, &fileErr) || fileErr.Code != model.FileLimitExceeded {
+		t.Fatalf("write beyond same-mount allocation: %v", err)
 	}
 }

@@ -71,7 +71,7 @@ func (inv fixtureInventory) applyOrdinaryFixtureEmbers(ctx context.Context, tx *
 			return err
 		}
 
-		inv.volumes[id].Deployment = deployment
+		inv.volumes[id].Deployment = storedDeployment(deployment)
 	}
 
 	return nil

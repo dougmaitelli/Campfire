@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -202,6 +203,42 @@ func assertRetainedConsole(t *testing.T, m *Manager, d model.Deployment, want st
 	if !errors.Is(err, wantErr) || out.String() != want {
 		t.Errorf("stream = %q, %v; want %q, %v", out.String(), err, want, wantErr)
 	}
+}
+
+type stalledConsoleHost struct{ dockerHost }
+
+func (stalledConsoleHost) ContainerExists(ctx context.Context, _ string) (bool, error) {
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+func TestRetainedConsoleSnapshotDuringStalledLookup(t *testing.T) {
+	d := runtimeFixture()
+	host := stalledConsoleHost{dockerHost{&fakeDocker{states: make(map[string]string), failInstaller: true}}}
+	m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: host})
+	t.Cleanup(m.Close)
+	if status := awaitOperation(t, m, d, "install", "failed"); status.ErrorCode != model.RuntimeInstallerFailed {
+		t.Fatal(status)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		req := model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionLogs}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		snapshot, err := m.Execute(ctx, d, req)
+		if err != nil || snapshot.Logs != "password=private-value" {
+			t.Fatalf("snapshot = %q, %v", snapshot.Logs, err)
+		}
+
+		ctx, cancel = context.WithCancel(t.Context())
+		defer cancel()
+		timer := time.AfterFunc(time.Second, cancel)
+		defer timer.Stop()
+		snapshot, err = m.Execute(ctx, d, req)
+		if !errors.Is(err, context.Canceled) || snapshot.Logs != "" {
+			t.Fatalf("canceled snapshot = %q, %v", snapshot.Logs, err)
+		}
+	})
 }
 
 func TestRetainedConsoleDuringDockerOutage(t *testing.T) {

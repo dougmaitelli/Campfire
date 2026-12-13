@@ -37,6 +37,56 @@ func assertConsoleContains(t *testing.T, r *Runtime, spark, server, want string)
 	}
 }
 
+func TestSameVersionSparkReinstallReplacesConsoleTransport(t *testing.T) {
+	r := newTestRuntime(t)
+	install(t, r, deployment("spark", "game"))
+	lifecycleAction(t, r, model.ServerActionStart, "start", "")
+	awaitSuccess(t, r, "spark", "game")
+	if err := r.ReinstallSpark(t.Context(), "spark", fixtureSparkVersion); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	attached := make(chan struct{}, 1)
+	ended := make(chan error, 1)
+	go func() {
+		ended <- r.Console(ctx, "spark", "game", func(event model.ConsoleEvent) error {
+			if strings.Contains(event.Content, "Server ready") {
+				select {
+				case attached <- struct{}{}:
+				default:
+				}
+			}
+			return nil
+		})
+	}()
+	select {
+	case <-attached:
+	case err := <-ended:
+		t.Fatalf("old stream ended before reinstall: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	if err := r.ReinstallSpark(ctx, "spark", fixtureSparkVersion); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("old stream was not disconnected by reinstall: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("reinstall left the old console attached")
+	}
+
+	if _, version, _ := r.SparkFeatures("spark"); version != fixtureSparkVersion {
+		t.Fatalf("replacement reported version %q", version)
+	}
+	assertConsoleContains(t, r, "spark", "game", "Server ready")
+}
+
 func TestConsoleAfterRejectedSteamUpdateShowsRunningGame(t *testing.T) {
 	r := newTestRuntime(t)
 	d := deployment("spark", "game")

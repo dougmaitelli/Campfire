@@ -114,13 +114,20 @@ func (e *entry) pendingConsole() model.LogPhase {
 	return ""
 }
 
-// Prefer an actual container (including an exited game) to retained output.
-func (m *Manager) consoleContainer(ctx context.Context, id string, pending model.LogPhase) (string, error) {
+// Bound Docker inspection separately from the caller's deadline so a stalled
+// lookup still leaves time to read a retained installer tail.
+func (m *Manager) consoleContainer(ctx context.Context, id string, pending model.LogPhase, waitForInstaller bool) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, consoleInspectTimeout)
+	defer cancel()
+
 	game := container(id)
 	if pending == model.LogInstallation {
 		name := game + "-install"
 		if exists, err := m.containers().ContainerExists(ctx, name); exists || err != nil {
 			return name, err
+		}
+		if waitForInstaller {
+			return "", nil
 		}
 	}
 
@@ -216,6 +223,9 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 
 		if state.mu.TryLock() {
 			pending, operationID := state.pendingConsole(), state.Status.OperationID
+			// Steam pulls the installer before stopping the game. Following the
+			// old game would hide the rest of the pull and the new installer.
+			waitForInstaller := state.Status.Operation == model.ServerActionUpdate && d.Ember.Installer.IsSteamCMD()
 			log := state.hostConsole
 			state.mu.Unlock()
 
@@ -223,9 +233,7 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 				return err
 			}
 
-			check, cancel := context.WithTimeout(ctx, consoleInspectTimeout)
-			name, lookupErr := m.consoleContainer(check, d.ServerID, pending)
-			cancel()
+			name, lookupErr := m.consoleContainer(ctx, d.ServerID, pending, waitForInstaller)
 
 			if err := ctx.Err(); err != nil {
 				return err

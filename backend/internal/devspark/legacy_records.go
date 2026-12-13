@@ -3,15 +3,54 @@
 package devspark
 
 import (
+	"encoding/json"
+
 	"campfire/internal/shared/model"
 )
+
+// The former simulator stored full authoring snapshots before it switched to
+// execution-only deployments. Resolve the selected command against the saved
+// Ember, not the panel's potentially newer definition or server settings.
+type storedDeployment model.Deployment
+
+func (d *storedDeployment) UnmarshalJSON(data []byte) error {
+	var shape struct {
+		Ember struct {
+			Schema *int `json:"schema"`
+		} `json:"ember"`
+	}
+	if err := json.Unmarshal(data, &shape); err != nil {
+		return err
+	}
+
+	if shape.Ember.Schema == nil {
+		return json.Unmarshal(data, (*model.Deployment)(d))
+	}
+
+	var saved struct {
+		ServerID      string                    `json:"server_id"`
+		Configuration model.ServerConfiguration `json:"configuration"`
+		Ember         model.Ember               `json:"ember"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+
+	projected, err := model.NewDeployment(saved.ServerID, saved.Configuration, saved.Ember)
+	if err != nil {
+		return err
+	}
+
+	*d = storedDeployment(projected)
+	return nil
+}
 
 // These are the on-disk schemas of the former SQLite simulator. Only the
 // one-time importer and fixture bootstrap use them; materialization drops them.
 type runtimeRecord struct {
 	ServerID         string `gorm:"primaryKey"`
 	SparkID          string
-	Deployment       model.Deployment `gorm:"serializer:json"`
+	Deployment       storedDeployment `gorm:"serializer:json"`
 	SteamBuild       uint64           `gorm:"not null;default:0"`
 	AppliedDiskMB    *int64
 	ActiveResources  *model.RunningResources `gorm:"serializer:json"`
@@ -39,7 +78,7 @@ type runtimeRecord struct {
 type transferDeployment struct {
 	ServerID   string           `gorm:"primaryKey"`
 	SparkID    string           `gorm:"primaryKey"`
-	Deployment model.Deployment `gorm:"serializer:json"`
+	Deployment storedDeployment `gorm:"serializer:json"`
 }
 
 type transferRecord struct {
@@ -65,5 +104,5 @@ type transferPayload struct {
 }
 
 func newRecord(spark string, deployment model.Deployment) runtimeRecord {
-	return runtimeRecord{ServerID: deployment.ServerID, SparkID: spark, Deployment: deployment, State: model.RuntimeStateNotInstalled}
+	return runtimeRecord{ServerID: deployment.ServerID, SparkID: spark, Deployment: storedDeployment(deployment), State: model.RuntimeStateNotInstalled}
 }

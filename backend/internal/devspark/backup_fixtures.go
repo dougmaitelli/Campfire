@@ -41,7 +41,7 @@ func (inv fixtureInventory) seedBackupModes(ctx context.Context, tx *gorm.DB, at
 	}
 
 	record := inv.volumes[server.ID]
-	record.Deployment = deployment
+	record.Deployment = storedDeployment(deployment)
 
 	for _, entry := range devfixture.Backups(at) {
 		mode := model.BackupModeFull

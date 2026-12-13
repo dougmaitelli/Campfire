@@ -2,7 +2,8 @@ import type { Page } from "@playwright/test";
 import { test, expect, runtimeStatus, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { MonitoringSnapshot } from "../web/src/api/monitoring";
-import { login, mockServerStatus } from "./screens";
+import { login, mockServerStatus, openServerJob } from "./screens";
+import type { ServerJob } from "../web/src/api/jobs";
 import {
   JobType,
   OperationState,
@@ -167,7 +168,7 @@ test("a fresh server can cancel and retry installation and remains stopped until
   expect(monitored?.game?.state).toBeUndefined();
 });
 
-test("a fresh server can queue a transfer after its installer is killed", async ({
+test("a fresh server transfers to another Spark after its installer is killed", async ({
   page,
   baseURL,
 }) => {
@@ -191,12 +192,22 @@ test("a fresh server can queue a transfer after its installer is killed", async 
     data: { target_spark_id: "mock-america", ports: [] },
   });
   expect(transfer.status(), await transfer.text()).toBe(202);
-  expect(await transfer.json()).toMatchObject({
+  const job = (await transfer.json()) as ServerJob;
+  expect(job).toMatchObject({
     type: JobType.Transfer,
     source_server_id: id,
     source_spark_id: "mock-europe",
     target_spark_id: "mock-america",
   });
+  const activity = await openServerJob(page, id, job.id);
+  await expect(activity.getByText("Complete", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  expect(await (await page.request.get(endpoint)).json()).toMatchObject({
+    id,
+    spark_id: "mock-america",
+  });
+  expect((await runtimeStatus(page, id)).state).toBe(RuntimeState.NotInstalled);
 });
 
 test("first installation starts from an empty state and keeps failed installer output accessible", async ({

@@ -596,7 +596,11 @@ func seedHost(dir string, r runtimeRecord, history *spark.ImportedLogWindow) err
 		return nil
 	}
 
-	d := r.Deployment
+	return h.save(h.importedGameContainer(r, history))
+}
+
+func (h *containerHost) importedGameContainer(r runtimeRecord, history *spark.ImportedLogWindow) *hostContainer {
+	d := model.Deployment(r.Deployment)
 	if r.ActiveResources != nil {
 		d.Configuration.CPULimit = r.ActiveResources.CPULimit
 		d.Configuration.MemoryMB = r.ActiveResources.MemoryMB
@@ -681,5 +685,5 @@ func seedHost(dir string, r runtimeRecord, history *spark.ImportedLogWindow) err
 		history.Ready = c.Status == "running"
 	}
 
-	return h.save(c)
+	return c
 }

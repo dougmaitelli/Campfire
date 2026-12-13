@@ -107,6 +107,12 @@ func (r *Runtime) installSparkUpdate(ctx context.Context, n *node, id, version s
 
 	r.mu.Lock()
 	n.version = version
+	// Replacing the agent drops its clients, not the host's game processes.
+	// Retire this transport before acknowledging even a same-version install.
+	if !n.disabled {
+		n.disconnect()
+		n.transport, n.disconnect = context.WithCancel(n.ctx)
+	}
 	r.mu.Unlock()
 
 	return "", nil

@@ -97,7 +97,7 @@ func importVolumes(ctx context.Context, tx *gorm.DB, stage string, at time.Time)
 	}
 
 	for _, v := range staged {
-		if err := saveDeployment(ctx, stage, v.SparkID, v.ServerID, v.Deployment); err != nil {
+		if err := saveDeployment(ctx, stage, v.SparkID, v.ServerID, model.Deployment(v.Deployment)); err != nil {
 			return err
 		}
 	}
@@ -239,7 +239,8 @@ func recoverDeployment(ctx context.Context, tx *gorm.DB, r *runtimeRecord) error
 		return err
 	}
 
-	r.Deployment, err = model.NewDeployment(r.ServerID, server.ServerConfiguration, ember)
+	d, err := model.NewDeployment(r.ServerID, server.ServerConfiguration, ember)
+	r.Deployment = storedDeployment(d)
 
 	return err
 }
@@ -283,6 +284,11 @@ func remapPanelExecution(tx *gorm.DB, r runtimeRecord, old, current string) erro
 }
 
 func importVolumeHistory(ctx context.Context, stage string, r runtimeRecord, at time.Time, history *sparkruntime.ImportedLogWindow) error {
+	normalizeLegacyRuntime(&r)
+	return publishVolumeHistory(ctx, stage, r, at, legacyPermissions, history)
+}
+
+func normalizeLegacyRuntime(r *runtimeRecord) {
 	// The former host applied power changes only on completion. Interrupted
 	// starts cannot manufacture a running container; interrupted stops retain it.
 	busy := r.TransitionAt != 0 || r.OperationState == model.OperationRunning
@@ -319,8 +325,6 @@ func importVolumeHistory(ctx context.Context, stage string, r runtimeRecord, at 
 		// game start. Don't synthesize an empty game over its installer output.
 		r.ContainerAbsent = true
 	}
-
-	return publishVolumeHistory(ctx, stage, r, at, legacyPermissions, history)
 }
 
 // Fresh fixtures have no previous execution cursor or interrupted operation.
@@ -336,7 +340,7 @@ func publishVolumeHistory(ctx context.Context, stage string, r runtimeRecord, at
 
 	dir := filepath.Join(node, "runtime", r.ServerID)
 	if r.Deployment.ServerID != "" {
-		if err := saveDeployment(ctx, stage, r.SparkID, r.ServerID, r.Deployment); err != nil {
+		if err := saveDeployment(ctx, stage, r.SparkID, r.ServerID, model.Deployment(r.Deployment)); err != nil {
 			return err
 		}
 	}
@@ -347,7 +351,7 @@ func publishVolumeHistory(ctx context.Context, stage string, r runtimeRecord, at
 	}
 
 	if r.ActiveRevision == "" && r.State == model.RuntimeStateRunning {
-		r.ActiveRevision = model.ContainerRevision(r.Deployment)
+		r.ActiveRevision = model.ContainerRevision(model.Deployment(r.Deployment))
 	}
 
 	files := legacyFiles(r)

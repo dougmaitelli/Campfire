@@ -135,7 +135,7 @@ func TestMigrationResumesPartialTransferAndCopy(t *testing.T) {
 	target := deployment("target", "world")
 
 	copyTarget := newRecord("target", deployment("target", "clone"))
-	for _, row := range []any{&source, &copyTarget, &transferDeployment{ServerID: target.ServerID, SparkID: "target", Deployment: target}} {
+	for _, row := range []any{&source, &copyTarget, &transferDeployment{ServerID: target.ServerID, SparkID: "target", Deployment: storedDeployment(target)}} {
 		if err := db.ORM().Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -472,7 +472,7 @@ func TestMigrationResumesFrozenTransferWithUnreadableEntries(t *testing.T) {
 	digest := hex.EncodeToString(hash[:])
 
 	const offset = 10
-	insertLegacyRows(t, db, &source, &transferDeployment{ServerID: target.ServerID, SparkID: "target", Deployment: target}, &[]transferRecord{
+	insertLegacyRows(t, db, &source, &transferDeployment{ServerID: target.ServerID, SparkID: "target", Deployment: storedDeployment(target)}, &[]transferRecord{
 		{ID: "move", SparkID: "source", ServerID: "world", State: model.JobStateReady, Size: int64(len(payload)), Digest: digest, Data: payload},
 		{ID: "move", SparkID: "target", ServerID: "world", State: model.JobStateReceiving, Size: int64(len(payload)), Digest: digest, Data: payload[:offset]},
 	})

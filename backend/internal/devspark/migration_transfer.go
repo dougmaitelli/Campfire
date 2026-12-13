@@ -19,6 +19,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/devfixture"
+	"campfire/internal/shared/agentidentity"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 	"campfire/internal/spark/agent"
@@ -274,21 +275,25 @@ func importJob(ctx context.Context, tx *gorm.DB, stage string, peers []transferR
 		}
 	}
 
-	sd, err := jobDeployment(ctx, tx, stage, source, job)
-	if err != nil {
-		return err
+	sd := model.Deployment(record.Deployment)
+	if sd.ServerID != record.ServerID || sd.Configuration.SparkID != record.SparkID {
+		return errors.New("transfer snapshot deployment placement mismatch")
 	}
 
-	if sd.Configuration.EmberID != record.Deployment.Configuration.EmberID {
-		return errors.New("transfer snapshot Ember mismatch")
-	}
-
-	record.Deployment = sd
-	// After legacy activation its single live row belonged to the destination.
-	// Preserve the source's custody until the panel acknowledges cleanup.
 	if target != nil && target.State == model.JobStateActive {
+		// Activation moved the sole live row to the destination. The frozen
+		// export still owns the source's delivered settings, even if the panel
+		// has since edited or removed the Ember.
 		if err := importSnapshot(ctx, tx, stage, record, envelope.Backups, at, ""); err != nil {
 			return err
+		}
+	} else {
+		current, err := jobDeployment(ctx, tx, stage, source, job)
+		if err != nil {
+			return err
+		}
+		if sd.Configuration.EmberID != current.Configuration.EmberID {
+			return errors.New("transfer snapshot Ember mismatch")
 		}
 	}
 
@@ -332,8 +337,22 @@ func importJob(ctx context.Context, tx *gorm.DB, stage string, peers []transferR
 		return err
 	}
 
-	var received int64
+	// The source can finish exporting before the coordinator's first Prepare.
+	// Saving history must not reserve the destination or skip its preflight.
+	dest := record
+	dest.SparkID = job.TargetSparkID
+	if target != nil {
+		dest.SparkID = target.SparkID
+	}
+	var containerID string
+	if p := placements[source.ServerID]; p.spark == source.SparkID && record.StartedAt != 0 &&
+		p.startedAt == record.StartedAt && p.legacyExecution == legacyRuntimeExecution(record.LogObservation) {
+		containerID = p.containerID
+	}
+	dest.ContainerAbsent = dest.State != model.RuntimeStateStopped || dest.Logs == "" && containerID == ""
 
+	pendingHistory := target == nil
+	var received int64
 	if target != nil {
 		target.Size, target.Digest = source.Size, source.Digest
 		switch target.State {
@@ -377,20 +396,12 @@ func importJob(ctx context.Context, tx *gorm.DB, stage string, peers []transferR
 					return errors.New("destination Ember mismatch")
 				}
 
-				dest := record
-
-				dest.SparkID, dest.Deployment = target.SparkID, d
-				// Before activation the source is fenced. Both copies represent
-				// its same stopped game, including the panel's unresolved alerts.
-				var containerID string
-				if p := placements[source.ServerID]; p.spark == source.SparkID && record.StartedAt != 0 &&
-					p.startedAt == record.StartedAt && p.legacyExecution == legacyRuntimeExecution(record.LogObservation) {
-					containerID = p.containerID
-				}
-				dest.ContainerAbsent = dest.State != model.RuntimeStateStopped || dest.Logs == "" && containerID == ""
+				dest.Deployment = storedDeployment(d)
 				if err := importSnapshot(ctx, tx, stage, dest, envelope.Backups, at, containerID); err != nil {
 					return err
 				}
+			} else {
+				pendingHistory = true
 			}
 		case model.JobStateActive:
 			received = source.Size
@@ -404,6 +415,12 @@ func importJob(ctx context.Context, tx *gorm.DB, stage string, peers []transferR
 		}
 	}
 
+	if pendingHistory && dest.SparkID != "" && (dest.Logs != "" || dest.LogObservation != nil) {
+		if err := stageTransferHistory(frozenHistoryPath(stage, source.ServerID, source.ID), dest, containerID); err != nil {
+			return err
+		}
+	}
+
 	if job.ID != "" && job.Digest != "" {
 		if job.Digest != hex.EncodeToString(sum[:]) || job.TotalBytes != oldSize {
 			return errors.New("coordinator export identity mismatch")
@@ -412,6 +429,84 @@ func importJob(ctx context.Context, tx *gorm.DB, stage string, peers []transferR
 		return tx.Model(&job).Updates(map[string]any{"total_bytes": source.Size, "digest": source.Digest, "transferred_bytes": received}).Error
 	}
 
+	return nil
+}
+
+// This local receipt is never part of the archive or visible to a receiving
+// placement. Spark publishes it only after the matching archive is imported.
+type frozenTransferHistory struct {
+	Target    string
+	Game      *hostContainer
+	Monitor   json.RawMessage `json:",omitempty"`
+	Installer string
+}
+
+func stageTransferHistory(path string, r runtimeRecord, containerID string) error {
+	normalizeLegacyRuntime(&r)
+	frozen := frozenTransferHistory{Target: r.SparkID}
+	window := sparkruntime.ImportedLogWindow{Process: sparkruntime.ProcessState{ID: containerID}}
+	if r.State == model.RuntimeStateStopped && !r.ContainerAbsent {
+		frozen.Game = (&containerHost{}).importedGameContainer(r, &window)
+	} else if r.ConsolePhase == model.LogInstallation || r.State == model.RuntimeStateNotInstalled {
+		frozen.Installer = r.Logs
+	}
+
+	var err error
+	frozen.Monitor, err = sparkruntime.EncodeImportedLogHistory(r.LogObservation, window)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(&frozen)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
+}
+
+func frozenHistoryPath(nodes, server, job string) string {
+	return filepath.Join(nodes, ".transfer-history", server, job)
+}
+
+// TransferHistoryPath is shared so releasing the source can retire the receipt
+// even when cancellation never contacts the destination.
+func (h *containerHost) TransferHistoryPath(server, job string) string {
+	return frozenHistoryPath(filepath.Dir(h.dir), server, job)
+}
+
+// RestoreTransferHistory restores only the trusted migration sidecar, not
+// metadata supplied by a remote archive. The runtime has stopped its observers
+// and removed the old container; replay after an interrupted import is safe.
+func (h *containerHost) RestoreTransferHistory(server string, data []byte) error {
+	var frozen frozenTransferHistory
+	if err := json.Unmarshal(data, &frozen); err != nil {
+		return err
+	}
+	if frozen.Target != filepath.Base(h.dir) {
+		return errors.New("frozen transfer history belongs to another Spark")
+	}
+	dir := filepath.Join(h.dir, "runtime", server)
+	if len(frozen.Monitor) != 0 {
+		if err := agentidentity.WritePrivate(filepath.Join(dir, "log-state.json"), frozen.Monitor); err != nil {
+			return err
+		}
+	}
+	if frozen.Installer != "" {
+		if err := agentidentity.WritePrivate(filepath.Join(dir, "installer.log"), []byte(frozen.Installer)); err != nil {
+			return err
+		}
+	}
+	if c := frozen.Game; c != nil {
+		if c.Server != server || c.Name != "campfire-"+server || c.Status != "exited" {
+			return errors.New("invalid frozen game container identity")
+		}
+		c.wake = make(chan struct{})
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.registerLocked(c)
+	}
 	return nil
 }
 

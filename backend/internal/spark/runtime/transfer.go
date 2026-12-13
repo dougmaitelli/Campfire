@@ -243,12 +243,14 @@ func (m *Manager) Job(ctx context.Context, d model.Deployment, q model.JobReques
 			return model.JobResult{}, errors.New("copy restore is not complete")
 		}
 
-		t.State, t.Error = model.JobStateActive, ""
-		if err := m.saveTransfer(t); err != nil {
+		// The import and its history are durable. Unlink the private receipt
+		// before the active fence lets another job take over the placement.
+		if err := m.removeTransferReceipt(t); err != nil {
 			return model.JobResult{}, err
 		}
 
-		if err := os.Remove(m.transferArchive(t.ServerID, t.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.State, t.Error = model.JobStateActive, ""
+		if err := m.saveTransfer(t); err != nil {
 			return model.JobResult{}, err
 		}
 
@@ -258,6 +260,64 @@ func (m *Manager) Job(ctx context.Context, d model.Deployment, q model.JobReques
 	default:
 		return model.JobResult{}, errors.New("unsupported transfer operation")
 	}
+}
+
+type transferHistoryHost interface {
+	TransferHistoryPath(server, job string) string
+	RestoreTransferHistory(server string, data []byte) error
+}
+
+func (m *Manager) removeTransferReceipt(t *localTransfer) error {
+	if host, ok := m.hostProvider().(transferHistoryHost); ok {
+		if err := os.Remove(host.TransferHistoryPath(t.ServerID, t.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if err := os.Remove(m.transferArchive(t.ServerID, t.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// A legacy simulator receipt may have a local console checkpoint. Real Spark
+// archives contain only game data and backups: never accept a monitor state or
+// a host container definition from the peer.
+func (m *Manager) restoreTransferHistory(d model.Deployment, t *localTransfer) error {
+	host, ok := m.hostProvider().(transferHistoryHost)
+	if !ok {
+		return nil
+	}
+	data, err := os.ReadFile(host.TransferHistoryPath(t.ServerID, t.ID))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return m.replaceTransferLogs(d, func() error { return host.RestoreTransferHistory(t.ServerID, data) })
+}
+
+// The retiring monitor saves a final cursor. Join it before removing or
+// replacing that cursor, and exclude other watchers until the new history is live.
+func (m *Manager) replaceTransferLogs(d model.Deployment, restore func() error) error {
+	m.logMu.Lock()
+	defer m.logMu.Unlock()
+	watching := m.logMonitors[d.ServerID] != nil
+	m.stopLogMonitorLocked(d.ServerID)
+	for _, name := range []string{"log-state.json", "installer.log"} {
+		if err := os.Remove(filepath.Join(m.root(d.ServerID), name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if restore != nil {
+		if err := restore(); err != nil {
+			return err
+		}
+	}
+	if watching || restore != nil {
+		return m.watchLogsLocked(d)
+	}
+	return nil
 }
 
 func (m *Manager) prepareTransfer(ctx context.Context, d model.Deployment, q model.JobRequest, e *entry, t *localTransfer) error {
@@ -474,6 +534,8 @@ func (m *Manager) launchTransfer(d model.Deployment, e *entry, t *localTransfer,
 			e.Status = model.RuntimeStatus{ServerID: d.ServerID, State: model.RuntimeStateStopped}
 			if err := m.persist(d.ServerID, e); err != nil {
 				work.State, work.Error = model.JobStateFailed, "Could not persist imported runtime state."
+			} else if err := m.restoreTransferHistory(d, &work); err != nil {
+				work.State, work.Error = model.JobStateFailed, fmt.Sprintf("Restore transfer history: %.900s", err.Error())
 			}
 		}
 
@@ -525,6 +587,12 @@ func (m *Manager) finishTransfer(ctx context.Context, d model.Deployment, e *ent
 			}
 		}
 
+		if t.ArchiveFormat != "backup" {
+			if err := m.replaceTransferLogs(d, nil); err != nil {
+				return model.JobResult{}, err
+			}
+		}
+
 		e.closeUploads()
 
 		for _, name := range []string{"data", "backups"} {
@@ -542,7 +610,7 @@ func (m *Manager) finishTransfer(ctx context.Context, d model.Deployment, e *ent
 		}
 	}
 
-	if err := os.Remove(m.transferArchive(t.ServerID, t.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := m.removeTransferReceipt(t); err != nil {
 		return model.JobResult{}, err
 	}
 

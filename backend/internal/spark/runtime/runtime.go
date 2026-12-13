@@ -416,7 +416,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	}
 
 	if q.Action == model.ServerActionLogs {
-		name, lookupErr := m.consoleContainer(ctx, d.ServerID, e.pendingConsole())
+		name, lookupErr := m.consoleContainer(ctx, d.ServerID, e.pendingConsole(), false)
 		result := e.Status
 		if lookupErr == nil && name != "" {
 			result.Logs, err = m.containers().ContainerLogs(ctx, name, LogWindow{Tail: consolePreloadLines})

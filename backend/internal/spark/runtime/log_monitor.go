@@ -134,6 +134,12 @@ func (m *Manager) WatchLogs(d model.Deployment) error {
 		return nil
 	}
 
+	m.logMu.Lock()
+	defer m.logMu.Unlock()
+	return m.watchLogsLocked(d)
+}
+
+func (m *Manager) watchLogsLocked(d model.Deployment) error {
 	provider, ok := m.hostProvider().(logProvider)
 	if !ok {
 		if len(d.Ember.LogAlerts) > 0 {
@@ -147,9 +153,6 @@ func (m *Manager) WatchLogs(d model.Deployment) error {
 	if err != nil {
 		return err
 	}
-
-	m.logMu.Lock()
-	defer m.logMu.Unlock()
 
 	if m.ctx.Err() != nil {
 		return errors.New("runtime is shutting down")
@@ -275,7 +278,10 @@ func (m *logMonitor) restoreState() {
 func (m *Manager) stopLogMonitor(id string) {
 	m.logMu.Lock()
 	defer m.logMu.Unlock()
+	m.stopLogMonitorLocked(id)
+}
 
+func (m *Manager) stopLogMonitorLocked(id string) {
 	if monitor := m.logMonitors[id]; monitor != nil {
 		monitor.cancel()
 		<-monitor.done

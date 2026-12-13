@@ -11,7 +11,8 @@ import (
 
 // WalkVolumeFileSizes visits each regular file name on the pinned volume,
 // including private names and hard links. It never opens a file for reading.
-// A live scan may ignore names removed since readdir, not other I/O failures.
+// A live scan may ignore names removed since readdir. Even on a stopped
+// volume Spark can expire its own upload staging files at the root.
 func WalkVolumeFileSizes(ctx context.Context, root *os.File, ignoreVanished bool, visit func(int64) error) error {
 	w := volumeSizeWalk{root: root, ignoreVanished: ignoreVanished, visit: visit}
 	return w.directory(ctx, root)
@@ -81,7 +82,7 @@ func (w *volumeSizeWalk) entry(dir *os.File, name string) (*os.File, error) {
 	}
 
 	if err != nil {
-		if w.ignoreVanished && errors.Is(err, unix.ENOENT) {
+		if errors.Is(err, unix.ENOENT) && (w.ignoreVanished || dir == w.root && generatedStage(name, UploadStagingPrefix)) {
 			return nil, nil
 		}
 
