@@ -3,17 +3,17 @@ package backuparchive
 
 import (
 	"archive/tar"
-	"campfire/internal/shared/validation"
 	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"path"
 	"slices"
 	"strings"
 
+	"campfire/internal/shared/gamepath"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // Archive limits bound metadata allocation and expanded upload validation.
@@ -91,15 +91,56 @@ func (m Manifest) Validate() error {
 	return nil
 }
 
-// ValidateCapturedRoots checks a validated manifest against the names in the tar.
-// Portable archives can imply a directory with a child entry; format 1 requires
-// an explicit entry for every captured root.
-func (m Manifest) ValidateCapturedRoots(seen map[string]bool) error {
+// Tree indexes explicit game-data headers only; implied directories do not
+// consume entries or require separate allocations.
+type Tree map[string]byte
+
+// Add checks a header against the archive namespace and its capture selection.
+func (t Tree) Add(m Manifest, raw string, kind byte) (string, error) {
+	name := raw
+	if kind == tar.TypeDir {
+		name = strings.TrimSuffix(raw, "/")
+	}
+
+	if len(t) >= EntryLimit || (kind != tar.TypeReg && kind != tar.TypeDir) || !gamepath.Valid(name, false) ||
+		name == model.BackupMetadataName || strings.HasPrefix(name, model.BackupMetadataName+"/") || t[name] != 0 || !m.Includes(name) {
+		return "", validation.New("backup.archive.invalid_entry")
+	}
+
+	for _, missing := range m.Missing {
+		if name == missing || strings.HasPrefix(name, missing+"/") {
+			return "", validation.New("backup.archive.missing_entry")
+		}
+	}
+
+	t[name] = kind
+
+	return name, nil
+}
+
+// Validate checks the completed tree, independent of header order. On error
+// it identifies the offending path for callers that provide repair guidance.
+func (t Tree) Validate(m Manifest) (string, error) {
+	for name := range t {
+		for parent := name; ; {
+			i := strings.LastIndexByte(parent, '/')
+			if i < 0 {
+				break
+			}
+
+			parent = parent[:i]
+			if t[parent] == tar.TypeReg {
+				return name, validation.New("backup.archive.invalid_entry")
+			}
+		}
+	}
+
+	// Format 1 requires explicit headers; portable roots may be implied.
 	for _, item := range m.Paths {
-		found := seen[item.Path]
+		found := t[item.Path] != 0
 		if !found && m.Format == Format {
 			prefix := item.Path + "/"
-			for name := range seen {
+			for name := range t {
 				if strings.HasPrefix(name, prefix) {
 					found = true
 					break
@@ -108,11 +149,11 @@ func (m Manifest) ValidateCapturedRoots(seen map[string]bool) error {
 		}
 
 		if found == slices.Contains(m.Missing, item.Path) {
-			return validation.New("backup.archive.missing_save_root")
+			return item.Path, validation.New("backup.archive.missing_save_root")
 		}
 	}
 
-	return nil
+	return "", nil
 }
 
 // Read reads only the first entry. Legacy archives remain restorable, but are
@@ -161,12 +202,22 @@ func Decode(input io.Reader, header *tar.Header) (Manifest, error) {
 		return manifest, validation.New("backup.archive.invalid_metadata")
 	}
 
+	manifest.Missing = manifest.UpgradeMissingSavedataPaths(manifest.Missing)
+
+	if manifest.Format == Format && manifest.Definition != nil {
+		manifest.Definition.Ember.UpgradeStoredSavedataPaths()
+	}
+
 	return manifest, manifest.Validate()
 }
 
 // Inspect validates the entire upload without extracting files. Errors never
 // echo metadata, since authoring inputs can contain credentials.
 func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
+	return inspectLimited(ctx, input, ExpandedLimit)
+}
+
+func inspectLimited(ctx context.Context, input io.Reader, maxExpanded int64) (Manifest, error) {
 	var manifest Manifest
 
 	compressed, err := gzip.NewReader(contextReader{ctx: ctx, Reader: input})
@@ -192,11 +243,11 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 		return manifest, validation.New("backup.archive.legacy_format")
 	}
 
-	seen := make(map[string]bool)
+	tree := make(Tree)
 
 	var total int64
 
-	for count := 0; ; count++ {
+	for {
 		if err := ctx.Err(); err != nil {
 			return manifest, err
 		}
@@ -210,18 +261,13 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 			return manifest, validation.New("backup.archive.invalid_archive")
 		}
 
-		name := strings.TrimSuffix(header.Name, "/")
-		if count >= EntryLimit || !model.SafePath(name) || path.Clean(name) != name || name == "." || name == model.BackupMetadataName || strings.Contains(name, "\\") || seen[name] || !manifest.Includes(name) || (header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeDir) || header.Size < 0 || header.Size > ExpandedLimit-total {
+		if header.Size < 0 || header.Size > maxExpanded-total {
 			return manifest, validation.New("backup.archive.invalid_entry")
 		}
 
-		for _, missing := range manifest.Missing {
-			if name == missing || strings.HasPrefix(name, missing+"/") {
-				return manifest, validation.New("backup.archive.missing_entry")
-			}
+		if _, err := tree.Add(manifest, header.Name, header.Typeflag); err != nil {
+			return manifest, err
 		}
-
-		seen[name] = true
 
 		total += header.Size
 		if _, err := io.CopyN(io.Discard, archive, header.Size); err != nil {
@@ -229,7 +275,7 @@ func Inspect(ctx context.Context, input io.Reader) (Manifest, error) {
 		}
 	}
 
-	if err := manifest.ValidateCapturedRoots(seen); err != nil {
+	if _, err := tree.Validate(manifest); err != nil {
 		return manifest, err
 	}
 

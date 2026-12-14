@@ -5,16 +5,30 @@ description: Set up Campfire locally, choose between mock and real Sparks, and r
 
 ## Start the application
 
-Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make. From the repository root:
+`make dev-mock` and `make dev-mock-reset` require Linux: the mock runs Spark’s real Linux filesystem operations. On macOS, use a Linux VM; on Windows, use WSL2. Clone the repository onto the guest’s Linux filesystem so file permissions, directory locks, and change notifications behave as they do on a Spark host.
+
+Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make **inside Linux**. From the repository root:
 
 ```sh
 make dependencies
 make dev-mock
 ```
 
-Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!`. This runs the real panel against simulated Sparks. You can change the UI or backend without Docker, a game download, or production credentials. Changes to mock data survive automatic backend rebuilds within the session. Stop and rerun `make dev-mock` for a fresh database, including after changing seed data.
+For a VM without automatic localhost forwarding, run `ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 -L 127.0.0.1:8080:127.0.0.1:8080 user@vm` on the host, replacing `user@vm` with the VM’s SSH login. Port 8081 serves the web panel and proxies `/api`; port 8080 serves the [mock Discord viewer](http://127.0.0.1:8080/mock/discord).
 
-Use `make dev` instead when your change depends on real Spark behavior: installing a game, enforcing quotas, running containers, or communicating over the game socket. Follow the [Spark enrollment guide](/Campfire/spark-agent/#install-and-enroll) to connect a node with Docker. A successful mock run is not a live integration check.
+Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!`. Each mock Spark has its own directory under `data/mock`. Uploads, archive extraction and conflict resolution, backups, restores, and transfers use Spark’s normal file operations on real local files. The panel talks to these nodes in-process. No Docker daemon, Spark TLS credentials, game download, or elevated privileges are required.
+
+`make dev-mock` reopens the same world across restarts and automatic rebuilds. Only one runner can use the world at a time. A second startup or `make dev-mock-reset` refuses to proceed while the world is in use. Stop the runner before backing up the entire `data/mock` directory (not just `panel.db`) or running `make dev-mock-reset` to delete it. The lock is released when the process exits, even after a crash; there is no lock file to delete. On the first upgrade from the SQLite-backed simulator, startup imports saved game files, local backups, and runtime state into the node directories.
+
+Unmount anything mounted inside `data/mock` before resetting it. Reset stops at mount boundaries to protect files outside the world; it may already have removed other files inside the world.
+
+If an old backup contains a path Spark cannot restore (for example, `.campfire-backup.json` or a private staging filename), or its saved selection cannot be restored, import stops rather than publishing an unusable archive. Reconstructing a backup can also produce different compressed bytes: a local-only catalog entry without a recorded digest can adopt the new size, but a backup with a recorded checksum or remote copy must match its recorded identity. On failure, the original SQLite records remain intact. Back up `data/mock` before correcting the reported backup and retrying.
+
+An in-progress server copy resumes from the receiver’s verified bytes. If the source backup was stored as files and the current Go version compresses them differently, the receiver may restart at byte zero. Already published copies keep their original archive bytes.
+
+Upgrading the mock world does not count as a game restart: a running game keeps its readiness and active or dismissed log alerts. An interrupted start or restart recovers as stopped, with its previous game console available. For Steam games, existing files take precedence over the old recorded build number. If they prevent creation of an app manifest, the installed build is unknown; the upgrade does not overwrite them.
+
+Use `make dev` with an [enrolled Spark](/Campfire/spark-agent/#install-and-enroll) to test an actual installer, running game, Docker restart, kernel-enforced disk quota, or game socket. In mock mode the container and host responses are synthetic; a successful run does not validate those integrations.
 
 ## Tests and checks
 
@@ -42,13 +56,13 @@ Pick a scenario that makes the result of your change visible:
 
 ### Game publications and alerts
 
-In Survival’s console, send `mock-game next` to advance the event stream or `mock-game replay` to test deduplication. Use `mock-game pause` and wait 60 seconds to see stale state; `mock-game resume` resumes publishing. To trigger an actionable log alert, start Creative and send `You need to agree to the EULA`. For a real publisher, see the [game integration guide](/Campfire/game-integrations/).
+In Survival’s console, send `mock-game next` to advance the event stream or `mock-game replay` to test deduplication. Use `mock-game pause` and wait 60 seconds to see stale state. `mock-game resume` continues the same session; restarting the game starts a new, unpaused session. To trigger an actionable log alert, start Creative and send `You need to agree to the EULA`. For a real publisher, see the [game integration guide](/Campfire/game-integrations/).
 
 For Discord delivery, open the local viewer URL printed at startup. Survival sends to **server-updates**. Trigger an event, then use **Channel behavior** to simulate rate limits or missing permissions. Switch back to **Normal** before retrying. Mock mode never sends to real Discord.
 
 ### Testing two-factor authentication
 
-Sign in as `mfa-demo` with the shared mock password. Use the development-only TOTP key `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` (six digits, 30 seconds), or the single-use recovery code `11111111-22222222-33333333-44444444`. As `admin`, use **Users → mfa-demo → Reset user’s 2FA** to test recovery, or open **Active sessions** to test revocation. Restart the mock session to reset these examples. Never use mock credentials outside mock mode.
+Sign in as `mfa-demo` with the shared mock password. Use the development-only TOTP key `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` (six digits, 30 seconds), or the single-use recovery code `11111111-22222222-33333333-44444444`. As `admin`, use **Users → mfa-demo → Reset user’s 2FA** to test recovery, or open **Active sessions** to test revocation. `make dev-mock-reset` recreates these examples along with the rest of the world. Never use mock credentials outside mock mode.
 
 ## Campfire-specific checks
 

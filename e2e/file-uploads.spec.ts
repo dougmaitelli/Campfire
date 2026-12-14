@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
 import type { FileRequest } from "../web/src/api/files";
-import { login, openServerTab } from "./screens";
+import { login, openServerTab, waitForRootFolderSizes } from "./screens";
 
 async function draggedFiles(
   page: Page,
@@ -141,6 +141,7 @@ test("upload progress measures the queue and cancellation keeps completed files"
 }) => {
   await login(page);
   await openServerTab(page, "files", "Files");
+  await waitForRootFolderSizes(page);
   const operations: { operation: string; path: string; offset?: number }[] = [];
   let release = () => {};
   const held = new Promise<void>((resolve) => {

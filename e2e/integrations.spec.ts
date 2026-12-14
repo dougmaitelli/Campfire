@@ -272,6 +272,8 @@ test("per-server Discord settings persist, enforce channel access, and keep card
   await page.route("**/api/v1/monitoring", async (route) => {
     const response = await route.fetch();
     const snapshot = (await response.json()) as MonitoringSnapshot;
+    // Exercise live refresh without racing the production poll interval.
+    snapshot.sample_interval_seconds = 1;
     const server = snapshot.servers.find((item) => item.id === "survival");
     if (!server) throw new Error("Missing server fixture");
     if (hasGameState) {
@@ -447,9 +449,11 @@ test("per-server Discord settings persist, enforce channel access, and keep card
     publishing.getByText("Published", { exact: true }),
   ).toBeVisible();
   await screenshot(page, "integrations-server.png", drawer);
+  const readings = page.locator(".game-state-readings");
+  await expect(readings).toHaveCount(1);
   const previewsBeforeRefresh = previewRequests;
   hasGameState = false;
-  await expect(page.locator(".game-state-readings")).toHaveCount(0);
+  await expect(readings).toHaveCount(0);
   const worldField = drawer.getByRole("checkbox", {
     name: "World name",
     exact: true,

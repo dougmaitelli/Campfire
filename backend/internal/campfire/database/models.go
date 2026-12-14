@@ -127,6 +127,8 @@ type Ember struct {
 // preloaded server associations. This changes only the in-memory projection.
 func (e *Ember) AfterFind(_ *gorm.DB) error {
 	e.Definition = e.Definition.Normalized()
+	e.Definition.UpgradeStoredSavedataPaths()
+
 	return nil
 }
 

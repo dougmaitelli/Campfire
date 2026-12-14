@@ -20,8 +20,14 @@ const chmodTreeLimit = 10000
 
 // SupportsRecursivePermissions checks that this process can use the same mount
 // boundary and pinned-descriptor path required by the real traversal.
-func SupportsRecursivePermissions() bool {
-	fd, err := openWithinMount(unix.AT_FDCWD, ".", unix.O_PATH|unix.O_DIRECTORY)
+func SupportsRecursivePermissions(directory string) bool {
+	base, err := unix.Open(directory, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = unix.Close(base) }()
+
+	fd, err := openWithinMount(base, ".", unix.O_PATH|unix.O_DIRECTORY)
 	if err != nil {
 		return false
 	}

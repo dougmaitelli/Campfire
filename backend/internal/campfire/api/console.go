@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	accessperm "campfire/internal/campfire/permissions"
@@ -88,10 +89,12 @@ func (a *API) streamSparkLogs(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) serveConsoleEvents(w http.ResponseWriter, r *http.Request, stream func(context.Context, func(model.ConsoleEvent) error) error, allowed func(context.Context) bool) {
 	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
 
 	events := make(chan model.ConsoleEvent, 16)
-	go func() {
+
+	var subscription sync.WaitGroup
+
+	subscription.Go(func() {
 		defer close(events)
 
 		ended := false
@@ -111,6 +114,12 @@ func (a *API) serveConsoleEvents(w http.ResponseWriter, r *http.Request, stream 
 			case <-ctx.Done():
 			}
 		}
+	})
+	// The subscription owns work on the panel and Spark. Cancel and join it
+	// before releasing the request, including when the client stops reading.
+	defer func() {
+		cancel()
+		subscription.Wait()
 	}()
 
 	controller := http.NewResponseController(w)

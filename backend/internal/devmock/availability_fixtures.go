@@ -3,6 +3,7 @@
 package devmock
 
 import (
+	"campfire/internal/devfixture"
 	"context"
 	"time"
 
@@ -20,7 +21,7 @@ const availabilitySeedMarkerID = 17
 func seedAvailabilityFixtures(ctx context.Context, db *gorm.DB) error {
 	return database.Transaction(db.WithContext(ctx), func(tx *gorm.DB) error {
 		var count int64
-		if err := tx.Model(&seedMarker{}).Where("id = ?", availabilitySeedMarkerID).Count(&count).Error; err != nil || count > 0 {
+		if err := tx.Model(&devfixture.SeedMarker{}).Where("id = ?", availabilitySeedMarkerID).Count(&count).Error; err != nil || count > 0 {
 			return err
 		}
 
@@ -67,7 +68,7 @@ func seedAvailabilityFixtures(ctx context.Context, db *gorm.DB) error {
 			}
 		}
 
-		return tx.Create(&seedMarker{ID: availabilitySeedMarkerID}).Error
+		return tx.Create(&devfixture.SeedMarker{ID: availabilitySeedMarkerID}).Error
 	})
 }
 

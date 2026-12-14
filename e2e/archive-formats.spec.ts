@@ -55,7 +55,9 @@ test("additional tar formats expose extraction with the complete suffix removed"
   ).toHaveCount(0);
 });
 
-test("ZIP names use the observable compression flow", async ({ page }) => {
+test("a ZIP archive restores the selected file through a real extraction conflict", async ({
+  page,
+}) => {
   await login(page);
   await openServerTab(page, "files", "Files");
   await page.locator('input[type="file"]').setInputFiles({
@@ -72,26 +74,45 @@ test("ZIP names use the observable compression flow", async ({ page }) => {
   await dialog
     .getByRole("textbox", { name: "Archive name", exact: true })
     .fill("selected.zip");
-  let submitted = false;
-  await page.route("**/api/v1/servers/survival/files", async (route) => {
-    const request = route.request().postDataJSON();
-    if (request.operation !== "compress.start") return route.continue();
-    expect(request.destination).toBe("/selected.zip");
-    expect(request.paths).toEqual(["/zip-source.txt"]);
-    submitted = true;
-    await route.fulfill({
-      json: {
-        server_id: "survival",
-        path: "/selected.zip",
-        compression: {
-          id: request.compression.id,
-          state: "completed",
-          expires_at: new Date(Date.now() + 900000).toISOString(),
-        },
-      },
-    });
-  });
   await dialog.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(dialog).toBeHidden();
-  expect(submitted).toBe(true);
+  const source = page.getByRole("button", {
+    name: "zip-source.txt",
+    exact: true,
+  });
+  await source.click();
+  const editor = page.getByRole("textbox", {
+    name: "/zip-source.txt",
+    exact: true,
+  });
+  await editor.fill("changed after archiving");
+  await page.getByRole("button", { name: "Save file", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Back to files", exact: true })
+    .click();
+  await selectFileAction(page, "selected.zip", "Extract");
+  const extraction = page.getByRole("dialog", {
+    name: "Extract archive",
+    exact: true,
+  });
+  await extraction
+    .getByRole("textbox", { name: "Destination folder" })
+    .fill(".");
+  await extraction
+    .getByRole("button", { name: "Extract", exact: true })
+    .click();
+  const conflict = page.getByRole("dialog", {
+    name: "Resolve extraction conflict",
+  });
+  await expect(conflict).toContainText("zip-source.txt");
+  await conflict.getByRole("radio", { name: "Overwrite", exact: true }).check();
+  await conflict.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(
+    page.getByText(
+      "Extraction results: 1 completed, 0 skipped, 0 failed, 0 not extracted.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await source.click();
+  await expect(editor).toHaveValue("saved world");
 });

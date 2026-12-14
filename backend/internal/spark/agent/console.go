@@ -54,6 +54,41 @@ func (s *ConfigurationStore) streamConsole(ctx context.Context, id, server strin
 	})
 }
 
+// Both transports deliver a terminal frame when the producer finishes. A
+// cancelled subscription or a failed consumer cannot receive another frame.
+func (s *ConfigurationStore) consoleSession(ctx context.Context, node, server string, logs *diagnosticLogs, emit func(model.ConsoleEvent) error) error {
+	var consumerErr error
+
+	send := func(e model.ConsoleEvent) error {
+		consumerErr = emit(e)
+		return consumerErr
+	}
+
+	var err error
+	if logs != nil {
+		err = logs.stream(ctx, send)
+	} else {
+		err = s.streamConsole(ctx, node, server, send)
+	}
+
+	if consumerErr != nil {
+		return consumerErr
+	}
+
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	event := model.ConsoleEvent{End: true}
+	if errors.Is(err, errDeploymentUnreadable) {
+		event.Error = errDeploymentUnreadable.Error()
+	} else if err != nil {
+		event.Error = "Console unavailable or interrupted. Reconnecting…"
+	}
+
+	return emit(event)
+}
+
 type consoleStreams struct {
 	mu     sync.Mutex
 	active map[string]*consoleProducer
@@ -109,7 +144,7 @@ func (s *consoleStreams) open(ctx context.Context, node string, frame protocol.C
 		return errors.New("duplicate console stream")
 	}
 
-	if len(s.active) >= 16 {
+	if len(s.active) >= limits.ConsoleStreamsPerSpark {
 		s.mu.Unlock()
 
 		frame.Event = model.ConsoleEvent{End: true, Error: "Spark console stream limit reached."}
@@ -147,23 +182,12 @@ func (s *consoleStreams) open(ctx context.Context, node string, frame protocol.C
 			return send(protocol.Message{Type: protocol.MessageTypeConsole, Console: &packet})
 		}
 
-		var err error
+		var logs *diagnosticLogs
 		if frame.SparkLogs {
-			err = recentSparkLogs.stream(ctx, emit)
-		} else {
-			err = store.streamConsole(ctx, node, frame.ServerID, emit)
+			logs = recentSparkLogs
 		}
 
-		if ctx.Err() == nil {
-			event := model.ConsoleEvent{End: true}
-			if errors.Is(err, errDeploymentUnreadable) {
-				event.Error = errDeploymentUnreadable.Error()
-			} else if err != nil {
-				event.Error = "Console unavailable or interrupted. Reconnecting…"
-			}
-
-			_ = emit(event)
-		}
+		_ = store.consoleSession(ctx, node, frame.ServerID, logs, emit)
 	}()
 
 	return nil

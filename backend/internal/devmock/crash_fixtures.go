@@ -3,6 +3,7 @@
 package devmock
 
 import (
+	"campfire/internal/devfixture"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -24,13 +25,13 @@ const crashSeedMarkerID = 16
 func seedCrashFixtures(ctx context.Context, db *gorm.DB) error {
 	return database.Transaction(db.WithContext(ctx), func(tx *gorm.DB) error {
 		var count int64
-		if err := tx.Model(&seedMarker{}).Where("id = ?", crashSeedMarkerID).Count(&count).Error; err != nil || count > 0 {
+		if err := tx.Model(&devfixture.SeedMarker{}).Where("id = ?", crashSeedMarkerID).Count(&count).Error; err != nil || count > 0 {
 			return err
 		}
 
 		var server database.Server
 		if err := tx.Take(&server, "id = ?", "survival").Error; errors.Is(err, gorm.ErrRecordNotFound) {
-			return tx.Create(&seedMarker{ID: crashSeedMarkerID}).Error
+			return tx.Create(&devfixture.SeedMarker{ID: crashSeedMarkerID}).Error
 		} else if err != nil {
 			return err
 		}
@@ -54,6 +55,6 @@ func seedCrashFixtures(ctx context.Context, db *gorm.DB) error {
 			return err
 		}
 
-		return tx.Create(&seedMarker{ID: crashSeedMarkerID}).Error
+		return tx.Create(&devfixture.SeedMarker{ID: crashSeedMarkerID}).Error
 	})
 }

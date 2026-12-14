@@ -3,7 +3,7 @@ package fileops
 import (
 	"strings"
 
-	"campfire/internal/spark/runtime/fileops/gamepath"
+	"campfire/internal/shared/gamepath"
 )
 
 // Staging prefixes used for private file publication.

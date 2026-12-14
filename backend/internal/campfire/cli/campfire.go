@@ -183,6 +183,10 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		if err != nil {
 			return fmt.Errorf("initialize runtime: %w", err)
 		}
+
+		if closer, ok := runtime.(interface{ Close() }); ok {
+			defer closer.Close()
+		}
 	}
 
 	provider, err := service.NewOIDCService(ctx, auth, service.OIDCConfig{Issuer: *oidcIssuer, ClientID: *oidcClient, ClientSecret: *oidcSecret, PublicURL: *publicURL, DisableLocal: *disableLocal, AutoLinkEmail: *autoLinkEmail})

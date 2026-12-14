@@ -57,6 +57,8 @@ type extractionSession struct {
 	mu                                                sync.Mutex
 	fsMu                                              sync.Mutex
 	id, owner, source, destination, volume, temporary string
+	temporaryParent                                   string
+	temporaryLock                                     *os.File
 	serverID                                          string
 	state                                             model.ExtractionState
 	message                                           string
@@ -152,7 +154,7 @@ func (m *Manager) Run(ctx context.Context, d model.Deployment, volume string, q 
 			operationContext, cancel = context.WithCancel(m.ctx)
 		}
 
-		s = &extractionSession{fresh: q.Extraction.Fresh, id: q.Extraction.ID, owner: q.ExtractionOwner, serverID: q.ServerID, source: q.Path, destination: q.Destination, volume: volume, state: model.ExtractionRunning, ctx: operationContext, cancel: cancel, indices: make(map[string]int), answers: make(map[string]model.ExtractionRequest), expires: time.Now().Add(extractionConflictWait), active: 1}
+		s = &extractionSession{fresh: q.Extraction.Fresh, id: q.Extraction.ID, owner: q.ExtractionOwner, serverID: q.ServerID, source: q.Path, destination: q.Destination, volume: volume, temporaryParent: m.TemporaryDirectory, state: model.ExtractionRunning, ctx: operationContext, cancel: cancel, indices: make(map[string]int), answers: make(map[string]model.ExtractionRequest), expires: time.Now().Add(extractionConflictWait), active: 1}
 		if s.fresh {
 			s.items = []*extractionItem{{entry: model.ExtractionEntry{Path: s.source}, target: s.destination, status: extractionWriting}}
 		}
@@ -916,7 +918,12 @@ func (s *extractionSession) stop(state model.ExtractionState, message string) {
 func (s *extractionSession) cleanup() {
 	if s.temporary != "" {
 		_ = os.RemoveAll(s.temporary)
+
 		s.temporary = ""
+		if s.temporaryLock != nil {
+			_ = s.temporaryLock.Close()
+			s.temporaryLock = nil
+		}
 	}
 }
 func (s *extractionSession) snapshot() *model.ExtractionStatus {

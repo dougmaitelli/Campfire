@@ -17,6 +17,10 @@ import (
 )
 
 func (m *Manager) downloadBackup(ctx context.Context, d model.Deployment, name string, source *model.BackupSource, e *entry) error {
+	if m.backupTransport == nil {
+		return errors.New("off-host backup downloads are unavailable on this Spark")
+	}
+
 	if !backupName(name) || source.Size < 1 || source.Size > backupBytes || len(source.Digest) != 64 {
 		return errors.New("invalid off-host backup")
 	}
@@ -55,7 +59,7 @@ func (m *Manager) downloadBackup(ctx context.Context, d model.Deployment, name s
 		return errors.New("could not prepare backup request")
 	}
 
-	client := &http.Client{Timeout: 45 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: m.backupTransport, Timeout: 45 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 	response, err := client.Do(request)
 	if err != nil {

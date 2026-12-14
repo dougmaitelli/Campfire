@@ -24,10 +24,8 @@ func (m *Manager) rememberImage(serverID, image string, e *entry) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	output, err := m.Docker.Run(ctx, nil, "image", "inspect", "--format", "{{.Id}}", image)
-
-	id := strings.TrimSpace(output)
-	if err != nil || !dockerImageID.MatchString(id) {
+	id, found, err := m.containers().LookupImage(ctx, image)
+	if err != nil || !found || !dockerImageID.MatchString(id) {
 		return
 	}
 
@@ -82,39 +80,35 @@ func (m *Manager) Prune(ctx context.Context) (model.PruneResult, error) {
 		}
 	}
 
-	output, err := m.Docker.Run(ctx, nil, "container", "ls", "--all", "--filter", "label=campfire.server", "--format", `{{json .}}`)
+	host := m.containers()
+
+	containers, err := host.ListOwnedContainers(ctx)
 	if err != nil {
 		return result, errors.New("could not list Campfire containers")
 	}
 
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
-		if line == "" {
-			continue
-		}
-
-		var row struct{ ID, Names, State string }
-		if json.Unmarshal([]byte(line), &row) != nil || !utils.IsValidResourceID(row.ID) {
+	for _, row := range containers {
+		if !utils.IsValidResourceID(row.ID) {
 			return result, errors.New("invalid Docker container inventory")
 		}
 
-		// Inspect only selected fields; never bring environment secrets into output.
-		image, err := m.Docker.Run(ctx, nil, "inspect", "--format", "{{.Image}}", row.ID)
+		image, err := host.ContainerImageID(ctx, row.ID)
 		if err != nil {
 			return result, errors.New("could not inspect a Campfire container")
 		}
 
-		if id := strings.TrimSpace(image); dockerImageID.MatchString(id) {
-			images[id] = true
+		if dockerImageID.MatchString(image) {
+			images[image] = true
 		}
 
-		serverID := strings.TrimPrefix(row.Names, "campfire-")
+		serverID := strings.TrimPrefix(row.Name, "campfire-")
 
 		removable := strings.HasSuffix(serverID, "-install") || deleted[serverID]
 		if !removable || (row.State != "exited" && row.State != "dead" && row.State != "created") {
 			continue
 		}
 
-		if _, err := m.Docker.Run(ctx, nil, "container", "rm", row.ID); err != nil {
+		if err := host.RemoveContainer(ctx, row.ID, false); err != nil {
 			return result, errors.New("could not remove an unused Campfire container; cleanup may be partially complete")
 		}
 
@@ -122,38 +116,37 @@ func (m *Manager) Prune(ctx context.Context) (model.PruneResult, error) {
 	}
 
 	for id := range images {
-		used, err := m.Docker.Run(ctx, nil, "container", "ls", "--all", "--quiet", "--filter", "ancestor="+id)
+		used, err := host.ImageInUse(ctx, id)
 		if err != nil {
 			return result, errors.New("could not check Docker image references")
 		}
 
-		if strings.TrimSpace(used) != "" {
+		if used {
 			continue
 		}
 
-		// No force: Docker also protects racing users and images with shared tags.
-		if _, err := m.Docker.Run(ctx, nil, "image", "rm", "--no-prune", id); err == nil {
+		if err := host.RemoveImage(ctx, id); err == nil {
 			result.Images++
 		}
 	}
 
-	output, err = m.Docker.Run(ctx, nil, "volume", "ls", "--quiet", "--filter", "label=campfire.server")
+	volumes, err := host.ListOwnedVolumes(ctx)
 	if err != nil {
 		return result, errors.New("could not list Campfire volumes")
 	}
 
-	for _, volume := range strings.Fields(output) {
+	for _, volume := range volumes {
 		if !utils.IsValidResourceID(volume) {
 			return result, errors.New("invalid Docker volume inventory")
 		}
 
-		used, err := m.Docker.Run(ctx, nil, "container", "ls", "--all", "--quiet", "--filter", "volume="+volume)
+		used, err := host.VolumeInUse(ctx, volume)
 		if err != nil {
 			return result, errors.New("could not check Docker volume references")
 		}
 
-		if strings.TrimSpace(used) == "" {
-			if _, err := m.Docker.Run(ctx, nil, "volume", "rm", volume); err != nil {
+		if !used {
+			if err := host.RemoveVolume(ctx, volume); err != nil {
 				return result, errors.New("could not remove an unused Campfire volume; cleanup may be partially complete")
 			}
 

@@ -1,4 +1,4 @@
-import { test, expect, screenshot } from "./fixtures";
+import { test, expect, runtimeStatus, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import type { Server } from "../web/src/api/servers";
@@ -23,6 +23,13 @@ async function portableBackup(page: Page, mode: "full" | "savedata") {
   if (!status.operation_id)
     throw new Error("Backup did not return an operation ID");
   const name = `${mode}-${status.operation_id}.tar.gz`;
+  await expect
+    .poll(() => runtimeStatus(page, "survival"))
+    .toMatchObject({
+      operation_id: status.operation_id,
+      operation_state: "succeeded",
+      busy: false,
+    });
   const response = await page.request.get(
     `/api/v1/servers/survival/backups/${name}`,
   );
@@ -253,10 +260,14 @@ for (const mode of ["full", "savedata"] as const) {
       server = await response.json();
       await expect(drawer).toHaveCount(0);
     }
-    const status = await page.request.get(
-      `/api/v1/servers/${server.id}/status`,
-    );
-    expect(await status.json()).toMatchObject({ state: "stopped" });
+    await expect
+      .poll(() => runtimeStatus(page, server.id))
+      .toMatchObject({
+        state: "stopped",
+        operation: "restore",
+        operation_state: "succeeded",
+        busy: false,
+      });
     const files = await page.request.get(
       `/api/v1/servers/${server.id}/files?path=/world/`,
     );

@@ -23,39 +23,13 @@ const logReconcileInterval = 30 * time.Second
 const logLineLimit = 64 << 10
 const logHistoryLimit = model.LogAlertHistoryLimit
 
-type logContainer struct {
-	ID        string    `json:"id"`
-	StartedAt time.Time `json:"started_at"`
-	Running   bool      `json:"running"`
-	Status    string    `json:"status"`
-}
-
 type logProvider interface {
-	inspectLogContainer(context.Context, string) (logContainer, error)
-	followLogOutput(context.Context, string, string, func(string) error) error
+	FollowLogOutput(context.Context, string, time.Time, func(string) error) error
 }
 
-func (d Docker) inspectLogContainer(ctx context.Context, name string) (logContainer, error) {
-	text, err := d.Run(ctx, nil, "inspect", "--format", `{"id":{{json .Id}},"started_at":{{json .State.StartedAt}},"running":{{json .State.Running}},"status":{{json .State.Status}}}`, name)
-	if err != nil {
-		lower := strings.ToLower(text)
-		if strings.Contains(lower, "no such object") || strings.Contains(lower, "no such container") {
-			return logContainer{Status: "missing"}, nil
-		}
-
-		return logContainer{}, err
-	}
-
-	var result logContainer
-	if err := json.Unmarshal([]byte(text), &result); err != nil {
-		return result, errors.New("could not inspect log source")
-	}
-
-	return result, nil
-}
-
-func (Docker) followLogOutput(ctx context.Context, name, since string, emit func(string) error) error {
-	command, err := dockerCommand(ctx, "logs", "--timestamps", "--follow", "--since", since, name)
+// FollowLogOutput streams timestamped output starting at the monitor's saved cursor.
+func (Docker) FollowLogOutput(ctx context.Context, name string, since time.Time, emit func(string) error) error {
+	command, err := dockerCommand(ctx, "logs", "--timestamps", "--follow", "--since", since.Format(time.RFC3339Nano), name)
 	if err != nil {
 		return err
 	}
@@ -64,18 +38,36 @@ func (Docker) followLogOutput(ctx context.Context, name, since string, emit func
 }
 
 type logSourceState struct {
-	ContainerID string    `json:"container_id"`
-	StartedAt   time.Time `json:"started_at"`
-	ExecutionID string    `json:"execution_id"`
-	Cursor      time.Time `json:"cursor"`
-	Ready       bool      `json:"ready"`
+	ContainerID     string               `json:"container_id"`
+	StartedAt       time.Time            `json:"started_at"`
+	ExecutionID     string               `json:"execution_id"`
+	Cursor          time.Time            `json:"cursor"`
+	Ready           bool                 `json:"ready"`
+	ImportedThrough map[string]time.Time `json:"imported_through,omitempty"`
 }
 
 type logMonitorState struct {
-	ReadinessKey string                             `json:"readiness_key"`
-	Conditions   string                             `json:"conditions"`
-	Sources      map[model.LogPhase]*logSourceState `json:"sources"`
-	Alerts       []model.DetectedLogAlert           `json:"alerts"`
+	// A migrated installer can have a current occurrence without a container to follow.
+	ImportedInstallerExecution string                             `json:"imported_installer_execution,omitempty"`
+	ReadinessKey               string                             `json:"readiness_key"`
+	Conditions                 string                             `json:"conditions"`
+	Sources                    map[model.LogPhase]*logSourceState `json:"sources"`
+	Alerts                     []model.DetectedLogAlert           `json:"alerts"`
+}
+
+func (s *logMonitorState) executions() map[model.LogPhase]string {
+	ids := make(map[model.LogPhase]string, 2)
+	if s.ImportedInstallerExecution != "" {
+		ids[model.LogInstallation] = s.ImportedInstallerExecution
+	}
+
+	for phase, source := range s.Sources {
+		if source != nil {
+			ids[phase] = source.ExecutionID
+		}
+	}
+
+	return ids
 }
 
 type compiledLogAlert struct {
@@ -89,6 +81,7 @@ type logMonitor struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 	done         chan struct{}
+	host         ObservationHost
 	provider     logProvider
 	filename     string
 	serverID     string
@@ -107,7 +100,7 @@ func logHash(value string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func (c logContainer) executionID() string {
+func (c ProcessState) executionID() string {
 	if c.ID == "" || c.StartedAt.IsZero() {
 		return ""
 	}
@@ -117,7 +110,7 @@ func (c logContainer) executionID() string {
 
 // SupportsLogMonitoring distinguishes the real streaming runtime from adapters.
 func (m *Manager) SupportsLogMonitoring() bool {
-	_, ok := m.Docker.(logProvider)
+	_, ok := m.hostProvider().(logProvider)
 	return ok
 }
 
@@ -141,7 +134,14 @@ func (m *Manager) WatchLogs(d model.Deployment) error {
 		return nil
 	}
 
-	provider, ok := m.Docker.(logProvider)
+	m.logMu.Lock()
+	defer m.logMu.Unlock()
+
+	return m.watchLogsLocked(d)
+}
+
+func (m *Manager) watchLogsLocked(d model.Deployment) error {
+	provider, ok := m.hostProvider().(logProvider)
 	if !ok {
 		if len(d.Ember.LogAlerts) > 0 {
 			return errors.New("runtime does not support log monitoring")
@@ -154,9 +154,6 @@ func (m *Manager) WatchLogs(d model.Deployment) error {
 	if err != nil {
 		return err
 	}
-
-	m.logMu.Lock()
-	defer m.logMu.Unlock()
 
 	if m.ctx.Err() != nil {
 		return errors.New("runtime is shutting down")
@@ -181,7 +178,7 @@ func (m *Manager) WatchLogs(d model.Deployment) error {
 	}
 
 	ctx, cancel := context.WithCancel(m.ctx)
-	monitor := &logMonitor{ctx: ctx, cancel: cancel, done: make(chan struct{}), provider: provider, filename: filepath.Join(m.root(d.ServerID), "log-state.json"), serverID: d.ServerID, definition: string(data), readiness: d.Ember.ReadinessMatcher()}
+	monitor := &logMonitor{ctx: ctx, cancel: cancel, done: make(chan struct{}), host: m.containers(), provider: provider, filename: filepath.Join(m.root(d.ServerID), "log-state.json"), serverID: d.ServerID, definition: string(data), readiness: d.Ember.ReadinessMatcher()}
 	monitor.state.Sources = make(map[model.LogPhase]*logSourceState)
 	monitor.sourceErrors = make(map[model.LogPhase]string)
 	monitor.wake = make(chan struct{}, 1)
@@ -198,12 +195,7 @@ func (m *Manager) WatchLogs(d model.Deployment) error {
 
 	slices.Sort(keys)
 
-	readyRule := model.LogAlert{Any: []model.LogMatch{{Value: d.Ember.Ready}}}
-	if d.Ember.Readiness != nil {
-		readyRule.Any = d.Ember.Readiness.Any
-	}
-
-	readyKey := readyRule.Key()
+	readyKey := readinessKey(d.Ember)
 
 	conditions, _ := json.Marshal([]any{readyKey, keys})
 	if monitor.state.Conditions != string(conditions) {
@@ -229,6 +221,15 @@ func (m *Manager) WatchLogs(d model.Deployment) error {
 	return nil
 }
 
+func readinessKey(def model.RuntimeDefinition) string {
+	rule := model.LogAlert{Any: []model.LogMatch{{Value: def.Ready}}}
+	if def.Readiness != nil {
+		rule.Any = def.Readiness.Any
+	}
+
+	return rule.Key()
+}
+
 func (m *logMonitor) restoreState() {
 	file, err := os.Open(m.filename)
 	if errors.Is(err, os.ErrNotExist) {
@@ -252,19 +253,16 @@ func (m *logMonitor) restoreState() {
 
 	valid := len(stored) <= 1<<20 && json.Unmarshal(stored, &state) == nil && state.Sources != nil && len(state.Sources) <= 2 && len(state.Alerts) <= logHistoryLimit
 
-	observation := model.LogObservation{Executions: make(map[model.LogPhase]string), Alerts: state.Alerts}
 	if valid {
-		for phase, source := range state.Sources {
-			if source == nil || (logContainer{ID: source.ContainerID, StartedAt: source.StartedAt}).executionID() != source.ExecutionID || source.Cursor.Before(source.StartedAt) {
+		for _, source := range state.Sources {
+			if source == nil || (ProcessState{ID: source.ContainerID, StartedAt: source.StartedAt}).executionID() != source.ExecutionID || source.Cursor.Before(source.StartedAt) {
 				valid = false
 				break
 			}
-
-			observation.Executions[phase] = source.ExecutionID
 		}
 	}
 
-	if valid && observation.Validate() == nil {
+	if valid && (model.LogObservation{Executions: state.executions(), Alerts: state.Alerts}).Validate() == nil {
 		m.state = state
 		return
 	}
@@ -282,6 +280,10 @@ func (m *Manager) stopLogMonitor(id string) {
 	m.logMu.Lock()
 	defer m.logMu.Unlock()
 
+	m.stopLogMonitorLocked(id)
+}
+
+func (m *Manager) stopLogMonitorLocked(id string) {
 	if monitor := m.logMonitors[id]; monitor != nil {
 		monitor.cancel()
 		<-monitor.done
@@ -301,19 +303,13 @@ func (m *Manager) logSnapshot(id string) (*model.LogObservation, bool, bool) {
 	monitor.mu.Lock()
 	defer monitor.mu.Unlock()
 
-	observation := &model.LogObservation{Executions: make(map[model.LogPhase]string), Alerts: append([]model.DetectedLogAlert{}, monitor.state.Alerts...), Error: monitor.failure}
+	observation := &model.LogObservation{Executions: monitor.state.executions(), Alerts: append([]model.DetectedLogAlert{}, monitor.state.Alerts...), Error: monitor.failure}
 	if observation.Error == "" {
 		for _, phase := range []model.LogPhase{model.LogRuntime, model.LogInstallation} {
 			if monitor.sourceErrors[phase] != "" {
 				observation.Error = monitor.sourceErrors[phase]
 				break
 			}
-		}
-	}
-
-	for phase, source := range monitor.state.Sources {
-		if source != nil {
-			observation.Executions[phase] = source.ExecutionID
 		}
 	}
 
@@ -359,11 +355,11 @@ func (m *Manager) drainInstallerLogs(id string) {
 
 	name := container(id) + "-install"
 
-	source, err := monitor.provider.inspectLogContainer(ctx, name)
+	source, err := observeProcess(ctx, monitor.host, name)
 	if err == nil && source.executionID() != "" {
 		monitor.mu.Lock()
 		state := monitor.sourceLocked(model.LogInstallation, source)
-		since := state.Cursor.Format(time.RFC3339Nano)
+		since := state.Cursor
 		monitor.mu.Unlock()
 		err = monitor.followSource(ctx, name, since, model.LogInstallation, source.executionID())
 	}
@@ -375,11 +371,16 @@ func (m *Manager) drainInstallerLogs(id string) {
 	}
 }
 
-func (m *logMonitor) sourceLocked(phase model.LogPhase, source logContainer) *logSourceState {
+func (m *logMonitor) sourceLocked(phase model.LogPhase, source ProcessState) *logSourceState {
 	state := m.state.Sources[phase]
 	if state == nil || state.ExecutionID != source.executionID() {
 		state = &logSourceState{ContainerID: source.ID, StartedAt: source.StartedAt, ExecutionID: source.executionID(), Cursor: source.StartedAt}
+
 		m.state.Sources[phase] = state
+		if phase == model.LogInstallation {
+			m.state.ImportedInstallerExecution = ""
+		}
+
 		m.saveLocked()
 	}
 
@@ -441,7 +442,7 @@ func (m *logMonitor) runSource(phase model.LogPhase) {
 
 	for {
 		ctx, finish := context.WithTimeout(m.ctx, 3*time.Second)
-		source, err := m.provider.inspectLogContainer(ctx, name)
+		source, err := observeProcess(ctx, m.host, name)
 
 		finish()
 		m.mu.Lock()
@@ -465,7 +466,7 @@ func (m *logMonitor) runSource(phase model.LogPhase) {
 
 				state := m.sourceLocked(phase, source)
 
-				since := state.Cursor.Format(time.RFC3339Nano)
+				since := state.Cursor
 				m.mu.Unlock()
 
 				cancel, streamDone = m.startSource(name, since, phase, execution)
@@ -507,7 +508,7 @@ func (m *logMonitor) runSource(phase model.LogPhase) {
 	}
 }
 
-func (m *logMonitor) startSource(name, since string, phase model.LogPhase, execution string) (context.CancelFunc, chan error) {
+func (m *logMonitor) startSource(name string, since time.Time, phase model.LogPhase, execution string) (context.CancelFunc, chan error) {
 	ctx, cancel := context.WithCancel(m.ctx)
 	done := make(chan error, 1)
 
@@ -520,7 +521,7 @@ func (m *logMonitor) startSource(name, since string, phase model.LogPhase, execu
 	return cancel, done
 }
 
-func (m *logMonitor) followSource(ctx context.Context, name, since string, phase model.LogPhase, execution string) error {
+func (m *logMonitor) followSource(ctx context.Context, name string, since time.Time, phase model.LogPhase, execution string) error {
 	pending := ""
 	discarding := false
 	emit := func(text string) error {
@@ -552,7 +553,7 @@ func (m *logMonitor) followSource(ctx context.Context, name, since string, phase
 		return nil
 	}
 
-	err := m.provider.followLogOutput(ctx, name, since, emit)
+	err := m.provider.FollowLogOutput(ctx, name, since, emit)
 	if err == nil && pending != "" && !discarding {
 		m.consumeLine(phase, execution, pending)
 	}
@@ -591,11 +592,19 @@ func (m *logMonitor) consumeLine(phase model.LogPhase, execution, text string) {
 			continue
 		}
 
+		if !at.After(source.ImportedThrough[rule.key]) {
+			continue
+		}
+
 		id := logHash(m.serverID + "\x00" + execution + "\x00" + rule.key)
 
 		seen := false
+
 		for _, alert := range m.state.Alerts {
-			seen = seen || alert.ID == id
+			if alert.ExecutionID == execution && alert.RuleKey == rule.key && alert.Phase == phase {
+				seen = true
+				break
+			}
 		}
 
 		if seen || !rule.matcher.Matches(line) {

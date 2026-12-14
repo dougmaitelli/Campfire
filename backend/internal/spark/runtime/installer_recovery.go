@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"campfire/internal/shared/limits"
@@ -47,11 +46,6 @@ func (m *Manager) markInstallerContainer(id string, e *entry, pending bool) erro
 	return nil
 }
 
-func installerMissing(output string) bool {
-	msg := strings.ToLower(output)
-	return strings.Contains(msg, "no such container") || strings.Contains(msg, "no such object")
-}
-
 // Called under the entry lock before admitting any work on its game directory.
 // A killed Spark loses its CLI, not necessarily the container owned by Docker.
 func (m *Manager) recoverInstaller(id string, e *entry) error {
@@ -60,21 +54,21 @@ func (m *Manager) recoverInstaller(id string, e *entry) error {
 
 	name := container(id) + "-install"
 
-	out, err := m.Docker.Run(ctx, nil, "stop", "--time", "5", name)
-	if err != nil && !installerMissing(out) {
+	err := m.containers().StopContainer(ctx, ContainerStop{ServerID: id, Installer: true, TimeoutSeconds: 5})
+	if err != nil && !errors.Is(err, ErrContainerNotFound) {
 		return err
 	}
 
 	if err == nil {
-		output, logErr := m.Docker.Run(ctx, nil, "logs", "--timestamps", "--tail", "2000", name)
+		output, logErr := m.containers().ContainerLogs(ctx, name, LogWindow{Tail: 2000})
 		if logErr == nil {
 			if err := writeAtomic(filepath.Join(m.root(id), "installer.log"), []byte(output), 0600); err != nil {
 				return err
 			}
 		}
 
-		out, err = m.Docker.Run(ctx, nil, "rm", "--force", name)
-		if err != nil && !installerMissing(out) {
+		err = m.containers().RemoveContainer(ctx, name, true)
+		if err != nil && !errors.Is(err, ErrContainerNotFound) {
 			return err
 		}
 	}

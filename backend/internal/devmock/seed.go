@@ -1,42 +1,41 @@
 //go:build !production
 
-// Package devmock simulates Spark transports for local development without Docker.
 package devmock
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
 	"campfire/internal/campfire/database"
-	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
 	"campfire/internal/devfixture"
-	"campfire/internal/shared/model"
+	"campfire/internal/devspark"
 
 	"gorm.io/gorm"
 )
 
-// Username and Password are initial credentials for the isolated development panel.
+// Username and Password are the interactive development runner's initial credentials.
 const (
 	Username = "admin"
 	Password = "Campfire-Dev-Password1!"
 )
 
-type seedMarker struct {
-	ID int `gorm:"primaryKey;autoIncrement:false"`
-}
-
-const observerSeedMarkerID = 6
-
-// New seeds a fresh mock database once, then restores its saved simulated state.
-func New(ctx context.Context, db *gorm.DB, auth *service.AuthService) (*Runtime, error) {
-	if err := db.WithContext(ctx).AutoMigrate(&seedMarker{}, &runtimeRecord{}, &backupRecord{}, &transferRecord{}, &transferDeployment{}); err != nil {
+func openWorld(ctx context.Context, db *gorm.DB, auth *service.AuthService, world *devfixture.DirectoryLease) (_ *devspark.Runtime, err error) {
+	r, err := devspark.Open(ctx, db, devspark.Options{
+		Directory:      filepath.Join(world.Path(), "sparks"),
+		WorldLease:     world,
+		DeveloperWorld: true,
+		PowerInterval:  5 * time.Second,
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	if err := upgradeMockEmberIDs(ctx, db); err != nil {
-		return nil, err
-	}
+	defer func() {
+		if err != nil {
+			r.Close()
+		}
+	}()
 
 	token, err := auth.PrepareSetup(ctx)
 	if err != nil {
@@ -49,23 +48,19 @@ func New(ctx context.Context, db *gorm.DB, auth *service.AuthService) (*Runtime,
 		}
 	}
 
-	err = database.Transaction(db.WithContext(ctx), func(tx *gorm.DB) error {
+	if err := r.SeedDeveloperWorld(ctx); err != nil {
+		return nil, err
+	}
+
+	if r.PreservedInventory() {
+		return r, nil
+	}
+
+	if err := database.Transaction(db.WithContext(ctx), func(tx *gorm.DB) error {
+		const observerSeedMarkerID = 6
+
 		var count int64
-		if err := tx.Model(&seedMarker{}).Count(&count).Error; err != nil {
-			return err
-		}
-
-		if count == 0 {
-			if err := seed(ctx, tx); err != nil {
-				return err
-			}
-
-			if err := tx.Create(&seedMarker{ID: 1}).Error; err != nil {
-				return err
-			}
-		}
-
-		if err := tx.Model(&seedMarker{}).Where("id = ?", observerSeedMarkerID).Count(&count).Error; err != nil || count > 0 {
+		if err := tx.Model(&devfixture.SeedMarker{}).Where("id = ?", observerSeedMarkerID).Count(&count).Error; err != nil || count != 0 {
 			return err
 		}
 
@@ -73,112 +68,16 @@ func New(ctx context.Context, db *gorm.DB, auth *service.AuthService) (*Runtime,
 			return err
 		}
 
-		return tx.Create(&seedMarker{ID: observerSeedMarkerID}).Error
-	})
-	if err != nil {
+		return tx.Create(&devfixture.SeedMarker{ID: observerSeedMarkerID}).Error
+	}); err != nil {
 		return nil, err
 	}
 
-	if err := seedPendingInstallation(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedBackupFixtures(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := upgradeBackupSizes(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedEmberUpdates(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedServerEmberUpdate(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedSparkClients(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedBackupModes(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedFixtureVariations(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedTransferHistory(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedLogAlertFixture(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedCrashFixtures(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedConfigurationScenarios(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedSteamFixtures(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedAvailabilityFixtures(ctx, db); err != nil {
-		return nil, err
-	}
-
-	if err := seedSessionFixtures(ctx, db); err != nil {
-		return nil, err
-	}
-
-	var examples int64
-	if err := db.WithContext(ctx).Model(&seedMarker{}).Where("id = ?", jobExamplesSeedMarkerID).Count(&examples).Error; err != nil {
-		return nil, err
-	}
-
-	return &Runtime{db: db, now: time.Now, jobExamples: examples > 0}, nil
-}
-
-func seed(ctx context.Context, tx *gorm.DB) error {
-	now := time.Now().UTC()
-
-	fixtures, err := devfixture.Seed(ctx, tx, now)
-	if err != nil {
-		return err
-	}
-
-	ember, err := repository.NewEmberRepository(tx).Get(ctx, devfixture.MinecraftEmberID)
-	if err != nil {
-		return err
-	}
-
-	for i, fixture := range fixtures {
-		deployment, err := model.NewDeployment(fixture.ID, fixture.ServerConfiguration, ember)
-		if err != nil {
-			return err
-		}
-
-		record := newRecord(fixture.SparkID, deployment)
-		record.State = fixture.State
-		record.Logs = devfixture.ConsoleLogs
-
-		record.StartedAt = now.Add(-time.Duration(i+1) * 24 * time.Hour).Unix()
-		if fixture.State == model.RuntimeStateStopped {
-			record.StoppedAt = now.Add(-2 * time.Hour).Unix()
-		}
-
-		if err := tx.Create(&record).Error; err != nil {
-			return err
+	for _, seed := range []func(context.Context, *gorm.DB) error{seedCrashFixtures, seedAvailabilityFixtures, seedSessionFixtures, seedHistoryExamples} {
+		if err := seed(ctx, db); err != nil {
+			return nil, err
 		}
 	}
 
-	return nil
+	return r, nil
 }

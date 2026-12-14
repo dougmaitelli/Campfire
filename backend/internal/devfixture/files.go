@@ -2,7 +2,7 @@
 
 package devfixture
 
-// ConsoleLogs is the initial output shown by both simulated Spark transports.
+// ConsoleLogs is the initial output of the preinstalled Minecraft inventory.
 const ConsoleLogs = "[12:00:00] [Server thread/INFO]: Starting Minecraft server on *:25565\n" +
 	"[12:00:01] [Server thread/INFO]: Loading properties\n" +
 	"[12:00:01] [Server thread/INFO]: Default game type: SURVIVAL\n" +

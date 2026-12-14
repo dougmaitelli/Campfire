@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,28 +64,39 @@ func TestLogMonitorRecoversCorruptCheckpoints(t *testing.T) {
 type monitoredDocker struct {
 	*fakeDocker
 	mu            sync.Mutex
-	source        logContainer
+	source        ProcessState
 	retained      string
 	emit          func(string) error
-	attached      chan string
+	attached      chan time.Time
 	followers     int
 	maximum       int
-	installer     logContainer
+	installer     ProcessState
 	installerLogs string
 }
 
-func (d *monitoredDocker) inspectLogContainer(_ context.Context, name string) (logContainer, error) {
+func (d *monitoredDocker) Run(ctx context.Context, input io.Reader, args ...string) (string, error) {
+	if len(args) != 4 || args[0] != "inspect" || args[2] != inspectProcessFormat {
+		return d.fakeDocker.Run(ctx, input, args...)
+	}
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	if strings.HasSuffix(name, "-install") {
-		return d.installer, nil
+	process := d.source
+	if strings.HasSuffix(args[3], "-install") {
+		process = d.installer
 	}
 
-	return d.source, nil
+	if process.ID == "" {
+		return "No such container", ErrContainerNotFound
+	}
+
+	data, err := json.Marshal(process)
+
+	return string(data), err
 }
 
-func (d *monitoredDocker) followLogOutput(ctx context.Context, name string, since string, emit func(string) error) error {
+func (d *monitoredDocker) FollowLogOutput(ctx context.Context, name string, since time.Time, emit func(string) error) error {
 	d.mu.Lock()
 	if strings.HasSuffix(name, "-install") {
 		logs := d.installerLogs
@@ -139,7 +152,7 @@ func monitorFixture(t *testing.T) (*Manager, *monitoredDocker, model.Deployment)
 	d.Ember.Readiness = &model.Readiness{Any: []model.LogMatch{{Value: "^Ready$", Regex: true}}}
 	d.Ember.Ready = ""
 	d.Ember.LogAlerts = []model.LogAlert{{Title: "Problem", Message: "Check settings", Severity: model.LogError, Phase: model.LogRuntime, Any: []model.LogMatch{{Value: "critical failure", IgnoreCase: true}}}}
-	docker := &monitoredDocker{fakeDocker: &fakeDocker{states: map[string]string{container(d.ServerID): "running"}}, source: logContainer{ID: "container-one", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Running: true, Status: "running"}, attached: make(chan string, 16)}
+	docker := &monitoredDocker{fakeDocker: &fakeDocker{states: map[string]string{container(d.ServerID): "running"}}, source: ProcessState{ID: "container-one", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Running: true, Status: "running"}, attached: make(chan time.Time, 16)}
 	m := newTestManager(t.Context(), filepath.Join(t.TempDir(), "runtime"))
 	m.Docker = docker
 	t.Cleanup(m.Close)
@@ -200,7 +213,7 @@ func TestLogMonitorSharesReadinessAndErrorsAcrossChunksAndRestarts(t *testing.T)
 
 	select {
 	case since := <-docker.attached:
-		if since != "2026-01-01T00:00:03Z" {
+		if !since.Equal(time.Date(2026, 1, 1, 0, 0, 3, 0, time.UTC)) {
 			t.Fatal("cursor did not survive restart", since)
 		}
 	case <-time.After(3 * time.Second):
@@ -268,13 +281,13 @@ func TestLogMonitorDrainsFastInstallerBeforeRemoval(t *testing.T) {
 	}
 
 	docker.mu.Lock()
-	docker.installer = logContainer{ID: "fast-installer", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Status: "exited"}
+	docker.installer = ProcessState{ID: "fast-installer", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Status: "exited"}
 	docker.installerLogs = "2026-01-01T00:00:01Z critical failure\n"
 	docker.mu.Unlock()
 	m.drainInstallerLogs(d.ServerID)
 	m.drainInstallerLogs(d.ServerID)
 	docker.mu.Lock()
-	docker.installer = logContainer{Status: "missing"}
+	docker.installer = ProcessState{}
 	docker.mu.Unlock()
 
 	observation, _, _ := m.logSnapshot(d.ServerID)

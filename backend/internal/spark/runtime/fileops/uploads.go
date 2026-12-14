@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
+	"campfire/internal/shared/gamepath"
 	"campfire/internal/shared/model"
 	uploadstore "campfire/internal/shared/upload"
-	"campfire/internal/spark/runtime/fileops/gamepath"
 
 	"golang.org/x/sys/unix"
 )

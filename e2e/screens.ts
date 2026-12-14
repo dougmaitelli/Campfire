@@ -2,6 +2,14 @@ import type { Page } from "@playwright/test";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import { expect } from "./fixtures";
 
+// Root directory measurements arrive together, after the listing is visible.
+export async function waitForRootFolderSizes(page: Page) {
+  const folder = page.getByRole("row").filter({
+    has: page.getByRole("button", { name: "config", exact: true }),
+  });
+  await expect(folder).toContainText(/\d+ B/);
+}
+
 export async function openFileActions(page: Page, name: string) {
   const label = `Actions for ${name}`;
   await page.getByRole("button", { name: label, exact: true }).click();
@@ -53,6 +61,9 @@ export async function login(page: Page, username = "admin") {
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
   ).toBeVisible();
+  // Retire the logged-in document before replacing its database; it must
+  // not continue polling the old dashboard while the new world opens.
+  await page.goto("about:blank");
   expect(
     (
       await page.request.post("/__test/reset?keep_session=true", {
@@ -60,7 +71,7 @@ export async function login(page: Page, username = "admin") {
       })
     ).ok(),
   ).toBeTruthy();
-  await page.reload();
+  await page.goto("/");
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
   ).toBeVisible();

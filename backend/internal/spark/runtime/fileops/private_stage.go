@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"campfire/internal/spark/runtime/fileops/gamepath"
+	"campfire/internal/shared/gamepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -63,7 +63,7 @@ func (s *privateStage) close(base *os.File) {
 	defer func() { _ = s.dir.Close() }()
 	// Only remove our randomly named payload under the verified private parent.
 	// Never perform recursive cleanup through a path in the game-writable root.
-	_ = unlinkEntry(context.Background(), int(s.dir.Fd()), s.name, "", 0)
+	_ = unlinkEntry(context.Background(), s.dir, s.name, "", 0, deleteRequested)
 
 	var pinned, current unix.Stat_t
 	if unix.Fstat(int(s.dir.Fd()), &pinned) == nil && unix.Fstatat(int(base.Fd()), s.name, &current, unix.AT_SYMLINK_NOFOLLOW) == nil && pinned.Dev == current.Dev && pinned.Ino == current.Ino {

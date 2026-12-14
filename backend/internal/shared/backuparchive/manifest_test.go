@@ -42,6 +42,12 @@ func archiveFixture(t *testing.T, manifest Manifest, headers ...*tar.Header) []b
 		if err := archive.WriteHeader(header); err != nil {
 			t.Fatal(err)
 		}
+
+		if header.Size != 0 {
+			if _, err := archive.Write(make([]byte, header.Size)); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 
 	if err := archive.Close(); err != nil {
@@ -53,6 +59,19 @@ func archiveFixture(t *testing.T, manifest Manifest, headers ...*tar.Header) []b
 	}
 
 	return data.Bytes()
+}
+
+func TestInspectLimitedBoundsCumulativeExpandedBytes(t *testing.T) {
+	data := archiveFixture(t, portableFixture(),
+		&tar.Header{Name: "world/a", Typeflag: tar.TypeReg, Size: 2},
+		&tar.Header{Name: "world/b", Typeflag: tar.TypeReg, Size: 3})
+	if _, err := inspectLimited(t.Context(), bytes.NewReader(data), 5); err != nil {
+		t.Fatalf("archive at exact expanded limit: %v", err)
+	}
+
+	if _, err := inspectLimited(t.Context(), bytes.NewReader(data), 4); err == nil {
+		t.Fatal("accepted two individually small files exceeding their cumulative expanded budget")
+	}
 }
 
 func TestPortableDefinitionRetainsSecretsAndExcludesPlacement(t *testing.T) {
@@ -71,7 +90,7 @@ func TestPortableDefinitionRetainsSecretsAndExcludesPlacement(t *testing.T) {
 }
 
 func TestPortableImportRejectsUnsafeOrInconsistentArchives(t *testing.T) {
-	for _, name := range []string{"../outside", "/absolute", "world/../../outside", model.BackupMetadataName} {
+	for _, name := range []string{"../outside", "/absolute", "world/../../outside", "world/.campfire-build-stage/save", model.BackupMetadataName, model.BackupMetadataName + "/child"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Inspect(t.Context(), bytes.NewReader(archiveFixture(t, portableFixture(), &tar.Header{Name: name, Typeflag: tar.TypeReg}))); err == nil {
 				t.Fatal("accepted unsafe entry")

@@ -66,8 +66,16 @@ func TestExecutableDependencyBoundaries(t *testing.T) {
 	}
 
 	harness := internalDependencies(t, "campfire/e2e", []string{"e2e"})
-	if !harness["campfire/internal/devfixture"] || harness["campfire/internal/devmock"] {
-		t.Fatal("browser harness must use fixtures without the interactive mock runtime")
+
+	interactive := internalDependencies(t, "campfire/cmd/campfire-mock", nil)
+	for _, runner := range []map[string]bool{harness, interactive} {
+		if !runner["campfire/internal/devspark"] || !runner["campfire/internal/spark/agent"] || !runner["campfire/internal/spark/runtime"] {
+			t.Fatal("development runners must exercise the real Spark agent and runtime")
+		}
+	}
+
+	if harness["campfire/internal/devmock"] {
+		t.Fatal("the browser harness must not depend on interactive startup")
 	}
 }
 
@@ -100,7 +108,7 @@ func TestDevelopmentPackagesAreExcludedFromProduction(t *testing.T) {
 	ctx := build.Default
 	ctx.BuildTags = []string{"production", "e2e"}
 
-	for _, root := range []string{"internal/devmock", "internal/devfixture", "cmd/campfire-mock", "e2e"} {
+	for _, root := range []string{"internal/devmock", "internal/devfixture", "internal/devspark", "cmd/campfire-mock", "e2e"} {
 		err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err

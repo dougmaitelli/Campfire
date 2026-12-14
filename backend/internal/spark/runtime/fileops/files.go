@@ -1,7 +1,6 @@
 package fileops
 
 import (
-	"campfire/internal/spark/runtime/fileops/gamepath"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"campfire/internal/shared/gamepath"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 )
@@ -405,35 +405,19 @@ func CheckWriteCapacity(ctx context.Context, directory string, limitMB, oldSize,
 	return nil
 }
 
-// FileUsage measures regular-file bytes within game data.
+// FileUsage measures logical regular-file bytes on the game data mount.
 func FileUsage(ctx context.Context, directory string) (int64, error) {
 	var used int64
 
-	root, err := os.OpenRoot(directory)
+	root, err := os.OpenFile(directory, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return 0, Failure(model.FileIO, "Could not verify disk allocation.")
 	}
 
 	defer func() { _ = root.Close() }()
 
-	err = fs.WalkDir(root.FS(), ".", func(_ string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-
-		if entry.Type().IsRegular() {
-			info, err := entry.Info()
-			if err != nil {
-				return err
-			}
-
-			used += info.Size()
-		}
-
+	err = WalkVolumeFileSizes(ctx, root, false, func(size int64) error {
+		used += size
 		return nil
 	})
 	if err != nil {

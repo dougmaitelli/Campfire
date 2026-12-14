@@ -1833,7 +1833,6 @@
     "diskQuotas": "Disk quotas",
     "features": "Features<sparkConnectedAvailable/>",
     "fileManagement": "File management",
-    "simulatedExtraction": "Simulated Spark: archive extraction and conflict resolution require a real Spark.",
     "liveConsole": "Live console",
     "logAlerts": "Actionable console errors",
     "crashRecords": "Crash records",

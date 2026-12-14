@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,8 +14,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,8 +30,7 @@ import (
 	"campfire/internal/campfire/webui"
 	"campfire/internal/devfixture"
 	integrationfixture "campfire/internal/devfixture/integrations"
-	"campfire/internal/shared/model"
-	"campfire/internal/spark/runtime/fileops/diskusage"
+	"campfire/internal/devspark"
 )
 
 var fixed = time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
@@ -41,259 +43,383 @@ func must(err error) {
 	}
 }
 
-// No Docker, agent sockets, credentials, or external network clients are used.
-type runtime struct {
-	folderSizes     diskusage.Cache
-	mu              sync.Mutex
-	statuses        map[string]model.RuntimeStatus
-	deployments     map[string]model.Deployment
-	activeRevisions map[string]string
-	files           map[string]map[string]string
-	fileModes       map[string]map[string]uint32
-	backups         map[string][]model.FileEntry
-	archives        map[string][]byte
-	uploads         map[string]*uploadFixture
-	jobs            map[string]*jobFixture
-	updates         chan struct{}
+type generation struct {
+	dir      string
+	ctx      context.Context
+	retiring context.Context
+	drain    context.CancelFunc
+	cancel   context.CancelFunc
+	requests sync.WaitGroup
+	db       *database.Database
+	remote   *devspark.Runtime
+	panel    *app.Services
+	handler  http.Handler
+	seeded   map[string]seedAccount
 }
 
-type uploadFixture struct {
-	serverID string
-	path     string
-	size     int64
-	data     []byte
-	revision string
+type seedAccount struct {
+	ID                int64
+	Username          string
+	CredentialVersion int64
 }
 
-func (*runtime) Connected(id string) bool { return id != "mock-offline" }
-
-func (r *runtime) Deploy(_ context.Context, _ string, input model.Deployment) (model.ConfigurationReceipt, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.deployments == nil {
-		r.deployments = make(map[string]model.Deployment)
-	}
-	if r.activeRevisions == nil {
-		r.activeRevisions = make(map[string]string)
-	}
-	status := r.statuses[input.ServerID]
-	if status.State == model.RuntimeStateRunning && r.activeRevisions[input.ServerID] == "" {
-		r.activeRevisions[input.ServerID] = model.ContainerRevision(input)
-	}
-	r.deployments[input.ServerID] = input
-	status.RestartRequired = status.State == model.RuntimeStateRunning && r.activeRevisions[input.ServerID] != model.ContainerRevision(input)
-	r.statuses[input.ServerID] = status
-	if r.files[input.ServerID] == nil {
-		r.files[input.ServerID] = devfixture.Files()
-	}
-	return model.ConfigurationReceipt{ServerID: input.ServerID, Revision: model.DeploymentHash(input)}, nil
+type retainedSession struct {
+	database.UserSession
+	Username string
 }
 
-func (r *runtime) Action(_ context.Context, _ string, input model.RuntimeRequest) (model.RuntimeStatus, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	status := r.statuses[input.ServerID]
-	if status.State == "" {
-		status.State = "not_installed"
-	}
-	status.ServerID = input.ServerID
-	if input.Action != "status" {
-		status.OperationID, status.Operation = input.OperationID, input.Action
-		status.OperationState = model.OperationSucceeded
-		switch input.Action {
-		case "start", "restart":
-			if input.Action == model.ServerActionRestart || status.State != model.RuntimeStateRunning {
-				r.activeRevisions[input.ServerID] = model.ContainerRevision(r.deployments[input.ServerID])
-				status.RestartRequired = false
-			}
-			status.State = "running"
-		case "stop", "kill":
-			status.State = "stopped"
-		case "delete":
-			status.State = model.RuntimeStateDeleted
-			delete(r.files, input.ServerID)
-		case "command":
-			status.Logs += input.Content + "\nCommand accepted.\n"
-		case "restore":
-			if err := r.restoreBackup(input); err != nil {
-				return status, err
-			}
-			status.State = model.RuntimeStateStopped
-		case "backup":
-			archiveID := input.OperationID
-			if input.ArchiveID != "" {
-				archiveID = input.ArchiveID
-			}
-			name := input.BackupOptions.Mode.ArchiveName(archiveID)
-			data, err := r.createBackup(input)
-			if err != nil {
-				return status, err
-			}
+// Stop admission before calling retire. Console streams and workers must exit
+// before we snapshot the sessions or close their database.
+func (g *generation) retire(ctx context.Context, keepSession bool) ([]retainedSession, error) {
+	g.drain()
+	// Give admitted operations a chance to finish before cancelling the world.
+	// One timer bounds the whole generation, even for a late-starting handler.
+	grace := time.AfterFunc(5*time.Second, g.cancel)
+	g.requests.Wait()
+	grace.Stop()
+	g.cancel()
 
-			r.archives[input.ServerID+"/"+name] = data
-			r.backups[input.ServerID] = append(r.backups[input.ServerID], model.FileEntry{Portable: input.BackupOptions.Definition != nil, BackupMode: input.BackupOptions.Mode.Normalized(), Name: name, Kind: model.FileKindFile, Size: int64(len(data)), ModifiedAt: fixed})
+	if g.panel != nil {
+		g.panel.Integrations.Close()
+		g.panel.Jobs.Close()
+		g.panel.Deployment.History.Close()
+		g.panel.Statuses.Close()
+	}
+
+	if g.remote != nil {
+		g.remote.Close()
+	}
+
+	var (
+		sessions []retainedSession
+		err      error
+	)
+	if keepSession {
+		err = g.db.ORM().WithContext(ctx).Model(&database.UserSession{}).
+			Select("user_sessions.*, users.username").
+			Joins("JOIN users ON users.id = user_sessions.user_id AND users.credential_version = user_sessions.credential_version").
+			Where("users.deleted_at IS NULL AND NOT users.disabled").Scan(&sessions).Error
+		// Do not let a renamed or newly created account claim a fixture identity.
+		sessions = slices.DeleteFunc(sessions, func(s retainedSession) bool {
+			return g.seeded[s.Username].ID != s.UserID
+		})
+	}
+
+	return sessions, errors.Join(err, g.db.Close(), devfixture.RemoveWorldDirectory(g.dir))
+}
+
+type browserRunner struct {
+	ctx        context.Context
+	root       string
+	discord    *integrationfixture.Discord
+	discordAPI *httptest.Server
+	files      http.Handler
+
+	mu      sync.Mutex // protects admission and serializes generation changes, never held by a stream
+	current *generation
+}
+
+func (r *browserRunner) open(empty bool, sessions []retainedSession) (_ *generation, err error) {
+	ctx, cancel := context.WithCancel(r.ctx)
+
+	dir, err := os.MkdirTemp(r.root, "world-")
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+
+	db, err := database.Open(ctx, filepath.Join(dir, "panel.db"))
+	if err != nil {
+		cancel()
+		return nil, errors.Join(err, os.RemoveAll(dir))
+	}
+
+	retiring, drain := context.WithCancel(ctx)
+	g := &generation{dir: dir, ctx: ctx, retiring: retiring, drain: drain, cancel: cancel, db: db}
+
+	defer func() {
+		if err != nil {
+			_, closeErr := g.retire(ctx, false)
+			err = errors.Join(err, closeErr)
 		}
-		r.matchLogAlerts(input, &status)
-		r.statuses[input.ServerID] = status
-		close(r.updates)
-		r.updates = make(chan struct{})
-	}
-	return status, nil
-}
+	}()
 
-func seed(ctx context.Context, db *database.Database, auth *service.AuthService) *runtime {
+	// Keep visible log times reproducible without tying event cursors.
+	var ticks atomic.Int64
+	opts := devspark.Options{
+		Directory: filepath.Join(dir, "sparks"), FileTime: fixed,
+		Now: func() time.Time { return fixed.Add(time.Duration(ticks.Add(1)) * time.Microsecond) },
+	}
+	seed := devfixture.Seed
+	if empty {
+		seed = devfixture.SeedEmpty
+	}
+
+	g.remote, err = devspark.Open(ctx, db.ORM(), opts)
+	if err != nil {
+		return nil, fmt.Errorf("open test Sparks: %w", err)
+	}
+
+	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
+
 	token, err := auth.PrepareSetup(ctx)
-	must(err)
-	_, _, err = auth.Setup(ctx, token, "admin", "Campfire-E2E-Password1!", "admin@example.test")
-	must(err)
-	fixtures, err := devfixture.Seed(ctx, db.ORM(), fixed)
-	must(err)
-	r := &runtime{statuses: make(map[string]model.RuntimeStatus), files: make(map[string]map[string]string), backups: make(map[string][]model.FileEntry), archives: make(map[string][]byte), updates: make(chan struct{})}
-	nodeUsage := make(map[string]model.ResourceUsage)
-	for i, fixture := range fixtures {
-		id := fixture.ID
-		r.statuses[id] = model.RuntimeStatus{ServerID: id, State: fixture.State, Ready: true, Logs: devfixture.ConsoleLogs}
-		cpu, memory, disk := float64(18+i*7), int64(1536+i*512)*1024*1024, int64(4096+i*1024)*1024*1024
-		if fixture.State != "running" {
-			cpu, memory = 0, 0
-		}
-		now := time.Now().Unix()
-		usage := model.ResourceUsage{ServerID: id, State: fixture.State, CPUPercent: &cpu, MemoryBytes: &memory, DiskBytes: &disk, SampledAt: now, DiskSampledAt: now}
-		must(db.ORM().Omit("Server").Create(&database.ServerResourceSample{ServerID: id, SparkID: fixture.SparkID, CollectedAt: now, ReceivedAt: now, CPULimit: fixture.CPULimit, MemoryMB: fixture.MemoryMB, DiskMB: fixture.DiskMB, Usage: usage}).Error)
-		total, ok := nodeUsage[fixture.SparkID]
-		if !ok {
-			total = model.ResourceUsage{State: "connected", CPUPercent: new(float64), MemoryBytes: new(int64), DiskBytes: new(int64), SampledAt: now, DiskSampledAt: now}
-		}
-
-		*total.CPUPercent += cpu
-		*total.MemoryBytes += memory
-		*total.DiskBytes += disk
-		nodeUsage[fixture.SparkID] = total
-		r.files[id] = devfixture.Files()
-		for _, entry := range devfixture.Backups(fixed) {
-			data, err := devfixture.Archive(devfixture.BackupFiles(r.files[id], id, entry.Name), entry.ModifiedAt)
-			must(err)
-			entry.Size = int64(len(data))
-			r.backups[id] = append(r.backups[id], entry)
-			r.archives[id+"/"+entry.Name] = data
-			must(db.ORM().Create(&database.Backup{ServerID: id, Name: entry.Name, Size: entry.Size, CreatedAt: entry.ModifiedAt.UnixNano(), Local: true, Key: id + "/" + entry.Name, NoRemote: true}).Error)
-		}
-	}
-	var nodes []database.Spark
-	must(db.ORM().Find(&nodes).Error)
-	for _, node := range nodes {
-		now := time.Now().Unix()
-		usage, ok := nodeUsage[node.ID]
-		if !ok {
-			usage = model.ResourceUsage{State: "connected", CPUPercent: new(float64), MemoryBytes: new(int64), DiskBytes: new(int64), SampledAt: now, DiskSampledAt: now}
-		}
-
-		must(db.ORM().Omit("Spark").Create(&database.SparkResourceSample{SparkID: node.ID, CollectedAt: now, ReceivedAt: now, CPULimit: node.CPULimit, MemoryMB: node.MemoryMB, DiskMB: node.DiskMB, Usage: usage}).Error)
+	if err != nil {
+		return nil, err
 	}
 
-	return r
+	if _, _, err := auth.Setup(ctx, token, "admin", "Campfire-E2E-Password1!", "admin@example.test"); err != nil {
+		return nil, err
+	}
+
+	fixtures, err := seed(ctx, db.ORM(), fixed)
+	if err != nil {
+		return nil, fmt.Errorf("seed panel: %w", err)
+	}
+
+	if err := g.remote.SeedInventory(ctx, fixtures, fixed); err != nil {
+		return nil, fmt.Errorf("seed Spark inventory: %w", err)
+	}
+
+	if err := seedResourceSamples(ctx, db, fixtures); err != nil {
+		return nil, fmt.Errorf("seed resource samples: %w", err)
+	}
+
+	// Capture seed identity before the browser can edit users. Numeric IDs
+	// belong to this generation only; across profiles the key is the seed name.
+	tx := db.ORM().WithContext(ctx)
+
+	var accounts []seedAccount
+	if err := tx.Model(&database.User{}).Select("id, username, credential_version").
+		Where("NOT disabled").Scan(&accounts).Error; err != nil {
+		return nil, err
+	}
+
+	g.seeded = make(map[string]seedAccount, len(accounts))
+	for _, account := range accounts {
+		g.seeded[account.Username] = account
+	}
+
+	for i := range sessions {
+		s := &sessions[i]
+
+		account, ok := g.seeded[s.Username]
+		if !ok || s.CredentialVersion != account.CredentialVersion {
+			continue
+		}
+
+		s.UserID = account.ID
+		if err := tx.Omit("User").Create(&s.UserSession).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	panel := app.New(db, auth, app.Options{
+		Runtime:     g.remote,
+		StateDir:    filepath.Join(dir, "panel"),
+		PushSubject: "https://panel.example.test",
+		Discord:     discord.NewClient(r.discordAPI.URL, r.discordAPI.Client()),
+	})
+
+	g.panel = panel
+
+	panel.Deployment.Sparks.Updates.WithFetcher(g.remote.LatestSparkVersion).Start(ctx)
+	panel.Jobs.Start(ctx)
+
+	if err := panel.Statuses.Collect(ctx); err != nil {
+		return nil, err
+	}
+
+	panel.Statuses.Start(ctx)
+	panel.Integrations.Start(ctx)
+
+	mux := http.NewServeMux()
+	viewer := r.discord.ViewerHandler()
+	mux.Handle("/mock/discord", viewer)
+	mux.Handle("/mock/discord/", viewer)
+	mux.HandleFunc("/__test/crash", func(w http.ResponseWriter, req *http.Request) { crashFixture(db, w, req) })
+	mux.HandleFunc("/__test/hold-next-install", func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost || req.Header.Get("X-Campfire-E2E") != "hold-next-install" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+
+		id := req.URL.Query().Get("server_id")
+		if id == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+
+		g.remote.HoldNextInstall(id)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.Handle("/__test/integrations/", integrationfixture.DeliveryHandler(db.ORM(), fixed))
+	mux.Handle("/api/", panel.API(origin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(func() time.Time { return fixed }).Handler())
+	mux.Handle("/", r.files)
+	g.handler = mux
+
+	return g, nil
+}
+
+func (r *browserRunner) reset(empty, keepSession bool) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var (
+		sessions []retainedSession
+		err      error
+	)
+	if r.current != nil {
+		sessions, err = r.current.retire(r.ctx, keepSession)
+		r.current = nil
+
+		if err != nil {
+			return err
+		}
+	}
+
+	r.discord.Reset()
+	r.current, err = r.open(empty, sessions)
+
+	return err
+}
+
+type clientConnKey struct{}
+
+func withClientConn(ctx context.Context, conn net.Conn) context.Context {
+	return context.WithValue(ctx, clientConnKey{}, conn)
+}
+
+func (r *browserRunner) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if req.URL.Path == "/__test/reset" {
+		if req.Method != http.MethodPost || req.Header.Get("X-Campfire-E2E") != "reset" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+
+		query := req.URL.Query()
+		if err := r.reset(query.Get("profile") == "empty", query.Get("keep_session") == "true"); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+
+		return
+	}
+
+	r.mu.Lock()
+
+	g := r.current
+	if g == nil {
+		r.mu.Unlock()
+		w.WriteHeader(http.StatusServiceUnavailable)
+
+		return
+	}
+
+	g.requests.Add(1)
+	r.mu.Unlock()
+
+	defer g.requests.Done()
+
+	ctx, cancel := context.WithCancel(req.Context())
+	defer cancel()
+
+	lifetime := g.ctx
+	if strings.HasSuffix(req.URL.Path, "/stream") {
+		lifetime = g.retiring // subscriptions have no natural end
+	}
+
+	stopped := make(chan struct{})
+
+	stop := context.AfterFunc(lifetime, func() {
+		cancel()
+
+		// This HTTP/1 server serves one request at a time per connection.
+		// Close unblocks reads and writes without racing the response writer
+		// or letting a handler's later deadline prolong retirement.
+		conn, _ := req.Context().Value(clientConnKey{}).(net.Conn)
+		_ = conn.Close()
+
+		close(stopped)
+	})
+	defer func() {
+		if !stop() {
+			<-stopped // finish the close before net/http can reuse this connection
+		}
+	}()
+
+	g.handler.ServeHTTP(w, req.WithContext(ctx))
 }
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
+
 	root, err := os.MkdirTemp("", "campfire-e2e-")
+
 	must(err)
-	defer func() { must(os.RemoveAll(root)) }()
+	defer func() { must(devfixture.RemoveWorldDirectory(root)) }()
+
 	discordFixture := integrationfixture.NewDiscord()
+
 	discordAPI := httptest.NewServer(discordFixture.Handler())
 	defer discordAPI.Close()
-	discordViewer := discordFixture.ViewerHandler()
-	var mu sync.RWMutex
-	var handler http.Handler
-	var deliveryFixture http.Handler
-	var db *database.Database
-	var panel *app.Services
-	generation := 0
-	closePanel := func() {
-		panel.Integrations.Close()
-		panel.Jobs.Close()
-		panel.Statuses.Close()
-		must(db.Close())
+
+	runner := &browserRunner{
+		ctx: ctx, root: root, discord: discordFixture, discordAPI: discordAPI,
+		files: webui.HandlerFromFS(http.NotFoundHandler(), os.DirFS("web/dist")),
 	}
-	reset := func() {
-		if panel != nil {
-			closePanel()
+
+	must(runner.reset(false, false))
+	defer func() {
+		if runner.current != nil {
+			_, err := runner.current.retire(ctx, false)
+			must(err)
 		}
-		discordFixture.Reset()
-		generation++
-		db, err = database.Open(ctx, filepath.Join(root, fmt.Sprintf("%d.db", generation)))
-		must(err)
-		auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
-		remote := seed(ctx, db, auth)
-		panel = app.New(db, auth, app.Options{
-			Runtime:     remote,
-			StateDir:    filepath.Join(root, fmt.Sprintf("state-%d", generation)),
-			PushSubject: "https://panel.example.test",
-			Discord:     discord.NewClient(discordAPI.URL, discordAPI.Client()),
-		})
-		panel.Jobs.Start(ctx)
-		must(panel.Statuses.Collect(ctx))
-		panel.Statuses.Start(ctx)
-		panel.Integrations.Start(ctx)
-		deliveryFixture = integrationfixture.DeliveryHandler(db.ORM(), fixed)
-		handler = panel.API(origin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(func() time.Time { return fixed }).Handler()
-	}
-	reset()
-	defer closePanel()
-	files := webui.HandlerFromFS(http.NotFoundHandler(), os.DirFS("web/dist"))
-	mux := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path == "/__test/reset" {
-			if req.Method != http.MethodPost || req.Header.Get("X-Campfire-E2E") != "reset" {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			// Preserve the real login cookie while removing login timestamps and
-			// audit noise before capturing deterministic documentation states.
-			var sessions []database.UserSession
-			if req.URL.Query().Get("keep_session") == "true" {
-				must(db.ORM().Find(&sessions).Error)
-			}
-			reset()
-			for _, session := range sessions {
-				must(db.ORM().Omit("User").Create(&session).Error)
-			}
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		mu.RLock()
-		defer mu.RUnlock()
-		if req.URL.Path == "/mock/discord" || strings.HasPrefix(req.URL.Path, "/mock/discord/") {
-			discordViewer.ServeHTTP(w, req)
-			return
-		}
-		if req.URL.Path == "/__test/crash" {
-			crashFixture(db, w, req)
-			return
-		}
-		if strings.HasPrefix(req.URL.Path, "/__test/integrations/") {
-			deliveryFixture.ServeHTTP(w, req)
-			return
-		}
-		if strings.HasPrefix(req.URL.Path, "/api/") {
-			handler.ServeHTTP(w, req)
-			return
-		}
-		files.ServeHTTP(w, req)
-	})
-	listener, err := net.Listen("tcp", "127.0.0.1:8099")
-	must(err)
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
-		defer stop()
-		_ = server.Shutdown(shutdown)
 	}()
+
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:8099")
+	must(err)
+
+	var connections sync.WaitGroup
+
+	server := &http.Server{
+		Handler:           runner,
+		ReadHeaderTimeout: 5 * time.Second,
+		ConnContext:       withClientConn,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			switch state {
+			case http.StateNew:
+				connections.Add(1)
+			case http.StateClosed, http.StateHijacked:
+				connections.Done()
+			}
+		},
+	}
+
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+
+		<-ctx.Done()
+
+		grace, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+
+		if err := server.Shutdown(grace); err != nil {
+			_ = server.Close()
+		}
+		// Close unblocks I/O but doesn't wait for handlers to release the panel.
+		connections.Wait()
+	}()
+
 	fmt.Println("Campfire E2E listening on 127.0.0.1:8099")
+
 	if err := server.Serve(listener); err != http.ErrServerClosed {
 		must(err)
 	}
+
+	<-drained
 }

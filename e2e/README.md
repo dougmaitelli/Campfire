@@ -1,14 +1,28 @@
 # Browser tests and screenshots
 
-The Playwright UI specs exercise the real built frontend, API, authentication,
-and SQLite repositories. A standalone Go harness simulates only Spark operations.
-The shared `backend/internal/devfixture` seed also powers dev-mock:
-accounts, roles, nodes, servers, the Ember and artwork, notifications, console logs,
-game files, and real archive contents come from the same definitions. Tests use
-a fixed clock and isolated state; dev-mock keeps its live, persistent simulation.
-It uses temporary databases, binds to loopback, and resets before every test.
-The harness is excluded from production builds. Do not point these tests at a
-development or production instance.
+The Playwright specs exercise the built frontend, API, authentication, and SQLite
+repositories. Each fixture Spark has its own configuration store, runtime manager,
+and on-disk files. Transfers, archive creation, extraction, and backup restoration
+use the production implementations. Container commands and Spark connections
+are local substitutes; the harness needs no Docker daemon, TLS keys, or privileges.
+Docker is used separately to reproduce CI's browser and fonts.
+Local nodes account for game-data files but do not enforce kernel disk quotas.
+
+`make dev-mock` keeps its database and node data and adds examples. The browser
+harness binds to loopback and resets its database and nodes together. Fixture
+dates stay fixed while runtime operations advance. A successful action submission
+is not completion: wait for its operation or job before inspecting the result.
+Tests can hold an installer to exercise cancellation without racing its exit.
+Never point browser tests at a development or production instance.
+
+New servers start uninstalled. The game file API reports no volume until
+installation starts and reports busy while the installer owns it. An idle,
+uninstalled server can receive a portable backup, but backups are busy during
+installation. Successful installs, updates, and reinstalls leave the server
+`stopped`; wait for that state before sending `start`.
+Only a clean reinstall clears existing game files. The seeded servers are already installed.
+Use `POST /__test/reset?profile=empty` with the usual reset header for tests
+that need to create their first server from an empty inventory.
 
 Browser specs, shared screen helpers, fixtures, Playwright configs,
 package dependencies, runner scripts, and reports are self-contained in `e2e/`.

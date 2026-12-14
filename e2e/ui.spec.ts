@@ -1,4 +1,12 @@
-import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  screenshot,
+  prepareScreenshot,
+  runtimeStatus,
+} from "./fixtures";
+import { Capability } from "../web/src/contracts/capabilities";
+import type { Spark } from "../web/src/api/sparks";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Execution } from "../web/src/api/activity";
 import {
@@ -432,14 +440,14 @@ test("console commands arrive in the live log stream", async ({ page }) => {
   await openServerTab(page, "console", "Console");
   await page
     .getByRole("combobox", { name: "Command", exact: true })
-    .fill("list");
+    .fill("say console-stream-check");
   await expect(
     page.getByRole("combobox", { name: "Command", exact: true }),
   ).toBeFocused();
   await page.getByRole("button", { name: "Send command", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "Console output", exact: true }),
-  ).toContainText("Command accepted.");
+  ).toContainText("say console-stream-check");
 });
 
 test("console search supports toolbar controls and keyboard navigation", async ({
@@ -448,11 +456,11 @@ test("console search supports toolbar controls and keyboard navigation", async (
   await login(page);
   await openServerTab(page, "console", "Console");
   const command = page.getByRole("combobox", { name: "Command", exact: true });
-  await command.fill("list");
+  await command.fill("say search-probe one");
   await page.getByRole("button", { name: "Send command", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "Console output", exact: true }),
-  ).toContainText("Command accepted.");
+  ).toContainText("say search-probe one");
   const toolbar = page.locator(".server-terminal-toolbar");
   await page.setViewportSize({ width: 1400, height: 1100 });
   await command.focus();
@@ -464,7 +472,7 @@ test("console search supports toolbar controls and keyboard navigation", async (
   await expect(search).toBeFocused();
   await search.fill("no-such-console-output");
   await expect(page.getByText("No matches", { exact: true })).toBeVisible();
-  await search.fill("Command accepted.");
+  await search.fill("search-probe");
   await expect(page.getByText("No matches", { exact: true })).toHaveCount(0);
   const count = page.locator(".server-terminal-search-status [role=status]");
   await expect(count).toHaveText("1 / 1");
@@ -483,7 +491,7 @@ test("console search supports toolbar controls and keyboard navigation", async (
     "crops",
     "console-toolbar-search-mobile.png",
   ]);
-  await command.fill("help");
+  await command.fill("say search-probe two");
   await page.getByRole("button", { name: "Send command", exact: true }).click();
   await expect(count).toHaveText(/^[12] \/ 2$/);
   const beforeNext = await count.innerText();
@@ -903,56 +911,43 @@ test("resource inspection keeps the current page and supports nested drawers", a
   }
 });
 
-test("Spark can force update the current panel build remotely without an update", async ({
+test("Spark updates to the panel build and can force update that same build", async ({
   page,
 }) => {
   await login(page);
+  const detailPath = "/api/v1/sparks/mock-europe";
+  const updatePath = `${detailPath}/update`;
+  const installs: unknown[] = [];
   let enrollments = 0;
-  let reinstalls = 0;
-  let connected = true;
-  let capable = true;
-  await page.route(/\/api\/v1\/sparks(?:\/.*)?(?:\?.*)?$/, async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/enrollment")) {
-      enrollments++;
-      return route.abort();
-    }
-    if (path.endsWith("/update")) {
-      expect(route.request().method()).toBe("POST");
-      expect(route.request().postDataJSON()).toEqual({
-        version: "v1.1.0",
-        force: true,
-      });
-      reinstalls++;
-      return route.fulfill({ status: 202, json: { version: "v1.1.0" } });
-    }
-    const response = await route.fetch();
-    const value = await response.json();
-    const current = (spark: Record<string, unknown>) => ({
-      ...spark,
-      connected,
-      agent_version: "v1.1.0",
-      latest_agent_version: "v1.1.0",
-      agent_update_available: false,
-      capabilities: capable
-        ? [
-            {
-              id: "spark.self-update.v2",
-              state: "available",
-              supported_version: 2,
-            },
-          ]
-        : [],
-    });
-    await route.fulfill({
-      response,
-      json: Array.isArray(value) ? value.map(current) : current(value),
-    });
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === updatePath && request.method() === "POST")
+      installs.push(request.postDataJSON());
+    if (path.endsWith("/enrollment")) enrollments++;
   });
   await openScreen(page, "sparks", "Sparks");
-  await page
-    .getByRole("button", { name: "View details for Europe", exact: true })
-    .click();
+  const europe = page.getByRole("row").filter({
+    has: page.getByRole("button", { name: "View details for Europe" }),
+  });
+  await expect(europe.getByTitle("Connected - v1.0.0")).toBeVisible();
+  await europe.getByRole("button", { name: "Update", exact: true }).click();
+  const update = page.getByRole("dialog", {
+    name: "Update Europe?",
+    exact: true,
+  });
+  await expect(update).toContainText("Install Spark v1.1.0");
+  const [updated] = await Promise.all([
+    page.waitForResponse(`**${updatePath}`),
+    update.getByRole("button", { name: "Update", exact: true }).click(),
+  ]);
+  expect(updated.status()).toBe(202);
+  expect(await updated.json()).toEqual({ version: "v1.1.0" });
+  expect(installs).toEqual([{ version: "v1.1.0" }]);
+  await expect(europe.getByTitle("Connected - v1.1.0")).toBeVisible();
+  await expect(
+    europe.getByRole("button", { name: "Update", exact: true }),
+  ).toHaveCount(0);
+  await europe.getByRole("button", { name: "View details for Europe" }).click();
   const details = page.getByRole("dialog");
   const actions = details.getByRole("button", { name: "Actions", exact: true });
   await actions.click();
@@ -978,26 +973,70 @@ test("Spark can force update the current panel build remotely without an update"
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await reinstall.getByRole("button", { name: "Cancel", exact: true }).click();
-  expect(reinstalls).toBe(0);
+  expect(installs).toEqual([{ version: "v1.1.0" }]);
   await actions.click();
   await action.click();
-  await page
-    .getByRole("dialog", { name: "Force update Spark · Europe?", exact: true })
-    .getByRole("button", { name: "Force update", exact: true })
-    .click();
-  await expect.poll(() => reinstalls).toBe(1);
+  const [reinstalled] = await Promise.all([
+    page.waitForResponse(`**${updatePath}`),
+    reinstall
+      .getByRole("button", { name: "Force update", exact: true })
+      .click(),
+  ]);
+  expect(reinstalled.status()).toBe(202);
+  expect(await reinstalled.json()).toEqual({ version: "v1.1.0" });
+  expect(installs).toEqual([
+    { version: "v1.1.0" },
+    { version: "v1.1.0", force: true },
+  ]);
   await actions.click();
   await expect(action).toBeEnabled();
+  const spark = await page.request.get(detailPath);
+  expect(spark.ok()).toBe(true);
+  expect(await spark.json()).toMatchObject({
+    connected: true,
+    agent_version: "v1.1.0",
+    latest_agent_version: "v1.1.0",
+    agent_update_available: false,
+  });
+  expect((await runtimeStatus(page, "survival")).state).toBe("running");
   expect(enrollments).toBe(0);
-  connected = false;
-  await page.reload();
-  await actions.click();
-  await expect(action).toBeDisabled();
-  connected = true;
-  capable = false;
-  await page.reload();
-  await actions.click();
-  await expect(action).toBeDisabled();
+});
+
+test("Spark force update is disabled for disconnected or unsupported nodes", async ({
+  page,
+}) => {
+  await login(page);
+  // All connected fixture agents support self-update. Remove just this
+  // capability from America's detail report to exercise an older peer.
+  await page.route("**/api/v1/sparks/mock-america", async (route) => {
+    const response = await route.fetch();
+    const spark: Spark = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...spark,
+        capabilities: spark.capabilities?.filter(
+          (entry) => entry.id !== Capability.SelfUpdate,
+        ),
+      },
+    });
+  });
+  await openScreen(page, "sparks", "Sparks");
+  for (const name of ["Offline", "America"]) {
+    await page
+      .getByRole("button", { name: `View details for ${name}`, exact: true })
+      .click();
+    const details = page.getByRole("dialog");
+    await details.getByRole("button", { name: "Actions", exact: true }).click();
+    await expect(
+      details.getByRole("menuitem", { name: "Force update", exact: true }),
+    ).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await details
+      .getByRole("button", { name: "Close", exact: true })
+      .first()
+      .click();
+  }
 });
 
 test("schedule history excludes direct server operations", async ({ page }) => {

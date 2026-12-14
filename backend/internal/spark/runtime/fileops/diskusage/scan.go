@@ -8,8 +8,8 @@ import (
 	"path"
 	"time"
 
+	"campfire/internal/shared/gamepath"
 	"campfire/internal/shared/model"
-	"campfire/internal/spark/runtime/fileops/gamepath"
 )
 
 // Directory returns bounded batches. Inspect returns no kind for intentionally

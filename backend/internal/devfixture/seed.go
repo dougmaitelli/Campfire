@@ -31,6 +31,15 @@ type Server struct {
 // Seed populates a fresh database after administrator setup. The caller chooses
 // the clock and storage lifetime; fixture identities and content are shared.
 func Seed(ctx context.Context, tx *gorm.DB, now time.Time) ([]Server, error) {
+	return seed(ctx, tx, now, false)
+}
+
+// SeedEmpty provides accounts, Sparks and an Ember without any servers or dependent data.
+func SeedEmpty(ctx context.Context, tx *gorm.DB, now time.Time) ([]Server, error) {
+	return seed(ctx, tx, now, true)
+}
+
+func seed(ctx context.Context, tx *gorm.DB, now time.Time, empty bool) ([]Server, error) {
 	tx = tx.WithContext(ctx)
 	if err := tx.Model(&database.User{}).Where("id = ?", 1).Updates(map[string]any{"name": AdminName, "email": "admin@example.test", "created_at": now.Unix()}).Error; err != nil {
 		return nil, err
@@ -105,11 +114,17 @@ func Seed(ctx context.Context, tx *gorm.DB, now time.Time) ([]Server, error) {
 		return nil, err
 	}
 
-	servers := make([]Server, 0, 4)
-	for i, item := range []struct{ id, name, spark, state string }{
+	if empty {
+		return nil, nil
+	}
+
+	inventory := []struct{ id, name, spark, state string }{
 		{"survival", "Survival", "mock-europe", "running"}, {"creative", "Creative", "mock-europe", "stopped"},
 		{"modded", "Modded", "mock-america", "running"}, {"unavailable", "Unavailable", "mock-offline", "stopped"},
-	} {
+	}
+
+	servers := make([]Server, 0, len(inventory))
+	for i, item := range inventory {
 		variables := make(map[string]string)
 		for _, variable := range ember.Variables {
 			variables[variable.Name] = variable.Default

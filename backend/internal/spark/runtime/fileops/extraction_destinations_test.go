@@ -24,6 +24,11 @@ type destinationFixture struct {
 
 func newDestinationFixture(t *testing.T) destinationFixture {
 	t.Helper()
+	return newDestinationFixtureWithScratch(t, "")
+}
+
+func newDestinationFixtureWithScratch(t *testing.T, node string) destinationFixture {
+	t.Helper()
 
 	volume := t.TempDir()
 	if err := os.Mkdir(filepath.Join(volume, "dest"), 0700); err != nil {
@@ -52,7 +57,7 @@ func newDestinationFixture(t *testing.T) destinationFixture {
 		t.Fatal(err)
 	}
 
-	m := New(Host{FileOwner: func(*os.File, string) error { return nil }})
+	m := New(Host{TemporaryDirectory: node, FileOwner: func(*os.File, string) error { return nil }})
 	t.Cleanup(m.Close)
 
 	return destinationFixture{manager: m, deployment: model.Deployment{ServerID: "game", Configuration: model.RuntimeConfiguration{DiskMB: 1024}}, volume: volume,

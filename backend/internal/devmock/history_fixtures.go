@@ -3,6 +3,7 @@
 package devmock
 
 import (
+	"campfire/internal/devfixture"
 	"context"
 	"fmt"
 	"net/http"
@@ -27,10 +28,10 @@ const historyRetiredScheduleID = "mock-pagination-retired-schedule"
 // EnableHistoryExamples adds multi-page history only to the interactive mock.
 // Call before background workers start. A marker preserves edits and deletions
 // across rebuilds; the shared devfixture and browser screenshot seed stay small.
-func (r *Runtime) EnableHistoryExamples(ctx context.Context) error {
-	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+func seedHistoryExamples(ctx context.Context, db *gorm.DB) error {
+	return database.Transaction(db.WithContext(ctx), func(tx *gorm.DB) error {
 		var count int64
-		if err := tx.Model(&seedMarker{}).Where("id = ?", historySeedMarkerID).Count(&count).Error; err != nil || count > 0 {
+		if err := tx.Model(&devfixture.SeedMarker{}).Where("id = ?", historySeedMarkerID).Count(&count).Error; err != nil || count > 0 {
 			return err
 		}
 
@@ -44,7 +45,7 @@ func (r *Runtime) EnableHistoryExamples(ctx context.Context) error {
 			servers[row.ID] = row
 		}
 
-		now := r.now().UTC()
+		now := time.Now().UTC()
 		for _, seed := range []func(context.Context, *gorm.DB, time.Time, map[string]database.Server) error{
 			seedHistoryJobs, seedHistoryExecutions, seedHistoryNotifications, seedHistoryGameEvents, seedHistoryAudit,
 		} {
@@ -53,7 +54,7 @@ func (r *Runtime) EnableHistoryExamples(ctx context.Context) error {
 			}
 		}
 
-		return tx.Create(&seedMarker{ID: historySeedMarkerID}).Error
+		return tx.Create(&devfixture.SeedMarker{ID: historySeedMarkerID}).Error
 	})
 }
 

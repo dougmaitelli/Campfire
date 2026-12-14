@@ -93,7 +93,9 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, q model.FileReq
 }
 
 // SupportsRecursivePermissions reports availability in the running Spark process.
-func (*Manager) SupportsRecursivePermissions() bool { return fileops.SupportsRecursivePermissions() }
+func (m *Manager) SupportsRecursivePermissions() bool {
+	return fileops.SupportsRecursivePermissions(m.Directory)
+}
 
 // Register the scan under the same lock used for lifecycle and transfer admission,
 // then release it before touching directories. Ordinary file changes may race

@@ -76,9 +76,6 @@ export function SparkFeatures({ spark }: { spark: Spark }) {
             })
           : t("sparkFeatures.connectThisSparkToCheckFeatureAvailability")}
       </p>
-      {spark.simulated && (
-        <p className="field-help">{t("sparkFeatures.simulatedExtraction")}</p>
-      )}
       <ul className="spark-feature-checklist">
         {features.map(({ id, state, supported_version, latest_version }) => {
           const label = Object.hasOwn(featureTranslationKeys, id)

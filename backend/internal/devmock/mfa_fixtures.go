@@ -3,6 +3,7 @@
 package devmock
 
 import (
+	"campfire/internal/devfixture"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -28,9 +29,9 @@ const mfaSeedMarkerID = 19
 
 // EnableMFAExamples adds a protected account for testing login and administrator recovery.
 // A persistent seed marker preserves administrator resets and enrollment changes.
-func (r *Runtime) EnableMFAExamples(ctx context.Context, auth *service.AuthService, directory string) error {
+func seedMFAExamples(ctx context.Context, db *gorm.DB, auth *service.AuthService, directory string) error {
 	var count int64
-	if err := r.db.WithContext(ctx).Model(&seedMarker{}).Where("id = ?", mfaSeedMarkerID).Count(&count).Error; err != nil || count > 0 {
+	if err := db.WithContext(ctx).Model(&devfixture.SeedMarker{}).Where("id = ?", mfaSeedMarkerID).Count(&count).Error; err != nil || count > 0 {
 		return err
 	}
 
@@ -47,7 +48,7 @@ func (r *Runtime) EnableMFAExamples(ctx context.Context, auth *service.AuthServi
 	}
 
 	var user database.User
-	if err := r.db.WithContext(ctx).Where("username = ?", "mfa-demo").Find(&user).Error; err != nil {
+	if err := db.WithContext(ctx).Where("username = ?", "mfa-demo").Find(&user).Error; err != nil {
 		return err
 	}
 
@@ -60,7 +61,7 @@ func (r *Runtime) EnableMFAExamples(ctx context.Context, auth *service.AuthServi
 
 	digest := sha256.Sum256([]byte("11111111222222223333333344444444"))
 
-	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+	return database.Transaction(db.WithContext(ctx), func(tx *gorm.DB) error {
 		factor := database.UserMFA{UserID: user.ID, SecretRef: ref, RecoveryHashes: []string{hex.EncodeToString(digest[:])}}
 
 		factor.Devices = []database.MFADevice{
@@ -71,6 +72,6 @@ func (r *Runtime) EnableMFAExamples(ctx context.Context, auth *service.AuthServi
 			return err
 		}
 
-		return tx.Create(&seedMarker{ID: mfaSeedMarkerID}).Error
+		return tx.Create(&devfixture.SeedMarker{ID: mfaSeedMarkerID}).Error
 	})
 }

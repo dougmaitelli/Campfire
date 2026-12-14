@@ -112,6 +112,10 @@ func TestCleanReinstallDeletesGameFilesAndKeepsBackups(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := os.Truncate(world, 1<<20+1); err != nil {
+		t.Fatal(err)
+	}
+
 	request := model.RuntimeRequest{ServerID: d.ServerID, Action: "reinstall", Content: "clean", OperationID: "clean"}
 	if status := awaitOperation(t, m, d, "start", "start"); status.Error != "" {
 		t.Fatal(status.Error)
@@ -129,8 +133,44 @@ func TestCleanReinstallDeletesGameFilesAndKeepsBackups(t *testing.T) {
 		t.Fatal(status.Error)
 	}
 
+	d.Configuration.DiskMB = 1 // Old game files need not fit a clean install.
+
+	locked := filepath.Join(volume, "locked")
+	if err := os.Mkdir(locked, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(locked, "save"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := os.Stat(volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = os.Chmod(volume, 0700)
+		_ = os.Chmod(locked, 0700)
+	})
+
+	for _, path := range []string{locked, volume} {
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	if status := awaitRequest(t, m, d, request); status.Error != "" || status.State != "stopped" {
 		t.Fatal(status)
+	}
+
+	after, err := os.Stat(volume)
+	if err != nil || !os.SameFile(before, after) || after.Mode().Perm()&0700 != 0700 {
+		t.Fatalf("clean reinstall did not retain a usable quota root: %v, %v", after, err)
+	}
+
+	if _, err := os.Stat(locked); !os.IsNotExist(err) {
+		t.Fatalf("clean reinstall retained a restricted directory: %v", err)
 	}
 
 	if _, err := os.Stat(world); !os.IsNotExist(err) {
@@ -146,6 +186,39 @@ func TestCleanReinstallDeletesGameFilesAndKeepsBackups(t *testing.T) {
 	request.OperationID = "invalid"
 	if _, err := m.Execute(context.Background(), d, request); err == nil {
 		t.Fatal("accepted invalid reinstall mode")
+	}
+}
+
+func TestSteamUpdateRefusesNativeShrinkBeforeStoppingGame(t *testing.T) {
+	d := runtimeFixture()
+	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 896660}
+	d.Configuration.DiskMB = 16
+	m := newTestManager(t.Context(), t.TempDir())
+	t.Cleanup(m.Close)
+
+	if !m.SupportsSteamCMD() {
+		t.Skip("linux/amd64 installer")
+	}
+
+	quota := &accountingQuota{DiskQuota: &pendingQuota{}, bytes: 2 << 20}
+	m.Quota = quota
+	m.Docker = &fakeDocker{states: make(map[string]string)}
+	m.Ownership = func(string, string) error { return nil }
+
+	if s := awaitOperation(t, m, d, "install", "install"); s.OperationState != model.OperationSucceeded {
+		t.Fatal(s)
+	}
+
+	s := awaitOperation(t, m, d, "start", "start")
+	if s.State != model.RuntimeStateRunning || s.ActiveRevision == "" {
+		t.Fatal(s)
+	}
+
+	d.Configuration.DiskMB = 1
+
+	failed := awaitOperation(t, m, d, "update", "shrink")
+	if failed.OperationState != model.OperationFailed || failed.State != model.RuntimeStateRunning || failed.ActiveRevision != s.ActiveRevision || failed.UpdateIncomplete || failed.VerifiedDiskMB == nil || *failed.VerifiedDiskMB != 16 {
+		t.Fatalf("oversized native charge should preserve running game and quota: %+v", failed)
 	}
 }
 

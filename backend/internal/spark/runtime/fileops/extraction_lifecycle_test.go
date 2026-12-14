@@ -155,6 +155,109 @@ func TestRequestDetectedExpiryRetainsResultsWithoutRenewingOnPoll(t *testing.T) 
 	}
 }
 
+func TestStartupReclaimsAbandonedBuffersWithoutDisruptingLiveExtraction(t *testing.T) {
+	node := t.TempDir()
+
+	f := newDestinationFixtureWithScratch(t, node)
+	if err := os.WriteFile(filepath.Join(f.volume, "dest/a.txt"), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	f.call(t, model.FileOperationExtractStart, nil)
+
+	status := f.wait(t)
+	if status.Conflict == nil {
+		t.Fatalf("expected the replacement to be buffered: %+v", status)
+	}
+
+	// Interruptions in both persistent layouts leave only entry-N payloads.
+	stale := []string{".campfire-extractions/.campfire-extraction-100", ".campfire-extraction-101"}
+	keep := []string{
+		"server/data/.campfire-extraction-102/entry-17",
+		".campfire-extraction-other/entry-17",
+		".campfire-extraction-103/data/world",
+		".campfire-extraction-103/entry-17",
+	}
+
+	write := func(name string) {
+		t.Helper()
+
+		path := filepath.Join(node, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(path, []byte("contents"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range stale {
+		write(filepath.Join(dir, "entry-17"))
+	}
+
+	for _, name := range keep {
+		write(name)
+	}
+
+	if err := os.Symlink(filepath.Join(node, "server/data/.campfire-extraction-102"), filepath.Join(node, ".campfire-extraction-104")); err != nil {
+		t.Fatal(err)
+	}
+
+	other := New(Host{TemporaryDirectory: node})
+	defer other.Close()
+
+	for _, dir := range stale {
+		if _, err := os.Stat(filepath.Join(node, dir)); !os.IsNotExist(err) {
+			t.Fatalf("abandoned %q survived startup: %v", dir, err)
+		}
+	}
+
+	for _, name := range keep {
+		if data, err := os.ReadFile(filepath.Join(node, name)); err != nil || string(data) != "contents" {
+			t.Fatalf("startup damaged %q: %q, %v", name, data, err)
+		}
+	}
+
+	f.call(t, model.FileOperationExtractResolve, &model.ExtractionRequest{ID: status.ID, ConflictID: status.Conflict.ID, Action: "overwrite"})
+
+	if status := f.wait(t); status.State != model.ExtractionCompleted {
+		t.Fatal(status)
+	}
+
+	f.check(t, "dest/a.txt", []byte("archive replacement"))
+}
+
+func TestScratchPoolSymlinkCannotRedirectRecoveryOrBufferWrites(t *testing.T) {
+	node, outside := t.TempDir(), t.TempDir()
+
+	buffer := filepath.Join(outside, ".campfire-extraction-123")
+	if err := os.Mkdir(buffer, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	payload := filepath.Join(buffer, "entry-17")
+	if err := os.WriteFile(payload, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(outside, filepath.Join(node, ".campfire-extractions")); err != nil {
+		t.Fatal(err)
+	}
+
+	m := New(Host{TemporaryDirectory: node})
+	defer m.Close()
+
+	if data, err := os.ReadFile(payload); err != nil || string(data) != "keep" {
+		t.Fatalf("recovery followed scratch symlink: %q %v", data, err)
+	}
+
+	if _, lease, err := newExtractionBuffer(node); err == nil {
+		_ = lease.Close()
+
+		t.Fatal("buffer creation followed scratch symlink")
+	}
+}
+
 func TestCloseCancelsPendingOperationsAndRemovesExternalContent(t *testing.T) {
 	m := New(Host{})
 	ctx, cancel := context.WithCancel(m.ctx)

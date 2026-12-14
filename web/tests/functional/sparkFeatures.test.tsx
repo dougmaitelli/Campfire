@@ -43,15 +43,6 @@ test("one localized row for every current protocol capability", () => {
   }
 });
 
-test("only simulated Sparks disclose unsupported archive extraction", () => {
-  const view = render(<SparkFeatures spark={{ ...spark, simulated: true }} />);
-  const warning =
-    /archive extraction and conflict resolution require a real Spark/i;
-  expect(screen.queryByText(warning)).not.toBeNull();
-  view.rerender(<SparkFeatures spark={spark} />);
-  expect(screen.queryByText(warning)).toBeNull();
-});
-
 test("orders prerequisites before extensions and unknown capabilities last", () => {
   const ordered = [
     Capability.SelfUpdate,

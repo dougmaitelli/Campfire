@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/spark/runtime/fileops"
 )
 
 // DiskQuota prepares and verifies persistent game-data limits. Zero removes the
@@ -250,7 +251,7 @@ func removeQuotaData(ctx context.Context, quota DiskQuota, directory string) err
 		}
 	}
 
-	return os.RemoveAll(directory)
+	return fileops.RemoveRetiredTree(ctx, directory)
 }
 
 func (q *projectQuotas) retire(ctx context.Context, directory string) error {
@@ -309,12 +310,16 @@ func (q *projectQuotas) retire(ctx context.Context, directory string) error {
 	return nil
 }
 
-func (m *Manager) removeGameData(ctx context.Context, directory string) error {
+func (m *Manager) removalQuota() DiskQuota {
 	if m.Quota == nil && m.retireProjects != nil {
-		return removeQuotaData(ctx, m.retireProjects, directory)
+		return m.retireProjects
 	}
 
-	return removeQuotaData(ctx, m.Quota, directory)
+	return m.Quota
+}
+
+func (m *Manager) removeGameData(ctx context.Context, directory string) error {
+	return removeQuotaData(ctx, m.removalQuota(), directory)
 }
 
 func (q *projectQuotas) sameFilesystem(owner projectOwner) bool {

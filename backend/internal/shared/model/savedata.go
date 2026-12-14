@@ -1,10 +1,10 @@
 package model
 
 import (
-	"path"
+	"slices"
 	"strings"
-	"unicode"
 
+	"campfire/internal/shared/gamepath"
 	"campfire/internal/shared/validation"
 )
 
@@ -49,15 +49,65 @@ type BackupOptions struct {
 // BackupMetadataName is reserved inside backup archives for their restore contract.
 const BackupMetadataName = ".campfire-backup.json"
 
+// UpgradeStoredSavedataPaths drops obsolete optional declarations only from a
+// freshly decoded Ember. Never apply this to new definitions or capture roots.
+func (e *Ember) UpgradeStoredSavedataPaths() {
+	obsolete := func(p SavedataPath) bool { return !p.Required && gamepath.Reserved(p.Path) }
+	if !slices.ContainsFunc(e.SavedataPaths, obsolete) {
+		return
+	}
+
+	// Leave malformed lists intact for ordinary validation and explicit repair.
+	// Removing entries must not hide invalid paths, overlaps or size violations.
+	if validateSavedataPaths(e.SavedataPaths, gamepath.ValidRelative) == nil {
+		e.SavedataPaths = slices.DeleteFunc(e.SavedataPaths, obsolete)
+	}
+}
+
+// UpgradeMissingSavedataPaths reads historical save selections. A private path
+// may be removed only when the original manifest recorded that it was absent.
+// Leave invalid selections intact for normal manifest validation.
+func (o *BackupOptions) UpgradeMissingSavedataPaths(missing []string) []string {
+	if o.Mode != BackupModeSavedata || !slices.ContainsFunc(missing, gamepath.Reserved) {
+		return missing
+	}
+
+	if len(missing) > len(o.Paths) || validateSavedataPaths(o.Paths, gamepath.ValidRelative) != nil {
+		return missing
+	}
+
+	omit := make(map[string]bool)
+
+	for _, name := range missing {
+		if !gamepath.Reserved(name) {
+			continue
+		}
+
+		if omit[name] || !slices.Contains(o.Paths, SavedataPath{Path: name}) {
+			return missing
+		}
+
+		omit[name] = true
+	}
+
+	o.Paths = slices.DeleteFunc(o.Paths, func(p SavedataPath) bool { return omit[p.Path] })
+
+	return slices.DeleteFunc(missing, gamepath.Reserved)
+}
+
 // ValidateSavedataPaths rejects ambiguous roots and paths that could escape game data.
 func ValidateSavedataPaths(paths []SavedataPath) error {
+	return validateSavedataPaths(paths, gamepath.Valid)
+}
+
+func validateSavedataPaths(paths []SavedataPath, valid func(string, bool) bool) error {
 	if len(paths) > 64 {
 		return validation.New("backup.mode.path_limit")
 	}
 
 	for i, item := range paths {
 		p := item.Path
-		if p == "" || p == "." || len(p) > 1024 || path.Clean(p) != p || !SafePath(p) || strings.ContainsAny(p, "\\*?[]{}$") || strings.ContainsFunc(p, unicode.IsControl) || p == BackupMetadataName || strings.HasPrefix(p, BackupMetadataName+"/") {
+		if !valid(p, false) || strings.ContainsAny(p, "*?[]{}$") || p == BackupMetadataName || strings.HasPrefix(p, BackupMetadataName+"/") {
 			return validation.New("backup.mode.unsafe_path")
 		}
 

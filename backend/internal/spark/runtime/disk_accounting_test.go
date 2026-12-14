@@ -168,6 +168,40 @@ func TestManagedProjectMetricsDoNotWalkGameData(t *testing.T) {
 	}
 }
 
+// Cancel at a walk checkpoint after the root and at least one child have
+// been visited, independent of filesystem speed.
+type cancelDiskWalk struct {
+	context.Context
+	cancel    context.CancelFunc
+	remaining int
+}
+
+func (c *cancelDiskWalk) Err() error {
+	c.remaining--
+	if c.remaining == 0 {
+		c.cancel()
+	}
+
+	return c.Context.Err()
+}
+
+func TestDiskAllocationCancellationDuringRetainedVolumeWalk(t *testing.T) {
+	volume := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(volume, "saves", "world", "region"), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	m := &Manager{Quota: fakeQuota{}}
+
+	base, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	ctx := &cancelDiskWalk{Context: base, cancel: cancel, remaining: 3}
+	if err := m.checkDiskAllocation(ctx, volume, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("retained volume walk ignored cancellation: %v", err)
+	}
+}
+
 func TestDiskAccountingFallbackAndCancellation(t *testing.T) {
 	m, d := fileTestManager(t)
 	if err := os.WriteFile(filepath.Join(m.root(d.ServerID), "data", "save"), []byte("logical"), 0600); err != nil {

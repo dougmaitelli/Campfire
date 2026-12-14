@@ -1833,7 +1833,6 @@
     "diskQuotas": "Cotas de disco",
     "features": "Recursos<sparkConnectedAvailable/>",
     "fileManagement": "Gerenciamento de arquivos",
-    "simulatedExtraction": "Spark simulado: a extração de arquivos e a resolução de conflitos exigem um Spark real.",
     "liveConsole": "Console ao vivo",
     "logAlerts": "Erros do console com orientação",
     "crashRecords": "Registros de falhas",

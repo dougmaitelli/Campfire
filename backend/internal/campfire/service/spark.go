@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -44,6 +45,11 @@ type SparkStore interface {
 
 // Delete removes an empty Spark and immediately closes its authenticated session.
 func (s *SparkService) Delete(ctx context.Context, id string) error {
+	if s.registry != nil {
+		s.registry.mu.Lock()
+		defer s.registry.mu.Unlock()
+	}
+
 	if err := s.store.Delete(ctx, id); err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return ErrSparkNotFound
@@ -52,7 +58,9 @@ func (s *SparkService) Delete(ctx context.Context, id string) error {
 		return err
 	}
 
-	if controller, ok := s.connectivity.(interface{ Disconnect(string) }); ok {
+	if s.registry != nil {
+		s.registry.RemoveSpark(id)
+	} else if controller, ok := s.connectivity.(interface{ Disconnect(string) }); ok {
 		controller.Disconnect(id)
 	}
 
@@ -64,11 +72,26 @@ type SparkConnectivity interface {
 	Connected(string) bool
 }
 
+// Locally hosted Sparks follow panel registrations instead of authenticating
+// over the network. Disabling disconnects a session; removal retires the host.
+type sparkRegistry interface {
+	SetSparkDisabled(string, bool)
+	RemoveSpark(string)
+}
+
+// Transaction-bound service copies share the same local registry. Keep its
+// session notifications in registration commit order without serializing remote Sparks.
+type localSparkRegistry struct {
+	sparkRegistry
+	mu sync.Mutex
+}
+
 // SparkService validates and registers game server nodes.
 type SparkService struct {
 	Updates      *SparkUpdateService
 	store        SparkStore
 	connectivity SparkConnectivity
+	registry     *localSparkRegistry
 }
 
 // CreateSparkInput contains the operator-supplied registration fields.
@@ -84,7 +107,12 @@ type UpdateSparkInput = model.SparkChanges
 
 // NewSparkService constructs the Spark application service.
 func NewSparkService(store SparkStore, connectivity SparkConnectivity) *SparkService {
-	return &SparkService{store: store, connectivity: connectivity}
+	s := &SparkService{store: store, connectivity: connectivity}
+	if registry, ok := connectivity.(sparkRegistry); ok {
+		s.registry = &localSparkRegistry{sparkRegistry: registry}
+	}
+
+	return s
 }
 
 // Create validates input and assigns the identifier and creation timestamp.
@@ -108,12 +136,21 @@ func (s *SparkService) Create(ctx context.Context, input CreateSparkInput) (mode
 		return model.Spark{}, err
 	}
 
+	if s.registry != nil {
+		s.registry.mu.Lock()
+		defer s.registry.mu.Unlock()
+	}
+
 	if err := s.store.Create(ctx, spark); err != nil {
 		if errors.Is(err, repository.ErrConflict) {
 			return model.Spark{}, ErrSparkConflict
 		}
 
 		return model.Spark{}, err
+	}
+
+	if s.registry != nil {
+		s.registry.SetSparkDisabled(spark.ID, spark.Disabled)
 	}
 
 	return s.withConnectivity(spark, false), nil
@@ -234,6 +271,11 @@ func (s *SparkService) Update(ctx context.Context, id string, input UpdateSparkI
 		return model.Spark{}, err
 	}
 
+	if input.Disabled != nil && s.registry != nil {
+		s.registry.mu.Lock()
+		defer s.registry.mu.Unlock()
+	}
+
 	spark, err := s.store.Update(ctx, id, input)
 	if errors.Is(err, repository.ErrConflict) {
 		return model.Spark{}, ErrSparkConflict
@@ -247,8 +289,12 @@ func (s *SparkService) Update(ctx context.Context, id string, input UpdateSparkI
 		return model.Spark{}, ErrSparkNotFound
 	}
 
-	if err == nil && spark.Disabled {
-		if controller, ok := s.connectivity.(interface{ Disconnect(string) }); ok {
+	if err == nil {
+		if s.registry != nil {
+			if input.Disabled != nil {
+				s.registry.SetSparkDisabled(spark.ID, spark.Disabled)
+			}
+		} else if controller, ok := s.connectivity.(interface{ Disconnect(string) }); ok && spark.Disabled {
 			controller.Disconnect(spark.ID)
 		}
 	}
@@ -281,10 +327,6 @@ func (s *SparkService) withConnectivity(spark model.Spark, includeReport bool) m
 	spark.RestartPolicySupported = slices.Contains(spark.Capabilities, protocol.CapabilityRestartPolicy)
 
 	if includeReport {
-		if simulator, ok := s.connectivity.(interface{ Simulated() bool }); ok {
-			spark.Simulated = simulator.Simulated()
-		}
-
 		spark.CapabilityReport = protocol.CapabilityReport(spark.Connected, spark.Capabilities, advertised)
 	}
 

@@ -1,6 +1,7 @@
 import { test, expect, prepareScreenshot } from "./fixtures";
 import { login, openScreen } from "./screens";
 import { Capability } from "../web/src/contracts/capabilities";
+import type { SparkCapability } from "../web/src/api/sparks";
 
 test("Spark features report negotiated, outdated and missing capabilities separately", async ({
   page,
@@ -13,51 +14,21 @@ test("Spark features report negotiated, outdated and missing capabilities separa
     expect(summary).not.toHaveProperty("capabilities");
   const detailResponse = await page.request.get("/api/v1/sparks/mock-europe");
   expect(detailResponse.ok()).toBe(true);
-  const detail = await detailResponse.json();
-  const ids = detail.capabilities.map((entry: { id: string }) => entry.id);
+  const { capabilities }: { capabilities: SparkCapability[] } =
+    await detailResponse.json();
+  const ids = capabilities.map((entry) => entry.id);
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids.sort()).toEqual(Object.values(Capability).sort());
-  let partial = false;
-  await page.route("**/api/v1/sparks/mock-europe", async (route) => {
-    const response = await route.fetch();
-    const value = await response.json();
-    const update = (spark: {
-      id: string;
-      capabilities: {
-        id: string;
-        latest_version?: number;
-        supported_version?: number;
-      }[];
-    }) =>
-      spark.id === "mock-europe"
-        ? {
-            ...spark,
-            capabilities: spark.capabilities.map(
-              ({ id, latest_version, supported_version }) => {
-                if (partial && id === Capability.Configure)
-                  return {
-                    id,
-                    state: "outdated",
-                    supported_version: 2,
-                    latest_version: 3,
-                  };
-                if (partial && id === Capability.DiskQuota)
-                  return { id, state: "unavailable", latest_version: 1 };
-                return {
-                  id,
-                  state: "available",
-                  supported_version: latest_version ?? supported_version,
-                };
-              },
-            ),
-          }
-        : spark;
-    await route.fulfill({
-      response,
-      json: update(value),
-    });
-  });
-  await page.reload();
+  expect(capabilities).toContainEqual(
+    expect.objectContaining({ id: Capability.DiskQuota, state: "unavailable" }),
+  );
+  for (const id of [Capability.Configure, Capability.GameIntegration])
+    expect(capabilities).toContainEqual(
+      expect.objectContaining({ id, state: "available" }),
+    );
+  const available = capabilities.filter(
+    (entry) => entry.state === "available",
+  ).length;
   await openScreen(page, "sparks", "Sparks");
   const details = page.getByRole("button", {
     name: "View details for Europe",
@@ -71,11 +42,14 @@ test("Spark features report negotiated, outdated and missing capabilities separa
   });
   await expect(
     features.getByRole("heading", {
-      name: `Features (${ids.length}/${ids.length})`,
+      name: `Features (${available}/${ids.length})`,
       exact: true,
     }),
   ).toBeVisible();
   await expect(features.getByRole("listitem")).toHaveCount(ids.length);
+  await expect(features.getByTitle(Capability.DiskQuota)).toContainText(
+    "Unavailable",
+  );
   await page.setViewportSize({ width: 390, height: 1800 });
   await prepareScreenshot(page);
   await expect(features).toHaveScreenshot([
@@ -87,13 +61,32 @@ test("Spark features report negotiated, outdated and missing capabilities separa
     .first()
     .click();
 
-  partial = true;
+  await page.route("**/api/v1/sparks/mock-europe", async (route) => {
+    const response = await route.fetch();
+    const spark = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...spark,
+        capabilities: capabilities.map((entry) =>
+          entry.id === Capability.Configure
+            ? {
+                ...entry,
+                state: "outdated",
+                supported_version: 2,
+                latest_version: 3,
+              }
+            : entry,
+        ),
+      },
+    });
+  });
   await page.setViewportSize({ width: 1400, height: 1400 });
   await page.reload();
   await details.click();
   await expect(
     features.getByRole("heading", {
-      name: `Features (${ids.length - 2}/${ids.length})`,
+      name: `Features (${available - 1}/${ids.length})`,
       exact: true,
     }),
   ).toBeVisible();
