@@ -87,7 +87,7 @@ func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
 		t.Fatal("API token survived deletion", err)
 	}
 
-	if _, err := auth.OIDCAccount(t.Context(), repository.OIDCAccountInput{Issuer: "issuer", Subject: "subject", Username: "newname", LinkUserID: 0, CredentialVersion: 0, LinkSessionHash: "", Name: "", Email: "", Picture: "", Options: repository.OIDCAccountOptions{}}); err == nil {
+	if _, err := oidcLogin(t, auth, repository.OIDCAccountInput{Issuer: "issuer", Subject: "subject", Username: "newname"}); err == nil {
 		t.Fatal("deleted OIDC identity was reprovisioned")
 	}
 

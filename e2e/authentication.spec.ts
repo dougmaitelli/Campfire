@@ -10,7 +10,9 @@ test("recovery sign-in is offered only after the password step and preserves the
     expect(route.request().postDataJSON()).toEqual({
       username: "admin",
       password: "Campfire-E2E-Password1!",
-      ...(attempts === 1 ? {} : { code: "saved-recovery-code" }),
+      ...(attempts === 1
+        ? {}
+        : { code: "saved-recovery-code", stay_signed_in: true }),
     });
     await route.fulfill({
       status: 401,
@@ -22,6 +24,10 @@ test("recovery sign-in is offered only after the password step and preserves the
   });
   await page.goto("/");
   const lost = page.getByRole("button", { name: "Lost your authenticator?" });
+  const sessionChoice = page.getByRole("checkbox", {
+    name: "Stay signed in on this device",
+  });
+  await expect(sessionChoice).not.toBeChecked();
   await expect(lost).toHaveCount(0);
   await page
     .getByLabel("Password", { exact: true })
@@ -30,6 +36,7 @@ test("recovery sign-in is offered only after the password step and preserves the
   await expect(
     page.getByLabel("Authenticator code", { exact: true }),
   ).toBeVisible();
+  await sessionChoice.check();
   await lost.click();
   await expect(
     page.getByLabel("Authenticator code", { exact: true }),
@@ -123,25 +130,68 @@ for (const localLogin of [false, true]) {
     await expect(
       page.getByText("or use your username", { exact: true }),
     ).toHaveCount(localLogin ? 1 : 0);
+    const sessionChoice = page.getByRole("checkbox", {
+      name: "Stay signed in on this device",
+    });
+    await expect(sessionChoice).not.toBeChecked();
+    await page.goto("/#notifications");
+    await expect(provider).toHaveAttribute(
+      "href",
+      "/api/v1/auth/oidc/start?inbox=true",
+    );
+    await page.goto("/");
     const state = localLogin ? "combined" : "oidc";
     await screenshot(page, `login-${state}.png`);
     await page.setViewportSize({ width: 375, height: 812 });
     await screenshot(page, `login-${state}-mobile.png`);
     await page.setViewportSize({ width: 320, height: 568 });
-    await page.goto("/?oidc_error=failed");
+    await page.goto("/?oidc_error=failed#notifications");
     await expect(page.getByRole("alert")).toContainText("OIDC sign-in failed");
-    await expect(provider).toBeVisible();
-    await page.route("**/api/v1/auth/oidc/start", (route) =>
+    await expect(sessionChoice).not.toBeChecked();
+    await sessionChoice.check();
+    await expect(provider).toHaveCount(0);
+    await page.route("**/api/v1/auth/oidc/start", async (route) => {
+      const request = route.request();
+      expect(request.method()).toBe("POST");
+      expect(request.headers().origin).toBe(new URL(page.url()).origin);
+      expect(request.postDataJSON()).toEqual({
+        stay_signed_in: true,
+        inbox: true,
+      });
+      await route.fulfill({ json: { url: "/provider" } });
+    });
+    await page.route("**/provider", (route) =>
       route.fulfill({
         contentType: "text/html",
         body: "<h1>Identity provider</h1>",
       }),
     );
-    await provider.click();
-    await expect(page).toHaveURL(/\/api\/v1\/auth\/oidc\/start$/);
+    await page.getByRole("button", { name: "Sign in with OIDC" }).click();
     await expect(
       page.getByRole("heading", { name: "Identity provider" }),
     ).toBeVisible();
+    await page.goto(
+      "/?oidc_error=remembered_authentication_unavailable&from=push#notifications",
+    );
+    await expect(page.getByRole("alert")).toContainText(
+      "Try signing in again without selecting “Stay signed in on this device”",
+    );
+    await expect(sessionChoice).not.toBeChecked();
+    await expect(provider).toHaveAttribute(
+      "href",
+      "/api/v1/auth/oidc/start?inbox=true",
+    );
+    if (localLogin) {
+      await page
+        .getByLabel("Password", { exact: true })
+        .fill("Campfire-E2E-Password1!");
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await expect(
+        page.getByRole("heading", { name: "Notifications", level: 1 }),
+      ).toBeVisible();
+      await expect(page).toHaveURL(/\/\?from=push#notifications$/);
+      await expect(page.getByText(/OIDC failed/)).toHaveCount(0);
+    }
   });
 }
 
@@ -165,6 +215,9 @@ test("administrator setup keeps all fields accessible on desktop and mobile", as
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Sign in with OIDC" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("checkbox", { name: "Stay signed in on this device" }),
   ).toHaveCount(0);
   await screenshot(page, "login-setup.png");
   await page.setViewportSize({ width: 375, height: 812 });

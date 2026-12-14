@@ -95,7 +95,7 @@
   flex-direction: column;
   gap: 1.5rem;
 
-  & input {
+  & input:not([type="checkbox"]) {
     width: 100%;
     min-width: 0;
   }

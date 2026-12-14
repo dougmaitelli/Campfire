@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { AccountMenu } from "../../src/components/navigation/AccountMenu";
 import { Sidebar } from "../../src/components/navigation/Sidebar";
@@ -59,6 +65,31 @@ test("login explains a connection failure and Retry loads the sign-in options", 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("an expired OIDC linking attempt tells the signed-in user how to retry", async () => {
+  const originalURL = window.location.href;
+  try {
+    window.history.replaceState(
+      {},
+      "",
+      "/?oidc_error=recent_authentication_required",
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(session)),
+    );
+    render(
+      <AuthenticationProvider>
+        <Account />
+      </AuthenticationProvider>,
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /sign out first.*sign in again/i,
+    );
+  } finally {
+    window.history.replaceState({}, "", originalURL);
+  }
+});
+
 test.each([true, false])(
   "only unlinked accounts see Link OIDC (linked: %s)",
   async (linked) => {
@@ -114,6 +145,72 @@ test.each(["v1.2.3", "dev-1234567890abcdef", undefined])(
     }
   },
 );
+
+test("expired logout finishing push cleanup does not replace a newer login", async () => {
+  let finish!: (value: boolean) => void;
+  const cleanup = new Promise<boolean>((resolve) => {
+    finish = resolve;
+  });
+  const unsubscribe = vi.fn(() => cleanup);
+  const registration = {
+    pushManager: { getSubscription: async () => ({ unsubscribe }) },
+  };
+  const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+  Object.defineProperty(navigator, "serviceWorker", {
+    configurable: true,
+    value: { getRegistration: async () => registration },
+  });
+
+  function LoginGate() {
+    return useAuthentication().session?.authenticated ? (
+      <AccountMenu />
+    ) : (
+      <AuthenticationPage />
+    );
+  }
+
+  try {
+    const signedOut = {
+      authenticated: false,
+      setup_required: false,
+      local_login: true,
+      oidc_enabled: false,
+      oidc_linked: false,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(session))
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(Response.json(signedOut))
+        .mockResolvedValueOnce(Response.json(authenticatedSession))
+        .mockImplementation(async () => Response.json(signedOut)),
+    );
+    render(
+      <AuthenticationProvider>
+        <LoginGate />
+      </AuthenticationProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    fireEvent.change(await screen.findByLabelText("Password"), {
+      target: { value: "new sign-in password" },
+    });
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const account = { name: "Account options for Friend" };
+    await screen.findByRole("button", account);
+    await act(async () => {
+      finish(true);
+      await cleanup;
+    });
+    expect(screen.getByRole("button", account)).toBeTruthy();
+  } finally {
+    finish(true);
+    if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+    else Reflect.deleteProperty(navigator, "serviceWorker");
+  }
+});
 
 test("OIDC logout sends the session CSRF token and leaves the app signed out", async () => {
   const fetchMock = vi

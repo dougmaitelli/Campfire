@@ -17,6 +17,7 @@ import {
   enablePush,
   deviceOptedOut,
   installed,
+  queueDevicePush,
   setDeviceOptOut,
   supportsPush,
 } from "../api/devicePush";
@@ -35,8 +36,6 @@ const Context = createContext<{
   enable: () => void;
   disable: () => void;
 } | null>(null);
-// A new authenticated tree must not race an old tree's browser-side subscribe/unsubscribe.
-let queued: Promise<void> = Promise.resolve();
 
 export function DevicePushProvider({
   user,
@@ -70,7 +69,7 @@ function InstalledProvider({
       const signal = active.current?.signal;
       if (!signal || signal.aborted) return;
       setState("pending");
-      queued = queued.then(async () => {
+      void queueDevicePush(async () => {
         try {
           signal.throwIfAborted();
           const next = await operation(signal);

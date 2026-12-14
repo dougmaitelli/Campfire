@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
+	"campfire/internal/shared/limits"
 )
 
 func TestOIDCDisabledLocalLoginAllowsInitialSetup(t *testing.T) {
@@ -82,7 +84,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	local, raw, err := auth.Login(ctx, "admin", testAdminPassword, "")
+	local, raw, err := auth.Login(ctx, "admin", testAdminPassword, "", service.LoginOptions{StaySignedIn: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +111,13 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 	response := request(handler, "GET", "/api/v1/auth/session", "")
 	if !strings.Contains(response.Body.String(), `"oidc_enabled":true`) || !strings.Contains(response.Body.String(), `"local_login":true`) {
 		t.Fatal("login choices missing", response.Body)
+	}
+
+	for _, origin := range []string{"", "https://other.example", "null"} {
+		response := authRequest(handler, "POST", "/api/v1/auth/oidc/start", `{"stay_signed_in":true}`, nil, "", origin)
+		if response.Code != http.StatusForbidden || len(response.Result().Cookies()) != 0 {
+			t.Fatal("remembered OIDC started without a panel origin", origin, response.Code)
+		}
 	}
 
 	response = request(handler, "GET", "/api/v1/auth/oidc/start", "")
@@ -152,6 +161,21 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 	response = authRequest(handler, "POST", "/api/v1/auth/oidc/link", "", localCookie, local.CSRF, "")
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"url":`) {
 		t.Fatal("authenticated linking failed", response.Code, response.Body)
+	}
+
+	if err := db.ORM().Model(&database.UserSession{}).Where("hash = ?", local.Hash).Update("created_at", time.Now().Add(-limits.RecentAuthenticationWindow).Unix()).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, post := range []struct{ path, body string }{
+		{"/api/v1/auth/oidc/link", ""},
+		{"/api/v1/tokens", `{"name":"device","expires_in_days":30,"scopes":["*"]}`},
+		{"/api/v1/auth/profile/ssh-keys", `{"name":"key","public_key":"ssh-ed25519 example"}`},
+	} {
+		response := authRequest(handler, "POST", post.path, post.body, localCookie, local.CSRF, "")
+		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "auth.recent_authentication_required") {
+			t.Fatal("old remembered session could change credentials or lacked a sign-in instruction", post.path, response.Code, response.Body)
+		}
 	}
 
 	if err := db.ORM().Omit("User").Create(&database.OIDCIdentity{Issuer: issuer, Subject: "admin", UserID: user.ID}).Error; err != nil {

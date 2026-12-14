@@ -211,7 +211,7 @@ func (s *AuthService) BeginMFA(ctx context.Context, token, name string) (MFAEnro
 		return MFAEnrollment{}, repository.ErrAccessInput
 	}
 
-	session, _, err := s.Session(ctx, token)
+	session, err := s.recentSession(ctx, token)
 	if err != nil {
 		return MFAEnrollment{}, err
 	}
@@ -265,7 +265,7 @@ func (s *AuthService) BeginMFA(ctx context.Context, token, name string) (MFAEnro
 
 // ConfirmMFA activates a session-bound pending enrollment and returns recovery codes once.
 func (s *AuthService) ConfirmMFA(ctx context.Context, token, code string) ([]string, error) {
-	session, _, err := s.Session(ctx, token)
+	session, err := s.recentSession(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +439,7 @@ func (s *AuthService) ResetMFA(ctx context.Context, username string) error {
 
 // AdminResetMFA allows an authenticated administrator browser to recover another account.
 func (s *AuthService) AdminResetMFA(ctx context.Context, token string, userID int64) error {
-	session, _, err := s.Session(ctx, token)
+	session, err := s.recentSession(ctx, token)
 	if err != nil {
 		return err
 	}

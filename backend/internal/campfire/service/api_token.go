@@ -28,6 +28,10 @@ func (s *AuthService) CreateAPIToken(ctx context.Context, principal Principal, n
 		return database.APIToken{}, "", repository.ErrAccessDenied
 	}
 
+	if err := s.requireRecentAuth(principal.recentAuthUntil); err != nil {
+		return database.APIToken{}, "", err
+	}
+
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) || days < 1 || days > 365 || len(scopes) < 1 || len(scopes) > len(APITokenScopes) {
 		return database.APIToken{}, "", repository.ErrAccessInput
 	}

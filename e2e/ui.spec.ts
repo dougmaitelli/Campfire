@@ -49,6 +49,38 @@ test("login validation, persistent session, and logout", async ({ page }) => {
   ).toBeVisible();
 });
 
+for (const remembered of [false, true]) {
+  test(`inbox sign-in uses the ${remembered ? "remembered" : "standard"} device lifetime`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/#notifications");
+    const choice = page.getByRole("checkbox", {
+      name: "Stay signed in on this device",
+    });
+    await expect(choice).not.toBeChecked();
+    if (remembered) await choice.check();
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("Campfire-E2E-Password1!");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const inbox = page.getByRole("heading", {
+      name: "Notifications",
+      exact: true,
+      level: 1,
+    });
+    await expect(inbox).toBeVisible();
+    const cookie = (await context.cookies()).find(
+      (c) => c.name === "campfire_session",
+    );
+    expect(cookie?.httpOnly).toBe(true);
+    const hoursLeft = ((cookie?.expires ?? 0) - Date.now() / 1000) / 3600;
+    expect(hoursLeft).toBeCloseTo(remembered ? 30 * 24 : 12, 1);
+    await page.reload();
+    await expect(inbox).toBeVisible();
+  });
+}
+
 for (const [id, heading] of screens) {
   test(`${heading} page`, async ({ page }) => {
     await login(page);

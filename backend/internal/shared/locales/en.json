@@ -24,6 +24,7 @@
     "auth.admin_exists": "administrator already configured",
     "auth.code": "invalid or already used verification code; use a fresh authenticator code or an unused recovery code",
     "auth.credentials": "sign in with valid account credentials",
+    "auth.recent_authentication_required": "For your security, sign out and sign in again before making this change.",
     "auth.cross_origin": "cross-origin requests are not allowed",
     "auth.csrf": "invalid CSRF token; reload and try again",
     "auth.input": "use a username of %d–%d letters, numbers, dots, dashes or underscores; password requirements: %s",

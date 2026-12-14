@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { disablePush, enablePush } from "../../src/api/devicePush";
+import { logout } from "../../src/api/auth";
+import { apiFetch, setCSRFToken } from "../../src/api/client";
 
 const signal = new AbortController().signal;
 const key = new Uint8Array([1, 2, 3]);
@@ -44,6 +46,37 @@ beforeEach(() => {
 afterEach(() => {
   Reflect.deleteProperty(navigator, "serviceWorker");
   localStorage.clear();
+});
+
+it("keeps push on passive expiry but revokes locally on explicit expired logout", async () => {
+  current = sub("https://push.example/this-install");
+  fetch
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await apiFetch("/api/v1/auth/profile");
+  expect(current.unsubscribe).not.toHaveBeenCalled();
+  setCSRFToken("stale");
+  await logout();
+  const [path, init] = fetch.mock.calls[1]!;
+  expect(path).toBe("/api/v1/auth/logout");
+  expect(init?.method).toBe("POST");
+  expect(new Headers(init?.headers).get("X-CSRF-Token")).toBe("stale");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(current.unsubscribe).toHaveBeenCalledOnce();
+});
+
+it("keeps push on rejected logout and tolerates local failure after success", async () => {
+  current = sub("https://push.example/this-install");
+  current.unsubscribe.mockRejectedValueOnce(new Error("browser failure"));
+  fetch
+    .mockResolvedValueOnce(
+      Response.json({ error: "forbidden" }, { status: 403 }),
+    )
+    .mockResolvedValueOnce(ok());
+  await expect(logout()).rejects.toThrow();
+  expect(current.unsubscribe).not.toHaveBeenCalled();
+  await expect(logout()).resolves.toBeUndefined();
+  expect(current.unsubscribe).toHaveBeenCalledOnce();
 });
 
 it("reuses matching registrations but replaces them before changing account or key", async () => {

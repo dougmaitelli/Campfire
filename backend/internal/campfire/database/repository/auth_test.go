@@ -158,7 +158,7 @@ func TestConcurrentAdminDemotionKeepsOneEnabledAdministrator(t *testing.T) {
 		go func() {
 			defer workers.Done()
 
-			results <- access.UpdateUser(ctx, id, new(database.UserRole), new(false), "", nil, nil)
+			results <- access.UpdateUser(ctx, id, repository.UserUpdate{RoleID: new(database.UserRole), Disabled: new(false)})
 		}()
 	}
 

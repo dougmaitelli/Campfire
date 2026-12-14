@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
-	"campfire/internal/shared/limits"
 
 	"gorm.io/gorm"
 )
@@ -83,7 +82,7 @@ func consumeMFA(tx *gorm.DB, factor *database.UserMFA, proof MFAProof) error {
 func (r *AuthRepository) ChangeMFA(ctx context.Context, session database.UserSession, now time.Time, change func(*database.UserMFA) error, proof *MFAProof, revokeOthers bool) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		var current database.UserSession
-		if err := tx.Where("hash = ? AND user_id = ? AND expires_at > ? AND last_seen_at > ?", session.Hash, session.UserID, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).Take(&current).Error; err != nil {
+		if err := tx.Where("hash = ? AND user_id = ?", session.Hash, session.UserID).Where(liveSession(now)).Take(&current).Error; err != nil {
 			return ErrAuthentication
 		}
 
@@ -159,7 +158,7 @@ func resetMFA(tx *gorm.DB, user database.User) error {
 func (r *AuthRepository) AdminResetMFA(ctx context.Context, admin database.UserSession, userID int64, now time.Time) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		var session database.UserSession
-		if err := tx.Where("hash = ? AND expires_at > ? AND last_seen_at > ?", admin.Hash, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).Take(&session).Error; err != nil {
+		if err := tx.Where("hash = ?", admin.Hash).Where(liveSession(now)).Take(&session).Error; err != nil {
 			return ErrAuthentication
 		}
 

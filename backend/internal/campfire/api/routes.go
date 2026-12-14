@@ -50,6 +50,7 @@ func (a *API) Handler() http.Handler {
 	route("POST /api/v1/auth/view-as", "auth.view_as.start", a.startViewAs)
 	route("DELETE /api/v1/auth/view-as", "auth.view_as.stop", a.stopViewAs)
 	route("GET /api/v1/auth/oidc/start", "", a.oidcStart)
+	route("POST /api/v1/auth/oidc/start", "auth.oidc", a.oidcStart, auditQuiet)
 	route("GET /api/v1/auth/oidc/callback", "auth.oidc", a.oidcCallback)
 	route("POST /api/v1/auth/oidc/link", "auth.oidc", a.oidcLink)
 	route("GET /api/v1/permissions", "", a.permissionCatalog)

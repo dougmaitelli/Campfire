@@ -36,10 +36,16 @@ notifications are blocked, allow them in the device's site or app settings first
 On iPhone and iPad, use the Home Screen app on iOS/iPadOS 16.4 or later.
 
 Every **new** message in your inbox is eligible, including while the app is
-closed. The lock-screen notification opens Campfire's Notifications page; it
-does not expose the message contents or mark it read. Turning push off on your
+closed or after your sign-in expires. You do not need to select **Stay signed
+in on this device**: receiving a push neither requires nor renews a login. The
+lock-screen notification does not expose the message contents or mark it read.
+Tapping it opens the inbox and asks you to sign in if needed. Turning push off on your
 phone leaves your desktop and your inbox unchanged. Signing out or revoking the
-device's session stops future sends for that session.
+device's session stops future sends for that session. Signing out does not turn
+off your push preference: the app can subscribe again at your next sign-in.
+If you lose a device and its session has already expired, choose **Sign out all
+other devices** in **My profile → Active sessions** to stop push everywhere
+except this browser.
 
 The panel needs a trusted HTTPS origin (`CAMPFIRE_PUBLIC_URL`) and outbound
 HTTPS to the browser's push provider, not inbound public internet access.

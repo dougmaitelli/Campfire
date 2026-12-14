@@ -13,8 +13,9 @@ import (
 
 // Authentication errors deliberately reveal no credential details.
 var (
-	ErrAuthentication = errors.New("authentication required")
-	ErrAdminExists    = errors.New("administrator already configured")
+	ErrAuthentication               = errors.New("authentication required")
+	ErrRecentAuthenticationRequired = errors.New("recent authentication required")
+	ErrAdminExists                  = errors.New("administrator already configured")
 )
 
 // AuthRepository serializes setup, session validation and password replacement.
@@ -93,49 +94,52 @@ func (r *AuthRepository) CreateSession(ctx context.Context, session database.Use
 			return ErrAuthentication
 		}
 
-		if session.Provider == "" {
-			factor, err := readMFA(tx, session.UserID)
-			if err != nil {
-				return err
-			}
-
-			var supplied MFAProof
-			if len(proof) > 0 {
-				supplied = proof[0]
-			}
-
-			if err := consumeMFA(tx, &factor, supplied); err != nil {
-				return err
-			}
-		}
-
-		// A login can replace an expired cookie whose row was already pruned.
-		// Never carry a different account's subscriptions across that switch.
-		if err := tx.Where("hash = ? AND user_id <> ?", previous, session.UserID).Delete(&database.PushSubscription{}).Error; err != nil {
+		factor, err := readMFA(tx, session.UserID)
+		if err != nil {
 			return err
 		}
 
-		if err := tx.Model(&database.PushSubscription{}).Where("hash = ? AND user_id = ? AND credential_version = ?", previous, session.UserID, session.CredentialVersion).Updates(map[string]any{"hash": session.Hash, "provider": session.Provider}).Error; err != nil {
+		var supplied MFAProof
+		if len(proof) > 0 {
+			supplied = proof[0]
+		}
+
+		if err := consumeMFA(tx, &factor, supplied); err != nil {
 			return err
 		}
 
-		if err := tx.Where("hash = ? OR expires_at <= ? OR last_seen_at <= ?", previous, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).Delete(&database.UserSession{}).Error; err != nil {
-			return err
-		}
-
-		var oldest []string
-		if err := tx.Model(&database.UserSession{}).Where("user_id = ?", session.UserID).Order("last_seen_at DESC, hash").Offset(limits.MaxSessionsPerUser-1).Pluck("hash", &oldest).Error; err != nil {
-			return err
-		}
-
-		if len(oldest) != 0 {
-			if err := revokeSessionBindings(tx, "hash IN ?", oldest); err != nil {
-				return err
-			}
-		}
-
-		return tx.Omit("User").Create(&session).Error
+		return insertSession(tx, &session, previous, now)
 	})
+}
+
+// insertSession rotates browser and push bindings in the caller's login transaction.
+func insertSession(tx *gorm.DB, session *database.UserSession, previous string, now time.Time) error {
+	// A login can replace an expired cookie whose row was already pruned.
+	// Never carry a different account's subscriptions across that switch.
+	if err := tx.Where("hash = ? AND user_id <> ?", previous, session.UserID).Delete(&database.PushSubscription{}).Error; err != nil {
+		return err
+	}
+
+	if err := tx.Model(&database.PushSubscription{}).Where("hash = ? AND user_id = ? AND credential_version = ?", previous, session.UserID, session.CredentialVersion).Updates(map[string]any{"hash": session.Hash, "provider": session.Provider}).Error; err != nil {
+		return err
+	}
+
+	if err := tx.Where("hash = ?", previous).Or(tx.Not(liveSession(now))).Delete(&database.UserSession{}).Error; err != nil {
+		return err
+	}
+
+	var oldest []string
+	if err := tx.Model(&database.UserSession{}).Where("user_id = ?", session.UserID).Order("last_seen_at DESC, hash").Offset(limits.MaxSessionsPerUser-1).Pluck("hash", &oldest).Error; err != nil {
+		return err
+	}
+
+	if len(oldest) != 0 {
+		if err := revokeSessionBindings(tx, "hash IN ?", oldest); err != nil {
+			return err
+		}
+	}
+
+	return tx.Omit("User").Create(session).Error
 }
 
 // Session verifies expiry and credential generation before refreshing activity.
@@ -145,7 +149,7 @@ func (r *AuthRepository) Session(ctx context.Context, hash string, now time.Time
 	var username string
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		if err := tx.Where("hash = ? AND expires_at > ? AND last_seen_at > ?", hash, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).Take(&session).Error; err != nil {
+		if err := tx.Where("hash = ?", hash).Where(liveSession(now)).Take(&session).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrAuthentication
 			}

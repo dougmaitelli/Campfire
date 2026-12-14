@@ -24,6 +24,7 @@
     "auth.admin_exists": "O administrador já foi configurado.",
     "auth.code": "Código inválido ou já usado. Use um novo código do autenticador ou um código de recuperação ainda não utilizado.",
     "auth.credentials": "Entre com credenciais válidas.",
+    "auth.recent_authentication_required": "Por segurança, saia e entre novamente antes de fazer essa alteração.",
     "auth.cross_origin": "Solicitações de outra origem não são permitidas.",
     "auth.csrf": "Token CSRF inválido; recarregue a página e tente novamente.",
     "auth.input": "Use um nome de usuário de %d a %d letras, números, pontos, hífens ou sublinhados. Requisitos da senha: %s.",

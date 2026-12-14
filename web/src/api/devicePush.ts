@@ -11,6 +11,34 @@ const owner = "campfire.push.owner";
 const off = "campfire.push.off";
 const deviceEndpoint = "campfire.push.endpoint";
 
+// Serialize browser subscription changes across logout and authenticated trees.
+let queued: Promise<void> = Promise.resolve();
+
+export function queueDevicePush(operation: () => Promise<void>) {
+  queued = queued.then(operation);
+  return queued;
+}
+
+export function unsubscribeOnLogout(loggedOut: Promise<void>) {
+  // Reserve our place before a 401 can trigger a new sign-in.
+  return queueDevicePush(async () => {
+    try {
+      await loggedOut;
+      if (!("serviceWorker" in navigator)) return;
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      if (registration && "pushManager" in registration) {
+        const sub = await registration.pushManager.getSubscription();
+        if (sub) await unsubscribe(sub);
+      }
+      localStorage.removeItem(owner);
+      localStorage.removeItem(deviceEndpoint);
+    } catch {
+      // The caller handles server errors. Browser cleanup is best effort and
+      // must not turn a completed logout into a failed one.
+    }
+  });
+}
+
 function requestSignal(signal: AbortSignal) {
   return AbortSignal.any([signal, AbortSignal.timeout(API_REQUEST_TIMEOUT_MS)]);
 }

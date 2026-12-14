@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"crypto/rand"
 	"errors"
 	"strings"
 	"sync"
@@ -12,6 +13,16 @@ import (
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/utils"
 )
+
+func oidcLogin(t *testing.T, store *repository.AuthRepository, input repository.OIDCAccountInput) (database.User, error) {
+	t.Helper()
+
+	now := time.Now()
+	session := database.UserSession{Hash: rand.Text(), CreatedAt: now.Unix(), LastSeenAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix()}
+	login, err := store.CreateOIDCSession(t.Context(), input, session, time.Now)
+
+	return login.User, err
+}
 
 func TestOIDCProvisioningAfterFirstSignIn(t *testing.T) {
 	db, store, _ := authStore(t)
@@ -25,7 +36,7 @@ func TestOIDCProvisioningAfterFirstSignIn(t *testing.T) {
 	access := store.Access().WithLoginPolicy("issuer", false, true)
 	input := repository.OIDCAccountInput{Issuer: "issuer", Subject: "player-subject", Username: "returning-player", Email: "Élodie@bücher.test", Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}}
 
-	player, err := store.OIDCAccount(ctx, input)
+	player, err := oidcLogin(t, store, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +59,7 @@ func TestOIDCProvisioningAfterFirstSignIn(t *testing.T) {
 		t.Fatal("distinct mailbox should be available", err)
 	}
 
-	if err := access.UpdateUser(ctx, pending.ID, nil, nil, "", nil, &address); !errors.Is(err, repository.ErrAccessConflict) {
+	if err := access.UpdateUser(ctx, pending.ID, repository.UserUpdate{Email: &address}); !errors.Is(err, repository.ErrAccessConflict) {
 		t.Fatal("could reassign the existing player's email to a pending account", err)
 	}
 
@@ -57,7 +68,7 @@ func TestOIDCProvisioningAfterFirstSignIn(t *testing.T) {
 		t.Fatal("failed assignment changed the reservation", err)
 	}
 
-	returning, err := store.OIDCAccount(ctx, input)
+	returning, err := oidcLogin(t, store, input)
 	if err != nil || returning.ID != player.ID || returning.RoleID != database.UserRole {
 		t.Fatal("provisioning changed the returning player's access", err)
 	}
@@ -97,7 +108,7 @@ func TestOIDCUsernameAvailability(t *testing.T) {
 
 			input := repository.OIDCAccountInput{Issuer: "issuer", Subject: "player-subject", Username: preferred, Email: "player@example.test"}
 
-			user, err := store.OIDCAccount(t.Context(), input)
+			user, err := oidcLogin(t, store, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +130,7 @@ func TestOIDCUsernameAvailability(t *testing.T) {
 
 			input.Username = "changed"
 
-			repeated, err := store.OIDCAccount(t.Context(), input)
+			repeated, err := oidcLogin(t, store, input)
 			if err != nil || repeated.ID != user.ID || repeated.Username != user.Username {
 				t.Fatal("existing identity did not retain its username", repeated, err)
 			}
@@ -154,7 +165,7 @@ func TestOIDCUsernameRaceAcrossConnections(t *testing.T) {
 		wait.Go(func() {
 			<-start
 
-			user, err := store.OIDCAccount(t.Context(), repository.OIDCAccountInput{Issuer: "issuer", Subject: []string{"first", "second"}[i], Username: "player", Email: "player@example.test"})
+			user, err := oidcLogin(t, store, repository.OIDCAccountInput{Issuer: "issuer", Subject: []string{"first", "second"}[i], Username: "player", Email: "player@example.test"})
 			results <- result{user: user, err: err}
 		})
 	}
@@ -204,7 +215,7 @@ func TestOIDCAutoLinkRejectsUnsafeAccounts(t *testing.T) {
 				}
 			}
 
-			_, err := store.OIDCAccount(t.Context(), repository.OIDCAccountInput{Issuer: "issuer", Subject: "unknown", Username: "new-user", LinkUserID: 0, CredentialVersion: 0, LinkSessionHash: "", Name: "", Email: user.Email, Picture: "", Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}})
+			_, err := oidcLogin(t, store, repository.OIDCAccountInput{Issuer: "issuer", Subject: "unknown", Username: "new-user", Email: user.Email, Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}})
 			if !errors.Is(err, repository.ErrAuthentication) && !errors.Is(err, repository.ErrAccessConflict) {
 				t.Fatal("unsafe account match was not rejected", err)
 			}
@@ -214,6 +225,50 @@ func TestOIDCAutoLinkRejectsUnsafeAccounts(t *testing.T) {
 				t.Fatal("rejected login created an identity", identities, err)
 			}
 		})
+	}
+}
+
+func TestOIDCLinkRollsBackFailedRotation(t *testing.T) {
+	f := setupPush(t)
+	ctx := t.Context()
+	store := repository.NewAuthRepository(f.db.ORM())
+	f.must(f.sub(1, "first", "phone", "a"))
+
+	input := repository.OIDCAccountInput{Issuer: "issuer", Subject: "admin", LinkUserID: 1, LinkSessionHash: "first", Email: "provider@example.test", Name: "Provider"}
+	// Force the final session insert to conflict with another live login.
+	next := database.UserSession{Hash: "other", LastSeenAt: f.now.Unix()}
+	if _, err := store.CreateOIDCSession(ctx, input, next, time.Now); !errors.Is(err, repository.ErrAccessConflict) {
+		t.Fatal("expected session hash conflict", err)
+	}
+
+	linked, err := store.HasOIDCIdentity(ctx, 1, input.Issuer)
+	if err != nil || linked {
+		t.Fatal("failed rotation left a linked identity", err)
+	}
+
+	original, _, err := store.Session(ctx, "first", f.now)
+	if err != nil || original.User.Name != "" || original.User.Email != "" || original.User.OIDCNameManaged || original.User.OIDCEmailManaged {
+		t.Fatal("failed rotation changed the profile or revoked the original browser", err)
+	}
+
+	var sub database.PushSubscription
+	f.must(f.db.ORM().Take(&sub, "endpoint = ?", "phone").Error)
+
+	if sub.SessionHash != original.Hash || sub.Provider != "" {
+		t.Fatal("failed rotation moved the push registration")
+	}
+
+	next.Hash = "rotated"
+
+	login, err := store.CreateOIDCSession(ctx, input, next, time.Now)
+	if err != nil || login.User.Email != input.Email || login.Provider != input.Issuer {
+		t.Fatal("retry failed to link the original browser", err)
+	}
+
+	f.must(f.db.ORM().Take(&sub).Error)
+
+	if sub.SessionHash != login.Hash || sub.Provider != login.Provider {
+		t.Fatal("successful rotation did not move the push registration")
 	}
 }
 
@@ -238,10 +293,17 @@ func testOIDCLinkRaceAcrossConnections(t *testing.T, explicit bool) {
 
 	now := time.Now()
 
-	session := database.UserSession{Hash: "link-session", UserID: user.ID, CredentialVersion: user.CredentialVersion, ExpiresAt: now.Add(time.Hour).Unix(), LastSeenAt: now.Unix()}
+	session := database.UserSession{Hash: "link-session", UserID: user.ID, CredentialVersion: user.CredentialVersion, CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix(), LastSeenAt: now.Unix(), StaySignedIn: true}
 	if explicit {
-		if err := db.ORM().Omit("User").Create(&session).Error; err != nil {
-			t.Fatal(err)
+		// Each browser has independent permission to link; a successful rotation
+		// must not mask a conflict with the other provider subject.
+		for _, hash := range []string{"first", "second", session.Hash} {
+			login := session
+
+			login.Hash = hash
+			if err := db.ORM().Omit("User").Create(&login).Error; err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 
@@ -265,11 +327,11 @@ func testOIDCLinkRaceAcrossConnections(t *testing.T, explicit bool) {
 
 			input := repository.OIDCAccountInput{Issuer: "issuer", Subject: []string{"first", "second"}[i], Username: "unused", Email: "Élodie@EXAMPLE.com", Options: repository.OIDCAccountOptions{AutoLinkEmail: !explicit, EmailVerified: true}}
 			if explicit {
-				input.LinkUserID, input.CredentialVersion, input.LinkSessionHash = user.ID, user.CredentialVersion, session.Hash
+				input.LinkUserID, input.CredentialVersion, input.LinkSessionHash = user.ID, user.CredentialVersion, input.Subject
 				input.Email = input.Subject + "@example.com"
 			}
 
-			linked, err := store.OIDCAccount(t.Context(), input)
+			linked, err := oidcLogin(t, store, input)
 			if err == nil && (linked.ID != user.ID || linked.RoleID != user.RoleID || linked.CredentialVersion != user.CredentialVersion || linked.PasswordHash != user.PasswordHash) {
 				t.Error("automatic link changed account identity or credentials", linked)
 			}
@@ -311,8 +373,27 @@ func testOIDCLinkRaceAcrossConnections(t *testing.T, explicit bool) {
 			t.Fatal("competing subject changed profile", stored.Email, err)
 		}
 
-		if _, err := first.OIDCAccount(t.Context(), repository.OIDCAccountInput{Issuer: "issuer", Subject: winner, LinkUserID: user.ID, LinkSessionHash: session.Hash, CredentialVersion: user.CredentialVersion}); err != nil {
+		input := repository.OIDCAccountInput{Issuer: "issuer", Subject: winner, LinkUserID: user.ID, LinkSessionHash: session.Hash, CredentialVersion: user.CredentialVersion}
+		next := session
+
+		next.Hash = "rotated"
+
+		rotated, err := first.CreateOIDCSession(t.Context(), input, next, time.Now)
+		if err != nil {
 			t.Fatal("relinking the same identity failed", err)
+		}
+
+		if _, err := oidcLogin(t, first, input); !errors.Is(err, repository.ErrAuthentication) {
+			t.Fatal("rotation resurrected revoked session", err)
+		}
+
+		if err := db.ORM().Model(&rotated).Update("created_at", now.Add(-limits.RecentAuthenticationWindow).Unix()).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		input.Issuer, input.LinkSessionHash = "new-issuer", rotated.Hash
+		if _, err := oidcLogin(t, first, input); !errors.Is(err, repository.ErrRecentAuthenticationRequired) {
+			t.Fatal("linking with a live but stale login", err)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import {
   DevicePushProvider,
 } from "../../src/hooks/useDevicePush";
 import * as device from "../../src/api/devicePush";
+import { logout } from "../../src/api/auth";
 
 vi.mock("../../src/api/devicePush", async (original) => ({
   ...(await original<typeof device>()),
@@ -73,6 +74,49 @@ it("offers push on iOS standalone, asks only on click, and allows retry after di
   fireEvent.click(toggle());
   await screen.findByText(/are on for this device/);
   expect(toggle().checked).toBe(true);
+});
+
+it("finishes old push work and expired logout before auto-subscribing again", async () => {
+  const events: string[] = [];
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  vi.mocked(device.enablePush)
+    .mockImplementationOnce(async () => {
+      await pending;
+      events.push("old subscription");
+    })
+    .mockImplementationOnce(async () => {
+      events.push("new subscription");
+    });
+  Object.assign(navigator.serviceWorker, {
+    getRegistration: async () => ({
+      pushManager: {
+        getSubscription: async () => ({
+          unsubscribe: async () => {
+            events.push("unsubscribe");
+            return true;
+          },
+        }),
+      },
+    }),
+  });
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
+  mount();
+  await vi.waitFor(() => expect(device.enablePush).toHaveBeenCalledOnce());
+  const leaving = logout();
+  cleanup();
+  mount(8);
+  finish();
+  await leaving;
+  await screen.findByText(/are on for this device/);
+  expect(events).toEqual([
+    "old subscription",
+    "unsubscribe",
+    "new subscription",
+  ]);
+  expect(prompt).not.toHaveBeenCalled();
 });
 
 it("auto-registers granted devices, then persists an explicit off across launches", async () => {

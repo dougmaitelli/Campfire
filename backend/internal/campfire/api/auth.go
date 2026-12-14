@@ -80,8 +80,8 @@ func (a *API) requestPrincipal(r *http.Request) (service.Principal, error) {
 }
 
 func (a *API) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires int64) {
-	cookie := &http.Cookie{Name: sessionCookie, Value: token, Path: "/api", HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(a.origin, "https://"), SameSite: http.SameSiteStrictMode, MaxAge: int(service.SessionLifetime.Seconds()), Expires: time.Unix(expires, 0)}
-	if token == "" {
+	cookie := &http.Cookie{Name: sessionCookie, Value: token, Path: "/api", HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(a.origin, "https://"), SameSite: http.SameSiteStrictMode, MaxAge: int(expires - time.Now().Unix()), Expires: time.Unix(expires, 0)}
+	if token == "" || cookie.MaxAge <= 0 {
 		cookie.MaxAge = -1
 		cookie.Expires = time.Unix(1, 0)
 	}
@@ -140,7 +140,9 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 			return
 		}
 
-		public := (r.Method == http.MethodGet || r.Method == http.MethodHead) && (r.URL.Path == "/api/v1/auth/session" || r.URL.Path == "/api/v1/auth/oidc/start" || r.URL.Path == "/api/v1/auth/oidc/callback") || r.Method == http.MethodPost && (r.URL.Path == "/api/v1/auth/login" || r.URL.Path == "/api/v1/auth/setup")
+		public := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			(r.URL.Path == "/api/v1/auth/session" || r.URL.Path == "/api/v1/auth/oidc/start" || r.URL.Path == "/api/v1/auth/oidc/callback") ||
+			r.Method == http.MethodPost && (r.URL.Path == "/api/v1/auth/login" || r.URL.Path == "/api/v1/auth/setup" || r.URL.Path == "/api/v1/auth/oidc/start")
 		if public {
 			next.ServeHTTP(w, r)
 			return
@@ -194,6 +196,8 @@ func writeAuthError(w http.ResponseWriter, err error) {
 		writeMessage(w, http.StatusUnauthorized, knownErrors[repository.ErrMFARequired], map[string]any{"two_factor_required": true})
 	case errors.Is(err, service.ErrMFACode):
 		writeMessage(w, http.StatusUnauthorized, knownErrors[service.ErrMFACode], nil)
+	case errors.Is(err, repository.ErrRecentAuthenticationRequired):
+		writeMessage(w, http.StatusForbidden, localizedError("auth.recent_authentication_required"), nil)
 	case errors.Is(err, service.ErrAuthentication):
 		writeMessage(w, http.StatusUnauthorized, credentials, nil)
 	case errors.Is(err, service.ErrAdminExists):
@@ -299,11 +303,12 @@ func (a *API) authAttempt(w http.ResponseWriter, r *http.Request, setup bool) {
 	}
 
 	var input struct {
-		Username   string `json:"username"`
-		Password   string `json:"password"`
-		SetupToken string `json:"setup_token,omitempty"`
-		Email      string `json:"email,omitempty"`
-		Code       string `json:"code,omitempty"`
+		Username     string `json:"username"`
+		Password     string `json:"password"`
+		SetupToken   string `json:"setup_token,omitempty"`
+		Email        string `json:"email,omitempty"`
+		Code         string `json:"code,omitempty"`
+		StaySignedIn bool   `json:"stay_signed_in,omitempty"`
 	}
 	if !decodeRequest(w, r, &input, 8192) {
 		return
@@ -317,7 +322,7 @@ func (a *API) authAttempt(w http.ResponseWriter, r *http.Request, setup bool) {
 	if setup {
 		session, token, err = a.auth.Setup(ctx, input.SetupToken, input.Username, input.Password, input.Email)
 	} else {
-		session, token, err = a.auth.Login(ctx, input.Username, input.Password, browserToken(r), input.Code)
+		session, token, err = a.auth.Login(ctx, input.Username, input.Password, browserToken(r), service.LoginOptions{Code: input.Code, StaySignedIn: input.StaySignedIn})
 	}
 
 	if err != nil {

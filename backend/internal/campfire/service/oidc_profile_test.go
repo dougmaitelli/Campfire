@@ -18,7 +18,7 @@ func TestOIDCUserInfoProfileManagement(t *testing.T) {
 	p.profile = map[string]any{"name": "Provider Name", "email": "Profile@example.com", "email_verified": true, "picture": "https://example.com/avatar.png"}
 	cookie, state := p.flow(t, provider, 0, "profile-user", map[string]any{"email": ""})
 
-	session, _, err := provider.Complete(t.Context(), cookie, state, "valid")
+	session, err := provider.Complete(t.Context(), cookie, state, "valid")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,12 +31,12 @@ func TestOIDCUserInfoProfileManagement(t *testing.T) {
 	access := repository.NewAccessRepository(db.ORM())
 
 	changed := "Local override"
-	if err := access.UpdateUser(t.Context(), user.ID, nil, nil, "", &changed, nil); !errors.Is(err, repository.ErrAccessDenied) {
+	if err := access.UpdateUser(t.Context(), user.ID, repository.UserUpdate{Name: &changed}); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("admin could edit an OIDC user's name", err)
 	}
 
 	changedEmail := "override@example.com"
-	if err := access.UpdateUser(t.Context(), user.ID, nil, nil, "", nil, &changedEmail); !errors.Is(err, repository.ErrAccessDenied) {
+	if err := access.UpdateUser(t.Context(), user.ID, repository.UserUpdate{Email: &changedEmail}); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("admin could edit an OIDC user's email", err)
 	}
 
@@ -48,7 +48,7 @@ func TestOIDCUserInfoProfileManagement(t *testing.T) {
 	p.profile = map[string]any{"name": "Updated Name", "email": "updated@example.com"}
 	cookie, state = p.flow(t, provider, 0, "profile-user", nil)
 
-	updated, _, err := provider.Complete(t.Context(), cookie, state, "valid")
+	updated, err := provider.Complete(t.Context(), cookie, state, "valid")
 	if err != nil || updated.UserID != user.ID || updated.User.Username != user.Username || updated.User.Name != "Updated Name" || updated.User.Email != "updated@example.com" {
 		t.Fatal("repeat login failed to synchronize profile with stable identity", updated.User, err)
 	}
@@ -56,23 +56,23 @@ func TestOIDCUserInfoProfileManagement(t *testing.T) {
 	p.profile = nil
 	cookie, state = p.flow(t, provider, 0, "profile-user", map[string]any{"email": ""})
 
-	missing, raw, err := provider.Complete(t.Context(), cookie, state, "valid")
+	missing, err := provider.Complete(t.Context(), cookie, state, "valid")
 	if err != nil || !missing.User.OIDCNameManaged || !missing.User.OIDCEmailManaged || missing.User.Name != "Updated Name" || missing.User.Email != "updated@example.com" {
 		t.Fatal("missing claims should preserve externally managed values", missing.User, err)
 	}
 
-	if _, err := auth.UpdateProfile(t.Context(), raw, &changed, nil, nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
+	if _, err := auth.UpdateProfile(t.Context(), missing.Token, &changed, nil, nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("missing name claim allowed local editing", err)
 	}
 
-	if _, err := auth.UpdateProfile(t.Context(), raw, nil, &changedEmail, nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
+	if _, err := auth.UpdateProfile(t.Context(), missing.Token, nil, &changedEmail, nil, "", "", ""); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("missing email claim allowed local editing", err)
 	}
 
 	p.profile = map[string]any{"sub": "another-user", "name": "Wrong User"}
 
 	cookie, state = p.flow(t, provider, 0, "profile-user", nil)
-	if _, _, err := provider.Complete(t.Context(), cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
+	if _, err := provider.Complete(t.Context(), cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("mismatched UserInfo subject accepted", err)
 	}
 
@@ -84,7 +84,7 @@ func TestOIDCUserInfoProfileManagement(t *testing.T) {
 
 	cookie, state = p.flow(t, provider, 1, "linked-admin", map[string]any{"name": "Token Admin", "email": "token@example.com"})
 
-	linked, _, err := provider.Complete(t.Context(), cookie, state, "valid")
+	linked, err := provider.Complete(t.Context(), cookie, state, "valid")
 	if err != nil || linked.UserID != 1 || linked.User.Name != "Token Admin" || linked.User.Email != "token@example.com" || !linked.User.OIDCNameManaged || !linked.User.OIDCEmailManaged {
 		t.Fatal("linking did not import ID-token profile", linked.User, err)
 	}
@@ -100,10 +100,17 @@ func TestLinkProtectsExistingLocalSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := auth.store.OIDCAccount(t.Context(), repository.OIDCAccountInput{
-		Issuer: "issuer", Subject: "linked", LinkUserID: session.UserID, LinkSessionHash: session.Hash,
+	// Link from another browser; the original password session stays signed in.
+	browser, _ := newUserSession(session.UserID, session.CredentialVersion, auth.now(), false)
+	if err := auth.store.CreateSession(t.Context(), browser, "", auth.now()); err != nil {
+		t.Fatal(err)
+	}
+
+	next, _ := newUserSession(0, 0, auth.now(), false)
+	if _, err := auth.store.CreateOIDCSession(t.Context(), repository.OIDCAccountInput{
+		Issuer: "issuer", Subject: "linked", LinkUserID: session.UserID, LinkSessionHash: browser.Hash,
 		CredentialVersion: session.CredentialVersion, Email: session.User.Email,
-	}); err != nil {
+	}, next, auth.now); err != nil {
 		t.Fatal(err)
 	}
 

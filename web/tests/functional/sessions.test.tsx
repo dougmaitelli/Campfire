@@ -139,6 +139,29 @@ test("bulk sign-out removes other sessions", async () => {
   ).toBe(true);
 });
 
+test("can stop push on expired devices when only this session is listed", async () => {
+  const { fetchMock, close } = setup(false, [sessions[0]!]);
+  await screen.findByText("This session");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Sign out all other devices" }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: /^Sign out/ });
+  expect(
+    within(dialog).getByText(/stop receiving push notifications.*expired/),
+  ).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(
+        ([path, init]) =>
+          String(path).endsWith("/auth/sessions") && init?.method === "DELETE",
+      ),
+    ).toBe(true),
+  );
+  expect(screen.getByText("This session")).toBeTruthy();
+  expect(close).not.toHaveBeenCalled();
+});
+
 test("revoking this session closes the drawer and reloads authentication", async () => {
   const { fetchMock, close } = setup();
   fireEvent.click(

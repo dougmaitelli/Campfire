@@ -9,12 +9,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -297,6 +299,83 @@ func TestUserDisplayNames(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil || created.Name != "John Smith" {
 		t.Fatal("name not persisted on creation", created, err)
 	}
+}
+
+func TestRememberedAdminUserCredentials(t *testing.T) {
+	f := newAccessFixture(t)
+
+	session, raw, err := f.auth.Login(t.Context(), "admin", testAdminPassword, "", service.LoginOptions{StaySignedIn: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	remembered := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: "campfire_session", Value: raw})
+		r.Header.Set("X-CSRF-Token", session.CSRF)
+		f.panel.ServeHTTP(w, r)
+	})
+
+	const users = "/api/v1/users"
+
+	create := fmt.Sprintf(`{"username":"managed","password":%q,"email":"managed@example.test","role_id":%d}`, testAdminPassword, database.UserRole)
+	response := request(remembered, "POST", users, create)
+
+	var user database.User
+	if err := json.Unmarshal(response.Body.Bytes(), &user); err != nil || response.Code != http.StatusCreated {
+		t.Fatal(response.Code, response.Body, err)
+	}
+
+	path := fmt.Sprintf("%s/%d", users, user.ID)
+	reset := `{"password":"a new managed account password A1!"}`
+	expectAccess(t, remembered, "PATCH", path, reset, http.StatusOK)
+
+	_, managed, err := f.auth.Login(t.Context(), user.Username, "a new managed account password A1!", "")
+	if err != nil {
+		t.Fatal("fresh password reset did not take effect", err)
+	}
+
+	if err := f.db.ORM().Model(&database.UserSession{}).Where("user_id = ?", session.UserID).Update("created_at", time.Now().Add(-limits.RecentAuthenticationWindow).Unix()).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	createAdmin := fmt.Sprintf(`{"username":"new-admin","password":%q,"email":"new-admin@example.test","role_id":%d}`, testAdminPassword, database.AdminRole)
+	promote := fmt.Sprintf(`{"role_id":%d}`, database.AdminRole)
+	self := fmt.Sprintf("%s/%d", users, session.UserID)
+
+	for _, edit := range []struct{ method, path, body string }{
+		{"POST", users, createAdmin},
+		{"PATCH", self, reset},
+		{"PATCH", self, `{"email":"other@example.test"}`},
+		{"PUT", path, fmt.Sprintf(`{"role_id":%d,"password":%q}`, user.RoleID, testAdminPassword)},
+		{"PATCH", path, `{"email":"other@example.test","name":"Rejected"}`},
+		{"PATCH", path, promote},
+		{"PATCH", path, `{"disabled":true}`},
+	} {
+		response := request(remembered, edit.method, edit.path, edit.body)
+		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "auth.recent_authentication_required") {
+			t.Fatalf("%s %s: expected sign-in instruction, got %d %s", edit.method, edit.path, response.Code, response.Body)
+		}
+	}
+
+	store := repository.NewAccessRepository(f.db.ORM())
+
+	saved, err := store.User(t.Context(), user.ID)
+	if err != nil || saved.Name != user.Name || saved.OIDCLinkEmail == nil || *saved.OIDCLinkEmail != user.Email {
+		t.Fatal("rejected update changed the profile or OIDC link", err)
+	}
+
+	form := fmt.Sprintf(`{"role_id":%d,"disabled":false,"email":" managed@EXAMPLE.test ","name":"Renamed","password":""}`, user.RoleID)
+	expectAccess(t, remembered, "PUT", path, form, http.StatusOK)
+
+	live, _, err := f.auth.Session(t.Context(), managed)
+	if err != nil || live.User.Name != "Renamed" || live.User.RoleID != user.RoleID {
+		t.Fatal("display edit failed or a rejected edit revoked the user's session", err)
+	}
+
+	// An equally old standard browser and an authorized API token still work.
+	expectAccess(t, f.admin, "PATCH", path, promote, http.StatusOK)
+	_, secret := createTestAPIToken(t, f.admin, `["users.manage"]`)
+	expectAccess(t, bearerAPI(f.panel, secret), "POST", users, createAdmin, http.StatusCreated)
 }
 
 func TestAdminUserPatchPreservesOmittedFields(t *testing.T) {

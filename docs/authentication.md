@@ -25,8 +25,18 @@ vary by browser:
   leave **Open as Web App** enabled.
 - **Safari on supported macOS versions:** choose **File → Add to Dock**.
 
-Campfire still requires a connection to the panel. Existing session limits
-apply, and some platforms may require signing in again inside the installed app.
+Campfire still requires a connection to the panel. Some platforms require
+signing in separately inside the installed app. At sign-in you can choose
+**Stay signed in on this device** on a personal phone or computer. The option
+is off by default and works the same in a browser or installed app.
+
+| Sign-in choice                | Sign in again after inactivity | Maximum time before signing in again |
+| ----------------------------- | ------------------------------ | ------------------------------------ |
+| Standard                      | 30 minutes                     | 12 hours                             |
+| Stay signed in on this device | 7 days                         | 30 days                              |
+
+Signing out or revoking a session ends panel access before either limit. Leave
+the option off on a shared device. You do not need it to receive notifications.
 For notifications while the app is closed, see
 [Push on this device](/Campfire/notifications/#push-on-this-device).
 
@@ -215,6 +225,13 @@ Complete local administrator setup first. Before setting
 verify that OIDC signs in to that account. Newly provisioned OIDC users receive
 ordinary user access rather than administrator privileges.
 
+To stay signed in, select **Stay signed in on this device** on the Campfire
+sign-in page. Bookmarked sign-in links always start a standard session.
+For a remembered session, Campfire asks the provider to reauthenticate you
+(`max_age=0`) and checks the signed `auth_time`. If the
+provider cannot confirm a recent sign-in, leave the option unchecked to use
+standard OIDC sign-in.
+
 Creating an account on first OIDC sign-in requires the provider to supply a
 valid email address. Later sign-ins update the name and email supplied by the
 provider and preserve previous values when a claim is absent. New accounts use
@@ -317,12 +334,22 @@ Open **My profile** from the account menu, then choose **Active sessions** from
 the header’s **…** actions menu to see your signed-in browsers,
 sign-in times, and recent activity. **This session** identifies the current browser.
 Sign out any individual session, or choose **Sign out all other devices** to keep
-only the current browser signed in. Signing out the current session returns you to
-the login screen. Session management is unavailable during **View as**.
+only the current browser signed in. This also stops push notifications on other
+devices, including those whose sessions have expired and no longer appear here.
+Signing out the current session returns you to the login screen. Session management
+is unavailable during **View as**.
 
 Browser and device labels come from the browser’s user agent. Sessions created
 before this feature may show unavailable device details or sign-in times. Last
 activity is updated periodically, rather than on every request.
+
+A remembered session older than 15 minutes requires another sign-in before
+you can link an OIDC account, enroll or confirm an authenticator, reset another
+user's MFA, create an API token, or add an SSH key. In **Users**, this also
+applies to creating accounts or changing a password, email address, role, or
+enabled status. Editing a display name alone does not require another sign-in.
+Ordinary panel use does not restart the 15-minute window. Changing your own
+password in **My profile** and removing MFA still require their usual proof.
 
 ## Language
 

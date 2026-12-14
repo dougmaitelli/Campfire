@@ -30,7 +30,7 @@ func TestOIDCPreferredUsername(t *testing.T) {
 
 			cookie, state := p.flow(t, provider, 0, "player-subject", map[string]any{"preferred_username": test.claim})
 
-			session, _, err := provider.Complete(t.Context(), cookie, state, "valid")
+			session, err := provider.Complete(t.Context(), cookie, state, "valid")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -41,7 +41,7 @@ func TestOIDCPreferredUsername(t *testing.T) {
 
 			cookie, state = p.flow(t, provider, 0, "player-subject", map[string]any{"preferred_username": "changed"})
 
-			repeated, _, err := provider.Complete(t.Context(), cookie, state, "valid")
+			repeated, err := provider.Complete(t.Context(), cookie, state, "valid")
 			if err != nil || repeated.UserID != session.UserID || repeated.User.Username != session.User.Username {
 				t.Fatal("repeat login changed the account or username", repeated.User, err)
 			}

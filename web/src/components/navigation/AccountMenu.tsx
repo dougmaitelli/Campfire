@@ -50,7 +50,7 @@ export function AccountMenu() {
     .toUpperCase();
   const [failedPicture, setFailedPicture] = useState<string | null>(null);
   const picture = auth.session?.picture;
-  const oidcError = new URLSearchParams(window.location.search).has(
+  const oidcError = new URLSearchParams(window.location.search).get(
     "oidc_error",
   );
 
@@ -232,7 +232,9 @@ export function AccountMenu() {
       {oidcError && (
         <p className="account-error" role="alert">
           {t(
-            "accountMenu.openidConnectFailedTheIdentityMayAlreadyBelongToAnother",
+            oidcError === "recent_authentication_required"
+              ? "accountMenu.linkRequiresRecentSignIn"
+              : "accountMenu.openidConnectFailedTheIdentityMayAlreadyBelongToAnother",
           )}
         </p>
       )}

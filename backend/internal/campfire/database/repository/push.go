@@ -11,7 +11,6 @@ import (
 	"campfire/internal/campfire/database"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/webpush"
-	"campfire/internal/shared/limits"
 
 	"gorm.io/gorm"
 )
@@ -41,8 +40,7 @@ func endpointDigest(endpoint string) string {
 
 // Never touch last_seen_at: background deliveries must not keep a login alive.
 const activePushLogin = `users.disabled = false AND users.deleted_at IS NULL
- AND users.credential_version = user_sessions.credential_version
- AND user_sessions.expires_at > ? AND user_sessions.last_seen_at > ?`
+ AND users.credential_version = user_sessions.credential_version`
 
 func pushLogin(tx *gorm.DB, userID int64, hash string) (database.UserSession, error) {
 	now := time.Now()
@@ -50,7 +48,7 @@ func pushLogin(tx *gorm.DB, userID int64, hash string) (database.UserSession, er
 	var login database.UserSession
 
 	err := tx.Select("user_sessions.provider, user_sessions.credential_version").Joins("JOIN users ON users.id = user_sessions.user_id").
-		Where(activePushLogin, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).
+		Where(activePushLogin).Where(liveSession(now)).
 		Where("user_sessions.user_id = ? AND user_sessions.hash = ?", userID, hash).Take(&login).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return login, ErrPushSession

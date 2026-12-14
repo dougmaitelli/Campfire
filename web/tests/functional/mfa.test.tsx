@@ -229,12 +229,12 @@ test("enrollment displays a local QR and requires saving recovery codes", async 
   expect(completed).toHaveBeenCalledOnce();
 });
 
-test("login requests a second factor without losing password state", async () => {
-  let loginAttempts = 0;
+test("login preserves the password and session choice for the authenticator challenge", async () => {
+  const loginRequests: unknown[] = [];
   const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
     if (path.endsWith("/login")) {
-      loginAttempts++;
-      if (loginAttempts === 1)
+      loginRequests.push(JSON.parse(String(init?.body)));
+      if (loginRequests.length === 1)
         return Response.json(
           {
             error: "code required",
@@ -243,11 +243,6 @@ test("login requests a second factor without losing password state", async () =>
           },
           { status: 401 },
         );
-      expect(JSON.parse(String(init?.body))).toEqual({
-        username: "admin",
-        password: "private password",
-        code: "654321",
-      });
       return Response.json({
         ...authenticatedSession,
         username: "admin",
@@ -274,12 +269,25 @@ test("login requests a second factor without losing password state", async () =>
   fireEvent.change(await screen.findByLabelText("Password"), {
     target: { value: "private password" },
   });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Stay signed in on this device" }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   fireEvent.change(await screen.findByLabelText("Authenticator code"), {
     target: { value: "654321" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-  await waitFor(() => expect(loginAttempts).toBe(2));
+  const credentials = {
+    username: "admin",
+    password: "private password",
+    stay_signed_in: true,
+  };
+  await waitFor(() =>
+    expect(loginRequests).toEqual([
+      credentials,
+      { ...credentials, code: "654321" },
+    ]),
+  );
 });
 
 test("lost authenticator link signs in with a recovery code without resetting MFA", async () => {

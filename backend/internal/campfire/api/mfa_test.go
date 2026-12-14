@@ -64,15 +64,16 @@ func TestMFALoginChallengeDoesNotIssueSession(t *testing.T) {
 	auth.WithMFASecrets(secretstore.Store{Directory: t.TempDir()})
 	state, cookie := readAuthResponse(t, authRequest(handler, "POST", "/api/v1/auth/setup", setupBody(t, setup), nil, "", ""))
 	_, codes := enableAPIMFA(t, handler, cookie, state.CSRF)
-	body := fmt.Sprintf(`{"username":"admin","password":%q}`, testAdminPassword)
+	body := fmt.Sprintf(`{"username":"admin","password":%q,"stay_signed_in":true}`, testAdminPassword)
 
 	response := authRequest(handler, "POST", "/api/v1/auth/login", body, nil, "", "")
 	if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), `"two_factor_required":true`) || len(response.Result().Cookies()) != 0 {
 		t.Fatal("password alone created a session", response.Code, response.Body)
 	}
 
-	response = authRequest(handler, "POST", "/api/v1/auth/login", fmt.Sprintf(`{"username":"admin","password":%q,"code":%q}`, testAdminPassword, codes[0]), nil, "", "")
-	readAuthResponse(t, response)
+	response = authRequest(handler, "POST", "/api/v1/auth/login", fmt.Sprintf(`{"username":"admin","password":%q,"code":%q,"stay_signed_in":true}`, testAdminPassword, codes[0]), nil, "", "")
+	_, remembered := readAuthResponse(t, response)
+	assertLoginPolicy(t, auth, remembered, true)
 
 	response = authRequest(handler, "POST", "/api/v1/auth/login", fmt.Sprintf(`{"username":"admin","password":%q,"code":%q}`, testAdminPassword, codes[0]), nil, "", "")
 	if response.Code != http.StatusUnauthorized || len(response.Result().Cookies()) != 0 {

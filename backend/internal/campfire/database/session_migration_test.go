@@ -28,6 +28,7 @@ func TestSessionMetadataUpgradePreservesExistingLogin(t *testing.T) {
 	// Reconstruct the version-8 session schema, rather than only changing its marker.
 	for _, query := range []string{
 		"ALTER TABLE user_sessions DROP COLUMN created_at",
+		"ALTER TABLE user_sessions DROP COLUMN stay_signed_in",
 		"ALTER TABLE user_sessions DROP COLUMN user_agent",
 		"UPDATE schema_migrations SET version = 8",
 	} {
@@ -60,6 +61,10 @@ func TestSessionMetadataUpgradePreservesExistingLogin(t *testing.T) {
 
 		if username != "admin" || stored.CSRF != session.CSRF || stored.ExpiresAt != session.ExpiresAt || stored.UserID != session.UserID || stored.CredentialVersion != session.CredentialVersion {
 			t.Fatal("session changed during upgrade", stored)
+		}
+
+		if stored.StaySignedIn {
+			t.Fatal("legacy session opted into persistent login")
 		}
 
 		if stored.CreatedAt != 0 || stored.UserAgent != "" {

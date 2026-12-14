@@ -321,6 +321,106 @@ func TestPushOutlivesIdleCookieButNeverRenewsLogin(t *testing.T) {
 	}
 }
 
+func TestRevokeOtherSessionsStopsQueuedPushAfterPruning(t *testing.T) {
+	f := setupPush(t)
+	ctx := t.Context()
+	auth := repository.NewAuthRepository(f.db.ORM())
+	current := database.UserSession{Hash: "first", UserID: 1}
+	now := f.now.Add(time.Minute)
+
+	f.must(f.sub(1, "first", "current-phone", "a"))
+	f.must(f.sub(1, "second", "old-phone", "b"))
+	f.must(f.sub(2, "other", "tablet", "c"))
+	f.must(f.db.ORM().Model(&database.UserSession{}).Where("hash = ?", "second").Update("expires_at", f.now.Unix()).Error)
+	// A login on another account prunes expired sessions globally.
+	f.must(auth.CreateSession(ctx, database.UserSession{Hash: "fresh", UserID: 2, LastSeenAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix()}, "", now))
+
+	listed, err := auth.Sessions(ctx, current, now)
+	f.must(err)
+
+	if len(listed) != 1 || listed[0].Hash != current.Hash {
+		t.Fatal("expected only the current session to be listed")
+	}
+
+	id := f.emit("account", "1")
+
+	var queued int64
+	f.must(f.db.ORM().Model(&database.PushJob{}).Where("notification_id = ?", id).Count(&queued).Error)
+
+	if queued != 2 {
+		t.Fatalf("expected both phones to have queued deliveries after expiry, got %d", queued)
+	}
+
+	otherID := f.emit("account", "2")
+	f.must(auth.RevokeOtherSessions(ctx, current))
+
+	deliver := func(notificationID int64, endpoint string) {
+		t.Helper()
+
+		d := f.claim(now, notificationID)
+		if d.Subscription.Endpoint != endpoint {
+			t.Fatalf("unexpected delivery to %s", d.Subscription.Endpoint)
+		}
+
+		f.must(f.r.Finish(ctx, d, time.Time{}, false))
+	}
+	deliver(id, "current-phone")
+	deliver(otherID, "tablet")
+	f.claim(now, 0)
+	deliver(f.emit("account", "1"), "current-phone")
+	f.claim(now, 0)
+}
+
+func TestRememberedDevicePushDoesNotRefreshOrRequireLogin(t *testing.T) {
+	f := setupPush(t)
+	ctx := t.Context()
+	// A returning device may manage its subscription after the standard idle
+	// timeout, without the push service recording interactive activity.
+	lastSeen := f.now.Add(-2 * limits.SessionIdleTimeout)
+	row := f.db.ORM().Model(&database.UserSession{}).Where("hash = ?", "first")
+	f.must(row.Updates(map[string]any{
+		"stay_signed_in": true, "last_seen_at": lastSeen.Unix(),
+		"expires_at": f.now.Add(limits.PersistentSessionLifetime).Unix(),
+	}).Error)
+	f.must(f.sub(1, "first", "phone", "a"))
+
+	for _, expired := range []bool{false, true} {
+		if expired {
+			lastSeen = f.now.Add(-limits.PersistentSessionIdleTimeout)
+			f.must(row.Update("last_seen_at", lastSeen.Unix()).Error)
+		}
+
+		id := f.emit("account", "1")
+
+		d := f.claim(f.now.Add(time.Second), id)
+		if d.Subscription.Endpoint != "phone" {
+			t.Fatal("notification not delivered to the enrolled phone")
+		}
+
+		f.must(f.r.Finish(ctx, d, time.Time{}, false))
+
+		var stored database.UserSession
+		f.must(f.db.ORM().Where("hash = ?", "first").Take(&stored).Error)
+
+		if stored.LastSeenAt != lastSeen.Unix() {
+			t.Fatal("background delivery extended the session")
+		}
+	}
+
+	if err := f.sub(1, "first", "another-device", "b"); !errors.Is(err, repository.ErrPushSession) {
+		t.Fatalf("expired remembered session enrolled another device: %v", err)
+	}
+
+	auth := repository.NewAuthRepository(f.db.ORM())
+	if _, _, err := auth.Session(ctx, "first", f.now); !errors.Is(err, repository.ErrAuthentication) {
+		t.Fatalf("expired remembered session still has panel access: %v", err)
+	}
+
+	f.must(auth.Revoke(ctx, "first"))
+	f.emit("account", "1")
+	f.claim(f.now.Add(time.Second), 0)
+}
+
 func TestPushRenewedSessionKeepsPendingDeliveryOnce(t *testing.T) {
 	f := setupPush(t)
 	ctx := t.Context()

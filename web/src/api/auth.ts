@@ -6,6 +6,7 @@ import {
 export type { AuthState } from "../contracts/auth";
 import { StorageKey } from "../config/browser";
 import i18n from "../i18n";
+import { unsubscribeOnLogout } from "./devicePush";
 import {
   APIError,
   apiDelete,
@@ -24,6 +25,7 @@ export interface Credentials {
   email?: string;
   setup_token?: string;
   code?: string;
+  stay_signed_in?: boolean;
 }
 
 export async function readSession(signal: AbortSignal): Promise<AuthState> {
@@ -73,6 +75,11 @@ export async function authenticate(
 }
 
 export async function logout(): Promise<void> {
+  const loggedOut = endSession();
+  await Promise.all([loggedOut, unsubscribeOnLogout(loggedOut)]);
+}
+
+async function endSession(): Promise<void> {
   const response = await apiFetch("/api/v1/auth/logout", { method: "POST" });
   if (response.status !== 401) await expectStatus(response, 204);
 }
@@ -101,6 +108,13 @@ export function stopViewAs(): Promise<void> {
 export async function linkOIDC(): Promise<void> {
   const body = await readJSON<{ url: string }>(
     await apiFetch("/api/v1/auth/oidc/link", { method: "POST" }),
+  );
+  window.location.assign(body.url);
+}
+
+export async function startRememberedOIDC(inbox: boolean): Promise<void> {
+  const body = await readJSON<{ url: string }>(
+    await apiJSON("/api/v1/auth/oidc/start", { stay_signed_in: true, inbox }),
   );
   window.location.assign(body.url);
 }

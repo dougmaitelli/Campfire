@@ -31,9 +31,6 @@ var (
 	ErrAuthRate       = errors.New("too many attempts. Try again in one minute")
 )
 
-// SessionLifetime bounds a login even while its browser continues polling.
-const SessionLifetime = limits.SessionLifetime
-
 type authAttempts struct {
 	start time.Time
 	count int
@@ -226,9 +223,42 @@ func verifyPassword(encoded, password string) bool {
 	return err == nil && subtle.ConstantTimeCompare(key, expected) == 1 && valid
 }
 
-func newUserSession(userID, version int64, now time.Time) (database.UserSession, string) {
+func newUserSession(userID, version int64, now time.Time, staySignedIn bool) (database.UserSession, string) {
+	lifetime := limits.SessionLifetime
+	if staySignedIn {
+		lifetime = limits.PersistentSessionLifetime
+	}
+
 	token := authToken()
-	return database.UserSession{Hash: tokenHash(token), UserID: userID, CSRF: authToken(), CredentialVersion: version, CreatedAt: now.Unix(), ExpiresAt: now.Add(SessionLifetime).Unix(), LastSeenAt: now.Unix()}, token
+
+	return database.UserSession{Hash: tokenHash(token), UserID: userID, CSRF: authToken(), CredentialVersion: version, CreatedAt: now.Unix(), ExpiresAt: now.Add(lifetime).Unix(), LastSeenAt: now.Unix(), StaySignedIn: staySignedIn}, token
+}
+
+// Standard sessions keep their existing credential-management behavior. For
+// remembered sessions, ordinary activity never moves the sign-in deadline.
+func recentAuthDeadline(session database.UserSession) int64 {
+	if !session.StaySignedIn {
+		return 0
+	}
+
+	return session.CreatedAt + int64(limits.RecentAuthenticationWindow/time.Second)
+}
+
+func (s *AuthService) requireRecentAuth(deadline int64) error {
+	if deadline != 0 && s.now().Unix() >= deadline {
+		return repository.ErrRecentAuthenticationRequired
+	}
+
+	return nil
+}
+
+func (s *AuthService) recentSession(ctx context.Context, token string) (database.UserSession, error) {
+	session, _, err := s.Session(ctx, token)
+	if err == nil {
+		err = s.requireRecentAuth(recentAuthDeadline(session))
+	}
+
+	return session, err
 }
 
 // Setup consumes proof of local host access and atomically creates the administrator.
@@ -265,7 +295,7 @@ func (s *AuthService) Setup(ctx context.Context, token, username, password, emai
 		return database.UserSession{}, "", err
 	}
 
-	session, raw := newUserSession(1, 1, s.now())
+	session, raw := newUserSession(1, 1, s.now(), false)
 
 	session.UserAgent = sessionUserAgent(ctx)
 	if err := s.store.Setup(ctx, database.User{ID: 1, Username: username, Email: email, OIDCLinkEmail: &email, PasswordHash: encoded, CredentialVersion: 1}, session); err != nil {
@@ -280,11 +310,17 @@ func (s *AuthService) Setup(ctx context.Context, token, username, password, emai
 	return session, raw, nil
 }
 
+// LoginOptions accompanies the password proof for this sign-in only.
+type LoginOptions struct {
+	Code         string
+	StaySignedIn bool
+}
+
 // Login verifies credentials and rotates any current browser session.
-func (s *AuthService) Login(ctx context.Context, username, password, previous string, codes ...string) (database.UserSession, string, error) {
-	code := ""
-	if len(codes) > 0 {
-		code = codes[0]
+func (s *AuthService) Login(ctx context.Context, username, password, previous string, options ...LoginOptions) (database.UserSession, string, error) {
+	var choice LoginOptions
+	if len(options) > 0 {
+		choice = options[0]
 	}
 
 	enabled, err := s.LocalLoginEnabled(ctx)
@@ -330,15 +366,16 @@ func (s *AuthService) Login(ctx context.Context, username, password, previous st
 		return database.UserSession{}, "", ErrAuthRate
 	}
 
-	proof, err := s.factorProof(factor, code)
+	proof, err := s.factorProof(factor, choice.Code)
 	if err != nil {
 		return database.UserSession{}, "", err
 	}
 
-	session, raw := newUserSession(admin.ID, admin.CredentialVersion, s.now())
+	now := s.now()
+	session, raw := newUserSession(admin.ID, admin.CredentialVersion, now, choice.StaySignedIn)
 
 	session.UserAgent = sessionUserAgent(ctx)
-	if err := s.store.CreateSession(ctx, session, tokenHash(previous), s.now(), proof); err != nil {
+	if err := s.store.CreateSession(ctx, session, tokenHash(previous), now, proof); err != nil {
 		return database.UserSession{}, "", err
 	}
 

@@ -1,8 +1,9 @@
-import { MFAChallengeError } from "../api/auth";
+import { MFAChallengeError, startRememberedOIDC } from "../api/auth";
 import { AccountLimits } from "../config/policies";
 import i18n from "../i18n";
 import { useTranslation } from "react-i18next";
 import { FormField } from "../components/forms/FormField";
+import { CheckboxField } from "../components/forms/CheckboxField";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { Button, ButtonLink } from "../components/forms/Button";
 import { TextInput } from "../components/forms/TextInput";
@@ -15,7 +16,21 @@ import { useRef, useState, type ComponentProps } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { CampfireMark } from "../components/navigation/CampfireMark";
 import { useAuthentication } from "../hooks/useAuthentication";
+import { useCurrentRoute } from "../routing/useCurrentPage";
 import "./authentication.css";
+
+function oidcErrorKey(code: string | null) {
+  switch (code) {
+    case "remembered_authentication_unavailable":
+      return "authenticationPage.rememberedAuthenticationUnavailable";
+    case "recent_authentication_required":
+      return "accountMenu.linkRequiresRecentSignIn";
+    case "email_required":
+      return "email.providerAddressRequired";
+    default:
+      return "authenticationPage.openidConnectSignInFailedPleaseTryAgainOrContact";
+  }
+}
 
 function AuthenticationPasswordInput(props: ComponentProps<"input">) {
   const { t } = useTranslation();
@@ -45,9 +60,11 @@ function AuthenticationPasswordInput(props: ComponentProps<"input">) {
 export function AuthenticationPage() {
   const { t } = useTranslation();
   const auth = useAuthentication();
+  const route = useCurrentRoute();
   const [username, setUsername] = useState("admin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [staySignedIn, setStaySignedIn] = useState(false);
   const [secondFactor, setSecondFactor] = useState(false);
   const [recoverMFA, setRecoverMFA] = useState(false);
   const [code, setCode] = useState("");
@@ -59,10 +76,28 @@ export function AuthenticationPage() {
   const setup = auth.session?.setup_required === true;
   const PasswordControl = setup ? PasswordInput : AuthenticationPasswordInput;
   const localLogin = auth.session?.local_login !== false;
+  const showOIDC = !setup && !recoverMFA && auth.session?.oidc_enabled;
+  const oidcLabel = showOIDC && (
+    <>
+      {t("authenticationPage.signInWithOpenIDConnect")}
+      <ArrowRight size={18} aria-hidden="true" />
+    </>
+  );
+  const sessionChoice = !setup && (
+    <CheckboxField
+      name="stay_signed_in"
+      autoComplete="off"
+      checked={staySignedIn}
+      disabled={busy}
+      onChange={(event) => setStaySignedIn(event.target.checked)}
+    >
+      {t("authenticationPage.staySignedIn")}
+    </CheckboxField>
+  );
   const oidcError = new URLSearchParams(window.location.search).get(
     "oidc_error",
   );
-  async function submit() {
+  async function submit(method: "local" | "oidc") {
     if (pending.current) return;
     if (setup && !Object.values(passwordPolicy(password)).every(Boolean)) {
       setError(t("passwordInput.invalid"));
@@ -76,11 +111,16 @@ export function AuthenticationPage() {
     setBusy(true);
     setError(null);
     try {
+      if (method === "oidc") {
+        await startRememberedOIDC(route === "notifications");
+        return;
+      }
       await auth.signIn(
         {
           username,
           password,
           ...(secondFactor || recoverMFA ? { code } : {}),
+          ...(!setup && staySignedIn ? { stay_signed_in: true } : {}),
           ...(setup ? { setup_token: token.trim(), email: email.trim() } : {}),
         },
         setup,
@@ -151,7 +191,7 @@ export function AuthenticationPage() {
               className="authentication-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                void submit();
+                void submit("local");
               }}
             >
               <p className="authentication-description">
@@ -167,23 +207,36 @@ export function AuthenticationPage() {
               </p>
               {(error !== null || oidcError) && (
                 <InlineMessage role="alert">
-                  {error ??
-                    t(
-                      oidcError === "email_required"
-                        ? "email.providerAddressRequired"
-                        : "authenticationPage.openidConnectSignInFailedPleaseTryAgainOrContact",
-                    )}
+                  {error ?? t(oidcErrorKey(oidcError))}
                 </InlineMessage>
               )}
-              {!setup && !recoverMFA && auth.session.oidc_enabled && (
-                <ButtonLink variant="primary" href="/api/v1/auth/oidc/start">
-                  {t("authenticationPage.signInWithOpenIDConnect")}
-                  <ArrowRight size={18} aria-hidden="true" />
-                </ButtonLink>
+              {showOIDC && (
+                <>
+                  {sessionChoice}
+                  {staySignedIn ? (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() => void submit("oidc")}
+                    >
+                      {oidcLabel}
+                    </Button>
+                  ) : (
+                    <ButtonLink
+                      variant="primary"
+                      href={
+                        route === "notifications"
+                          ? "/api/v1/auth/oidc/start?inbox=true"
+                          : "/api/v1/auth/oidc/start"
+                      }
+                    >
+                      {oidcLabel}
+                    </ButtonLink>
+                  )}
+                </>
               )}
-              {!setup &&
-                !recoverMFA &&
-                auth.session.oidc_enabled &&
+              {showOIDC &&
                 (localLogin ? (
                   <div className="authentication-divider">
                     {t("authenticationPage.orUseYourUsername")}
@@ -303,6 +356,7 @@ export function AuthenticationPage() {
                       />
                     </FormField>
                   )}
+                  {!showOIDC && sessionChoice}
                   <Button
                     variant="primary"
                     disabled={busy}

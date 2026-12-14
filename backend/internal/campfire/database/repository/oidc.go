@@ -17,22 +17,40 @@ import (
 
 const oidcUsernameSuffixLength = 12
 
-// OIDCAccount finds or provisions an identity, or links it to an authenticated account.
-// Email matching requires an explicit opt-in and a verified provider claim.
-func (r *AuthRepository) OIDCAccount(ctx context.Context, input OIDCAccountInput) (database.User, error) {
-	var user database.User
+func authorizeOIDCLink(tx *gorm.DB, input OIDCAccountInput, session *database.UserSession, now time.Time) error {
+	var login database.UserSession
+	if err := tx.Where(liveSession(now)).Take(&login, "hash = ? AND user_id = ? AND credential_version = ?", input.LinkSessionHash, input.LinkUserID, input.CredentialVersion).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAuthentication
+		}
 
+		return err
+	}
+
+	if login.StaySignedIn && login.CreatedAt <= now.Add(-limits.RecentAuthenticationWindow).Unix() {
+		return ErrRecentAuthenticationRequired
+	}
+
+	// Linking changes the login provider, not the authorization deadline.
+	session.CreatedAt, session.ExpiresAt, session.StaySignedIn = login.CreatedAt, login.ExpiresAt, login.StaySignedIn
+
+	return nil
+}
+
+// CreateOIDCSession commits the identity, profile and browser rotation together.
+// Check freshness after acquiring the same write lock used by logout and resets.
+func (r *AuthRepository) CreateOIDCSession(ctx context.Context, input OIDCAccountInput, session database.UserSession, clock func() time.Time) (database.UserSession, error) {
 	input.Email = utils.NormalizeEmail(input.Email)
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		now := clock()
 		if input.LinkUserID != 0 {
-			var login database.UserSession
-
-			now := time.Now()
-			if err := tx.Take(&login, "hash = ? AND user_id = ? AND credential_version = ? AND expires_at > ? AND last_seen_at > ?", input.LinkSessionHash, input.LinkUserID, input.CredentialVersion, now.Unix(), now.Add(-limits.SessionIdleTimeout).Unix()).Error; err != nil {
-				return ErrAuthentication
+			if err := authorizeOIDCLink(tx, input, &session, now); err != nil {
+				return err
 			}
 		}
+
+		var user database.User
 
 		var identity database.OIDCIdentity
 
@@ -94,18 +112,16 @@ func (r *AuthRepository) OIDCAccount(ctx context.Context, input OIDCAccountInput
 					return err
 				}
 			}
-
-			if user.Disabled || input.LinkUserID != 0 && user.CredentialVersion != input.CredentialVersion {
-				return ErrAuthentication
-			}
-
-			if err := tx.Omit("User").Create(&database.OIDCIdentity{Issuer: input.Issuer, Subject: input.Subject, UserID: user.ID}).Error; err != nil {
-				return err
-			}
 		}
 
 		if user.Disabled || input.LinkUserID != 0 && user.CredentialVersion != input.CredentialVersion {
 			return ErrAuthentication
+		}
+
+		if identity.UserID == 0 {
+			if err := tx.Omit("User").Create(&database.OIDCIdentity{Issuer: input.Issuer, Subject: input.Subject, UserID: user.ID}).Error; err != nil {
+				return err
+			}
 		}
 
 		user.OIDCNameManaged, user.OIDCEmailManaged = true, true
@@ -131,16 +147,44 @@ func (r *AuthRepository) OIDCAccount(ctx context.Context, input OIDCAccountInput
 			updates["picture"] = input.Picture
 		}
 
-		return tx.Model(&user).Updates(updates).Error
-	})
+		if err := tx.Model(&user).Updates(updates).Error; err != nil {
+			return err
+		}
 
-	return user, accessError(err)
+		session.UserID, session.CredentialVersion, session.Provider = user.ID, user.CredentialVersion, input.Issuer
+		if err := insertSession(tx, &session, input.LinkSessionHash, now); err != nil {
+			return err
+		}
+
+		if input.Options.DisableLocal {
+			ready, err := NewAuthRepository(tx).HasOIDCAdmin(ctx, input.Issuer)
+			if err != nil {
+				return err
+			}
+
+			if ready {
+				if err := pruneLoginProviders(tx, input.Issuer, true); err != nil {
+					return err
+				}
+			}
+		}
+
+		session.User = user
+
+		return tx.Preload("Permissions").Take(&session.User.Role, user.RoleID).Error
+	})
+	if err != nil {
+		return database.UserSession{}, accessError(err)
+	}
+
+	return session, nil
 }
 
-// OIDCAccountOptions controls linking previously unknown provider identities.
+// OIDCAccountOptions controls automatic linking and password login policy.
 type OIDCAccountOptions struct {
 	AutoLinkEmail bool
 	EmailVerified bool
+	DisableLocal  bool
 }
 
 // OIDCAccountInput binds provider claims and optional local-session authorization.
@@ -262,11 +306,15 @@ func (r *AuthRepository) HasOIDCAdmin(ctx context.Context, issuer string) (bool,
 // PruneLoginProviders permanently revokes sessions disallowed by the new policy.
 func (r *AuthRepository) PruneLoginProviders(ctx context.Context, issuer string, disableLocal bool) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		predicate := "provider != '' AND provider != ?"
-		if disableLocal {
-			predicate += " OR provider = ''"
-		}
-
-		return revokeSessionBindings(tx, predicate, issuer)
+		return pruneLoginProviders(tx, issuer, disableLocal)
 	})
+}
+
+func pruneLoginProviders(tx *gorm.DB, issuer string, disableLocal bool) error {
+	predicate := "provider != '' AND provider != ?"
+	if disableLocal {
+		predicate += " OR provider = ''"
+	}
+
+	return revokeSessionBindings(tx, predicate, issuer)
 }

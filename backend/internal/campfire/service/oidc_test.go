@@ -143,7 +143,7 @@ func (p *testOIDCProvider) flow(t *testing.T, service *OIDCService, userID int64
 	var linkToken string
 
 	if userID != 0 {
-		session, raw := newUserSession(userID, 1, time.Now())
+		session, raw := newUserSession(userID, 1, time.Now(), false)
 
 		session.Provider = service.issuer
 		if err := service.auth.store.CreateSession(context.Background(), session, "", time.Now()); err != nil {
@@ -153,10 +153,16 @@ func (p *testOIDCProvider) flow(t *testing.T, service *OIDCService, userID int64
 		linkToken = raw
 	}
 
-	target, cookie, err := service.Start(context.Background(), linkToken)
+	target, cookie, err := service.Start(context.Background(), linkToken, OIDCStartOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	return cookie, p.authorize(t, target, subject, changes)
+}
+
+func (p *testOIDCProvider) authorize(t *testing.T, target, subject string, changes map[string]any) string {
+	t.Helper()
 
 	parsed, err := url.Parse(target)
 	if err != nil {
@@ -177,7 +183,20 @@ func (p *testOIDCProvider) flow(t *testing.T, service *OIDCService, userID int64
 	}
 	p.mu.Unlock()
 
-	return cookie, query.Get("state")
+	return query.Get("state")
+}
+
+// OIDCBrowserFixture exposes the same signed test issuer to the external HTTP flow test.
+func OIDCBrowserFixture(t *testing.T) (*AuthService, *OIDCService, func(*testing.T, string, string, map[string]any) string) {
+	t.Helper()
+	auth, _, p, config := oidcFixture(t)
+
+	provider, err := NewOIDCService(t.Context(), auth, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return auth, provider, p.authorize
 }
 
 func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
@@ -191,7 +210,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 
 	cookie, state := p.flow(t, provider, 0, "regular-subject", map[string]any{"name": "OIDC User", "picture": "https://example.com/avatar.png"})
 
-	session, raw, err := provider.Complete(ctx, cookie, state, "valid")
+	session, err := provider.Complete(ctx, cookie, state, "valid")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,13 +223,13 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 		t.Fatal("OIDC profile was not saved", session.User)
 	}
 
-	if _, _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
+	if _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("callback replay accepted", err)
 	}
 
 	cookie, state = p.flow(t, provider, 0, "regular-subject", map[string]any{"preferred_username": "changed"})
 
-	repeated, _, err := provider.Complete(ctx, cookie, state, "valid")
+	repeated, err := provider.Complete(ctx, cookie, state, "valid")
 	if err != nil || repeated.UserID != session.UserID {
 		t.Fatal("subject did not retain account", err)
 	}
@@ -231,13 +250,13 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 	}
 
 	cookie, state = p.flow(t, provider, 1, "regular-subject", nil)
-	if _, _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, repository.ErrAccessConflict) {
+	if _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, repository.ErrAccessConflict) {
 		t.Fatal("another account's identity was reassigned", err)
 	}
 
 	cookie, state = p.flow(t, provider, 1, "admin-subject", nil)
 
-	linked, adminRaw, err := provider.Complete(ctx, cookie, state, "valid")
+	linked, err := provider.Complete(ctx, cookie, state, "valid")
 	if err != nil || linked.UserID != 1 {
 		t.Fatal("admin linking failed", err)
 	}
@@ -255,7 +274,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
+	if _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("link completed after its authorizing session was revoked", err)
 	}
 
@@ -271,7 +290,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 	}
 	p.mu.Unlock()
 
-	if _, _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
+	if _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("link completed after logout during token exchange", err)
 	}
 
@@ -279,7 +298,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 	p.beforeToken = nil
 	p.mu.Unlock()
 
-	localSession, localRaw := newUserSession(1, 1, time.Now())
+	localSession, localRaw := newUserSession(1, 1, time.Now(), false)
 	if err := auth.store.CreateSession(ctx, localSession, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -296,12 +315,12 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 		t.Fatal("password session survived OIDC-only policy", err)
 	}
 
-	if _, _, err := auth.Session(ctx, adminRaw); err != nil {
+	if _, _, err := auth.Session(ctx, linked.Token); err != nil {
 		t.Fatal("OIDC admin lost access", err)
 	}
 
 	localOnly := NewAuthService(auth.store)
-	if _, _, err := localOnly.Session(ctx, adminRaw); !errors.Is(err, ErrAuthentication) {
+	if _, _, err := localOnly.Session(ctx, linked.Token); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("OIDC session accepted without its provider", err)
 	}
 
@@ -325,13 +344,48 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := auth.Session(ctx, raw); !errors.Is(err, ErrAuthentication) {
+	if _, _, err := auth.Session(ctx, session.Token); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("disabled user's OIDC session remained valid", err)
 	}
 
 	cookie, state = p.flow(t, provider, 0, "regular-subject", nil)
-	if _, _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
+	if _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("disabled OIDC account signed in", err)
+	}
+}
+
+func TestOIDCLinkPreservesOriginalLifetimeAndChoice(t *testing.T) {
+	auth, _, p, config := oidcFixture(t)
+
+	provider, err := NewOIDCService(t.Context(), auth, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+
+	auth.now = func() time.Time { return now }
+	for _, remembered := range []bool{false, true} {
+		original, raw := newUserSession(1, 1, now.Add(-5*time.Minute), remembered)
+		if err := auth.store.CreateSession(t.Context(), original, "", now); err != nil {
+			t.Fatal(err)
+		}
+
+		target, cookie, err := provider.Start(t.Context(), raw, OIDCStartOptions{StaySignedIn: !remembered, Inbox: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		state := p.authorize(t, target, "linked", nil)
+
+		login, err := provider.Complete(t.Context(), cookie, state, "valid")
+		if err != nil || login.Inbox || login.UserID != original.UserID || login.CreatedAt != original.CreatedAt || login.ExpiresAt != original.ExpiresAt || login.StaySignedIn != remembered {
+			t.Fatal("link changed the initiating session's policy or destination", err)
+		}
+
+		if _, _, err := auth.Session(t.Context(), raw); !errors.Is(err, ErrAuthentication) {
+			t.Fatal("link did not rotate its authorizing session", err)
+		}
 	}
 }
 
@@ -384,7 +438,7 @@ func TestOIDCRejectsInvalidFlowsAndTokens(t *testing.T) {
 				cookie = "wrong"
 			}
 
-			if _, _, err := provider.Complete(context.Background(), cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
+			if _, err := provider.Complete(context.Background(), cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
 				t.Fatal("invalid flow authenticated", err)
 			}
 		})

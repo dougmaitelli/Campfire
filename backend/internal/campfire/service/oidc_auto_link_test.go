@@ -4,10 +4,12 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/permissions"
+	"campfire/internal/shared/limits"
 )
 
 func TestOIDCFirstSignInUsesPreassignedServerAccess(t *testing.T) {
@@ -44,12 +46,12 @@ func TestOIDCFirstSignInUsesPreassignedServerAccess(t *testing.T) {
 
 	cookie, state := p.flow(t, provider, 0, "player-subject", map[string]any{"email": "Élodie@example.test", "email_verified": true})
 
-	session, _, err := provider.Complete(ctx, cookie, state, "valid")
+	session, err := provider.Complete(ctx, cookie, state, "valid")
 	if err != nil || session.UserID != user.ID || session.User.RoleID != user.RoleID || session.User.Username != user.Username {
 		t.Fatal("first login did not claim the assigned account", session.UserID, err)
 	}
 
-	grants, err := access.ServerPermissions(ctx, PrincipalFromSession(session), "game")
+	grants, err := access.ServerPermissions(ctx, PrincipalFromSession(session.UserSession), "game")
 	if err != nil || !slices.Contains(grants, permissions.ServerOperate) || slices.Contains(grants, permissions.ServerDelete) {
 		t.Fatal("incorrect server permissions on first login", grants, err)
 	}
@@ -66,16 +68,60 @@ func TestSelfEditedEmailCannotAuthorizeOIDCLink(t *testing.T) {
 
 	input := repository.OIDCAccountInput{Issuer: "issuer", Subject: "first", Username: "new-user", Email: address, Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}}
 
-	user, err := auth.store.OIDCAccount(t.Context(), input)
-	if err != nil || user.ID == local.ID || user.RoleID != database.UserRole {
-		t.Fatal("self-edited address granted access to the local account", user.ID, err)
+	session, _ := newUserSession(0, 0, auth.now(), false)
+
+	login, err := auth.store.CreateOIDCSession(t.Context(), input, session, auth.now)
+	if err != nil || login.UserID == local.ID || login.User.RoleID != database.UserRole {
+		t.Fatal("self-edited address granted access to the local account", login.UserID, err)
 	}
 
 	input.Subject, input.Email = "second", "admin@example.test"
+	session, _ = newUserSession(0, 0, auth.now(), false)
 
-	user, err = auth.store.OIDCAccount(t.Context(), input)
-	if err != nil || user.ID == local.ID {
-		t.Fatal("old address retained linking authority", user.ID, err)
+	login, err = auth.store.CreateOIDCSession(t.Context(), input, session, auth.now)
+	if err != nil || login.UserID == local.ID {
+		t.Fatal("old address retained linking authority", login.UserID, err)
+	}
+}
+
+func TestRememberedAdminProvisioningOIDCAccount(t *testing.T) {
+	auth, _, _, config := oidcFixture(t)
+	config.AutoLinkEmail = true
+
+	if _, err := NewOIDCService(t.Context(), auth, config); err != nil {
+		t.Fatal(err)
+	}
+
+	now := auth.now()
+	session, _ := newUserSession(1, 1, now, true)
+	ctx := WithActor(t.Context(), PrincipalFromSession(session))
+	access := auth.Access()
+	auth.now = func() time.Time { return now }
+
+	input := CreateUserInput{Username: "pending", Email: "pending@example.test", RoleID: database.AdminRole}
+	now = now.Add(limits.RecentAuthenticationWindow - time.Second)
+
+	user, err := access.CreateUser(ctx, input)
+	if err != nil || user.PasswordHash != "" || user.RoleID != database.AdminRole {
+		t.Fatal("fresh sign-in could not provision a passwordless administrator", err)
+	}
+
+	address := "corrected@example.test"
+
+	updated, err := access.UpdateUser(ctx, user.ID, nil, nil, "", nil, &address)
+	if err != nil || updated.OIDCLinkEmail == nil || *updated.OIDCLinkEmail != address {
+		t.Fatal("fresh sign-in could not correct the OIDC link address", err)
+	}
+
+	now = now.Add(time.Second)
+	input.Username, input.Email = "another", "another@example.test"
+
+	if _, err := access.CreateUser(ctx, input); !errors.Is(err, repository.ErrRecentAuthenticationRequired) {
+		t.Fatal("passwordless provisioning bypassed the recent sign-in requirement", err)
+	}
+
+	if _, err := access.UpdateUser(ctx, user.ID, nil, nil, "", nil, &input.Email); !errors.Is(err, repository.ErrRecentAuthenticationRequired) {
+		t.Fatal("stale sign-in could redirect an administrator's OIDC link", err)
 	}
 }
 
@@ -102,7 +148,7 @@ func TestPendingOIDCAdminCannotReplaceLastAdministrator(t *testing.T) {
 
 	cookie, state := p.flow(t, provider, 0, "next-admin-subject", map[string]any{"email": user.Email, "email_verified": true})
 
-	session, _, err := provider.Complete(ctx, cookie, state, "valid")
+	session, err := provider.Complete(ctx, cookie, state, "valid")
 	if err != nil || session.UserID != user.ID {
 		t.Fatal("admin claim failed", err)
 	}
@@ -156,7 +202,7 @@ func TestOIDCAutoLinkEmailClaims(t *testing.T) {
 			p.profile = test.profile
 			cookie, state := p.flow(t, provider, test.linkID, "first-login", test.claims)
 
-			session, _, err := provider.Complete(t.Context(), cookie, state, "valid")
+			session, err := provider.Complete(t.Context(), cookie, state, "valid")
 			if test.wantReject {
 				if err == nil {
 					t.Fatal("unsafe email match accepted")
@@ -208,7 +254,7 @@ func TestOIDCAutoLinkPreservesSubjectBinding(t *testing.T) {
 	}
 
 	cookie, state := p.flow(t, provider, 0, "stable-subject", map[string]any{"email_verified": true})
-	if session, _, err := provider.Complete(t.Context(), cookie, state, "valid"); err != nil || session.UserID != 1 {
+	if session, err := provider.Complete(t.Context(), cookie, state, "valid"); err != nil || session.UserID != 1 {
 		t.Fatal("initial automatic link failed", session.UserID, err)
 	}
 
@@ -222,7 +268,7 @@ func TestOIDCAutoLinkPreservesSubjectBinding(t *testing.T) {
 	}
 
 	cookie, state = p.flow(t, provider, 0, "stable-subject", map[string]any{"email": other.Email})
-	if session, _, err := provider.Complete(t.Context(), cookie, state, "valid"); err != nil || session.UserID != 1 {
+	if session, err := provider.Complete(t.Context(), cookie, state, "valid"); err != nil || session.UserID != 1 {
 		t.Fatal("email change moved an existing identity", session.UserID, err)
 	}
 }

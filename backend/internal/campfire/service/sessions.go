@@ -63,7 +63,7 @@ func (s *AuthService) Sessions(ctx context.Context, token string) ([]LoginSessio
 	return result, nil
 }
 
-// RevokeSession resolves a public ID only within the current account's sessions.
+// RevokeSession resolves a listed ID even if the login has since expired or been pruned.
 // Unknown IDs are harmless, including IDs belonging to another account.
 func (s *AuthService) RevokeSession(ctx context.Context, token, id string) (bool, error) {
 	current, _, err := s.Session(ctx, token)
@@ -71,14 +71,14 @@ func (s *AuthService) RevokeSession(ctx context.Context, token, id string) (bool
 		return false, err
 	}
 
-	sessions, err := s.store.Sessions(ctx, current, s.now())
+	hashes, err := s.store.RevocableSessionHashes(ctx, current.UserID)
 	if err != nil {
 		return false, err
 	}
 
-	for _, session := range sessions {
-		if tokenHash(session.Hash) == id {
-			return session.Hash == current.Hash, s.store.RevokeOwnedSession(ctx, current.UserID, session.Hash)
+	for _, hash := range hashes {
+		if tokenHash(hash) == id {
+			return hash == current.Hash, s.store.RevokeOwnedSession(ctx, current.UserID, hash)
 		}
 	}
 

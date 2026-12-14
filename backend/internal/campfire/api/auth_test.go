@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/buildinfo"
+	"campfire/internal/shared/limits"
 )
 
 type testAuthState struct {
@@ -102,8 +104,26 @@ func readAuthResponse(t *testing.T, response *httptest.ResponseRecorder) (testAu
 	return state, cookies[0]
 }
 
+func assertLoginPolicy(t *testing.T, auth *service.AuthService, cookie *http.Cookie, remembered bool) {
+	t.Helper()
+
+	lifetime := limits.SessionLifetime
+	if remembered {
+		lifetime = limits.PersistentSessionLifetime
+	}
+
+	session, _, err := auth.Session(t.Context(), cookie.Value)
+	if err != nil || session.StaySignedIn != remembered || session.ExpiresAt-session.CreatedAt != int64(lifetime/time.Second) {
+		t.Fatal("incorrect persisted session policy", err)
+	}
+
+	if cookie.Expires.Unix() != session.ExpiresAt || cookie.MaxAge <= 0 || int64(cookie.MaxAge) < session.ExpiresAt-time.Now().Unix() || cookie.MaxAge > int(lifetime/time.Second) {
+		t.Fatal("cookie duration does not match the session")
+	}
+}
+
 func TestAuthenticationBoundarySetupAndCSRF(t *testing.T) {
-	_, handler, token := authFixture(t, "https://panel.example.com")
+	auth, handler, token := authFixture(t, "https://panel.example.com")
 	for _, endpoint := range []struct{ method, path string }{
 		{"GET", "/api/v1/sparks"}, {"POST", "/api/v1/sparks"},
 		{"GET", "/api/v1/sparks/update-status"}, {"POST", "/api/v1/sparks/id/update"},
@@ -142,12 +162,15 @@ func TestAuthenticationBoundarySetupAndCSRF(t *testing.T) {
 		}
 	}
 
-	state, cookie := readAuthResponse(t, authRequest(handler, "POST", "/api/v1/auth/setup", setupBody(t, token), nil, "", "https://panel.example.com"))
+	setup := strings.TrimSuffix(setupBody(t, token), "}") + `,"stay_signed_in":true}`
+	state, cookie := readAuthResponse(t, authRequest(handler, "POST", "/api/v1/auth/setup", setup, nil, "", "https://panel.example.com"))
+	assertLoginPolicy(t, auth, cookie, false)
+
 	if state.Version != buildinfo.Version {
 		t.Fatalf("expected running version %q, got %q", buildinfo.Version, state.Version)
 	}
 
-	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/api" || cookie.MaxAge != 43200 {
+	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/api" {
 		t.Fatalf("unsafe cookie attributes: %+v", cookie)
 	}
 
@@ -203,7 +226,10 @@ func TestAuthenticationLoginRotationResetAndRateLimit(t *testing.T) {
 
 	body := setupBody(t, "")
 
-	rotated, newCookie := readAuthResponse(t, authRequest(handler, "POST", "/api/v1/auth/login", body, cookie, "", ""))
+	remember := strings.TrimSuffix(body, "}") + `,"stay_signed_in":true}`
+	rotated, newCookie := readAuthResponse(t, authRequest(handler, "POST", "/api/v1/auth/login", remember, cookie, "", ""))
+	assertLoginPolicy(t, auth, newCookie, true)
+
 	if cookie.Value == newCookie.Value || state.CSRF == rotated.CSRF || newCookie.Secure {
 		t.Fatal("session rotation or loopback cookie attributes failed")
 	}
@@ -224,7 +250,8 @@ func TestAuthenticationLoginRotationResetAndRateLimit(t *testing.T) {
 		t.Fatal("old password remained valid", response.Code)
 	}
 
-	readAuthResponse(t, request(handler, "POST", "/api/v1/auth/login", `{"username":"admin","password":"a different long administrator password A1!"}`))
+	_, standard := readAuthResponse(t, request(handler, "POST", "/api/v1/auth/login", `{"username":"admin","password":"a different long administrator password A1!"}`))
+	assertLoginPolicy(t, auth, standard, false)
 
 	var throttled bool
 

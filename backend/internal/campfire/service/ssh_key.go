@@ -40,6 +40,10 @@ func (s *AuthService) AddSSHKey(ctx context.Context, p Principal, name, input st
 		return database.UserSSHKey{}, repository.ErrAccessDenied
 	}
 
+	if err := s.requireRecentAuth(p.recentAuthUntil); err != nil {
+		return database.UserSSHKey{}, err
+	}
+
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) {
 		return database.UserSSHKey{}, validation.Detail(repository.ErrAccessInput, "account.ssh_keys.name_invalid")

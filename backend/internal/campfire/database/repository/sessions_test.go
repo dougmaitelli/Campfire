@@ -33,7 +33,7 @@ func TestSessionListingFiltersAndOwnerScopedRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, kind := range []string{"active", "expired", "idle", "old-credentials", "other"} {
+	for _, kind := range []string{"active", "expired", "idle", "persistent", "persistent-idle", "persistent-expired", "old-credentials", "other"} {
 		session := current
 
 		session.Hash = kind
@@ -42,6 +42,15 @@ func TestSessionListingFiltersAndOwnerScopedRevocation(t *testing.T) {
 			session.ExpiresAt = now.Unix()
 		case "idle":
 			session.LastSeenAt = now.Add(-limits.SessionIdleTimeout).Unix()
+		case "persistent":
+			session.StaySignedIn = true
+			session.LastSeenAt = now.Add(-limits.PersistentSessionIdleTimeout + time.Second).Unix()
+		case "persistent-idle":
+			session.StaySignedIn = true
+			session.LastSeenAt = now.Add(-limits.PersistentSessionIdleTimeout).Unix()
+		case "persistent-expired":
+			session.StaySignedIn = true
+			session.ExpiresAt = now.Unix()
 		case "old-credentials":
 			session.CredentialVersion = 0
 		case "other":
@@ -54,8 +63,26 @@ func TestSessionListingFiltersAndOwnerScopedRevocation(t *testing.T) {
 	}
 
 	sessions, err := store.Sessions(ctx, current, now)
-	if err != nil || len(sessions) != 2 {
+	if err != nil || len(sessions) != 3 || sessions[2].Hash != "persistent" {
 		t.Fatal(sessions, err)
+	}
+
+	// Creating a new login prunes both policies' expired rows, but keeps the
+	// remembered browser alive without requiring it to have checked in today.
+	next := current
+
+	next.Hash = "next"
+	if err := store.CreateSession(ctx, next, "", now); err != nil {
+		t.Fatal(err)
+	}
+
+	var expired int64
+	if err := db.ORM().Model(&database.UserSession{}).Where("hash IN ?", []string{"expired", "idle", "persistent-idle", "persistent-expired"}).Count(&expired).Error; err != nil || expired != 0 {
+		t.Fatal("expired sessions not pruned", expired, err)
+	}
+
+	if _, _, err := store.Session(ctx, "persistent", now); err != nil {
+		t.Fatal("persistent session pruned or rejected before idle deadline", err)
 	}
 
 	if err := store.RevokeOwnedSession(ctx, other.ID, current.Hash); err != nil {

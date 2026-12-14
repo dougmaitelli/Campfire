@@ -70,6 +70,7 @@ type UserSession struct {
 	CredentialVersion int64  `gorm:"not null"`
 	ExpiresAt         int64  `gorm:"not null;index"`
 	LastSeenAt        int64  `gorm:"not null"`
+	StaySignedIn      bool   `gorm:"not null;default:false"`
 }
 
 // OIDCIdentity binds a provider subject to an account without matching mutable claims.

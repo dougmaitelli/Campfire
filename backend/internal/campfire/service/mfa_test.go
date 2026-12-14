@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/secretstore"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -115,11 +116,11 @@ func TestMFAMultipleDevicesAndIndependentRemoval(t *testing.T) {
 	auth.now = func() time.Time { return now }
 	for _, enrollment := range []MFAEnrollment{first, second} {
 		code, _ := TOTPCode(enrollment.Secret, now)
-		if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", code); err != nil {
+		if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: code}); err != nil {
 			t.Fatal("device rejected", err)
 		}
 
-		if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", code); err == nil {
+		if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: code}); err == nil {
 			t.Fatal("device replay accepted")
 		}
 	}
@@ -136,7 +137,7 @@ func TestMFAMultipleDevicesAndIndependentRemoval(t *testing.T) {
 	now = now.Add(time.Minute)
 
 	oldCode, _ := TOTPCode(first.Secret, now)
-	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", oldCode); err == nil {
+	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: oldCode}); err == nil {
 		t.Fatal("removed device accepted")
 	}
 
@@ -175,19 +176,19 @@ func TestMFARequiresFactorRejectsReplayAndConsumesRecoveryOnce(t *testing.T) {
 	auth.now = func() time.Time { return now }
 
 	code, _ := TOTPCode(enrollment.Secret, now)
-	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", code); err != nil {
+	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: code}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", code); !errors.Is(err, ErrMFACode) {
+	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: code}); !errors.Is(err, ErrMFACode) {
 		t.Fatal("replay accepted", err)
 	}
 
-	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", codes[0]); err != nil {
+	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: codes[0]}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", codes[0]); !errors.Is(err, ErrMFACode) {
+	if _, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: codes[0]}); !errors.Is(err, ErrMFACode) {
 		t.Fatal("recovery reused", err)
 	}
 
@@ -228,6 +229,48 @@ func TestMFAEnrollmentBoundToSessionExpiresAndRevokesOthers(t *testing.T) {
 
 	if _, _, err := auth.Session(t.Context(), token); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRememberedLoginNeedsRecentAuthenticationForMFAEnrollmentAndAdminReset(t *testing.T) {
+	auth, _, _ := mfaFixture(t)
+
+	_, token, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{StaySignedIn: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := auth.now().Add(limits.RecentAuthenticationWindow - time.Second)
+	auth.now = func() time.Time { return now }
+
+	enrollment, err := auth.BeginMFA(t.Context(), token, "Phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(time.Second)
+
+	code, err := TOTPCode(enrollment.Secret, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := auth.ConfirmMFA(t.Context(), token, code); !errors.Is(err, repository.ErrRecentAuthenticationRequired) {
+		t.Fatal("enrollment extended interactive freshness", err)
+	}
+
+	now = now.Add(24 * time.Hour)
+
+	if _, _, err := auth.Session(t.Context(), token); err != nil {
+		t.Fatal("remembered browser could not return the next day", err)
+	}
+
+	if _, err := auth.BeginMFA(t.Context(), token, "Other phone"); !errors.Is(err, repository.ErrRecentAuthenticationRequired) {
+		t.Fatal("ordinary activity authorized MFA enrollment", err)
+	}
+
+	if err := auth.AdminResetMFA(t.Context(), token, 2); !errors.Is(err, repository.ErrRecentAuthenticationRequired) {
+		t.Fatal("ordinary activity authorized admin MFA reset", err)
 	}
 }
 
@@ -348,7 +391,7 @@ func TestMFARecoveryIsAtomic(t *testing.T) {
 
 	for range 2 {
 		go func() {
-			_, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", codes[0])
+			_, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: codes[0]})
 			results <- err
 		}()
 	}
@@ -384,7 +427,7 @@ func TestProfilePasswordChangeRequiresFactorsAndKeepsEnrollment(t *testing.T) {
 		t.Fatal("password change bypassed MFA", err)
 	}
 
-	_, otherToken, err := auth.Login(t.Context(), "admin", password, "", codes[1])
+	_, otherToken, err := auth.Login(t.Context(), "admin", password, "", LoginOptions{Code: codes[1]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +456,7 @@ func TestMFARecoveryCodeConcurrentUseSucceedsOnce(t *testing.T) {
 
 	for range 2 {
 		go func() {
-			_, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", codes[0])
+			_, _, err := auth.Login(t.Context(), "admin", "long test password for two factors A1!", "", LoginOptions{Code: codes[0]})
 			results <- err
 		}()
 	}

@@ -137,9 +137,7 @@ export function SessionsDrawer({ onClose }: { onClose: () => void }) {
       footerRight={
         <Button
           variant="danger"
-          disabled={
-            loading || busy || !sessions.some((session) => !session.current)
-          }
+          disabled={loading || busy || !sessions.length}
           onClick={() => void revoke()}
         >
           {t("sessions.revokeOthers")}

@@ -92,10 +92,20 @@ export function AuthenticationProvider({ children }: { children: ReactNode }) {
     };
   }, [accept, load]);
   async function signIn(credentials: Credentials, setup: boolean) {
-    accept(await authenticate(credentials, setup));
+    const next = await authenticate(credentials, setup);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("oidc_error")) {
+      url.searchParams.delete("oidc_error");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    accept(next);
   }
   async function signOut() {
+    const current = generation.current;
     await logout();
+    // An expired logout can trigger session discovery and a new login while
+    // the old installation is still unsubscribing from push.
+    if (current !== generation.current) return;
     accept(null);
     await load(AbortSignal.timeout(API_READ_TIMEOUT_MS));
   }

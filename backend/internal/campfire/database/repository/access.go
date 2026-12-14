@@ -199,8 +199,17 @@ func (r *AccessRepository) keepAdmin(tx *gorm.DB, user database.User, roleID int
 	return nil
 }
 
+// UserUpdate contains validated admin edits and the acting session's restriction.
+type UserUpdate struct {
+	RoleID       *int64
+	Disabled     *bool
+	Name, Email  *string
+	PasswordHash string
+	StaleSession bool
+}
+
 // UpdateUser revokes that account's sessions when its credentials or role change.
-func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, roleID *int64, disabled *bool, password string, name, email *string) error {
+func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, input UserUpdate) error {
 	return accessError(database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		var user database.User
 		if err := tx.Take(&user, id).Error; err != nil {
@@ -209,25 +218,32 @@ func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, roleID *int
 
 		nextRole, nextDisabled := user.RoleID, user.Disabled
 
-		if roleID != nil {
+		if input.RoleID != nil {
 			var role database.Role
-			if err := tx.Where("id = ? AND scope = 'platform'", *roleID).Take(&role).Error; err != nil {
+			if err := tx.Where("id = ? AND scope = 'platform'", *input.RoleID).Take(&role).Error; err != nil {
 				return ErrAccessInput
 			}
 
-			nextRole = *roleID
+			nextRole = *input.RoleID
 		}
 
-		if disabled != nil {
-			nextDisabled = *disabled
+		if input.Disabled != nil {
+			nextDisabled = *input.Disabled
 		}
 
-		if err := r.keepAdmin(tx, user, nextRole, nextDisabled); err != nil {
+		updates, err := profileUpdates(user, input.Name, input.Email, true)
+		if err != nil {
 			return err
 		}
 
-		updates, err := profileUpdates(user, name, email, true)
-		if err != nil {
+		// A full form can resubmit unchanged fields. Compare under the write
+		// transaction because an admin email edit also authorizes OIDC linking.
+		credentialsChanged := user.RoleID != nextRole || user.Disabled != nextDisabled || input.PasswordHash != ""
+		if input.StaleSession && (credentialsChanged || updates["email"] != nil) {
+			return ErrRecentAuthenticationRequired
+		}
+
+		if err := r.keepAdmin(tx, user, nextRole, nextDisabled); err != nil {
 			return err
 		}
 
@@ -237,7 +253,7 @@ func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, roleID *int
 			}
 		}
 
-		if user.RoleID == nextRole && user.Disabled == nextDisabled && password == "" {
+		if !credentialsChanged {
 			if len(updates) == 0 {
 				return nil
 			}
@@ -245,18 +261,18 @@ func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, roleID *int
 			return tx.Model(&user).Updates(updates).Error
 		}
 
-		if roleID != nil {
+		if input.RoleID != nil {
 			updates["role_id"] = nextRole
 		}
 
-		if disabled != nil {
+		if input.Disabled != nil {
 			updates["disabled"] = nextDisabled
 		}
 
 		updates["credential_version"] = gorm.Expr("credential_version + 1")
 
-		if password != "" {
-			updates["password_hash"] = password
+		if input.PasswordHash != "" {
+			updates["password_hash"] = input.PasswordHash
 		}
 
 		if err := tx.Model(&user).Updates(updates).Error; err != nil {

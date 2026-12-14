@@ -30,11 +30,23 @@ type OIDCConfig struct {
 	AutoLinkEmail bool
 }
 
+const oidcFlowLifetime = 5 * time.Minute
+
+// ErrOIDCRememberedAuthentication indicates that the provider did not prove a new sign-in.
+var ErrOIDCRememberedAuthentication = errors.New("try signing in without Stay signed in on this device")
+
+// OIDCStartOptions are bound to this single-use flow, never read from the callback.
+type OIDCStartOptions struct {
+	StaySignedIn bool `json:"stay_signed_in"`
+	Inbox        bool `json:"inbox"`
+}
+
 type oidcAttempt struct {
 	state, nonce, verifier string
 	sessionHash            string
 	expires                time.Time
 	userID, version        int64
+	options                OIDCStartOptions
 }
 
 // OIDCService owns provider validation and short-lived, single-use browser flows.
@@ -143,13 +155,15 @@ func oidcURL(value *url.URL) bool {
 }
 
 // Start creates a flow bound to a private browser cookie, with PKCE and nonce.
-func (s *OIDCService) Start(ctx context.Context, linkToken string) (string, string, error) {
+func (s *OIDCService) Start(ctx context.Context, linkToken string, options OIDCStartOptions) (string, string, error) {
 	var session database.UserSession
 
 	if linkToken != "" {
 		var err error
 
-		session, _, err = s.auth.Session(ctx, linkToken)
+		options = OIDCStartOptions{}
+
+		session, err = s.auth.recentSession(ctx, linkToken)
 		if err != nil {
 			return "", "", err
 		}
@@ -158,7 +172,7 @@ func (s *OIDCService) Start(ctx context.Context, linkToken string) (string, stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	now := time.Now()
+	now := s.auth.now()
 	for key, attempt := range s.attempts {
 		if !attempt.expires.After(now) {
 			delete(s.attempts, key)
@@ -170,10 +184,15 @@ func (s *OIDCService) Start(ctx context.Context, linkToken string) (string, stri
 	}
 
 	cookie := authToken()
-	attempt := oidcAttempt{state: authToken(), nonce: authToken(), verifier: oauth2.GenerateVerifier(), expires: now.Add(5 * time.Minute), userID: session.UserID, version: session.CredentialVersion, sessionHash: tokenHash(linkToken)}
+	attempt := oidcAttempt{state: authToken(), nonce: authToken(), verifier: oauth2.GenerateVerifier(), expires: now.Add(oidcFlowLifetime), userID: session.UserID, version: session.CredentialVersion, sessionHash: session.Hash, options: options}
 	s.attempts[tokenHash(cookie)] = attempt
 
-	return s.oauth.AuthCodeURL(attempt.state, oidc.Nonce(attempt.nonce), oauth2.S256ChallengeOption(attempt.verifier)), cookie, nil
+	params := []oauth2.AuthCodeOption{oidc.Nonce(attempt.nonce), oauth2.S256ChallengeOption(attempt.verifier)}
+	if options.StaySignedIn {
+		params = append(params, oauth2.SetAuthURLParam("max_age", "0"))
+	}
+
+	return s.oauth.AuthCodeURL(attempt.state, params...), cookie, nil
 }
 
 // OIDCAutoLinkEnabled allows administrators to provision users without a local password.
@@ -184,23 +203,45 @@ func (s *OIDCService) Linked(ctx context.Context, userID int64) (bool, error) {
 	return s.auth.store.HasOIDCIdentity(ctx, userID, s.issuer)
 }
 
+// OIDCLogin contains the rotated login and the browser's original destination.
+type OIDCLogin struct {
+	database.UserSession
+	Token string `json:"-"`
+	Inbox bool
+}
+
 // Complete consumes a flow before exchanging its code and validating the signed ID token.
-func (s *OIDCService) Complete(ctx context.Context, cookie, state, code string) (database.UserSession, string, error) {
+func (s *OIDCService) Complete(ctx context.Context, cookie, state, code string) (OIDCLogin, error) {
+	key := tokenHash(cookie)
+
 	s.mu.Lock()
-	attempt, ok := s.attempts[tokenHash(cookie)]
-	delete(s.attempts, tokenHash(cookie))
+	attempt, ok := s.attempts[key]
+	delete(s.attempts, key)
 	s.mu.Unlock()
 
-	if !ok || !attempt.expires.After(time.Now()) || subtle.ConstantTimeCompare([]byte(attempt.state), []byte(state)) != 1 || code == "" {
-		return database.UserSession{}, "", ErrAuthentication
+	if !ok || !attempt.expires.After(s.auth.now()) || subtle.ConstantTimeCompare([]byte(attempt.state), []byte(state)) != 1 {
+		return OIDCLogin{}, ErrAuthentication
 	}
 
-	if attempt.userID != 0 {
-		if _, _, err := s.auth.store.Session(ctx, attempt.sessionHash, s.auth.now()); err != nil {
-			return database.UserSession{}, "", ErrAuthentication
+	// Only the bound browser and validated state may select a return route,
+	// including when the user needs to retry with a standard login.
+	login := OIDCLogin{Inbox: attempt.options.Inbox}
+	if code == "" {
+		if attempt.options.StaySignedIn {
+			return login, ErrOIDCRememberedAuthentication
 		}
+
+		return login, ErrAuthentication
 	}
 
+	var err error
+
+	login.UserSession, login.Token, err = s.exchange(ctx, attempt, code)
+
+	return login, err
+}
+
+func (s *OIDCService) exchange(ctx context.Context, attempt oidcAttempt, code string) (database.UserSession, string, error) {
 	ctx = oidc.ClientContext(ctx, s.client)
 
 	token, err := s.oauth.Exchange(ctx, code, oauth2.VerifierOption(attempt.verifier))
@@ -216,6 +257,19 @@ func (s *OIDCService) Complete(ctx context.Context, cookie, state, code string) 
 	id, err := s.verifier.Verify(ctx, raw)
 	if err != nil || id.Subject == "" || len(id.Subject) > 255 || subtle.ConstantTimeCompare([]byte(id.Nonce), []byte(attempt.nonce)) != 1 {
 		return database.UserSession{}, "", ErrAuthentication
+	}
+
+	if attempt.options.StaySignedIn {
+		// max_age=0 requires active reauthentication and a signed auth_time.
+		// Token issuance time alone can come from a much older SSO login.
+		var proof struct {
+			AuthTime int64 `json:"auth_time"`
+		}
+
+		const skew = time.Minute
+		if err := id.Claims(&proof); err != nil || proof.AuthTime < attempt.expires.Add(-oidcFlowLifetime-skew).Unix() || proof.AuthTime > s.auth.now().Add(skew).Unix() {
+			return database.UserSession{}, "", ErrOIDCRememberedAuthentication
+		}
 	}
 
 	var claims struct {
@@ -301,31 +355,19 @@ func (s *OIDCService) Complete(ctx context.Context, cookie, state, code string) 
 		picture = claims.Picture
 	}
 
-	user, err := s.auth.store.OIDCAccount(ctx, repository.OIDCAccountInput{Issuer: s.issuer, Subject: id.Subject, Username: name, LinkUserID: attempt.userID, CredentialVersion: attempt.version, LinkSessionHash: attempt.sessionHash, Name: displayName, Email: email, Picture: picture, Options: repository.OIDCAccountOptions{AutoLinkEmail: s.auth.autoLinkEmail, EmailVerified: claims.EmailVerified}})
-	if err != nil {
-		return database.UserSession{}, "", err
+	input := repository.OIDCAccountInput{
+		Issuer: s.issuer, Subject: id.Subject, Username: name,
+		LinkUserID: attempt.userID, CredentialVersion: attempt.version, LinkSessionHash: attempt.sessionHash,
+		Name: displayName, Email: email, Picture: picture,
+		Options: repository.OIDCAccountOptions{AutoLinkEmail: s.auth.autoLinkEmail, EmailVerified: claims.EmailVerified, DisableLocal: s.auth.disableLocal},
 	}
-
-	session, rawSession := newUserSession(user.ID, user.CredentialVersion, s.auth.now())
+	session, rawSession := newUserSession(0, 0, s.auth.now(), attempt.options.StaySignedIn)
 	session.UserAgent = sessionUserAgent(ctx)
-	session.Provider = s.issuer
 
-	if err := s.auth.store.CreateSession(ctx, session, "", s.auth.now()); err != nil {
-		return database.UserSession{}, "", err
-	}
-
-	localLogin, err := s.auth.LocalLoginEnabled(ctx)
+	session, err = s.auth.store.CreateOIDCSession(ctx, input, session, s.auth.now)
 	if err != nil {
 		return database.UserSession{}, "", err
 	}
 
-	if !localLogin {
-		if err := s.auth.store.PruneLoginProviders(ctx, s.issuer, true); err != nil {
-			return database.UserSession{}, "", err
-		}
-	}
-
-	session, _, err = s.auth.Session(ctx, rawSession)
-
-	return session, rawSession, err
+	return session, rawSession, nil
 }
