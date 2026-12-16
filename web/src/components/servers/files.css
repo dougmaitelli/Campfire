@@ -1,12 +1,16 @@
+.server-file-browser .panel-leading {
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+
 .server-file-browser .file-drop-zone {
   &
     > :is(
       .file-navigation-bar,
       .form-stack,
-      .file-upload,
       .file-drop-overlay,
-      .file-selection-bar,
-      details
+      .file-selection-bar
     ) {
     margin-inline: var(--page-gutter);
   }
@@ -204,7 +208,7 @@
     opacity: 0.55;
   }
 }
-.file-sftp {
+.file-sftp:only-child {
   margin-bottom: 16px;
 }
 .file-toolbar {

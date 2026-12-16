@@ -701,40 +701,71 @@ export function ServerFileBrowser({
       className="server-file-browser"
       title={t("serverFileBrowser.files")}
       leading={
-        !editor && (
-          <details className="file-sftp">
-            <summary>{t("serverFileBrowser.sftpAccess")}</summary>
-            <div className="file-sftp-content">
-              <p>
-                {t(
-                  "serverFileBrowser.connectWithAnSFTPClientUsingTheAddressAndPort",
-                )}
-              </p>
-              <DetailsList>
-                <DetailItem label={t("serverFileBrowser.username")}>
-                  <code>{server.id}</code>
-                </DetailItem>
-                <DetailItem label={t("serverFileBrowser.password")}>
-                  {t("serverFileBrowser.yourPersonalAPIToken")}
-                </DetailItem>
-                <DetailItem label={t("profile.keyLogin")}>
-                  {t("profile.keyUsername", { server: server.id })}
-                </DetailItem>
-              </DetailsList>
-              <p>
-                <Trans
-                  i18nKey="serverFileBrowser.createATokenFromInYourAccountMenuWithAnd"
-                  t={t}
-                  components={{
-                    strong: <strong>{t("serverFileBrowser.apiKeys")}</strong>,
-                    code: <code>{Permission.ServerView}</code>,
-                    code2: <code>{Permission.ServerFilesRead}</code>,
-                  }}
-                />
-              </p>
-            </div>
-          </details>
-        )
+        <>
+          {!editor && (
+            <details className="file-sftp">
+              <summary>{t("serverFileBrowser.sftpAccess")}</summary>
+              <div className="file-sftp-content">
+                <p>
+                  {t(
+                    "serverFileBrowser.connectWithAnSFTPClientUsingTheAddressAndPort",
+                  )}
+                </p>
+                <DetailsList>
+                  <DetailItem label={t("serverFileBrowser.username")}>
+                    <code>{server.id}</code>
+                  </DetailItem>
+                  <DetailItem label={t("serverFileBrowser.password")}>
+                    {t("serverFileBrowser.yourPersonalAPIToken")}
+                  </DetailItem>
+                  <DetailItem label={t("profile.keyLogin")}>
+                    {t("profile.keyUsername", { server: server.id })}
+                  </DetailItem>
+                </DetailsList>
+                <p>
+                  <Trans
+                    i18nKey="serverFileBrowser.createATokenFromInYourAccountMenuWithAnd"
+                    t={t}
+                    components={{
+                      strong: <strong>{t("serverFileBrowser.apiKeys")}</strong>,
+                      code: <code>{Permission.ServerView}</code>,
+                      code2: <code>{Permission.ServerFilesRead}</code>,
+                    }}
+                  />
+                </p>
+              </div>
+            </details>
+          )}
+          {progress && (
+            <FileUploadProgress progress={progress} onCancel={cancelUpload} />
+          )}
+          {fileOperationNotice && (
+            <>
+              {fileOperationNotice.text && (
+                <OperationBanner
+                  tone={fileOperationNotice.tone}
+                  onDismiss={() =>
+                    setFileOperationNotice({
+                      ...fileOperationNotice,
+                      text: null,
+                    })
+                  }
+                >
+                  {fileOperationNotice.text}
+                </OperationBanner>
+              )}
+              <FileResults
+                outcomes={fileOperationNotice.outcomes}
+                operation={fileOperationNotice.operation ?? "upload"}
+              />
+            </>
+          )}
+          {error && (
+            <OperationBanner onDismiss={() => setError(null)}>
+              {error}
+            </OperationBanner>
+          )}
+        </>
       }
       headingActions={
         !editor &&
@@ -1068,32 +1099,6 @@ export function ServerFileBrowser({
             onClose={() => setCreating(null)}
             onSubmit={(name) => create(creating === "folder", name)}
           />
-        )}
-        {progress && (
-          <FileUploadProgress progress={progress} onCancel={cancelUpload} />
-        )}
-        {fileOperationNotice && (
-          <>
-            {fileOperationNotice.text && (
-              <OperationBanner
-                tone={fileOperationNotice.tone}
-                onDismiss={() =>
-                  setFileOperationNotice({ ...fileOperationNotice, text: null })
-                }
-              >
-                {fileOperationNotice.text}
-              </OperationBanner>
-            )}
-            <FileResults
-              outcomes={fileOperationNotice.outcomes}
-              operation={fileOperationNotice.operation ?? "upload"}
-            />
-          </>
-        )}
-        {error && (
-          <OperationBanner onDismiss={() => setError(null)}>
-            {error}
-          </OperationBanner>
         )}
         {loadError && (entries.length > 0 || editor !== null) && (
           <InlineMessage role="alert">
