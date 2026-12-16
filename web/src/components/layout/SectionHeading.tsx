@@ -11,7 +11,7 @@ export function SectionHeading({
   actions?: ReactNode;
 }) {
   return (
-    <div className="section-heading">
+    <div className="section-heading page-inset">
       <h2>
         {icon}
         {title}

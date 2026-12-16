@@ -19,7 +19,7 @@ export function EmberInstallationFields({
     onChange({ ...draft, definition: { ...value, ...next } });
   }
   return (
-    <>
+    <div className="form-stack page-inset">
       <p className="field-help">{t("emberEditor.installerHelp")}</p>
       <FormField label={t("emberEditor.installerType")}>
         <Select<string>
@@ -110,6 +110,6 @@ export function EmberInstallationFields({
           />
         </>
       )}
-    </>
+    </div>
   );
 }

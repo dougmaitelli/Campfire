@@ -1,29 +1,11 @@
+.server-file-browser .panel-footer-content {
+  border-top: var(--border-width) solid var(--border);
+}
+
 .server-file-browser .panel-leading {
   display: grid;
   gap: 16px;
   overflow-wrap: anywhere;
-}
-
-.server-file-browser .file-drop-zone {
-  &
-    > :is(
-      .file-navigation-bar,
-      .form-stack,
-      .file-drop-overlay,
-      .file-selection-bar
-    ) {
-    margin-inline: var(--page-gutter);
-  }
-
-  /* Mask the table controls outside the inset drop target. */
-  &:has(> .file-drop-overlay)::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 5;
-    border-inline: var(--page-gutter) solid var(--bg);
-    pointer-events: none;
-  }
 }
 
 .file-breadcrumbs,
@@ -102,7 +84,7 @@
   inset-block-start: 0;
   inset-inline-end: 0;
   max-width: min(24rem, 100%);
-  margin: 0;
+  margin-block: 0;
   padding: 8px 12px;
   border: var(--border-width) solid var(--accent);
   border-radius: var(--radius-item);

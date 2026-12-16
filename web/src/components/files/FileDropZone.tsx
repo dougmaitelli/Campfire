@@ -37,7 +37,7 @@ export function FileDropZone({
     >
       {children}
       {dragging && (
-        <div className="file-drop-overlay" role="status">
+        <div className="file-drop-overlay page-inset" role="status">
           <div className="file-drop-message">
             <NavigationIcon name="upload" />
             <strong>{t("fileUploads.releaseToUpload")}</strong>

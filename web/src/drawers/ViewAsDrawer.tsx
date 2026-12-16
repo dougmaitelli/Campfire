@@ -59,7 +59,7 @@ export function ViewAsDrawer({ onClose }: { onClose: () => void }) {
         </Button>
       }
     >
-      <div className="panel-content form-stack">
+      <div className="panel-content form-stack page-inset">
         {(error ?? users.error) && (
           <InlineMessage role="alert">{error ?? users.error}</InlineMessage>
         )}

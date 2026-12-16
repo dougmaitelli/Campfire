@@ -159,7 +159,7 @@ export function RoleDrawer({
         </>
       }
     >
-      <div className="panel-content form-stack">
+      <div className="panel-content form-stack page-inset">
         {deleteError && (
           <InlineMessage role="alert">{deleteError}</InlineMessage>
         )}

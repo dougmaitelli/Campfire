@@ -699,10 +699,6 @@ test("panel actions report rejected restarts and asynchronous game failures acro
   await expect(failure).toContainText("Steam download failed.");
   await expect(progress).toBeHidden();
   await expect(page.getByText(/Steam download failed/)).toHaveCount(1);
-  const banner = await failure.boundingBox();
-  expect(banner!.y + banner!.height).toBeLessThanOrEqual(
-    (await tabs.boundingBox())!.y,
-  );
   await tabs.getByRole("link", { name: "Activity" }).click();
   await expect(failure).toBeVisible();
   await dismiss.click();

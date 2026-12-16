@@ -69,7 +69,7 @@ export function ServerIntegrationFields({
   ];
   const locked = busy || !overview.configured;
   return (
-    <div className="form-stack">
+    <div className="form-stack page-inset">
       {!overview.configured && (
         <InlineMessage tone="warning">
           {t("serverIntegrations.notConfigured")}

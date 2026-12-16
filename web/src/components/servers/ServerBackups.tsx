@@ -612,7 +612,7 @@ export function ServerBackups({
             ))}
           </tbody>
         </Table>
-        <p>
+        <p className="page-inset">
           {t("serverBackups.backupsExcludeLinksAndSpecialFilesAndAreLimitedTo")}
         </p>
       </div>

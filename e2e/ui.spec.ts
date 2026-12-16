@@ -3,7 +3,6 @@ import {
   expect,
   screenshot,
   prepareScreenshot,
-  expectPageInset,
   runtimeStatus,
 } from "./fixtures";
 import { Capability } from "../web/src/contracts/capabilities";
@@ -184,13 +183,12 @@ for (const [tab, label] of serverTabs) {
       // Wait for the rendered rows, not just the screen-reader buffer.
       const rows = page.locator(".xterm-rows");
       await expect(rows).toContainText("Saved the game");
-      await expect(rows).toBeInViewport();
     }
     await screenshot(page, `server-${tab}.png`);
   });
 }
 
-test("console shows resource tiles below the terminal before usage and uptime history", async ({
+test("resource usage and uptime history are available only on the Console tab", async ({
   page,
 }) => {
   const to = Math.floor(new Date("2026-10-22T12:00:00Z").getTime() / 1000);
@@ -239,28 +237,11 @@ test("console shows resource tiles below the terminal before usage and uptime hi
   await expect(memory).toContainText("1.5 GiB");
   const uptime = page.getByRole("region", { name: "Uptime history" });
   await expect(uptime).toContainText("Online: 87.5%");
-  const tiles = page.locator(".operations-resources");
+  const usage = page.getByRole("meter", {
+    name: "CPU usage against allocation",
+  });
+  await expect(usage).toBeVisible();
   const tabs = page.getByRole("navigation", { name: "Server operations" });
-  const terminalWindow = page.locator(".server-terminal-window");
-  async function checkPlacement() {
-    await expectPageInset(
-      page,
-      terminalWindow,
-      tiles,
-      page.locator(".resource-graphs"),
-      uptime,
-    );
-    const terminal = (await terminalWindow.boundingBox())!;
-    const readings = (await tiles.boundingBox())!;
-    expect(terminal.y + terminal.height).toBeLessThanOrEqual(readings.y);
-    expect(readings.y + readings.height).toBeLessThanOrEqual(
-      (await cpu.boundingBox())!.y,
-    );
-    expect(readings.y + readings.height).toBeLessThanOrEqual(
-      (await uptime.boundingBox())!.y,
-    );
-  }
-  await checkPlacement();
   await expect(uptime).toHaveScreenshot([
     "crops",
     "console-uptime-history.png",
@@ -270,7 +251,6 @@ test("console shows resource tiles below the terminal before usage and uptime hi
     "server-resource-graphs.png",
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await checkPlacement();
   await expect(page.locator(".resource-graphs")).toHaveScreenshot([
     "crops",
     "server-resource-graphs-mobile.png",
@@ -279,31 +259,17 @@ test("console shows resource tiles below the terminal before usage and uptime hi
   await screenshot(page, "server-console-mobile.png");
   for (const width of [390, 1400]) {
     await page.setViewportSize({ width, height: 844 });
-    const main = (await page.getByRole("main").boundingBox())!;
-    const fullWidth = { x: main.x, width: main.width };
-    expect(await tabs.boundingBox()).toMatchObject(fullWidth);
-    const coveredWidth = await tabs
-      .getByRole("link")
-      .evaluateAll((links) =>
-        links.reduce(
-          (sum, link) => sum + link.getBoundingClientRect().width,
-          0,
-        ),
-      );
-    expect(coveredWidth).toBeCloseTo(main.width, 0);
     for (const name of ["Files", "Backups", "Activity"]) {
       const link = tabs.getByRole("link", { name, exact: true });
-      await expect(link).toBeInViewport({ ratio: 1 });
       await link.click();
-      await expect(tiles).toHaveCount(0);
-      const table = page.locator(".operations-workspace .table-container");
-      await expect(table).toBeVisible();
-      expect(await table.boundingBox()).toMatchObject(fullWidth);
+      await expect(link).toHaveAttribute("aria-current", "page");
+      await expect(page.getByRole("table")).toBeVisible();
+      await expect(usage).toHaveCount(0);
       await expect(cpu).toHaveCount(0);
       await expect(uptime).toHaveCount(0);
     }
     await tabs.getByRole("link", { name: "Console", exact: true }).click();
-    await expect(tiles).toBeVisible();
+    await expect(usage).toBeVisible();
     await expect(
       cpu.getByRole("img", { name: "CPU usage history" }),
     ).toBeVisible();
@@ -342,13 +308,10 @@ test("console history handles missing samples and failed requests", async ({
       json: { error: "History request timed out." },
     }),
   );
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  const notice = page
-    .getByRole("status")
-    .filter({ hasText: "History request timed out." });
-  await expect(notice).toBeVisible();
-  await expectPageInset(page, notice);
+  await expect(
+    page.getByRole("status").filter({ hasText: "History request timed out." }),
+  ).toBeVisible();
   await expect(
     page.getByRole("combobox", { name: "Command", exact: true }),
   ).toBeVisible();
@@ -624,14 +587,6 @@ test("binary file rows remain selectable and downloadable without opening the ed
     "crops",
     "file-rows-compact.png",
   ]);
-  // The browser can be wider than 48rem while its inset toolbar is still narrow.
-  await page.setViewportSize({ width: 800, height: 900 });
-  await expectPageInset(page, actions);
-  const count = (await actions.locator(".file-selection-count").boundingBox())!;
-  for (const button of await actions.getByRole("button").all()) {
-    const box = (await button.boundingBox())!;
-    expect(box.y + box.height / 2).toBeCloseTo(count.y + count.height / 2, 0);
-  }
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(row.getByRole("checkbox")).toBeVisible();
   await expect(

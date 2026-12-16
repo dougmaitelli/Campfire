@@ -28,7 +28,7 @@ export function EmberVariableFields({
     save(variables.map((item, i) => (i === index ? variable : item)));
   }
   return (
-    <>
+    <div className="form-stack page-inset">
       <p className="field-help">{t("emberEditor.variablesHelp")}</p>
       <EditableList
         items={variables}
@@ -239,6 +239,6 @@ export function EmberVariableFields({
           </>
         )}
       </EditableList>
-    </>
+    </div>
   );
 }

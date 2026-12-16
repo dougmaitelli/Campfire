@@ -55,7 +55,11 @@ export function FormField({
     fieldLabel
   );
   return (
-    <div className={["form-field", className].filter(Boolean).join(" ")}>
+    <div
+      className={["form-field", "page-inset", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {labelAction || change ? (
         <div className="form-field-label-row">
           {labelContent}

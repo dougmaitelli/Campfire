@@ -12,7 +12,10 @@ export function ServerUptimeHistory({ serverID }: { serverID: string }) {
   const title = useId();
   const result = useServerHistory(serverID, readAvailabilityHistory, 300_000);
   return (
-    <section className="resource-graph console-panel" aria-labelledby={title}>
+    <section
+      className="resource-graph console-panel page-inset"
+      aria-labelledby={title}
+    >
       <header className="resource-graph-header">
         <h2 id={title}>{t("uptimeHistory.title")}</h2>
       </header>

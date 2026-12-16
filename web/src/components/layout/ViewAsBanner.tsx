@@ -31,7 +31,10 @@ export function ViewAsBanner() {
     }
   }
   return (
-    <section className="view-as-banner" aria-label={t("viewAs.preview")}>
+    <section
+      className="view-as-banner page-inset"
+      aria-label={t("viewAs.preview")}
+    >
       <div>
         <strong>
           {t("viewAs.viewingAs", {

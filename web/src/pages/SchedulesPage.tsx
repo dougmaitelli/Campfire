@@ -303,7 +303,7 @@ export function SchedulesPage() {
           </tbody>
         </Table>
       </ContentPanel>
-      <h2>{t("schedulesPage.executionHistory")}</h2>
+      <h2 className="page-inset">{t("schedulesPage.executionHistory")}</h2>
       <p className="field-help">
         {t("schedulesPage.scheduleHistoryDescription")}
       </p>

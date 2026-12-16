@@ -46,6 +46,7 @@ export function CommandHistory({
     >
       <div className="panel-content form-stack">
         <TextInput
+          className="page-inset"
           type="search"
           aria-label={t("serverTerminal.historySearch")}
           placeholder={t("serverTerminal.historySearch")}

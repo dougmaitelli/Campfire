@@ -1,5 +1,5 @@
 .ember-editor-mode {
-  padding: 8px 24px 0;
+  padding-block-start: 8px;
 }
 .ember-editor-panel {
   display: flex;
@@ -36,20 +36,4 @@
 .ember-editor-summary dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-@media (max-width: 480px) {
-  .ember-editor .wizard-progress {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px 8px;
-  }
-  .ember-editor .wizard-progress::before {
-    display: none;
-  }
-  .ember-editor .wizard-progress > li .wizard-step-link {
-    align-items: center;
-    text-align: center;
-  }
-  .ember-editor-mode {
-    padding-inline: 16px;
-  }
 }

@@ -45,7 +45,7 @@ export function EmberRuntimeFields({
     );
   }
   return (
-    <>
+    <div className="form-stack page-inset">
       <div className="form-stack">
         <div className="form-grid">
           <FormField
@@ -331,6 +331,6 @@ export function EmberRuntimeFields({
         )}
       </EditorGroup>
       <EmberLogAlertFields draft={draft} onChange={onChange} />
-    </>
+    </div>
   );
 }

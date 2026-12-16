@@ -59,7 +59,7 @@ export function MyProfileDrawer({ onClose }: { onClose: () => void }) {
       footerLeft={<Button onClick={onClose}>{t("common.close")}</Button>}
       footerRight={null}
     >
-      <div className="panel-content">
+      <div className="panel-content page-inset">
         {error ? (
           <>
             <InlineMessage role="alert">{error}</InlineMessage>

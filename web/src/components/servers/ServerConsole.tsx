@@ -24,7 +24,7 @@ export function ServerConsole({
   return (
     <Suspense
       fallback={
-        <p className="console-panel" role="status">
+        <p className="console-panel page-inset" role="status">
           {t("serverConsole.loadingConsole")}
         </p>
       }

@@ -31,7 +31,9 @@ export function ScheduleExecutionHistory({
     value ? new Date(value * 1000).toLocaleString(formattingLocale()) : "—";
   return (
     <section aria-labelledby={titleID}>
-      <h3 id={titleID}>{t("schedulesPage.executionHistory")}</h3>
+      <h3 className="page-inset" id={titleID}>
+        {t("schedulesPage.executionHistory")}
+      </h3>
       {items.length > 0 && history.error && (
         <InlineMessage role="alert">{history.error}</InlineMessage>
       )}

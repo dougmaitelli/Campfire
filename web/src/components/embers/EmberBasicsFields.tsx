@@ -18,7 +18,7 @@ export function EmberBasicsFields({
     onChange({ ...draft, definition: { ...value, [key]: next } });
   }
   return (
-    <>
+    <div className="form-stack page-inset">
       <EditorText
         label={t("common.name")}
         value={value.name}
@@ -45,6 +45,6 @@ export function EmberBasicsFields({
         description={t("emberEditor.updateHelp")}
         onChange={(next) => text("updateUrl", next)}
       />
-    </>
+    </div>
   );
 }

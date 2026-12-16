@@ -195,7 +195,7 @@ export function DashboardPage() {
         </InlineMessage>
       )}
       {hasServers && (
-        <div className="overview-metrics">
+        <div className="overview-metrics page-inset">
           <MetricTiles>
             <MetricTile
               label={t("common.servers")}

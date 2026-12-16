@@ -25,7 +25,6 @@ export interface WizardStep {
 }
 
 interface WizardProps {
-  className?: string;
   allowAllSteps?: boolean;
   steps: readonly WizardStep[];
   busy: boolean;
@@ -36,7 +35,6 @@ interface WizardProps {
 }
 
 export function Wizard({
-  className,
   allowAllSteps = false,
   steps,
   busy,
@@ -146,18 +144,18 @@ export function Wizard({
     <form
       id={formID}
       ref={setForm}
-      className={["wizard", className].filter(Boolean).join(" ")}
+      className="wizard"
       onSubmit={advance}
       aria-busy={busy}
     >
       <ol
-        className={`wizard-progress${steps.length === 1 ? " wizard-progress-single" : ""}`}
+        className="wizard-progress page-inset"
         aria-label={t("wizard.progress")}
         style={
           {
             "--wizard-step-columns":
               steps.length > 2
-                ? `minmax(var(--wizard-step-edge-min, 0px), 0.5fr) repeat(${steps.length - 2}, minmax(0, 1fr)) minmax(var(--wizard-step-edge-min, 0px), 0.5fr)`
+                ? `minmax(0, 0.5fr) repeat(${steps.length - 2}, minmax(0, 1fr)) minmax(0, 0.5fr)`
                 : `repeat(${steps.length}, minmax(0, 1fr))`,
             "--wizard-progress": `${steps.length > 1 ? (Math.min(steps.length - 1, completedThrough + 1) / (steps.length - 1)) * 100 : 0}%`,
           } as CSSProperties
@@ -197,7 +195,11 @@ export function Wizard({
       </ol>
       <div className="wizard-body">
         {message && <InlineMessage role="alert">{message}</InlineMessage>}
-        <h3 className="wizard-heading" ref={headingRef} tabIndex={-1}>
+        <h3
+          className="wizard-heading page-inset"
+          ref={headingRef}
+          tabIndex={-1}
+        >
           {step.title}
         </h3>
         <Fieldset

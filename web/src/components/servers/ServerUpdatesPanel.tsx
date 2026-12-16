@@ -170,7 +170,7 @@ export function ServerUpdatesPanel({
       </span>
       {updates.length > 0 && (
         <details
-          className="server-updates"
+          className="server-updates page-inset"
           aria-label={title}
           open={open}
           onToggle={(event) => {

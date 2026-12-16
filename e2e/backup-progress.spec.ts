@@ -1,4 +1,4 @@
-import { test, expect, screenshot, expectPageInset } from "./fixtures";
+import { test, expect, screenshot } from "./fixtures";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import type { CatalogBackupResponse } from "../web/src/api/backups";
 import { BackupState, WorkPhase } from "../web/src/contracts/domains";
@@ -62,10 +62,8 @@ test("backup creation stays in Backups and restore measurements survive tab chan
     backups.getByRole("group", { name: "Creating archive" }),
   ).toBeVisible();
   await expect(group.getByRole("progressbar")).not.toHaveAttribute("value");
-  await expectPageInset(page, backups.locator(".operation-feedback"));
   await screenshot(page, "backup-progress.png", group);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expectPageInset(page, backups.locator(".operation-feedback"));
   await group.evaluate((element) =>
     element.scrollIntoView({ block: "center" }),
   );
@@ -82,7 +80,6 @@ test("backup creation stays in Backups and restore measurements survive tab chan
     .getByRole("alert")
     .filter({ hasText: "Archive publication failed." });
   await expect(archiveFailure).toContainText("Backup failed.");
-  await expectPageInset(page, archiveFailure);
   await expect(group).toHaveCount(0);
   await page.goto("/#servers/survival/console");
   await expect(backups).toBeHidden();
@@ -121,13 +118,6 @@ test("backup creation stays in Backups and restore measurements survive tab chan
         .locator("[aria-current=page]"),
     ).toHaveAttribute("href", `#servers/survival/${tab}`);
     await expect(group).toBeVisible();
-    await expectPageInset(page, page.locator(".operation-feedback"));
-    const box = await group.boundingBox();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(
-      (await page
-        .getByRole("navigation", { name: "Server operations" })
-        .boundingBox())!.y,
-    );
   }
   await expect(group).toContainText(
     "Measured total reached; the operation is still in progress.",

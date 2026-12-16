@@ -62,7 +62,7 @@ export function ServerLogAlerts({
     <>
       {showAlerts && (
         <section
-          className="server-log-alerts"
+          className="server-log-alerts page-inset"
           aria-label={t("logAlerts.needsAttention")}
         >
           <h2>{t("logAlerts.needsAttention")}</h2>

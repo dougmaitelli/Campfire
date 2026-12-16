@@ -468,7 +468,7 @@ export function ServerOperationsPage({
       )}
       {server &&
         (showInstallEmpty ? (
-          <div className="server-install-empty">
+          <div className="server-install-empty page-inset">
             <ServerInstallationCard
               server={server}
               action={installAction}
@@ -480,7 +480,7 @@ export function ServerOperationsPage({
             />
           </div>
         ) : (
-          <div className="page-full-width operations-workspace">
+          <div className="operations-workspace">
             {monitoring.error && (
               <InlineMessage tone="info" role="status">
                 {monitoring.error}
@@ -519,12 +519,12 @@ export function ServerOperationsPage({
                       !acting &&
                       !status?.busy &&
                       installAction && (
-                        <div className="server-install-retry">
+                        <div className="server-install-retry page-inset">
                           {installAction}
                         </div>
                       )}
                     <ServerConsole server={server} status={status} />
-                    <div className="operations-resources console-panel">
+                    <div className="operations-resources console-panel page-inset">
                       <ResourceTiles
                         usage={usage}
                         cpuLimit={server.cpu_limit}

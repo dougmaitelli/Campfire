@@ -5,7 +5,9 @@ export function ListToolbar({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       {...props}
-      className={["list-toolbar", className].filter(Boolean).join(" ")}
+      className={["list-toolbar page-inset", className]
+        .filter(Boolean)
+        .join(" ")}
     />
   );
 }

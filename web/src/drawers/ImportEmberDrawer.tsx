@@ -376,7 +376,7 @@ export function ImportEmberDrawer({
         }
       >
         {ember && initialPreview && (
-          <details className="panel-leading">
+          <details className="panel-leading page-inset">
             <summary>{t("emberCatalog.compareInstalled")}</summary>
             <pre className="ember-preview-definition">
               {JSON.stringify(ember, null, 2)}
@@ -451,7 +451,7 @@ export function ImportEmberDrawer({
         void submit(event);
       }}
     >
-      <div className="panel-content form-stack">
+      <div className="panel-content form-stack page-inset">
         {(error ?? previewError) && (
           <InlineMessage role="alert">{error ?? previewError}</InlineMessage>
         )}

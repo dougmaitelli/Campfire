@@ -215,10 +215,10 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
         )}
         {creating ? (
           <>
-            <h3>{t("apiTokensDrawer.createAToken")}</h3>
+            <h3 className="page-inset">{t("apiTokensDrawer.createAToken")}</h3>
             <form
               id={formID}
-              className="form-stack"
+              className="form-stack page-inset"
               onSubmit={(event) => {
                 event.preventDefault();
                 void perform(async () => {

@@ -82,6 +82,24 @@ async function profile(page: Page) {
   };
 }
 
+test("retrying a failed theme catalog makes installed themes available", async ({
+  page,
+}) => {
+  const catalog = "**/api/v1/public/themes";
+  await page.route(catalog, (route) => route.abort());
+  const { drawer, picker } = await profile(page);
+  const retry = drawer.getByRole("button", { name: "Retry loading themes" });
+  const message = drawer.getByText(/Installed themes could not be loaded/);
+  await expect(message).toBeVisible();
+  await page.unroute(catalog);
+  await retry.click();
+  await expect(message).toBeHidden();
+  await picker.click();
+  await expect(
+    page.getByRole("option", { name: "Graphite Grid" }),
+  ).toBeVisible();
+});
+
 test("optional version 1 appearance is loaded from disk, inherited and cleared", async ({
   page,
 }) => {

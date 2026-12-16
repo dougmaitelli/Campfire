@@ -33,7 +33,7 @@ export function PageHeader({
 }: PageHeaderProps) {
   const { t } = useTranslation();
   return (
-    <header className="page-header">
+    <header className="page-header page-inset">
       <div className="page-header-content">
         {leading && <div className="page-header-leading">{leading}</div>}
         <div className="page-header-title">

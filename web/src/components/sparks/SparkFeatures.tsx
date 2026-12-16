@@ -50,7 +50,7 @@ export function SparkFeatures({ spark }: { spark: Spark }) {
   ).length;
   return (
     <section
-      className="spark-features"
+      className="spark-features page-inset"
       aria-label={t("sparkFeatures.sparkFeatures")}
     >
       <h3>

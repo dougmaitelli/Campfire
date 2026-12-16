@@ -136,7 +136,7 @@ export function StatusPageDrawer({
       }
     >
       <form
-        className="panel-content form-stack"
+        className="panel-content form-stack page-inset"
         id={formID}
         onSubmit={(event) => {
           event.preventDefault();

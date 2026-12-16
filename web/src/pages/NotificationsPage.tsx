@@ -130,7 +130,7 @@ export function NotificationsPage() {
         )}
         {items.map((item) => (
           <article
-            className={`notification-message${!item.read_at ? " notification-unread" : ""}`}
+            className={`notification-message page-inset${!item.read_at ? " notification-unread" : ""}`}
             key={item.id}
             aria-label={item.title}
             onClick={(event) => {

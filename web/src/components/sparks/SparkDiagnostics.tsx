@@ -69,7 +69,9 @@ export function SparkDiagnostics({
         current && "error" in current ? (
           <InlineMessage role="alert">{current.error}</InlineMessage>
         ) : (
-          <p role="status">{t("common.loading")}</p>
+          <p className="page-inset" role="status">
+            {t("common.loading")}
+          </p>
         )
       ) : (
         <DetailsList>
@@ -160,11 +162,13 @@ export function SparkDiagnostics({
           )}
         </DetailsList>
       )}
-      <h3>{t("fleet.logs")}</h3>
+      <h3 className="page-inset">{t("fleet.logs")}</h3>
       {!logsAllowed ? (
-        <p>{t("common.unavailable")}</p>
+        <p className="page-inset">{t("common.unavailable")}</p>
       ) : (
-        <Suspense fallback={<p>{t("common.loading")}</p>}>
+        <Suspense
+          fallback={<p className="page-inset">{t("common.loading")}</p>}
+        >
           <SparkLogTerminal key={id} id={id} />
         </Suspense>
       )}

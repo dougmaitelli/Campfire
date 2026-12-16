@@ -23,9 +23,9 @@ export function MFADevices({
   const [removing, setRemoving] = useState<MFADevice | null>(null);
   return (
     <section className="form-stack">
-      <h3>{t("mfa.title")}</h3>
+      <h3 className="page-inset">{t("mfa.title")}</h3>
       {!status.available ? (
-        <p>{t("mfa.oidcManaged")}</p>
+        <p className="page-inset">{t("mfa.oidcManaged")}</p>
       ) : (
         <>
           <Table
@@ -67,6 +67,7 @@ export function MFADevices({
             </tbody>
           </Table>
           <Button
+            className="page-inset"
             type="button"
             disabled={disabled}
             onClick={() => setAdding(true)}

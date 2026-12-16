@@ -21,12 +21,20 @@ export function ProfileMFA({
       {state.error && (
         <>
           <InlineMessage role="alert">{state.error}</InlineMessage>
-          <Button disabled={disabled} onClick={state.refresh}>
+          <Button
+            className="page-inset"
+            disabled={disabled}
+            onClick={state.refresh}
+          >
             {t("common.retry")}
           </Button>
         </>
       )}
-      {state.loading && <p role="status">{t("common.loading")}</p>}
+      {state.loading && (
+        <p className="page-inset" role="status">
+          {t("common.loading")}
+        </p>
+      )}
       {state.status && (
         <MFADevices
           status={state.status}

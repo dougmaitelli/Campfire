@@ -3,6 +3,16 @@
   min-height: 160px;
   min-width: 0;
   container: file-browser / inline-size;
+
+  /* Mask the table controls outside the inset drop target. */
+  &:has(> .file-drop-overlay)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border-inline: var(--content-inset, 0px) solid var(--bg);
+    pointer-events: none;
+  }
 }
 
 .file-drop-overlay {

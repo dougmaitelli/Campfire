@@ -65,7 +65,7 @@ export function Pagination({
     .sort((a, b) => a - b);
   return (
     <nav
-      className="pagination"
+      className="pagination page-inset"
       aria-label={label ?? t("pagination.label")}
       aria-busy={loading}
     >

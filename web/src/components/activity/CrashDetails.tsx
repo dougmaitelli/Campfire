@@ -32,13 +32,13 @@ export function CrashDetails({
       <p className="field-help">{t("crashes.retention")}</p>
       {canReadConsole && (
         <>
-          <h3>{t("crashes.consoleTail")}</h3>
+          <h3 className="page-inset">{t("crashes.consoleTail")}</h3>
           {record.console_unavailable ? (
-            <p>{t("crashes.consoleUnavailable")}</p>
+            <p className="page-inset">{t("crashes.consoleUnavailable")}</p>
           ) : record.console ? (
-            <pre className="activity-evidence">{record.console}</pre>
+            <pre className="activity-evidence page-inset">{record.console}</pre>
           ) : (
-            <p>{t("crashes.consoleEmpty")}</p>
+            <p className="page-inset">{t("crashes.consoleEmpty")}</p>
           )}
           {record.console_truncated && (
             <p className="field-help">{t("crashes.consoleLimited")}</p>

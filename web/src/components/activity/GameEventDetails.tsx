@@ -40,7 +40,7 @@ export function GameMediaGallery({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="activity-media">
+    <div className="activity-media page-inset">
       {attachments.map((file) => {
         const url = gameMediaURL(serverID, eventID, file.id);
         return (

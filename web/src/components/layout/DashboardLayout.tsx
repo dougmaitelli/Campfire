@@ -25,7 +25,7 @@ export function DashboardLayout({ page, children }: DashboardLayoutProps) {
       <Sidebar page={page} className="desktop-sidebar" />
       <main id="main-content" className="main-content" tabIndex={-1}>
         <ViewAsBanner />
-        <div className="app-toolbar">
+        <div className="app-toolbar page-inset">
           <MobileNavigation page={page} />
           {import.meta.env.DEV &&
             import.meta.env.VITE_CAMPFIRE_MOCK === "true" && (

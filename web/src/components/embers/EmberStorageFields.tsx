@@ -17,7 +17,7 @@ export function EmberStorageFields({
     onChange({ ...draft, definition: { ...value, ...next } });
   }
   return (
-    <>
+    <div className="form-stack page-inset">
       <EditorGroup
         title={t("emberEditor.savedata")}
         description={t("emberEditor.savedataHelp")}
@@ -74,6 +74,6 @@ export function EmberStorageFields({
           )}
         </EditableList>
       </EditorGroup>
-    </>
+    </div>
   );
 }

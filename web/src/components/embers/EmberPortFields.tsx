@@ -22,7 +22,7 @@ export function EmberPortFields({
     onChange({ ...draft, definition: { ...value, ...next } });
   }
   return (
-    <>
+    <div className="form-stack page-inset">
       <p className="field-help">{t("emberEditor.portsHelp")}</p>
       <FormField
         label={t("emberEditor.primaryPort")}
@@ -130,6 +130,6 @@ export function EmberPortFields({
           </>
         )}
       </EditableList>
-    </>
+    </div>
   );
 }

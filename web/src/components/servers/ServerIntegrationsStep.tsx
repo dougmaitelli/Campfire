@@ -27,12 +27,17 @@ export function ServerIntegrationsStep({
       (channel) => channel.id === value.channel_id,
     )?.name ?? value.channel_id;
 
-  if (state.loading) return <p role="status">{t("common.loading")}</p>;
+  if (state.loading)
+    return (
+      <p className="page-inset" role="status">
+        {t("common.loading")}
+      </p>
+    );
   if (state.error)
     return (
       <>
         <InlineMessage role="alert">{state.error}</InlineMessage>
-        <Button type="button" onClick={state.retry}>
+        <Button className="page-inset" type="button" onClick={state.retry}>
           {t("serverDrawer.retry")}
         </Button>
       </>
@@ -43,7 +48,7 @@ export function ServerIntegrationsStep({
     <>
       {draft ? (
         <>
-          <div className="integration-list-heading">
+          <div className="integration-list-heading page-inset">
             <Button
               type="button"
               disabled={busy}
@@ -86,7 +91,7 @@ export function ServerIntegrationsStep({
         </>
       ) : (
         <>
-          <div className="integration-list-heading">
+          <div className="integration-list-heading page-inset">
             <Button
               type="button"
               disabled={busy || !overview.available}

@@ -1,4 +1,4 @@
-.server-operations {
+.operations-workspace {
   --console-panel-gap: 24px;
 }
 
@@ -82,41 +82,8 @@
   margin-bottom: 16px;
 }
 
-.tab-strip.operations-tabs {
-  margin: 24px 0 16px;
-  gap: 0;
-
-  & a {
-    flex: 1;
-    padding-inline: 8px;
-    text-align: center;
-  }
-}
-
-.operations-workspace {
-  & > :is(.console-panel, .server-install-retry, .field-help, .inline-message) {
-    margin-inline: var(--page-gutter);
-  }
-
-  & > .panel {
-    & > :is(.panel-leading, .panel-heading) {
-      padding-inline: var(--page-gutter);
-    }
-
-    & > .panel-footer {
-      margin-inline: var(--page-gutter);
-      padding-inline: 0;
-    }
-
-    & > .panel-content-area > .panel-content {
-      --table-inline-outset: 0px;
-      padding-inline: 0;
-
-      & > :is(.list-toolbar, p) {
-        margin-inline: var(--page-gutter);
-      }
-    }
-  }
+.operations-tabs {
+  margin-block: 24px 16px;
 }
 
 .fieldset.reinstall-options {

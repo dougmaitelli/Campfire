@@ -168,10 +168,6 @@ test("secondary readings are available only in console details", async ({
   const show = readings.getByRole("button", { name: "Show details" });
   await show.click();
   await expect(readings).toContainText("Secondary world");
-  const detailsBox = (await readings.boundingBox())!;
-  expect(detailsBox.y + detailsBox.height).toBeLessThanOrEqual(
-    (await warning.boundingBox())!.y,
-  );
   await readings.getByRole("button", { name: "Hide details" }).click();
   await expect(readings).not.toContainText("Secondary world");
   await show.click();

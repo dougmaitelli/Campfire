@@ -155,10 +155,10 @@ export function IntegrationsDrawer({ onClose }: { onClose: () => void }) {
         <div className="panel-content">
           {error && <InlineMessage role="alert">{error}</InlineMessage>}
           {loading ? (
-            <p>{t("common.loading")}</p>
+            <p className="page-inset">{t("common.loading")}</p>
           ) : mode === "list" ? (
             <>
-              <div className="integration-list-heading">
+              <div className="integration-list-heading page-inset">
                 <h3>{t("integrations.connections")}</h3>
                 <Button
                   disabled={busy || configured}
@@ -252,7 +252,7 @@ export function IntegrationsDrawer({ onClose }: { onClose: () => void }) {
               />
             </>
           ) : (
-            <div className="form-stack">
+            <div className="form-stack page-inset">
               <h3>
                 {t(
                   mode === "add"

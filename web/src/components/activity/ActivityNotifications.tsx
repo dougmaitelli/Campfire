@@ -41,7 +41,7 @@ export function ActivityNotifications({
   const history = usePagedCollection(load, navigation.page, poll);
   return (
     <section aria-label={t("serverActivity.notifications")}>
-      <h3>{t("serverActivity.notifications")}</h3>
+      <h3 className="page-inset">{t("serverActivity.notifications")}</h3>
       {history.error && !!history.items.length && (
         <InlineMessage role="alert">
           {history.error}

@@ -26,7 +26,7 @@ export function EmberFileFields({
     });
   }
   return (
-    <>
+    <div className="form-stack page-inset">
       <p className="field-help">{t("emberEditor.filesHelp")}</p>
       <EditableList
         items={draft.files}
@@ -111,6 +111,6 @@ export function EmberFileFields({
           </>
         )}
       </EditableList>
-    </>
+    </div>
   );
 }

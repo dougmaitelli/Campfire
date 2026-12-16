@@ -187,7 +187,7 @@ export function ServerTransferDrawer({
         </Button>
       }
     >
-      <div className="panel-content form-stack">
+      <div className="panel-content form-stack page-inset">
         {(error ?? loadError) && (
           <InlineMessage role="alert">{error ?? loadError}</InlineMessage>
         )}

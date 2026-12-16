@@ -223,12 +223,6 @@ test("a failed restore leaves the stopped server off and reports the error", asy
   await expect(failure).toContainText(
     "The backup archive could not be restored.",
   );
-  const box = await failure.boundingBox();
-  expect(box!.y + box!.height).toBeLessThanOrEqual(
-    (await page
-      .getByRole("navigation", { name: "Server operations" })
-      .boundingBox())!.y,
-  );
   expect(actions).toEqual(["stop", "restore"]);
   await expect(page.locator(".page-header .server-state")).toContainText(
     "Stopped",

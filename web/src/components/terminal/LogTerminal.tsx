@@ -215,7 +215,9 @@ export function LogTerminal({
   }, [source, sourceKey]);
   return (
     <div
-      className={["server-terminal", className].filter(Boolean).join(" ")}
+      className={["server-terminal page-inset", className]
+        .filter(Boolean)
+        .join(" ")}
       onKeyDownCapture={(event) => {
         if (
           (event.ctrlKey || event.metaKey) &&

@@ -16,13 +16,11 @@
 }
 
 .table-container {
+  /* Cells provide their own padding, including for nested controls and notices. */
+  --content-inset: 0px;
   position: relative;
   min-width: 0;
   container-type: inline-size;
-}
-
-.table-container:has(> .data-table:not(.table-compact)) {
-  margin-inline: calc(0px - var(--table-inline-outset, 0px));
 }
 
 .data-table .row-description {

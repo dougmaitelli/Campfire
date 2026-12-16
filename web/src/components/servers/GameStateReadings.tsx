@@ -66,7 +66,7 @@ export function GameStateReadings({
   });
   return (
     <div
-      className="game-state-readings"
+      className="game-state-readings page-inset"
       role="group"
       aria-label={t("gameState.gameData")}
       title={updated}

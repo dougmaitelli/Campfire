@@ -89,20 +89,6 @@ export function pageFixture<T>(
   };
 }
 
-export async function expectPageInset(page: Page, ...elements: Locator[]) {
-  const main = (await page.getByRole("main").boundingBox())!;
-  const header = (await page.locator(".page-header").boundingBox())!;
-  const gutter = header.x - main.x;
-  expect(gutter).toBeGreaterThan(0);
-  expect(header.width + 2 * gutter).toBeCloseTo(main.width, 0);
-  for (const element of elements) {
-    expect(await element.boundingBox(), element.toString()).toMatchObject({
-      x: header.x,
-      width: header.width,
-    });
-  }
-}
-
 export async function prepareScreenshot(page: Page) {
   if (await page.locator(".notification-link").count()) {
     await expect(page.locator(".notification-link")).toHaveAttribute(

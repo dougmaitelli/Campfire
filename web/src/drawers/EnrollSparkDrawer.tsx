@@ -139,7 +139,7 @@ export function EnrollSparkDrawer({
         </Button>
       }
     >
-      <div className="panel-content form-stack">
+      <div className="panel-content form-stack page-inset">
         {reEnrollment && (
           <InlineMessage tone="warning">
             {t(

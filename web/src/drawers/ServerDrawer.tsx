@@ -521,7 +521,6 @@ export function ServerDrawer({
   }
   return (
     <Wizard
-      className="server-wizard"
       allowAllSteps={server !== null}
       busy={busy}
       error={error}
@@ -581,7 +580,7 @@ export function ServerDrawer({
                       ? t("restartPolicy.unsupported")
                       : null,
           content: (
-            <>
+            <div className="form-stack page-inset">
               {applyRevision && (
                 <InlineMessage tone="info">
                   {t("emberUpdate.applyOnRestart")}
@@ -915,7 +914,7 @@ export function ServerDrawer({
                   ))}
                 </Select>
               </FormField>
-            </>
+            </div>
           ),
         },
         ...(visibleVariables.length > 0 ||
@@ -926,7 +925,7 @@ export function ServerDrawer({
                 title: t("serverDrawer.variables"),
                 changed: variablesChanged,
                 content: (
-                  <div className="server-variable-fields">
+                  <div className="server-variable-fields page-inset">
                     {applyRevision && emberManagedChanges > 0 && (
                       <InlineMessage tone="info">
                         {t("emberUpdate.managedChanges", {
@@ -967,7 +966,10 @@ export function ServerDrawer({
             ["cpu_limit", "memory_mb", "disk_mb", "ports"] as const
           ).some((key) => !!changes?.fields[key]),
           content: (
-            <Fieldset className="form-stack" disabled={runtimeRestricted}>
+            <Fieldset
+              className="form-stack page-inset"
+              disabled={runtimeRestricted}
+            >
               <p className="field-help">
                 <Trans
                   i18nKey="serverDrawer.reserveCapacityOnSetTheResourcesAllocatedToThisServer"
@@ -1257,7 +1259,7 @@ export function ServerDrawer({
                 content: policyError ? (
                   <InlineMessage role="alert">{policyError}</InlineMessage>
                 ) : backupPolicy ? (
-                  <div className="form-stack">
+                  <div className="form-stack page-inset">
                     <FormField label={t("serverDrawer.backgroundS3Sync")}>
                       <ToggleSwitch
                         id="backup-storage"
@@ -1350,7 +1352,9 @@ export function ServerDrawer({
                     </p>
                   </div>
                 ) : (
-                  <p role="status">{t("serverDrawer.loadingBackupPolicy")}</p>
+                  <p className="page-inset" role="status">
+                    {t("serverDrawer.loadingBackupPolicy")}
+                  </p>
                 ),
               },
             ]
@@ -1381,6 +1385,7 @@ export function ServerDrawer({
                   <>
                     <InlineMessage>{accessError}</InlineMessage>
                     <Button
+                      className="page-inset"
                       type="button"
                       onClick={() => {
                         setAccessError(null);
@@ -1391,9 +1396,11 @@ export function ServerDrawer({
                     </Button>
                   </>
                 ) : !access ? (
-                  <p role="status">{t("serverDrawer.loadingAccess")}</p>
+                  <p className="page-inset" role="status">
+                    {t("serverDrawer.loadingAccess")}
+                  </p>
                 ) : (
-                  <>
+                  <div className="form-stack page-inset">
                     {(admin || server) && <h4>{t("serverDrawer.owner")}</h4>}
                     {admin ? (
                       <FormField
@@ -1446,7 +1453,7 @@ export function ServerDrawer({
                         setAccessDirty(true);
                       }}
                     />
-                  </>
+                  </div>
                 ),
               },
             ]
@@ -1457,7 +1464,7 @@ export function ServerDrawer({
           changed: anyChanges,
           validate: () => portError ?? integrations.validate(),
           content: (
-            <>
+            <div className="form-stack page-inset">
               {applyRevision && (
                 <InlineMessage tone="info">
                   {t("emberUpdate.applyOnRestart")}
@@ -1582,7 +1589,7 @@ export function ServerDrawer({
                   )}
                 </>
               )}
-            </>
+            </div>
           ),
         },
       ].filter(
@@ -1629,7 +1636,7 @@ export function ServerDrawer({
           }
         >
           {backup && busy && (
-            <div className="panel-content">
+            <div className="panel-content page-inset">
               <IndeterminateProgress
                 label={t(
                   operation === "cancel"
@@ -1640,7 +1647,7 @@ export function ServerDrawer({
             </div>
           )}
           {copy && createdServer ? (
-            <div className="panel-content">
+            <div className="panel-content page-inset">
               {error && <InlineMessage role="alert">{error}</InlineMessage>}
               <p role="status">
                 {t("serverCopy.created", { name: createdServer.name })}

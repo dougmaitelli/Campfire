@@ -28,7 +28,7 @@ export function SparkReview({
 }: SparkReviewProps) {
   const { t } = useTranslation();
   return (
-    <div className="spark-review">
+    <div className="spark-review page-inset">
       <DetailsList>
         <DetailItem label={t("common.name")}>{name}</DetailItem>
         <DetailItem

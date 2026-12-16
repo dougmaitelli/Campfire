@@ -1118,7 +1118,7 @@ export function ServerFileBrowser({
           </PrerequisiteNote>
         )}
         {editor ? (
-          <div className="form-stack">
+          <div className="form-stack page-inset">
             <FormField label={<>{editor.path}</>}>
               <Textarea
                 id="server-file-content"
@@ -1140,7 +1140,7 @@ export function ServerFileBrowser({
           </div>
         ) : (
           <>
-            <div className="file-navigation-bar">
+            <div className="file-navigation-bar page-inset">
               <FileBreadcrumbs
                 directory={directory}
                 rootLabel={t("serverFileBrowser.root")}
@@ -1168,7 +1168,7 @@ export function ServerFileBrowser({
               />
             </div>
             {drag.draggedIDs.length > 0 && (
-              <p role="status" className="file-drag-status">
+              <p role="status" className="file-drag-status page-inset">
                 {t("serverFileBrowser.draggingItems", {
                   count: drag.draggedIDs.length,
                 })}
@@ -1366,7 +1366,7 @@ export function ServerFileBrowser({
             </MarqueeSelection>
             {hasWritePermission && (
               <div
-                className="file-selection-bar"
+                className="file-selection-bar page-inset"
                 role="group"
                 aria-label={t("common.actions")}
               >

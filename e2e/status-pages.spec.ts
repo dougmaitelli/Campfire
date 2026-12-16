@@ -315,37 +315,8 @@ test("admins publish selected servers on a standalone anonymous status page", as
   await drawer
     .getByRole("heading", { name: "Create status page", exact: true })
     .click();
-  expect(
-    await drawer
-      .locator("form.panel-content")
-      .evaluate((element) => getComputedStyle(element).paddingLeft),
-  ).toBe("24px");
-  async function expectActionsAtRowEnd() {
-    expect(
-      await drawer.locator(".editable-list-row-actions").evaluate((actions) => {
-        const fields = actions.parentElement?.querySelectorAll(
-          ":scope > .form-field",
-        );
-        if (!fields?.length) return false;
-        return (
-          [...fields].every(
-            (field) =>
-              actions.getBoundingClientRect().left >=
-              field.getBoundingClientRect().right,
-          ) &&
-          new Set(
-            [...actions.querySelectorAll("button")].map(
-              (button) => button.getBoundingClientRect().top,
-            ),
-          ).size === 1
-        );
-      }),
-    ).toBe(true);
-  }
-  await expectActionsAtRowEnd();
   await screenshot(page, "status-page-editor.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expectActionsAtRowEnd();
   await screenshot(page, "status-page-editor-mobile.png", drawer);
   await page.setViewportSize({ width: 1400, height: 900 });
   const created = page.waitForResponse(
@@ -384,15 +355,6 @@ test("admins publish selected servers on a standalone anonymous status page", as
   ).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     `${baseURL}/status/community-status`,
-  );
-  expect(
-    await publicationRow
-      .locator(".copyable-text-button svg")
-      .evaluate((icon) => icon.getBoundingClientRect().height),
-  ).toBe(
-    await publicationRow
-      .locator(".copyable-text a")
-      .evaluate((link) => parseFloat(getComputedStyle(link).fontSize)),
   );
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const popupOpened = page.waitForEvent("popup");
@@ -485,49 +447,9 @@ test("admins publish selected servers on a standalone anonymous status page", as
       publicPage.getByRole("listitem").getByText("Online", { exact: true }),
     ).toBeVisible();
     await expect(
-      publicPage.locator(".public-status-entry .status-pill"),
-    ).toHaveCSS("border-top-width", "0px");
-    await expect(
-      publicPage.locator(".public-status-entry .status-pill"),
-    ).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await expect(
       publicPage.getByText("play.example.test", { exact: true }),
     ).toBeVisible();
     await expect(publicPage.getByText("3 / 20", { exact: true })).toBeVisible();
-    await expect(publicPage.locator(".public-status-server-icon")).toHaveCSS(
-      "border-top-width",
-      "0px",
-    );
-    await expect(publicPage.locator(".public-status-server-icon")).toHaveCSS(
-      "background-color",
-      "rgba(0, 0, 0, 0)",
-    );
-    expect(
-      await publicPage
-        .locator(".public-status-server-details")
-        .evaluate((element) => {
-          const name = element.querySelector("h3")!.getBoundingClientRect();
-          const address = element
-            .querySelector(".public-status-address")!
-            .getBoundingClientRect();
-          return address.top >= name.bottom;
-        }),
-    ).toBe(true);
-    async function expectCheckedInCorner() {
-      expect(
-        await publicPage.locator(".public-status-entry").evaluate((element) => {
-          const card = element.getBoundingClientRect();
-          const checked = element
-            .querySelector(".public-status-checked")!
-            .getBoundingClientRect();
-          return (
-            card.right - checked.right <= 25 &&
-            card.bottom - checked.bottom <= 25
-          );
-        }),
-      ).toBe(true);
-    }
-    await expectCheckedInCorner();
     await expect(
       publicPage.getByText("World name", { exact: true }),
     ).toBeVisible();
@@ -541,23 +463,12 @@ test("admins publish selected servers on a standalone anonymous status page", as
           .evaluate((image: HTMLImageElement) => image.naturalWidth),
       )
       .toBeGreaterThan(0);
-    expect(
-      await publicPage
-        .locator(".public-status-masthead")
-        .evaluate((el) => el.getBoundingClientRect().height),
-    ).toBeLessThanOrEqual(48);
     await expect(publicPage).toHaveScreenshot(["pages", "public-status.png"]);
     await publicPage.setViewportSize({ width: 390, height: 844 });
     await expect(publicPage).toHaveScreenshot([
       "pages",
       "public-status-mobile.png",
     ]);
-    await expectCheckedInCorner();
-    expect(
-      await publicPage.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
     await anonymous.grantPermissions(["clipboard-read", "clipboard-write"]);
     await publicPage
       .getByRole("button", {

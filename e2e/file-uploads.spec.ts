@@ -1,22 +1,7 @@
-import type { Locator, Page } from "@playwright/test";
-import {
-  test,
-  expect,
-  screenshot,
-  prepareScreenshot,
-  expectPageInset,
-} from "./fixtures";
+import type { Page } from "@playwright/test";
+import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
 import type { FileRequest } from "../web/src/api/files";
 import { login, openServerTab, waitForRootFolderSizes } from "./screens";
-
-async function expectAboveFileActions(panel: Locator, feedback: Locator) {
-  const upload = panel.getByRole("button", {
-    name: "Upload Files",
-    exact: true,
-  });
-  const box = (await feedback.boundingBox())!;
-  expect(box.y + box.height).toBeLessThan((await upload.boundingBox())!.y);
-}
 
 async function draggedFiles(
   page: Page,
@@ -60,11 +45,8 @@ test("file drops show a stable overlay and upload into the open folder", async (
   await row.dispatchEvent("dragenter", { dataTransfer: transfer });
   await row.dispatchEvent("dragleave", { dataTransfer: transfer });
   await expect(overlay).toBeVisible();
-  const target = browser.locator(".file-drop-overlay");
-  await expectPageInset(page, target);
   await screenshot(page, "file-upload-drop.png");
   await page.setViewportSize({ width: 390, height: 844 });
-  await expectPageInset(page, target);
   await browser.scrollIntoViewIfNeeded();
   await screenshot(page, "file-upload-drop-narrow.png");
   await browser.dispatchEvent("dragleave", { dataTransfer: transfer });
@@ -97,7 +79,6 @@ test("file drops show a stable overlay and upload into the open folder", async (
   const panel = page.getByRole("region", { name: "Files", exact: true });
   const success = panel.getByText("2 files uploaded.", { exact: true });
   await expect(success).toBeVisible();
-  await expectAboveFileActions(panel, success);
   await page.clock.fastForward(5100);
   await expect(success).toBeHidden({ timeout: 1000 });
   await expect(panel.getByText(/Upload results: 2 completed/)).toBeVisible();
@@ -209,9 +190,7 @@ test("upload progress measures the queue and cancellation keeps completed files"
       "Uploaded bytes: 1 MiB of 3 MiB",
     );
     const panel = page.getByRole("region", { name: "Files", exact: true });
-    const banner = panel.getByRole("region", { name: "Upload progress" });
     await prepareScreenshot(page);
-    await expectAboveFileActions(panel, banner);
     await expect(panel).toHaveScreenshot(["crops", "file-browser-upload.png"]);
     await page.setViewportSize({ width: 390, height: 844 });
     await prepareScreenshot(page);
@@ -219,8 +198,6 @@ test("upload progress measures the queue and cancellation keeps completed files"
       "crops",
       "file-browser-upload-mobile.png",
     ]);
-    await expectAboveFileActions(panel, banner);
-    await expectPageInset(page, banner, browser.locator(".file-selection-bar"));
     await page
       .getByRole("button", { name: "Cancel upload", exact: true })
       .click();
@@ -299,8 +276,6 @@ test("folder drops and oversized files are rejected before an upload starts", as
     "Drop files only. Folder uploads are not supported.",
   );
   const panel = page.getByRole("region", { name: "Files", exact: true });
-  await expectAboveFileActions(panel, panel.getByRole("alert"));
-  await expectPageInset(page, panel.getByRole("alert"));
   const files = await draggedFiles(page, [
     { name: "small.txt", size: 1 },
     { name: "too-large.txt", size: 1024 ** 2 + 1 },

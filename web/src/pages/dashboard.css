@@ -15,10 +15,9 @@
 .dashboard-activity-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 48px;
+  gap: 48px var(--border-width);
   margin-top: 8px;
   overflow: clip;
-  overflow-clip-margin: var(--table-inline-outset, 0px);
 
   & > .content-panel {
     position: relative;
@@ -27,7 +26,7 @@
       content: "";
       position: absolute;
       inset-block: 0;
-      inset-inline-start: -24px;
+      inset-inline-end: 100%;
       border-inline-start: var(--border-width) solid var(--border);
     }
   }

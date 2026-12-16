@@ -50,7 +50,7 @@ export function AdminMFAReset({
     }
   }
   return (
-    <section className="form-stack">
+    <section className="form-stack page-inset">
       {confirmation.dialog}
       {error && <InlineMessage role="alert">{error}</InlineMessage>}
       {done && (

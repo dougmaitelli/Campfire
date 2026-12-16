@@ -20,7 +20,7 @@ export function OverviewEmptyState({
   const canSetUp = canOpenSparks || canOpenEmbers;
   return (
     <section
-      className="overview-empty-state"
+      className="overview-empty-state page-inset"
       aria-labelledby="overview-setup-title"
     >
       <span className="overview-empty-mark">

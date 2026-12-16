@@ -7,7 +7,9 @@ export function DetailsList({ className, ...props }: ComponentProps<"dl">) {
   return (
     <dl
       {...props}
-      className={["details-list", className].filter(Boolean).join(" ")}
+      className={["details-list", "page-inset", className]
+        .filter(Boolean)
+        .join(" ")}
     />
   );
 }

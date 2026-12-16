@@ -107,7 +107,7 @@ export function SSHKeysDrawer({ onClose }: { onClose: () => void }) {
         )}
         {adding ? (
           <form
-            className="form-stack"
+            className="form-stack page-inset"
             id={formID}
             onSubmit={(e) => {
               e.preventDefault();

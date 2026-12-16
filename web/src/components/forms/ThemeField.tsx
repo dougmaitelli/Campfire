@@ -57,7 +57,7 @@ export function ThemeField() {
         </Select>
       </FormField>
       {status === "failed" && (
-        <div role="status">
+        <div className="page-inset" role="status">
           <p>{t("appearance.catalogFailed")}</p>
           <Button type="button" onClick={retryThemeCatalog}>
             {t("appearance.retryCatalog")}

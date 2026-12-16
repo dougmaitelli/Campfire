@@ -39,7 +39,6 @@ export function EmberEditor({
   const primary = draft.definition.required_ports?.find((port) => port.primary);
   return (
     <Wizard
-      className="ember-editor"
       allowAllSteps={editing}
       busy={busy}
       error={error}
@@ -92,7 +91,7 @@ export function EmberEditor({
           id: "review",
           title: t("emberEditor.review"),
           content: (
-            <>
+            <div className="form-stack page-inset">
               <dl className="ember-editor-summary">
                 <div>
                   <dt>{t("common.name")}</dt>
@@ -154,7 +153,7 @@ export function EmberEditor({
                   </ul>
                 </details>
               )}
-            </>
+            </div>
           ),
           validate: () =>
             emberDraftIssue(draft) ??

@@ -23,7 +23,7 @@ export function PageCardCleanups({
   if (!cleanups.items.length && !cleanups.error) return null;
   return (
     <section aria-label={t("integrations.pageCardCleanups")}>
-      <h3>{t("integrations.pageCardCleanups")}</h3>
+      <h3 className="page-inset">{t("integrations.pageCardCleanups")}</h3>
       {cleanups.error && (
         <InlineMessage role="alert">{cleanups.error}</InlineMessage>
       )}

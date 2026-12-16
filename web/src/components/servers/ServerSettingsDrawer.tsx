@@ -46,7 +46,7 @@ export function ServerSettingsDrawer({
         footerLeft={<Button onClick={onClose}>{t("common.cancel")}</Button>}
         footerRight={null}
       >
-        <div className="panel-content">
+        <div className="panel-content page-inset">
           {error ? (
             <InlineMessage>{error}</InlineMessage>
           ) : (

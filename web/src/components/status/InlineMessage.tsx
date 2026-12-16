@@ -12,7 +12,7 @@ export function InlineMessage({
       {...props}
       role={role ?? (tone === "error" ? "alert" : "status")}
       className={[
-        "inline-message",
+        "inline-message page-inset",
         tone === "error" ? "error-message" : `inline-message-${tone}`,
         className,
       ]

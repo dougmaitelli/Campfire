@@ -168,7 +168,7 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
           validate: () =>
             name.trim() === "" ? i18n.t("sparkDrawer.enterASparkName") : null,
           content: (
-            <>
+            <div className="form-stack page-inset">
               <FormField
                 label={t("common.name")}
                 description={t(
@@ -223,14 +223,14 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
               <p className="field-help">
                 {t("sparkDrawer.allowThisSparkToHostGameServers")}
               </p>
-            </>
+            </div>
           ),
         },
         {
           id: "resources",
           title: t("sparkDrawer.resourcesNetworking"),
           content: (
-            <div className="spark-settings form-stack">
+            <div className="spark-settings form-stack page-inset">
               <h3>{t("sparkDrawer.resourceLimits")}</h3>
               <p className="field-help">
                 {t("sparkDrawer.capacityAvailableForGameServersSetALimitTo0")}
@@ -420,7 +420,7 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
               ? i18n.t("sparkDrawer.waitForServerCreationAccessToLoad")
               : rolesError,
           content: (
-            <Fieldset className="form-stack">
+            <Fieldset className="form-stack page-inset">
               <legend>{t("sparkDrawer.serverCreationAccess")}</legend>
               <p className="field-help">
                 {t("sparkDrawer.chooseWhichUsersOrRolesCanCreateServersOnThis")}

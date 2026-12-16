@@ -172,7 +172,10 @@ export function ActivityDetailsDrawer({
             )}
             {details.source_key &&
               (details.source_available ? (
-                <Button onClick={() => onOpen(details.source_key!)}>
+                <Button
+                  className="page-inset"
+                  onClick={() => onOpen(details.source_key!)}
+                >
                   {t("serverActivity.viewSource")}
                 </Button>
               ) : (
@@ -189,16 +192,21 @@ export function ActivityDetailsDrawer({
                 canReadConsole={canPerformServer(server, "readConsole")}
               />
             )}
-            {details.monitoring_alert && <p>{details.monitoring_alert.body}</p>}
+            {details.monitoring_alert && (
+              <p className="page-inset">{details.monitoring_alert.body}</p>
+            )}
             {details.alert && (
               <>
-                <p>{details.alert.message}</p>
+                <p className="page-inset">{details.alert.message}</p>
                 {!!details.alert.line && (
-                  <pre className="activity-evidence">{details.alert.line}</pre>
+                  <pre className="activity-evidence page-inset">
+                    {details.alert.line}
+                  </pre>
                 )}
                 {details.alert.action?.type === LogAction.OpenFile &&
                   canPerformServer(server, "readFiles") && (
                     <ButtonLink
+                      className="page-inset"
                       href={`#servers/${encodeURIComponent(server.id)}/files/${encodeURIComponent(details.alert.action.path ?? "")}`}
                     >
                       {t("serverActivity.openFile")}
@@ -207,6 +215,7 @@ export function ActivityDetailsDrawer({
                 {details.state === "active" &&
                   canPerformServer(server, "operate") && (
                     <Button
+                      className="page-inset"
                       disabled={busy}
                       onClick={() =>
                         void change(() =>
@@ -246,10 +255,14 @@ export function ActivityDetailsDrawer({
                   )}
                 </DetailsList>
                 {details.operation.message && (
-                  <p>{details.operation.message}</p>
+                  <p className="page-inset">{details.operation.message}</p>
                 )}
                 {details.can_retry_operation && (
-                  <Button disabled={busy} onClick={() => void retryOperation()}>
+                  <Button
+                    className="page-inset"
+                    disabled={busy}
+                    onClick={() => void retryOperation()}
+                  >
                     {t("common.tryAgain")}
                   </Button>
                 )}
@@ -310,7 +323,7 @@ export function ActivityDetailsDrawer({
                   )}
                 </DetailsList>
                 {details.notification.body && (
-                  <p>{details.notification.body}</p>
+                  <p className="page-inset">{details.notification.body}</p>
                 )}
                 {details.notification.data && (
                   <GameFields
@@ -331,7 +344,7 @@ export function ActivityDetailsDrawer({
                     {details.notification.error}
                   </InlineMessage>
                 )}
-                <div className="activity-actions">
+                <div className="activity-actions page-inset">
                   {details.notification.can_retry && (
                     <Button
                       disabled={busy}

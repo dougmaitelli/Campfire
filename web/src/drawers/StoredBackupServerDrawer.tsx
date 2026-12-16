@@ -112,7 +112,7 @@ export function StoredBackupServerDrawer({
       {error ? (
         <InlineMessage role="alert">{error}</InlineMessage>
       ) : (
-        <p role="status">
+        <p className="page-inset" role="status">
           {t(
             cancelling
               ? "backupImports.cancelling"

@@ -5,22 +5,19 @@
   min-height: 0;
 }
 .wizard-progress {
-  --wizard-side-padding: 24px;
   --wizard-top-padding: 22px;
   position: relative;
   display: grid;
   grid-template-columns: var(--wizard-step-columns);
-  padding: var(--wizard-top-padding) var(--wizard-side-padding);
-  margin: 0;
+  padding: var(--wizard-top-padding) 0;
+  margin-block: 0;
   list-style: none;
-  border-bottom: var(--border-width) solid var(--border);
 
-  &:not(.wizard-progress-single)::before {
+  &:has(> li:nth-child(2))::before {
     content: "";
     position: absolute;
     top: calc(var(--wizard-top-padding) + 13px);
-    left: calc(var(--wizard-side-padding) + 13.5px);
-    right: calc(var(--wizard-side-padding) + 13.5px);
+    inset-inline: 13.5px;
     height: 1px;
     background: linear-gradient(
       to right,
@@ -113,11 +110,12 @@
   border-color: var(--accent-border);
 }
 .wizard-body {
+  border-top: var(--border-width) solid var(--border);
   flex: 1;
-  padding: 24px;
+  padding-block: 24px;
 }
 .wizard-heading {
-  margin: 0 0 24px;
+  margin-block: 0 24px;
   font-size: 18px;
   font-weight: 600;
 
@@ -128,7 +126,19 @@
 @media (max-width: 480px) {
   .wizard-progress {
     --wizard-top-padding: 18px;
-    --wizard-side-padding: 16px;
+
+    &:has(> li:nth-child(5)) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px 4px;
+
+      &::before {
+        display: none;
+      }
+      & > li .wizard-step-link {
+        align-items: center;
+        text-align: center;
+      }
+    }
   }
   .wizard-step-link {
     gap: 6px;

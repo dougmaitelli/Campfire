@@ -89,7 +89,7 @@ export function ServerActivity({ server }: { server: Server }) {
   };
   return (
     <section className="server-activity" aria-label={t("serverActivity.title")}>
-      <h2>{t("serverActivity.title")}</h2>
+      <h2 className="page-inset">{t("serverActivity.title")}</h2>
       <ActivityFilters
         key={signature}
         filter={filter}

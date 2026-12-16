@@ -18,7 +18,7 @@ export function PersonalHistoryDrawer({ onClose }: { onClose: () => void }) {
     >
       {data && (
         <>
-          <p>
+          <p className="page-inset">
             {data.retention_days
               ? t("fleet.retention", { days: data.retention_days })
               : t("fleet.noExpiry")}
@@ -57,11 +57,15 @@ export function PersonalHistoryDrawer({ onClose }: { onClose: () => void }) {
               </table>
             </div>
           ) : (
-            <p>{t("fleet.noHistory")}</p>
+            <p className="page-inset">{t("fleet.noHistory")}</p>
           )}
         </>
       )}
-      <Button disabled={!data && !error} onClick={refresh}>
+      <Button
+        className="page-inset"
+        disabled={!data && !error}
+        onClick={refresh}
+      >
         {t("common.refresh")}
       </Button>
     </ResourceDetailsDrawer>
