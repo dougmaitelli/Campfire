@@ -3,6 +3,7 @@ import {
   expect,
   screenshot,
   prepareScreenshot,
+  expectPageInset,
   runtimeStatus,
 } from "./fixtures";
 import { Capability } from "../web/src/contracts/capabilities";
@@ -239,10 +240,17 @@ test("console shows resource tiles below the terminal before usage and uptime hi
   const uptime = page.getByRole("region", { name: "Uptime history" });
   await expect(uptime).toContainText("Online: 87.5%");
   const tiles = page.locator(".operations-resources");
+  const tabs = page.getByRole("navigation", { name: "Server operations" });
+  const terminalWindow = page.locator(".server-terminal-window");
   async function checkPlacement() {
-    const terminal = (await page
-      .locator(".server-terminal-window")
-      .boundingBox())!;
+    await expectPageInset(
+      page,
+      terminalWindow,
+      tiles,
+      page.locator(".resource-graphs"),
+      uptime,
+    );
+    const terminal = (await terminalWindow.boundingBox())!;
     const readings = (await tiles.boundingBox())!;
     expect(terminal.y + terminal.height).toBeLessThanOrEqual(readings.y);
     expect(readings.y + readings.height).toBeLessThanOrEqual(
@@ -267,18 +275,39 @@ test("console shows resource tiles below the terminal before usage and uptime hi
     "crops",
     "server-resource-graphs-mobile.png",
   ]);
-  const tabs = page.getByRole("navigation", { name: "Server operations" });
-  for (const name of ["Files", "Backups", "Activity"]) {
-    await tabs.getByRole("link", { name, exact: true }).click();
-    await expect(tiles).toHaveCount(0);
-    await expect(cpu).toHaveCount(0);
-    await expect(uptime).toHaveCount(0);
+  await tabs.scrollIntoViewIfNeeded();
+  await screenshot(page, "server-console-mobile.png");
+  for (const width of [390, 1400]) {
+    await page.setViewportSize({ width, height: 844 });
+    const main = (await page.getByRole("main").boundingBox())!;
+    const fullWidth = { x: main.x, width: main.width };
+    expect(await tabs.boundingBox()).toMatchObject(fullWidth);
+    const coveredWidth = await tabs
+      .getByRole("link")
+      .evaluateAll((links) =>
+        links.reduce(
+          (sum, link) => sum + link.getBoundingClientRect().width,
+          0,
+        ),
+      );
+    expect(coveredWidth).toBeCloseTo(main.width, 0);
+    for (const name of ["Files", "Backups", "Activity"]) {
+      const link = tabs.getByRole("link", { name, exact: true });
+      await expect(link).toBeInViewport({ ratio: 1 });
+      await link.click();
+      await expect(tiles).toHaveCount(0);
+      const table = page.locator(".operations-workspace .table-container");
+      await expect(table).toBeVisible();
+      expect(await table.boundingBox()).toMatchObject(fullWidth);
+      await expect(cpu).toHaveCount(0);
+      await expect(uptime).toHaveCount(0);
+    }
+    await tabs.getByRole("link", { name: "Console", exact: true }).click();
+    await expect(tiles).toBeVisible();
+    await expect(
+      cpu.getByRole("img", { name: "CPU usage history" }),
+    ).toBeVisible();
   }
-  await tabs.getByRole("link", { name: "Console", exact: true }).click();
-  await expect(tiles).toBeVisible();
-  await expect(
-    cpu.getByRole("img", { name: "CPU usage history" }),
-  ).toBeVisible();
 });
 
 test("console history handles missing samples and failed requests", async ({
@@ -313,10 +342,13 @@ test("console history handles missing samples and failed requests", async ({
       json: { error: "History request timed out." },
     }),
   );
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await expect(
-    page.getByRole("status").filter({ hasText: "History request timed out." }),
-  ).toBeVisible();
+  const notice = page
+    .getByRole("status")
+    .filter({ hasText: "History request timed out." });
+  await expect(notice).toBeVisible();
+  await expectPageInset(page, notice);
   await expect(
     page.getByRole("combobox", { name: "Command", exact: true }),
   ).toBeVisible();
@@ -592,6 +624,14 @@ test("binary file rows remain selectable and downloadable without opening the ed
     "crops",
     "file-rows-compact.png",
   ]);
+  // The browser can be wider than 48rem while its inset toolbar is still narrow.
+  await page.setViewportSize({ width: 800, height: 900 });
+  await expectPageInset(page, actions);
+  const count = (await actions.locator(".file-selection-count").boundingBox())!;
+  for (const button of await actions.getByRole("button").all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.y + box.height / 2).toBeCloseTo(count.y + count.height / 2, 0);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(row.getByRole("checkbox")).toBeVisible();
   await expect(

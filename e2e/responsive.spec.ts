@@ -1,4 +1,10 @@
-import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  screenshot,
+  prepareScreenshot,
+  expectPageInset,
+} from "./fixtures";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Execution } from "../web/src/api/activity";
 import { login, openScreen, selectFileAction, openServerTab } from "./screens";
@@ -193,6 +199,10 @@ test("mobile file rows keep selection, downloads and file details available", as
   await expect(
     page.getByRole("textbox", { name: /server\.properties$/ }),
   ).toBeVisible();
+  const footer = page.locator(".server-file-browser .panel-footer");
+  await expectPageInset(page, footer);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await expectPageInset(page, footer);
 });
 
 test("an empty console shows its waiting state", async ({ page }) => {

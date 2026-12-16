@@ -480,7 +480,7 @@ export function ServerOperationsPage({
             />
           </div>
         ) : (
-          <>
+          <div className="page-full-width operations-workspace">
             {monitoring.error && (
               <InlineMessage tone="info" role="status">
                 {monitoring.error}
@@ -585,7 +585,7 @@ export function ServerOperationsPage({
                 )}
               </p>
             )}
-          </>
+          </div>
         ))}
       {server && confirmation && (
         <ConfirmDialog

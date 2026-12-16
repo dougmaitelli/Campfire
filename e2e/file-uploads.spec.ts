@@ -1,5 +1,11 @@
 import type { Page } from "@playwright/test";
-import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  screenshot,
+  prepareScreenshot,
+  expectPageInset,
+} from "./fixtures";
 import type { FileRequest } from "../web/src/api/files";
 import { login, openServerTab, waitForRootFolderSizes } from "./screens";
 
@@ -45,8 +51,11 @@ test("file drops show a stable overlay and upload into the open folder", async (
   await row.dispatchEvent("dragenter", { dataTransfer: transfer });
   await row.dispatchEvent("dragleave", { dataTransfer: transfer });
   await expect(overlay).toBeVisible();
+  const target = browser.locator(".file-drop-overlay");
+  await expectPageInset(page, target);
   await screenshot(page, "file-upload-drop.png");
   await page.setViewportSize({ width: 390, height: 844 });
+  await expectPageInset(page, target);
   await browser.scrollIntoViewIfNeeded();
   await screenshot(page, "file-upload-drop-narrow.png");
   await browser.dispatchEvent("dragleave", { dataTransfer: transfer });
@@ -197,6 +206,11 @@ test("upload progress measures the queue and cancellation keeps completed files"
       "crops",
       "file-browser-upload-mobile.png",
     ]);
+    await expectPageInset(
+      page,
+      browser.getByRole("region", { name: "Upload progress" }),
+      browser.locator(".file-selection-bar"),
+    );
     await page
       .getByRole("button", { name: "Cancel upload", exact: true })
       .click();
@@ -269,10 +283,12 @@ test("folder drops and oversized files are rejected before an upload starts", as
     });
     return transfer;
   });
+  await page.setViewportSize({ width: 390, height: 844 });
   await browser.dispatchEvent("drop", { dataTransfer: folder });
   await expect(page.getByRole("alert")).toContainText(
     "Drop files only. Folder uploads are not supported.",
   );
+  await expectPageInset(page, browser.getByRole("alert"));
   const files = await draggedFiles(page, [
     { name: "small.txt", size: 1 },
     { name: "too-large.txt", size: 1024 ** 2 + 1 },

@@ -4,6 +4,10 @@
 .server-activity {
   min-width: 0;
   margin-block: 20px;
+
+  & > :is(h2, form, .pagination, .inline-message) {
+    margin-inline: var(--page-gutter);
+  }
 }
 .activity-details {
   display: flex;

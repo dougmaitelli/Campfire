@@ -5,10 +5,17 @@
 }
 
 .main-content {
+  --page-gutter: 32px;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 28px 32px;
+  padding: 28px var(--page-gutter);
+}
+
+/* Opt a page section into the full main column without moving its siblings. */
+.page-full-width {
+  margin-inline: calc(0px - var(--page-gutter));
+  --table-inline-outset: 0px;
 }
 
 .app-toolbar {
@@ -96,13 +103,13 @@
   }
 
   .main-content {
-    padding: 20px;
+    --page-gutter: 20px;
+    padding-block: 20px;
   }
 }
-
 @media (max-width: 48rem) {
   .main-content {
-    --table-inline-outset: 20px;
+    --table-inline-outset: var(--page-gutter);
   }
 }
 
