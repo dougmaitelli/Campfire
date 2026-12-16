@@ -145,6 +145,10 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := deployment.Sync(ctx, server.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	owner, err := auth.Access().CreateUser(ctx, service.CreateUserInput{Username: "owner", Password: testAdminPassword, RoleID: database.UserRole, Disabled: false, Name: "", Email: "owner@example.test"})
 	if err != nil {
 		t.Fatal(err)

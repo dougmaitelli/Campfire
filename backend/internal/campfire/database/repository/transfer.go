@@ -135,6 +135,21 @@ func (r *TransferRepository) Advance(ctx context.Context, id string, phase model
 		}
 	}
 
+	if revision, ok := changes["target_revision"].(string); ok {
+		data, err := job.TransferData()
+		if err != nil {
+			return err
+		}
+
+		data.TargetRevision = revision
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			return err
+		}
+
+		update["data"] = string(encoded)
+	}
+
 	if value, ok := changes["phase"]; ok {
 		next := model.TransferPhase(fmt.Sprint(value))
 		switch next {
@@ -195,7 +210,12 @@ func (r *TransferRepository) Commit(ctx context.Context, id string) error {
 			return err
 		}
 
-		result := tx.Model(&database.Server{}).Where("id = ? AND spark_id = ?", job.SourceServerID, job.SourceSparkID).Updates(map[string]any{"spark_id": target.ID, "ports": string(ports), "retained_reservation": nil})
+		data, err := job.TransferData()
+		if err != nil {
+			return err
+		}
+
+		result := tx.Model(&database.Server{}).Where("id = ? AND spark_id = ?", job.SourceServerID, job.SourceSparkID).Updates(map[string]any{"spark_id": target.ID, "ports": string(ports), "retained_reservation": nil, "ember_hash": data.TargetRevision})
 		if result.Error != nil {
 			return result.Error
 		}

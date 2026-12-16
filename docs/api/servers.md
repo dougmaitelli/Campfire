@@ -57,7 +57,7 @@ On `POST /servers`, callers who also have `sparks.manage` can send `allocate_por
 | --------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `install`, `start`, `stop`, `restart`, `kill` | `server.operate`           | Send the action alone, for example `{"action":"start"}`.                                                                                                 |
 | `update`, `reinstall`                         | `server.reinstall`         | Native SteamCMD `update` stops a running game and leaves it stopped. Reinstall accepts `mode` of `keep` or `clean`; `clean` removes existing game files. |
-| `update_runtime`                              | `server.reinstall`         | Requires `expected_deployment_revision`. Pull the saved image without running the installer. Restart only a running game whose image changed.            |
+| `update_runtime`                              | `server.reinstall`         | Send `{"action":"update_runtime"}`. Pull the deployed image without running the installer. Restart only a running game whose image changed.              |
 | `backup`                                      | `server.backups.create`    | `backup_mode` accepts `full` or `savedata`. Save-data backups require an Ember that declares save paths.                                                 |
 | `restore`                                     | `server.backups.restore`   | Set `backup` to the archive's `name` from the server backup list.                                                                                        |
 
@@ -66,16 +66,20 @@ A runtime status can include `operation_id`, `operation`, `operation_state`, `pr
 `runtime_update_available: true` means Spark detected a different registry image
 for the server’s configured tag. An absent flag is not proof the image is current.
 
+`start`, `restart`, `update`, `reinstall`, and `update_runtime` use the
+configuration stored on Spark, even during Ember review. They do not sync
+saved changes. If no deployment has been acknowledged or resource limits or
+port bindings need syncing, these actions return `409`. Sync the configuration
+before retrying.
+
+Use `install` for first installation. `update` and `reinstall` cannot install
+a fresh server, even if Spark has its configuration. If maintenance fails or
+is interrupted and leaves the server `not_installed`, retry the maintenance
+action instead. For `reinstall`, use `mode: "keep"` to preserve existing files.
+
 For [runtime image updates](/Campfire/servers/#update-the-runtime-image), check
 `can_update_runtime` and wait until the server is idle and running or stopped.
-Review the saved image and settings in `GET /servers/{id}`. With `server.reinstall`,
-the detail includes `deployment_revision` when the configuration is ready for
-deployment. This identifies the saved settings, including pending changes, not
-the last configuration delivered to Spark. If Ember review is required, complete
-it first. Send `{"action":"update_runtime","expected_deployment_revision":"<deployment_revision>"}`
-using the value you reviewed. Do not send an image or use this field on other
-actions. A missing or empty revision returns `400`. On `409` due to a changed
-deployment, fetch the detail again and review the changes before confirming.
+Spark selects the image from its deployment. Do not send an image or revision.
 
 Older Sparks lack `server.update_runtime.v1`. On completion, `runtime_update_result`
 distinguishes `unchanged` and `updated`. If replacement failed, `rolled_back` or

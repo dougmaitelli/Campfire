@@ -89,6 +89,10 @@ func TestAccountingOnlyStartConfirmsLowerDiskReservation(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		if err := d.syncChanged(ctx, f.server.ID); err != nil {
+			t.Fatal(err)
+		}
+
 		if _, err := d.Action(ctx, f.server.ID, model.ServerActionRestart); err != nil {
 			t.Fatal(err)
 		}

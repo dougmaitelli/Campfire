@@ -39,7 +39,7 @@ func (s *CopyService) step(ctx context.Context, job model.CopyWork) (bool, error
 		}
 
 		for _, deployment := range deployments {
-			if _, err := s.Deployment.Remote.Deploy(ctx, deployment.Configuration.SparkID, deployment); err != nil {
+			if err := s.Deployment.deployJobServer(ctx, deployment); err != nil {
 				return false, err
 			}
 		}

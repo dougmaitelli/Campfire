@@ -65,7 +65,7 @@ async function freshServer(page: Page, origin: string) {
   const endpoint = `/api/v1/servers/${id}`;
   const action = (action: ServerAction) =>
     page.request.post(`${endpoint}/actions`, { headers, data: { action } });
-  return { id, endpoint, headers, action, configuration };
+  return { id, endpoint, headers, action, emberID: configuration.ember_id };
 }
 
 async function holdNextInstall(page: Page, id: string) {
@@ -90,7 +90,7 @@ test("a fresh server can cancel and retry installation and remains stopped until
   page,
   baseURL,
 }) => {
-  const { id, endpoint, action } = await freshServer(page, baseURL!);
+  const { id, endpoint, action, headers } = await freshServer(page, baseURL!);
   const route = `/#servers/${id}`;
   const status = () => runtimeStatus(page, id);
   const clickAction = async (name: string) => {
@@ -103,6 +103,14 @@ test("a fresh server can cancel and retry installation and remains stopped until
     .getByRole("status");
 
   expect(await status()).toMatchObject({ state: RuntimeState.NotInstalled });
+  expect(
+    (
+      await page.request.post(`${endpoint}/configuration`, {
+        headers,
+        data: {},
+      })
+    ).ok(),
+  ).toBe(true);
   const earlyStart = await action(ServerAction.Start);
   expect(earlyStart.status()).toBe(503);
   expect(await earlyStart.json()).toMatchObject({
@@ -379,10 +387,6 @@ for (const state of [RuntimeState.Running, RuntimeState.Stopped]) {
     }
     const name = "Update runtime image";
     const dialog = page.getByRole("dialog");
-    const { deployment_revision } = await (
-      await page.request.get(endpoint)
-    ).json();
-    expect(deployment_revision).toMatch(/\S/);
     for (const result of [
       RuntimeUpdateResult.Updated,
       RuntimeUpdateResult.Unchanged,
@@ -401,7 +405,6 @@ for (const state of [RuntimeState.Running, RuntimeState.Stopped]) {
       const response = await accepted;
       expect(response.request().postDataJSON()).toEqual({
         action: "update_runtime",
-        expected_deployment_revision: deployment_revision,
       });
       expect(response.status()).toBe(202);
       await expect(dialog).toBeHidden();
@@ -489,6 +492,7 @@ test("combined server updates keep distinct confirmations and respect server gra
     await panel.getByRole("button", { name }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText(description);
+    await expect(dialog).toContainText("last deployed configuration");
     await dialog.getByRole("button", { name: "Cancel" }).click();
   }
   await page.setViewportSize({ width: 390, height: 844 });
@@ -511,7 +515,66 @@ test("combined server updates keep distinct confirmations and respect server gra
   }
 });
 
-test("Ember review blocks game updates even with an open confirmation", async ({
+test("an interrupted clean reinstall can retry safely during Ember review", async ({
+  page,
+  baseURL,
+}) => {
+  const { id, endpoint, headers, action, emberID } = await freshServer(
+    page,
+    baseURL!,
+  );
+  expect((await action(ServerAction.Install)).status()).toBe(202);
+  const status = () => runtimeStatus(page, id);
+  await expect
+    .poll(status)
+    .toMatchObject({ state: RuntimeState.Stopped, busy: false });
+
+  const url = `/api/v1/embers/${emberID}`;
+  const ember = await (await page.request.get(url)).json();
+  const replacement = await page.request.put(url, {
+    headers,
+    data: { ...ember, images: { Next: "alpine:3.23" } },
+  });
+  expect(replacement.ok(), await replacement.text()).toBeTruthy();
+  await holdNextInstall(page, id);
+  await page.goto(`/#servers/${id}/console`);
+  await page.getByRole("button", { name: "More server actions" }).click();
+  await page.getByRole("menuitem", { name: "Reinstall", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: /Clean install/ }).check();
+  await dialog
+    .getByRole("button", { name: "Delete game files and reinstall" })
+    .click();
+  await expectInstallerPaused(page);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect.poll(status).toMatchObject({
+    state: RuntimeState.NotInstalled,
+    operation: ServerAction.Reinstall,
+    operation_state: OperationState.Interrupted,
+  });
+  await page.getByRole("button", { name: "Retry reinstall" }).click();
+  await expect(dialog).toContainText("last deployed configuration");
+  await expect(
+    dialog.getByRole("radio", { name: /Keep existing files/ }),
+  ).toBeChecked();
+  const retry = page.waitForResponse(`**${endpoint}/actions`);
+  await dialog
+    .getByRole("button", { name: "Reinstall server", exact: true })
+    .click();
+  const response = await retry;
+  expect(response.request().postDataJSON()).toEqual({
+    action: "reinstall",
+    mode: "keep",
+  });
+  expect(response.status()).toBe(202);
+  await expect.poll(status).toMatchObject({
+    state: RuntimeState.Stopped,
+    operation: ServerAction.Reinstall,
+    operation_state: OperationState.Succeeded,
+  });
+});
+
+test("Ember review leaves deployed game updates available during confirmation", async ({
   page,
 }) => {
   await page.clock.install();
@@ -552,16 +615,13 @@ test("Ember review blocks game updates even with an open confirmation", async ({
   await expect(confirm).toBeEnabled();
   review = true;
   await page.clock.fastForward(11000);
-  await expect(confirm).toBeDisabled();
-  const reason =
-    "Review and apply the Ember update before updating the game files.";
-  await expect(dialog.getByRole("alert")).toHaveText(reason);
+  await expect(dialog).toContainText("last deployed configuration");
+  await expect(confirm).toBeEnabled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(count).toHaveText("Updates and pending changes: 3");
-  await expect(update).toBeDisabled();
-  await expect(panel.getByText(reason)).toBeVisible();
+  await expect(update).toBeEnabled();
   await page.getByRole("button", { name: "More server actions" }).click();
-  await expect(page.getByRole("menuitem", { name })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name })).toBeEnabled();
   await page.keyboard.press("Escape");
   await panel.locator("summary").click();
   review = false;
@@ -738,91 +798,14 @@ test("runtime confirmation warns about pending changes and rechecks eligibility"
   await page.getByRole("button", { name: "More server actions" }).click();
   await page.getByRole("menuitem", { name }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("apply pending configuration changes");
+  await expect(dialog).toContainText(
+    "container settings already deployed to Spark",
+  );
   const confirm = dialog.getByRole("button", { name, exact: true });
   await expect(confirm).toBeEnabled();
   eligible = false;
   await expect(confirm).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(dialog).toBeHidden();
-});
-
-test("runtime confirmation requires a new review for saved settings and image changes", async ({
-  page,
-  baseURL,
-}) => {
-  await page.clock.install();
-  const { id, endpoint, headers, action, configuration } = await freshServer(
-    page,
-    baseURL!,
-  );
-  expect((await action(ServerAction.Install)).status()).toBe(202);
-  await expect
-    .poll(() => runtimeStatus(page, id))
-    .toMatchObject({
-      state: RuntimeState.Stopped,
-      busy: false,
-      can_update_runtime: true,
-    });
-  await page.goto(`/#servers/${id}/console`);
-  const name = "Update runtime image";
-  await page.getByRole("button", { name: "More server actions" }).click();
-  await page.getByRole("menuitem", { name }).click();
-  const dialog = page.getByRole("dialog");
-  const confirm = dialog.getByRole("button", { name, exact: true });
-  const review = dialog.getByRole("button", {
-    name: "Review latest deployment",
-  });
-  await expect(confirm).toBeEnabled();
-  await expect(dialog).toContainText(configuration.image);
-
-  async function save(image: string) {
-    const response = await page.request.put(endpoint, {
-      headers,
-      data: { ...configuration, image, memory_mb: 768 },
-    });
-    expect(response.ok(), await response.text()).toBeTruthy();
-    const { deployment_revision } = await (
-      await page.request.get(endpoint)
-    ).json();
-    expect(deployment_revision).toMatch(/\S/);
-    return deployment_revision;
-  }
-
-  const settingsRevision = await save(configuration.image);
-  await page.clock.fastForward(11000);
-  await expect(dialog.getByRole("alert")).toContainText(
-    "saved server settings changed",
-  );
-  await expect(confirm).toBeDisabled();
-  await review.click();
-  await expect(confirm).toBeEnabled();
-
-  // Change the image between the last metadata read and the action request.
-  const imageRevision = await save("alpine:3.23");
-  const conflict = page.waitForResponse(`**${endpoint}/actions`);
-  await confirm.click();
-  const rejected = await conflict;
-  expect(rejected.request().postDataJSON()).toEqual({
-    action: ServerAction.UpdateRuntime,
-    expected_deployment_revision: settingsRevision,
-  });
-  expect(rejected.status()).toBe(409);
-  await expect(dialog.getByRole("alert")).toContainText(/review/i);
-  await expect(confirm).toBeDisabled();
-  await expect(review).toBeEnabled();
-  await expect(dialog).toContainText(configuration.image);
-  await expect(dialog).not.toContainText("alpine:3.23");
-  await review.click();
-  await expect(dialog).toContainText("alpine:3.23");
-  const accepted = page.waitForResponse(`**${endpoint}/actions`);
-  await confirm.click();
-  const response = await accepted;
-  expect(response.request().postDataJSON()).toEqual({
-    action: ServerAction.UpdateRuntime,
-    expected_deployment_revision: imageRevision,
-  });
-  expect(response.status()).toBe(202);
   await expect(dialog).toBeHidden();
 });
 

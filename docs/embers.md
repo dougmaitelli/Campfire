@@ -83,6 +83,7 @@ versions are not retained.
 Servers retain saved values. Changes to those values—including newly added optional
 values—require review in the server wizard. Definition-only changes synchronize
 independently, and backup paths use the latest declaration. Synchronization does
-not run the installer or restart games; container changes take effect on restart.
+not run the installer or restart games; container changes take effect on the
+next restart after synchronization.
 Use reinstallation when game installation changes are needed. See
 [applying an Ember update](/Campfire/servers/#apply-an-ember-update).

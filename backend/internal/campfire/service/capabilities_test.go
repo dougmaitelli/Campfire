@@ -90,7 +90,7 @@ func TestCapabilityPreflightPreventsConfigurationChangesAndReservations(t *testi
 		t.Fatal("unsupported installer action delivered configuration", limited.deliveries, err)
 	}
 
-	if _, err := f.service.Deployment.UpdateRuntime(t.Context(), f.server.ID, f.server.DeploymentRevision); !errors.As(err, &failure) || failure.Code != protocol.ErrorUnsupportedCapability || limited.deliveries != 0 {
+	if _, err := f.service.Deployment.Action(t.Context(), f.server.ID, model.ServerActionUpdateRuntime); !errors.As(err, &failure) || failure.Code != protocol.ErrorUnsupportedCapability || limited.deliveries != 0 {
 		t.Fatal("unsupported runtime update delivered configuration", limited.deliveries, err)
 	}
 

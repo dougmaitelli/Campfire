@@ -76,7 +76,7 @@ func (s *DeploymentService) Sync(ctx context.Context, id string) (model.Configur
 }
 
 func (s *DeploymentService) sync(ctx context.Context, id string) (model.ConfigurationReceipt, error) {
-	return s.deliverConfiguration(ctx, id, false, "")
+	return s.deliverConfiguration(ctx, id, false)
 }
 
 // syncChanged reconciles saved edits independently of read-only status requests.
@@ -104,12 +104,12 @@ func (s *DeploymentService) syncChanged(ctx context.Context, id string) error {
 		return nil
 	}
 
-	_, err = s.deliverConfiguration(ctx, id, true, "")
+	_, err = s.deliverConfiguration(ctx, id, true)
 
 	return err
 }
 
-func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string, changedOnly bool, expectedRevision string) (model.ConfigurationReceipt, error) {
+func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string, changedOnly bool) (model.ConfigurationReceipt, error) {
 	if err := s.guardServer(ctx, id); err != nil {
 		return model.ConfigurationReceipt{}, err
 	}
@@ -144,16 +144,10 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	}
 
 	if ember.ServerNeedsEmberReview(server) {
-		if expectedRevision != "" {
-			return model.ConfigurationReceipt{}, errRuntimeRevisionChanged
-		}
-
 		return model.ConfigurationReceipt{}, validation.Detail(ErrInvalidServer, "deployment.review_required")
 	}
 
-	dispatch := s.Remote
-
-	if dispatch == nil {
+	if s.Remote == nil {
 		return model.ConfigurationReceipt{}, ErrDeploymentUnavailable
 	}
 
@@ -163,33 +157,39 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	}
 
 	revision := model.DeploymentHash(deployment)
-	// An Ember replacement can race the status check. Compare the exact
-	// deployment being sent while both server and definition locks are held.
-	if expectedRevision != "" && revision != expectedRevision {
-		return model.ConfigurationReceipt{}, errRuntimeRevisionChanged
-	}
 
 	s.mu.Lock()
 	delivered := s.delivered[id] == revision
 	s.mu.Unlock()
 
 	if changedOnly && delivered {
-		if server.EmberHash != revision {
-			if err := s.Servers.store.AcknowledgeConfiguration(ctx, server, revision); err != nil {
-				return model.ConfigurationReceipt{}, err
-			}
-		}
-
-		return model.ConfigurationReceipt{ServerID: id, Revision: revision}, nil
+		return s.acknowledgeDelivery(ctx, server, model.ConfigurationReceipt{ServerID: id, Revision: revision})
 	}
 
+	return s.sendConfiguration(ctx, server, deployment, revision)
+}
+
+// Jobs protect both the server and Ember while staging a deployment. Record
+// their receipts too, so the next command can use the deployment immediately.
+func (s *DeploymentService) deployJobServer(ctx context.Context, deployment model.Deployment) error {
+	server, err := s.Servers.Get(ctx, deployment.ServerID)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.sendConfiguration(ctx, server, deployment, model.DeploymentHash(deployment))
+	return err
+}
+
+func (s *DeploymentService) sendConfiguration(ctx context.Context, server model.Server, deployment model.Deployment, revision string) (model.ConfigurationReceipt, error) {
+	id := server.ID
 	// A lost or invalid receipt can mean Spark already replaced its local
 	// deployment. Don't let a later revert reuse the superseded cache entry.
 	s.mu.Lock()
 	delete(s.delivered, id)
 	s.mu.Unlock()
 
-	receipt, err := dispatch.Deploy(ctx, node.ID, deployment)
+	receipt, err := s.Remote.Deploy(ctx, server.SparkID, deployment)
 	if err != nil {
 		return model.ConfigurationReceipt{}, errors.Join(ErrDeploymentUnavailable, err)
 	}
@@ -206,8 +206,14 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	s.delivered[id] = revision
 	s.mu.Unlock()
 
-	if server.EmberHash != revision {
-		if err := s.Servers.store.AcknowledgeConfiguration(ctx, server, revision); err != nil {
+	return s.acknowledgeDelivery(ctx, server, receipt)
+}
+
+func (s *DeploymentService) acknowledgeDelivery(ctx context.Context, server model.Server, receipt model.ConfigurationReceipt) (model.ConfigurationReceipt, error) {
+	// A reverted edit can match the cached deployment but still have a
+	// pending allocation. Acknowledge both facts in the same transaction.
+	if server.EmberHash != receipt.Revision || needsDeployment(server) {
+		if err := s.Servers.store.AcknowledgeConfiguration(ctx, server, receipt.Revision); err != nil {
 			return model.ConfigurationReceipt{}, err
 		}
 	}

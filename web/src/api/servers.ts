@@ -42,7 +42,6 @@ export interface ServerConfiguration {
 export interface Server extends ServerConfiguration {
   savedata_available?: boolean;
   ember_hash: string;
-  deployment_revision: string;
   ember_update_available: boolean;
   ember_review_required?: boolean;
   deployment_sync_required?: boolean;

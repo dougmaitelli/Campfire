@@ -16,6 +16,9 @@ type ResourceReservation struct {
 type ReservationSnapshot struct {
 	ResourceReservation
 	Revision string `json:"revision,omitempty"`
+	// A new allocation must reach Spark before it can reuse its local settings.
+	// The old container or volume may still need a reservation after delivery.
+	AllocationSynced bool `json:"allocation_synced,omitempty"`
 }
 
 // Reservation returns the configured resource limits and host port bindings.

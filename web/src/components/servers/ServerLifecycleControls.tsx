@@ -15,8 +15,6 @@ export function ServerLifecycleControls({
   status,
   disabled,
   canReinstall,
-  emberReviewRequired = false,
-  runtimeUpdateDisabled = false,
   canOperate = true,
   actions = [],
   onAction,
@@ -24,8 +22,6 @@ export function ServerLifecycleControls({
   status: RuntimeStatus | undefined;
   disabled: boolean;
   canReinstall: boolean;
-  emberReviewRequired?: boolean;
-  runtimeUpdateDisabled?: boolean;
   canOperate?: boolean;
   actions?: ActionMenuItem[];
   onAction: (action: ServerControlAction) => void;
@@ -40,6 +36,7 @@ export function ServerLifecycleControls({
     running,
     install,
     canRestart,
+    canRunReinstall,
     showGameUpdate,
     canUpdateGame,
     showRuntimeUpdate,
@@ -47,8 +44,6 @@ export function ServerLifecycleControls({
   } = lifecycleControlState(status, disabled, {
     canOperate,
     canReinstall,
-    emberReviewRequired,
-    runtimeUpdateDisabled,
   });
   const items: ActionMenuItem[] = actions.filter(
     (item) => item.tone !== "danger",
@@ -84,7 +79,7 @@ export function ServerLifecycleControls({
       label: t("common.reinstall"),
       icon: "download",
       tone: "warning",
-      disabled: blocked || install || running,
+      disabled: !canRunReinstall,
       onSelect: () => onAction(ServerAction.Reinstall),
     });
   }

@@ -11,8 +11,21 @@ Campfire opens the first section you can use.
 
 Check **Updates and pending changes** for Spark, Ember, game, and runtime image
 updates, deployments that need syncing, and changes that require a restart.
-Administrators can manage agent updates through **View Spark**. If an Ember
-update requires review, apply it before updating game files.
+Administrators can manage agent updates through **View Spark**.
+
+Start, restart, game updates, reinstalls, and runtime image updates use the
+configuration already stored on Spark. A pending Ember review does not apply
+the new definition or prevent these actions. First installation, configuration
+sync, and transfer to another Spark still require reviewed settings.
+
+Sync saved changes before relying on them. Unsynced resource or port changes
+can block operations that would reuse an old allocation. If **Deployment sync
+pending** appears after reverting an edit or upgrading Campfire, sync to confirm
+the allocation on Spark.
+
+Use **Install** for a new server. If a reinstall fails or is interrupted, use
+**Retry reinstall** to run the deployed installer again, even during Ember review.
+The retry defaults to keeping existing files.
 
 Dismissing a failure does not resolve it or change the server's state.
 
@@ -39,17 +52,16 @@ after five minutes. You can still request an update manually.
 
 Choose **More server actions → Update runtime image** on an installed server.
 This requires `server.reinstall` and a Spark that supports runtime updates. Spark
-pulls the configured image without running the game installer. If the saved
-configuration changes after you open the confirmation, review the new settings
-and confirm again. Watch the pull in the console. If the pull fails or the image
-is unchanged, the game is not stopped.
+pulls the image configured on that Spark without running the game installer.
+Watch the pull in the console. If the pull fails or the image is unchanged,
+the game is not stopped.
 
 When the image changes, a stopped server uses it on the next start. A running
 server stops gracefully and starts with the new image, the same data directory
-and the saved configuration, including pending changes. If the replacement fails
-to start, Spark tries to start the previous image and reports the outcome. This
-does not roll back changes to files or settings. Check the console for game
-readiness after startup.
+and the deployed configuration, including changes waiting for a restart. If the
+replacement fails to start, Spark tries to start the previous image and reports
+the outcome. This does not roll back changes to files or settings. Check the
+console for game readiness after startup.
 
 If Spark cannot recover a server’s image selection after an upgrade, check Docker
 availability and Spark storage. Spark retries on server access and blocks pulls
@@ -70,7 +82,8 @@ image changed for this host. If Spark restarts before recording a completed
 stop, it leaves an inactive game stopped rather than assuming it should start.
 
 If the local image was removed, use **Update runtime image** to fetch the current
-version. To switch to another tag or digest, change the configured image first.
+version. To switch to another tag or digest, change the image and sync the
+deployment first.
 
 ## Update game files
 
@@ -199,7 +212,7 @@ Choose **More server actions → Edit server** to change game settings in
 **Variables**, adjust resources, or edit port mappings. To override the startup
 command, edit **Startup command text** under **General**. Ember variable
 placeholders are supported. **Use Ember default** removes the override.
-Startup command changes apply on the next restart.
+Startup command changes apply on the first start or restart after sync.
 
 ### Port mappings
 
@@ -253,15 +266,21 @@ server-edit access, without restarting the server.
 - **On failure**: restart only after a nonzero exit. A clean exit or Docker daemon restart alone does not start the game.
 - **Never**: leave the server exited until started manually or by a schedule.
 
-The setting applies to the game container on the next Campfire start, not to the installer. Saving does not restart a running server. Campfire's **Stop** and **Kill** disable container restarts before stopping it; the next start uses the saved policy again. A backup configured to stop the game synchronizes the saved configuration before stopping it, so the replacement container uses the saved policy. If synchronization fails, the backup does not stop the game. Backups without that option do not need this sync.
+The policy applies to the game container, not the installer. Saving does not
+restart a running server. **Stop** and **Kill** disable container restarts before
+stopping it. The next start uses the policy deployed to Spark.
+
+A backup configured to stop the game syncs the saved configuration first. If
+sync fails, the backup does not stop the game. Other backups do not need this sync.
 
 Non-default policies require a Spark with restart-policy support. If a connected Spark lacks this feature, you can keep an existing setting or return to **Unless stopped**, but cannot select a new non-default policy. If the Spark is disconnected, you can save the choice; support is checked when the configuration is delivered.
 
 ## Restart requirements
 
-Configuration edits can be saved while the server runs. Spark receives the saved
-settings without recreating the running container. **Restart required** appears
-when the saved container settings differ from those currently running. Names,
+Configuration edits can be saved while the server runs. **Deployment sync pending**
+means Spark still needs to acknowledge the saved settings. **Restart required**
+means the settings deployed to Spark differ from those currently running.
+If both appear, sync before restarting to apply all saved changes. Names,
 descriptions, public game addresses, save-data paths, and log-monitoring rules do
 not require a restart.
 
@@ -275,7 +294,7 @@ means Spark has not reported the running limit.
 When an imported Ember changes, choose **Review Ember update** to apply the
 updated definition to the server's saved configuration, even while it runs. This
 does not stop the server or run the installer. Save-data paths apply immediately;
-container changes take effect on the next restart. The available-update and
+container changes take effect on the next restart after sync. The available-update and
 pending-restart notices are independent, so both can appear if the Ember changes
 again before a restart.
 

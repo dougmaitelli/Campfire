@@ -92,15 +92,11 @@ export async function listServerStatuses(
 export type ServerActionRequest =
   | { action: ServerAction.Restore; backup: string }
   | { action: ServerAction.Reinstall; mode?: ReinstallMode }
-  | { action: ServerAction.UpdateRuntime; expected_deployment_revision: string }
   | { action: ServerAction.Backup; backup_mode?: BackupMode }
   | {
       action: Exclude<
         LifecycleAction,
-        | ServerAction.Restore
-        | ServerAction.Reinstall
-        | ServerAction.Backup
-        | ServerAction.UpdateRuntime
+        ServerAction.Restore | ServerAction.Reinstall | ServerAction.Backup
       >;
     };
 

@@ -112,7 +112,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 		ports[i].BindIP = ip.Unmap().String()
 	}
 
-	status, err := s.Deployment.runActionUnlocked(ctx, serverID, model.ServerActionStatus, "", "")
+	status, err := s.Deployment.runActionUnlocked(ctx, serverID, model.ServerActionStatus, "")
 	if err != nil {
 		return model.TransferWork{}, err
 	}
@@ -180,13 +180,20 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 			deployments = append(deployments, deployment)
 		}
 
-		for _, deployment := range deployments {
-			if _, err := s.Deployment.Remote.Deploy(ctx, deployment.Configuration.SparkID, deployment); err != nil {
-				return false, err
-			}
+		if err := s.Deployment.deployJobServer(ctx, deployments[0]); err != nil {
+			return false, err
 		}
 
-		return next(model.TransferPhaseExporting)
+		// Keep the source receipt authoritative until placement commits.
+		receipt, err := s.Deployment.Remote.Deploy(ctx, t.TargetSparkID, deployments[1])
+		if err != nil {
+			return false, err
+		}
+		if receipt.ServerID != t.ServerID || receipt.Revision != model.DeploymentHash(deployments[1]) {
+			return false, validation.Detail(ErrDeploymentUnavailable, "deployment.invalid_receipt")
+		}
+
+		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": model.TransferPhaseExporting, "error": "", "target_revision": receipt.Revision})
 	case model.TransferPhaseExporting:
 		result, err := call(t.SourceSparkID, model.JobOperationExport)
 		if err != nil {

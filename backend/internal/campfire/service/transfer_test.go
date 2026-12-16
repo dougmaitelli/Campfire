@@ -523,11 +523,7 @@ func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := f.service.Deployment.UpdateRuntime(ctx, f.server.ID, f.server.DeploymentRevision); !errors.Is(err, repository.ErrJobActive) {
-		t.Fatal("transfer did not fence runtime updates", err)
-	}
-
-	for _, action := range []model.ServerAction{model.ServerActionStart, model.ServerActionUpdate, model.ServerActionReinstall} {
+	for _, action := range []model.ServerAction{model.ServerActionStart, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionUpdateRuntime} {
 		if _, err := f.service.Deployment.Action(ctx, f.server.ID, action); !errors.Is(err, repository.ErrJobActive) {
 			t.Fatal("transfer did not fence server actions", action, err)
 		}

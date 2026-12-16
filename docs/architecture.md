@@ -134,6 +134,9 @@ container and reports when a restart is required.
 The panel resolves the latest Ember against saved server values rather than
 pinning each server to a historical definition. Changes requiring different saved
 values need review; compatible definition changes can synchronize independently.
+Once deployed, a server can start, restart, update, or reinstall using Spark's
+local configuration while a newer Ember awaits review. Campfire tracks delivery
+separately and blocks reuse of old allocations until Spark acknowledges the new ones.
 Backup save paths are evaluated separately from container execution settings.
 See [Servers](/Campfire/servers/) for the editing workflow.
 

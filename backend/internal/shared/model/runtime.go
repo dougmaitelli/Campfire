@@ -129,6 +129,13 @@ type RuntimeEvidence struct {
 // ForPanel removes all transport-only evidence, including future fields in RuntimeEvidence.
 func (s RuntimeStatus) ForPanel() RuntimeStatus { s.RuntimeEvidence = RuntimeEvidence{}; return s }
 
+// FailedMaintenance distinguishes a retry from a first install when the
+// installer has already cleared the installed flag.
+func (s *RuntimeStatus) FailedMaintenance() bool {
+	return (s.Operation == ServerActionUpdate || s.Operation == ServerActionReinstall) &&
+		(s.OperationState == OperationFailed || s.OperationState == OperationInterrupted)
+}
+
 // RuntimeStatus reports observed state and the latest asynchronous operation.
 type RuntimeStatus struct {
 	RuntimeEvidence

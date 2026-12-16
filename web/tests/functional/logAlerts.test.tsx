@@ -51,7 +51,6 @@ function server(permissions: Server["permissions"]): Server {
     disk_mb: 0,
     ports: [],
     ember_hash: "hash",
-    deployment_revision: "deployment",
     ember_update_available: false,
     owner_user_id: 1,
     permissions,

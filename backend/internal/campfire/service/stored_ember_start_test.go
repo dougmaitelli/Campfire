@@ -42,15 +42,19 @@ func TestStartWithStoredPrivateSavedataDeclaration(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			status, err := d.Action(ctx, "game", tc.action)
+			_, err = d.Sync(ctx, "game")
 			if tc.required {
 				if !errors.Is(err, ErrInvalidServer) || remote.calls != 0 {
-					t.Fatalf("required private path did not block launch: calls=%d err=%v", remote.calls, err)
+					t.Fatalf("required private path did not block delivery: calls=%d err=%v", remote.calls, err)
 				}
 
 				return
 			}
+			if err != nil {
+				t.Fatal(err)
+			}
 
+			status, err := d.Action(ctx, "game", tc.action)
 			if err != nil || status.Operation != tc.action {
 				t.Fatalf("stored game did not %s: %+v, %v", tc.action, status, err)
 			}

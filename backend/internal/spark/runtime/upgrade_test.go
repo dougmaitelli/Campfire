@@ -222,6 +222,29 @@ func TestSteamUpdateRefusesNativeShrinkBeforeStoppingGame(t *testing.T) {
 	}
 }
 
+func TestMaintenanceCannotReplaceFirstInstallation(t *testing.T) {
+	d := runtimeFixture()
+	m := newTestManager(t.Context(), t.TempDir())
+	t.Cleanup(m.Close)
+	m.Docker = &fakeDocker{states: make(map[string]string), failInstaller: true}
+	m.Ownership = func(string, string) error { return nil }
+
+	rejectMaintenance := func() {
+		t.Helper()
+		for _, action := range []model.ServerAction{model.ServerActionUpdate, model.ServerActionReinstall} {
+			request := model.RuntimeRequest{ServerID: d.ServerID, Action: action, OperationID: string(action)}
+			if _, err := m.Execute(t.Context(), d, request); err == nil {
+				t.Fatalf("%s accepted on a never-installed server", action)
+			}
+		}
+	}
+	rejectMaintenance()
+	if status := awaitOperation(t, m, d, "install", "initial"); status.OperationState != model.OperationFailed || status.State != model.RuntimeStateNotInstalled {
+		t.Fatal(status)
+	}
+	rejectMaintenance()
+}
+
 func TestUpdateAndReinstallPreserveFilesAndFenceFailedInstall(t *testing.T) {
 	d := runtimeFixture()
 	docker := &fakeDocker{states: make(map[string]string)}

@@ -1,4 +1,8 @@
-import { RuntimeState, ServerAction } from "../../contracts/domains";
+import {
+  OperationState,
+  RuntimeState,
+  ServerAction,
+} from "../../contracts/domains";
 import type { RuntimeStatus } from "../../api/runtime";
 
 export interface LifecycleControlState {
@@ -6,6 +10,8 @@ export interface LifecycleControlState {
   canRestart: boolean;
   showGameUpdate: boolean;
   canUpdateGame: boolean;
+  maintenanceRetry: ServerAction.Update | ServerAction.Reinstall | undefined;
+  canRunReinstall: boolean;
   showRuntimeUpdate: boolean;
   canUpdateRuntime: boolean;
   running: boolean;
@@ -17,12 +23,7 @@ export interface LifecycleControlState {
 export function lifecycleControlState(
   status: RuntimeStatus | undefined,
   disabled: boolean,
-  {
-    canOperate = true,
-    canReinstall = false,
-    emberReviewRequired = false,
-    runtimeUpdateDisabled = false,
-  } = {},
+  { canOperate = true, canReinstall = false } = {},
 ): LifecycleControlState {
   const installing =
     status?.busy === true &&
@@ -42,26 +43,43 @@ export function lifecycleControlState(
     recoveryPending ||
     status.busy ||
     (!running && !install && status.state !== RuntimeState.Stopped);
+  let maintenanceRetry: LifecycleControlState["maintenanceRetry"];
+  if (status?.state === RuntimeState.NotInstalled) {
+    const failed =
+      status.operation_state === OperationState.Failed ||
+      status.operation_state === OperationState.Interrupted;
+    if (failed && status.operation === ServerAction.Reinstall) {
+      maintenanceRetry = ServerAction.Reinstall;
+    } else if (
+      status.update_incomplete ||
+      (failed && status.operation === ServerAction.Update)
+    ) {
+      maintenanceRetry = status.steamcmd
+        ? ServerAction.Update
+        : ServerAction.Reinstall;
+    }
+  }
   const showGameUpdate =
     canReinstall &&
     status?.steamcmd === true &&
     (!install ||
-      status.update_incomplete === true ||
-      status.operation === ServerAction.Update);
+      maintenanceRetry === ServerAction.Update ||
+      status.update_incomplete === true);
   const showRuntimeUpdate = canReinstall && status?.can_update_runtime === true;
   return {
     showPower: canOperate,
     canRestart: canOperate && !blocked && running,
+    maintenanceRetry,
+    canRunReinstall:
+      canReinstall &&
+      !blocked &&
+      (status.state === RuntimeState.Stopped || !!maintenanceRetry),
     showGameUpdate,
     canUpdateGame:
-      showGameUpdate &&
-      !emberReviewRequired &&
-      !blocked &&
-      status.state !== RuntimeState.Restarting,
+      showGameUpdate && !blocked && status.state !== RuntimeState.Restarting,
     showRuntimeUpdate,
     canUpdateRuntime:
       showRuntimeUpdate &&
-      !runtimeUpdateDisabled &&
       !blocked &&
       !status.file_system_busy &&
       !status.update_incomplete &&

@@ -85,18 +85,19 @@ func (e Ember) serverDeployment(server Server) (Deployment, bool) {
 	return deployment, err != nil
 }
 
+// AllocationSyncRequired also covers reservations saved before delivery was
+// recorded separately. A matching hash alone cannot clear an allocation hold.
+func (s *Server) AllocationSyncRequired() bool {
+	return s.RetainedReservation != nil && !s.RetainedReservation.AllocationSynced
+}
+
 // SetEmberStatus computes review and delivery independently of full Ember hashes.
 // EmberHash is the existing stored fingerprint of the last acknowledged deployment.
 func (s *Server) SetEmberStatus(ember Ember) {
 	deployment, reviewRequired := ember.serverDeployment(*s)
 	s.EmberReviewRequired = reviewRequired
 
-	s.DeploymentRevision = ""
-	s.DeploymentSyncRequired = false
-	if !s.EmberReviewRequired {
-		s.DeploymentRevision = DeploymentHash(deployment)
-		s.DeploymentSyncRequired = s.EmberHash != s.DeploymentRevision
-	}
+	s.DeploymentSyncRequired = !reviewRequired && (s.AllocationSyncRequired() || s.EmberHash != DeploymentHash(deployment))
 
 	s.EmberUpdateAvailable = s.EmberReviewRequired || s.DeploymentSyncRequired
 	s.SavedataAvailable = len(ember.SavedataPaths) > 0

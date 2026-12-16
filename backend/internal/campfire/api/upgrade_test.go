@@ -45,6 +45,7 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 
 	expectAccess(t, f.admin, "PUT", endpoint+"/owner", fmt.Sprintf(`{"user_id":%d}`, user.ID), http.StatusOK)
 	expectAccess(t, owner, "POST", endpoint+"/members", `{"username":"operator","role_id":5}`, http.StatusOK)
+	expectAccess(t, f.admin, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 
 	revision := original
 	revision.Startup = "sleep {{SECONDS}} # new revision"
@@ -105,6 +106,11 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 		t.Fatal("rejected application changed the pin")
 	}
 
+	// This server has a deployment, but no game installation to maintain.
+	for _, action := range []string{"install", "update", "reinstall"} {
+		expectAccess(t, f.admin, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":%q}`, action), http.StatusBadRequest)
+	}
+
 	for _, action := range []string{"update", "update_runtime", "reinstall"} {
 		expectAccess(t, operator, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":%q}`, action), http.StatusForbidden)
 	}
@@ -153,15 +159,16 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 		t.Fatal("applying a revision changed another server")
 	}
 
+	expectAccess(t, f.admin, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
+	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateStopped, CanUpdateRuntime: true}, nil
+	}
 	for _, action := range []string{"update", "reinstall"} {
 		expectAccess(t, owner, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":%q}`, action), http.StatusAccepted)
 	}
 
-	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
-		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateStopped, CanUpdateRuntime: true}, nil
-	}
-	expectAccess(t, f.admin, "POST", "/api/v1/servers/"+sibling.ID+"/actions", runtimeUpdateBody(sibling.DeploymentRevision), http.StatusConflict)
-	expectAccess(t, owner, "POST", endpoint+"/actions", runtimeUpdateBody(changed.DeploymentRevision), http.StatusAccepted)
+	expectAccess(t, f.admin, "POST", "/api/v1/servers/"+sibling.ID+"/actions", `{"action":"update_runtime"}`, http.StatusConflict)
+	expectAccess(t, owner, "POST", endpoint+"/actions", `{"action":"update_runtime"}`, http.StatusAccepted)
 
 	for _, mode := range []string{"keep", "clean"} {
 		expectAccess(t, owner, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":"reinstall","mode":%q}`, mode), http.StatusAccepted)

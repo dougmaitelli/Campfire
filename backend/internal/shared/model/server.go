@@ -28,7 +28,6 @@ type Server struct {
 	EmberName              string                  `json:"ember_name"`
 	EmberArtURL            string                  `json:"ember_art_url,omitempty"`
 	EmberHash              string                  `json:"ember_hash"`
-	DeploymentRevision     string                  `json:"deployment_revision,omitempty"`
 	EmberUpdateAvailable   bool                    `json:"ember_update_available"`
 	EmberReviewRequired    bool                    `json:"ember_review_required"`
 	DeploymentSyncRequired bool                    `json:"deployment_sync_required"`

@@ -353,6 +353,17 @@ for (const mobile of [false, true]) {
     await expect(notice).toBeVisible({ timeout: 15_000 });
     const suffix = mobile ? "-mobile" : "";
     await screenshot(page, `server-ember-update${suffix}.png`, notice);
+    await page.getByRole("button", { name: "More server actions" }).click();
+    await page.getByRole("menuitem", { name: "Update runtime image" }).click();
+    const runtimeDialog = page.getByRole("dialog");
+    await expect(runtimeDialog).toContainText("last deployed configuration");
+    await expect(
+      runtimeDialog.getByRole("button", {
+        name: "Update runtime image",
+        exact: true,
+      }),
+    ).toBeEnabled();
+    await runtimeDialog.getByRole("button", { name: "Cancel" }).click();
     await page
       .getByRole("button", { name: "More server actions", exact: true })
       .click();

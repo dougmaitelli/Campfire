@@ -110,11 +110,7 @@ export function ServerUpdatesPanel({
         };
       case "game":
         return {
-          detail: t(
-            updates.includes("ember")
-              ? "serverOperationsPage.gameUpdateRequiresReview"
-              : "serverOperationsPage.gameUpdateImpact",
-          ),
+          detail: t("serverOperationsPage.gameUpdateImpact"),
           action: controls.showGameUpdate && (
             <Button
               size="small"

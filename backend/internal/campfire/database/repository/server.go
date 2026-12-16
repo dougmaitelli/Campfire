@@ -45,7 +45,12 @@ func (r *ServerRepository) AcknowledgeConfiguration(ctx context.Context, expecte
 			return ErrServerConflict
 		}
 
-		return tx.Model(&database.Server{}).Where("id = ?", expected.ID).Update("ember_hash", hash).Error
+		update := database.Server{EmberHash: hash, RetainedReservation: current.RetainedReservation}
+		if update.RetainedReservation != nil {
+			update.RetainedReservation.AllocationSynced = true
+		}
+
+		return tx.Model(&database.Server{}).Where("id = ?", expected.ID).Select("EmberHash", "RetainedReservation").Updates(&update).Error
 	})
 }
 

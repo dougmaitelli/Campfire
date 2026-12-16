@@ -480,6 +480,7 @@ func TestServerAuthorizationOwnershipAndRevocation(t *testing.T) {
 	expectAccess(t, owner, "POST", endpoint+"/members", `{"username":"operator","role_id":1}`, http.StatusBadRequest)
 	expectAccess(t, owner, "POST", endpoint+"/members", `{"username":"operator","role_id":5}`, http.StatusOK)
 	expectAccess(t, operator, "GET", endpoint, "", http.StatusOK)
+	expectAccess(t, operator, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 	expectAccess(t, operator, "POST", endpoint+"/actions", `{"action":"start"}`, http.StatusAccepted)
 	expectAccess(t, operator, "GET", endpoint+"/files", "", http.StatusOK)
 
@@ -601,6 +602,7 @@ func TestPlatformRoleBoundariesAndLiveServerRoleChanges(t *testing.T) {
 
 	endpoint := "/api/v1/servers/" + server.ID
 	expectAccess(t, f.admin, "POST", endpoint+"/members", fmt.Sprintf(`{"username":"member","role_id":%d}`, role.ID), http.StatusOK)
+	expectAccess(t, f.admin, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 	expectAccess(t, handler, "POST", endpoint+"/actions", `{"action":"start"}`, http.StatusAccepted)
 	expectAccess(t, f.admin, "PUT", "/api/v1/roles/"+fmt.Sprint(role.ID), `{"name":"Helper","scope":"server","permissions":["server.view"]}`, http.StatusOK)
 	expectAccess(t, handler, "GET", endpoint, "", http.StatusOK)

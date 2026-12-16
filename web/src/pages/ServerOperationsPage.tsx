@@ -80,16 +80,11 @@ const confirmations = {
       return i18n.t("serverOperationsPage.reinstallServer");
     },
     get description() {
-      return i18n.t(
-        "serverOperationsPage.pullCurrentImagesAndRunThePinnedEmberSInstaller",
-      );
+      return i18n.t("serverOperationsPage.reinstallDescription");
     },
   },
 };
 type ConfirmedAction = keyof typeof confirmations;
-type Confirmation =
-  | { action: Exclude<ConfirmedAction, ServerAction.UpdateRuntime> }
-  | { action: ServerAction.UpdateRuntime; server: Server; conflict?: boolean };
 
 export function ServerOperationsPage({
   serverID,
@@ -127,17 +122,12 @@ export function ServerOperationsPage({
   const [reinstallMode, setReinstallMode] = useState<ReinstallMode>(
     ReinstallMode.Keep,
   );
-  const [review, setReview] = useState<Confirmation | null>(null);
-  const [metadataRefresh, setMetadataRefresh] = useState(0);
-  const confirmation = review?.action;
-  const runtimeReview =
-    review?.action === ServerAction.UpdateRuntime ? review : null;
-  const deploymentChanged =
-    runtimeReview !== null &&
-    (runtimeReview.conflict === true ||
-      server === null ||
-      runtimeReview.server.deployment_revision !== server.deployment_revision ||
-      runtimeReview.server.image !== server.image);
+  const [confirmation, setConfirmation] = useState<ConfirmedAction | null>(
+    null,
+  );
+  const pendingDeployment =
+    server !== null &&
+    (serverNeedsEmberReview(server) || server.deployment_sync_required);
   const pending = useRef(false);
   const runtime = useServerRuntime(server ? [server.id] : []);
   const monitoring = useMonitoring();
@@ -153,14 +143,9 @@ export function ServerOperationsPage({
     acting || management.busy || spark?.disabled === true;
   const canOperate = canPerformServer(server, "operate");
   const canReinstall = canPerformServer(server, "reinstall");
-  const emberReviewRequired = serverNeedsEmberReview(server);
-  const runtimeUpdateDisabled =
-    !server?.image || !server.deployment_revision || emberReviewRequired;
   const controls = lifecycleControlState(status, controlsDisabled, {
     canOperate,
     canReinstall,
-    emberReviewRequired,
-    runtimeUpdateDisabled,
   });
   const installAttempted =
     requestedAction === ServerAction.Install ||
@@ -175,15 +160,12 @@ export function ServerOperationsPage({
     .filter(([, permission]) => canPerformServer(server, permission))
     .map(([item]) => item);
   const activeTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
-  const retryUpdate =
-    controls.install &&
-    status?.steamcmd &&
-    (status.update_incomplete ?? status.operation === ServerAction.Update);
+  const { maintenanceRetry } = controls;
   const showInstallEmpty =
     controls.install &&
     !status?.busy &&
     !installAttempted &&
-    !retryUpdate &&
+    !maintenanceRetry &&
     activeTab !== ServerTab.Activity &&
     activeTab !== ServerTab.Backups;
   useEffect(() => {
@@ -241,7 +223,7 @@ export function ServerOperationsPage({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [serverID, metadataRefresh]);
+  }, [serverID]);
   function beginAction(action: ServerControlAction | ServerAction.Restore) {
     setActing(true);
     setRequestedAction(action);
@@ -250,19 +232,10 @@ export function ServerOperationsPage({
   }
   async function act(action: ServerControlAction) {
     if (!server || pending.current) return;
-    let request: ServerActionRequest;
-    if (action === ServerAction.UpdateRuntime) {
-      if (!runtimeReview || deploymentChanged || runtimeUpdateDisabled) return;
-      request = {
-        action,
-        expected_deployment_revision: runtimeReview.server.deployment_revision,
-      };
-    } else {
-      request =
-        action === ServerAction.Reinstall
-          ? { action, mode: reinstallMode }
-          : { action };
-    }
+    const request: ServerActionRequest =
+      action === ServerAction.Reinstall
+        ? { action, mode: reinstallMode }
+        : { action };
     pending.current = true;
     beginAction(action);
     if (action === ServerAction.Install)
@@ -271,17 +244,8 @@ export function ServerOperationsPage({
       const result = await serverAction(server.id, request);
       setCurrentOperationID(result.operation_id ?? null);
       runtime.upsert(result);
-      setReview(null);
+      setConfirmation(null);
     } catch (cause) {
-      if (
-        action === ServerAction.UpdateRuntime &&
-        runtimeReview &&
-        cause instanceof APIError &&
-        cause.status === 409
-      ) {
-        setReview({ ...runtimeReview, conflict: true });
-        setMetadataRefresh((value) => value + 1);
-      }
       setError({
         message:
           cause instanceof Error
@@ -309,36 +273,35 @@ export function ServerOperationsPage({
     ) {
       setError(null);
       setReinstallMode(ReinstallMode.Keep);
-      setReview(
-        action === ServerAction.UpdateRuntime ? { action, server } : { action },
-      );
+      setConfirmation(action);
     } else void act(action);
   }
-  const installAction = canPerformServer(
-    server,
-    retryUpdate ? "reinstall" : "operate",
-  ) ? (
-    <Button
-      variant="primary"
-      disabled={
-        retryUpdate
-          ? !controls.canUpdateGame
-          : controls.blocked || controls.running
-      }
-      onClick={() =>
-        requestAction(retryUpdate ? ServerAction.Update : ServerAction.Install)
-      }
-    >
-      <NavigationIcon name="download" />
-      {t(
-        retryUpdate
-          ? "serverOperationsPage.retrySteamUpdate"
-          : installAttempted
-            ? "serverOperationsPage.retryInstallation"
-            : "common.install",
-      )}
-    </Button>
-  ) : undefined;
+  let installAction;
+  if (controls.install && (maintenanceRetry ? canReinstall : canOperate)) {
+    let disabled = controls.blocked;
+    let label = t(
+      installAttempted
+        ? "serverOperationsPage.retryInstallation"
+        : "common.install",
+    );
+    if (maintenanceRetry === ServerAction.Update) {
+      disabled = !controls.canUpdateGame;
+      label = t("serverOperationsPage.retrySteamUpdate");
+    } else if (maintenanceRetry === ServerAction.Reinstall) {
+      disabled = !controls.canRunReinstall;
+      label = t("serverOperationsPage.retryReinstall");
+    }
+    installAction = (
+      <Button
+        variant="primary"
+        disabled={disabled}
+        onClick={() => requestAction(maintenanceRetry ?? ServerAction.Install)}
+      >
+        <NavigationIcon name="download" />
+        {label}
+      </Button>
+    );
+  }
   return (
     <section className="server-operations" aria-labelledby="page-title">
       <PageHeader
@@ -396,8 +359,6 @@ export function ServerOperationsPage({
               status={status}
               disabled={controlsDisabled}
               canReinstall={canReinstall}
-              emberReviewRequired={emberReviewRequired}
-              runtimeUpdateDisabled={runtimeUpdateDisabled}
               canOperate={!showInstallEmpty && canOperate}
               actions={management.actions}
               onAction={requestAction}
@@ -614,49 +575,29 @@ export function ServerOperationsPage({
             confirmation === ServerAction.Kill
               ? !canOperate || !controls.canStop
               : confirmation === ServerAction.UpdateRuntime
-                ? deploymentChanged || !controls.canUpdateRuntime
+                ? !controls.canUpdateRuntime
                 : confirmation === ServerAction.Update
                   ? !controls.canUpdateGame
-                  : controls.blocked ||
-                    !(
-                      controls.install || status?.state === RuntimeState.Stopped
-                    )
+                  : !controls.canRunReinstall
           }
-          error={
-            confirmation === ServerAction.Update && emberReviewRequired
-              ? t("serverOperationsPage.gameUpdateRequiresReview")
-              : deploymentChanged && !runtimeReview.conflict
-                ? t("serverOperationsPage.runtimeDeploymentChanged")
-                : (error?.message ?? null)
-          }
+          error={error?.message ?? null}
           onClose={() => {
-            setReview(null);
+            setConfirmation(null);
             setError(null);
           }}
           onConfirm={() => {
             void act(confirmation);
           }}
         >
-          {runtimeReview && (
+          {confirmation !== ServerAction.Kill && pendingDeployment && (
+            <InlineMessage tone="info">
+              {t("serverOperationsPage.usesDeployedConfiguration")}
+            </InlineMessage>
+          )}
+          {confirmation === ServerAction.UpdateRuntime && (
             <>
-              <code className="runtime-update-image">
-                {runtimeReview.server.image}
-              </code>
-              {deploymentChanged && (
-                <Button
-                  disabled={
-                    acting ||
-                    !canReinstall ||
-                    runtimeUpdateDisabled ||
-                    runtimeReview.server === server
-                  }
-                  onClick={() => {
-                    setError(null);
-                    setReview({ action: ServerAction.UpdateRuntime, server });
-                  }}
-                >
-                  {t("serverOperationsPage.reviewLatestDeployment")}
-                </Button>
+              {!pendingDeployment && (
+                <code className="runtime-update-image">{server.image}</code>
               )}
               <p>
                 {t(

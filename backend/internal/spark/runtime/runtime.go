@@ -565,8 +565,11 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		}
 	}
 
-	if q.Action != model.ServerActionInstall && q.Action != model.ServerActionUpdate && q.Action != model.ServerActionReinstall && q.Action != model.ServerActionDelete && q.Action != model.ServerActionRestore && !e.Installed {
-		return model.RuntimeStatus{}, errors.New("install the server first")
+	if !e.Installed && q.Action != model.ServerActionInstall && q.Action != model.ServerActionDelete && q.Action != model.ServerActionRestore {
+		maintenance := q.Action == model.ServerActionUpdate || q.Action == model.ServerActionReinstall
+		if !maintenance || (!e.UpdateIncomplete && !e.Status.FailedMaintenance()) {
+			return model.RuntimeStatus{}, errors.New("install the server first")
+		}
 	}
 
 	if q.Action == model.ServerActionInstall && e.Installed {

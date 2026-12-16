@@ -37,10 +37,8 @@ func Visible(server model.Server, ember model.Ember) model.Server {
 
 	server.Variables = variables
 	server.VariableTypes = types
-	// Both execution fingerprints include hidden values. Only the server
-	// detail for runtime updaters may expose the desired revision.
+	// The internal deployment fingerprint includes hidden server values.
 	server.EmberHash = model.EmberHash(ember)
-	server.DeploymentRevision = ""
 	server.SavedataAvailable = len(ember.SavedataPaths) > 0
 	server.ConsoleCommands = ember.SupportsConsoleCommands()
 

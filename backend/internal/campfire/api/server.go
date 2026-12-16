@@ -3,7 +3,6 @@ package api
 import (
 	"campfire/internal/campfire/database"
 	"context"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -240,11 +239,10 @@ func (a *API) deleteServer(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Action                     model.ServerAction  `json:"action"`
-		Backup                     string              `json:"backup,omitempty"`
-		Mode                       model.ReinstallMode `json:"mode,omitempty"`
-		BackupMode                 model.BackupMode    `json:"backup_mode,omitempty"`
-		ExpectedDeploymentRevision json.RawMessage     `json:"expected_deployment_revision"`
+		Action     model.ServerAction  `json:"action"`
+		Backup     string              `json:"backup,omitempty"`
+		Mode       model.ReinstallMode `json:"mode,omitempty"`
+		BackupMode model.BackupMode    `json:"backup_mode,omitempty"`
 	}
 	if !decodeRequest(w, r, &input, 1024) {
 		return
@@ -264,11 +262,6 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if input.Mode != "" && (input.Action != model.ServerActionReinstall || (input.Mode != model.ReinstallKeep && input.Mode != model.ReinstallClean)) {
-		writeError(w, service.ErrInvalidServer)
-		return
-	}
-
-	if input.Action != model.ServerActionUpdateRuntime && input.ExpectedDeploymentRevision != nil {
 		writeError(w, service.ErrInvalidServer)
 		return
 	}
@@ -294,14 +287,6 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 		status, err = a.deployment.Restore(r.Context(), r.PathValue("id"), input.Backup)
 	case model.ServerActionReinstall:
 		status, err = a.deployment.Reinstall(r.Context(), r.PathValue("id"), input.Mode)
-	case model.ServerActionUpdateRuntime:
-		var expected string
-		if input.ExpectedDeploymentRevision != nil && json.Unmarshal(input.ExpectedDeploymentRevision, &expected) != nil {
-			writeError(w, service.ErrInvalidServer)
-			return
-		}
-
-		status, err = a.deployment.UpdateRuntime(r.Context(), r.PathValue("id"), expected)
 	default:
 		status, err = a.deployment.Action(r.Context(), r.PathValue("id"), input.Action)
 	}

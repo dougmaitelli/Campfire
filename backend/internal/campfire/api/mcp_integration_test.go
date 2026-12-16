@@ -44,6 +44,7 @@ func TestMCPStdioPanelAccess(t *testing.T) {
 		t.Fatal("could not create server", response.Code, err)
 	}
 
+	expectAccess(t, f.admin, "POST", "/api/v1/servers/"+server.ID+"/configuration", `{}`, http.StatusOK)
 	members := "/api/v1/servers/" + server.ID + "/members"
 	expectAccess(t, f.admin, "POST", members, `{"username":"operator","role_id":5}`, http.StatusOK)
 	message := database.Notification{Kind: "alert", TargetType: "server", TargetID: server.ID, Severity: "warning", Title: "Private maintenance notice", CreatedAt: 1}

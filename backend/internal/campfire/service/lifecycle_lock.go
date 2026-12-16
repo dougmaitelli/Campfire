@@ -51,7 +51,7 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 		return nil, err
 	}
 
-	status, err := s.runActionUnlocked(ctx, id, model.ServerActionStatus, "", "")
+	status, err := s.runActionUnlocked(ctx, id, model.ServerActionStatus, "")
 	if err != nil {
 		if !errors.Is(err, ErrDeploymentUnavailable) || ctx.Err() != nil {
 			release()
@@ -184,6 +184,7 @@ func (s *DeploymentService) reconcileReservation(ctx context.Context, server mod
 
 	var next *model.ReservationSnapshot
 	if !remaining.Equal(model.ResourceReservation{}) {
+		remaining.AllocationSynced = true
 		next = &remaining
 	}
 

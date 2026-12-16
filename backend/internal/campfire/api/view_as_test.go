@@ -56,6 +56,7 @@ func TestViewAsUsesUserPermissionsAndBlocksChanges(t *testing.T) {
 
 	endpoint := "/api/v1/servers/" + server.ID
 	expectAccess(t, f.admin, "POST", endpoint+"/access/grants", fmt.Sprintf(`{"username":%q,"access_role_id":%d}`, user.Username, role.ID), http.StatusNoContent)
+	expectAccess(t, f.admin, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 	expectAccess(t, ordinary, "POST", endpoint+"/actions", `{"action":"start"}`, http.StatusAccepted)
 
 	_, preview := previewAs(t, f.admin, user.ID)

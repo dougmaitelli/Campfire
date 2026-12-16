@@ -247,6 +247,101 @@ func TestEmberReviewRetainsBusyAndReservationGuards(t *testing.T) {
 	}
 }
 
+func TestPendingEmberReviewUsesAcknowledgedDeployment(t *testing.T) {
+	f := newTransferFixture(t)
+	d, ctx := f.service.Deployment, t.Context()
+	router := &stagedConfigurationRouter{transferRouter: f.router, fail: true}
+	d.Remote = router
+
+	ember, err := d.Embers.Get(ctx, f.server.EmberID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ember.Images = map[string]string{"Replacement": "alpine:3.23"}
+	if _, err := d.Embers.Replace(ctx, ember.ID, ember); err != nil {
+		t.Fatal(err)
+	}
+	server, err := d.Servers.Get(ctx, f.server.ID)
+	if err != nil || !server.EmberReviewRequired || server.EmberHash != f.server.EmberHash {
+		t.Fatal("lost the deployed revision during review", server, err)
+	}
+	if _, err := d.Action(ctx, server.ID, model.ServerActionInstall); !errors.Is(err, ErrInvalidServer) {
+		t.Fatal("first installation did not require review", err)
+	}
+	if _, err := f.service.Begin(ctx, server.ID, "target", f.ports); !errors.Is(err, ErrInvalidServer) {
+		t.Fatal("transfer did not require review", err)
+	}
+
+	docker := f.source.Docker.(*transferDocker)
+	docker.registryOffline = true
+	if _, err := d.Action(ctx, server.ID, model.ServerActionReinstall); err != nil {
+		t.Fatal(err)
+	}
+	if status := waitIdleReservationStatus(t, d, server.ID); status.State != model.RuntimeStateNotInstalled || status.OperationState != model.OperationFailed {
+		t.Fatal("expected a failed reinstall", status)
+	}
+	docker.registryOffline = false
+	if _, err := d.Reinstall(ctx, server.ID, model.ReinstallKeep); err != nil {
+		t.Fatal("review blocked recovery with the deployed installer", err)
+	}
+	if status := waitIdleReservationStatus(t, d, server.ID); status.State != model.RuntimeStateStopped || status.OperationState != model.OperationSucceeded {
+		t.Fatal("reinstall retry failed", status)
+	}
+
+	for _, action := range []model.ServerAction{model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionRestart, model.ServerActionUpdateRuntime, model.ServerActionStop} {
+		if _, err := d.Action(ctx, server.ID, action); err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		status := waitIdleReservationStatus(t, d, server.ID)
+		if status.Operation != action || status.OperationState != model.OperationSucceeded {
+			t.Fatalf("%s: %+v", action, status)
+		}
+	}
+	if router.deliveries != 0 {
+		t.Fatal("maintenance tried to deploy the new Ember", router.deliveries)
+	}
+}
+
+func TestPendingReviewCannotReuseReleasedPorts(t *testing.T) {
+	for _, synced := range []bool{false, true} {
+		f := newTransferFixture(t)
+		d, ctx := f.service.Deployment, t.Context()
+		next := f.server.ServerConfiguration
+		next.Ports[0].HostPort++
+		if _, err := d.Servers.Update(ctx, f.server.ID, next); err != nil {
+			t.Fatal(err)
+		}
+		if synced {
+			if _, err := d.Sync(ctx, f.server.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ember, err := d.Embers.Get(ctx, next.EmberID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ember.Images = map[string]string{"Replacement": "alpine:3.23"}
+		if _, err := d.Embers.Replace(ctx, ember.ID, ember); err != nil {
+			t.Fatal(err)
+		}
+
+		// A panel restart loses the delivery cache, not the allocation guard.
+		d.delivered = nil
+		if !synced {
+			for _, action := range []model.ServerAction{model.ServerActionStart, model.ServerActionRestart, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionUpdateRuntime} {
+				if _, err := d.Action(ctx, f.server.ID, action); !errors.Is(err, ErrServerConflict) {
+					t.Fatal(action, "could reuse the old port", err)
+				}
+			}
+			continue
+		}
+
+		if _, err := d.Action(ctx, f.server.ID, model.ServerActionStart); err != nil || waitIdleReservationStatus(t, d, f.server.ID).State != model.RuntimeStateRunning {
+			t.Fatal("review blocked a start with the new port", err)
+		}
+	}
+}
+
 func TestPendingCompatibleServerValuesDoNotBlockLatestBackupMetadata(t *testing.T) {
 	f := newTransferFixture(t)
 	d := f.service.Deployment

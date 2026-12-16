@@ -80,11 +80,7 @@ func (d *lifecycleDocker) Run(_ context.Context, _ io.Reader, args ...string) (s
 	return "", nil
 }
 
-func runtimeUpdateBody(revision string) string {
-	return fmt.Sprintf(`{"action":"update_runtime","expected_deployment_revision":%q}`, revision)
-}
-
-func TestRuntimeImageUpdateRequiresReviewedDeployment(t *testing.T) {
+func TestRuntimeImageUpdateUsesDeployedImageUntilSync(t *testing.T) {
 	f := newAccessFixture(t)
 	_, ember, input := serverFixture(t, f.admin)
 	ember.Images["New"] = "alpine:3.23"
@@ -106,56 +102,24 @@ func TestRuntimeImageUpdateRequiresReviewedDeployment(t *testing.T) {
 		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}, nil
 	}
 
-	review := func() string {
-		t.Helper()
-		response := request(f.admin, "GET", base, "")
-		var detail model.Server
-		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &detail) != nil || detail.DeploymentRevision == "" || detail.Image != input.Image {
-			t.Fatal(response.Code, response.Body)
-		}
-		return detail.DeploymentRevision
+	input.Image = "alpine:3.23"
+	expectAccess(t, f.admin, "PUT", base, configJSON(t, input), http.StatusOK)
+	f.runtime.configure = func(model.Deployment) { t.Fatal("runtime action re-sent configuration") }
+	expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"update_runtime"}`, http.StatusAccepted)
+
+	response := request(f.admin, "GET", base, "")
+	var detail model.Server
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &detail) != nil || !detail.DeploymentSyncRequired || detail.Image != input.Image {
+		t.Fatal("runtime update acknowledged an unsent image", response.Code, response.Body)
 	}
 
-	for _, change := range []func(){
-		func() { input.Image = "alpine:3.23" },
-		func() { input.MemoryMB-- },
-	} {
-		revision := review()
-		change()
-		expectAccess(t, f.admin, "PUT", base, configJSON(t, input), http.StatusOK)
-
-		before := f.runtime.calls.Load()
-		response := request(f.admin, "POST", base+"/actions", runtimeUpdateBody(revision))
-		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "review") || f.runtime.calls.Load() != before {
-			t.Fatalf("stale confirmation should require another review without reaching Spark: %d %s", response.Code, response.Body)
-		}
-	}
-
-	// Replace the Ember after the initial comparison but before delivery.
-	revision := review()
-	ember.Startup = "sleep {{SECONDS}} # changed during preflight"
-	definition, err = json.Marshal(ember)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.runtime.configure = func(model.Deployment) { t.Fatal("delivered an unreviewed Ember") }
-	f.runtime.execute = func(_ context.Context, q model.RuntimeRequest) (model.RuntimeStatus, error) {
-		if q.Action != model.ServerActionStatus {
-			t.Fatalf("unreviewed action: %s", q.Action)
-		}
-		expectAccess(t, f.admin, "PUT", "/api/v1/embers/"+ember.ID, string(definition), http.StatusCreated)
-		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}, nil
-	}
-	expectAccess(t, f.admin, "POST", base+"/actions", runtimeUpdateBody(revision), http.StatusConflict)
-	f.runtime.execute = nil
-
-	revision = review()
-	var delivered string
-	f.runtime.configure = func(d model.Deployment) { delivered = model.DeploymentHash(d) }
-	expectAccess(t, f.admin, "POST", base+"/actions", runtimeUpdateBody(revision), http.StatusAccepted)
-	if delivered != revision {
-		t.Fatalf("delivered %q instead of reviewed deployment %q", delivered, revision)
-	}
+	input.MemoryMB--
+	expectAccess(t, f.admin, "PUT", base, configJSON(t, input), http.StatusOK)
+	expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"update_runtime"}`, http.StatusConflict)
+	f.runtime.configure = nil
+	expectAccess(t, f.admin, "POST", base+"/configuration", `{}`, http.StatusOK)
+	f.runtime.configure = func(model.Deployment) { t.Fatal("runtime action re-sent configuration") }
+	expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"update_runtime"}`, http.StatusAccepted)
 }
 
 func TestRuntimeImageUpdateRequiresAnEligibleInstalledServer(t *testing.T) {
@@ -172,16 +136,9 @@ func TestRuntimeImageUpdateRequiresAnEligibleInstalledServer(t *testing.T) {
 	f.runtime.configure = func(model.Deployment) { t.Fatal("rejected action delivered configuration") }
 
 	for _, body := range []string{
-		`{"action":"update_runtime"}`,
-		runtimeUpdateBody(""),
-		runtimeUpdateBody("  "),
-		`{"action":"update_runtime","expected_deployment_revision":null}`,
-		`{"action":"start","expected_deployment_revision":""}`,
-		`{"action":"restart","expected_deployment_revision":null}`,
-		fmt.Sprintf(`{"action":"start","expected_deployment_revision":%q}`, server.DeploymentRevision),
-		fmt.Sprintf(`{"action":"update_runtime","expected_deployment_revision":%q,"image":"unapproved:latest"}`, server.DeploymentRevision),
-		fmt.Sprintf(`{"action":"update_runtime","expected_deployment_revision":%q,"mode":"clean"}`, server.DeploymentRevision),
-		fmt.Sprintf(`{"action":"update_runtime","expected_deployment_revision":%q,"backup":"unrelated"}`, server.DeploymentRevision),
+		`{"action":"update_runtime","image":"unapproved:latest"}`,
+		`{"action":"update_runtime","mode":"clean"}`,
+		`{"action":"update_runtime","backup":"unrelated"}`,
 	} {
 		expectAccess(t, f.admin, "POST", url, body, http.StatusBadRequest)
 	}
@@ -194,13 +151,13 @@ func TestRuntimeImageUpdateRequiresAnEligibleInstalledServer(t *testing.T) {
 		{model.RuntimeStatus{State: model.RuntimeStateStopped, UpdateIncomplete: true}, http.StatusBadRequest},
 		{model.RuntimeStatus{State: model.RuntimeStateRunning, Busy: true, Operation: model.ServerActionBackup}, http.StatusConflict},
 		{model.RuntimeStatus{State: model.RuntimeStateStopped, RuntimeRecoveryPending: true}, http.StatusConflict},
-		{model.RuntimeStatus{State: model.RuntimeStateRunning}, http.StatusConflict}, // older Spark
+		{model.RuntimeStatus{State: model.RuntimeStateRunning, CanUpdateRuntime: true}, http.StatusConflict}, // no deployment
 	} {
 		f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
 			tc.status.ServerID = q.ServerID
 			return tc.status, nil
 		}
-		expectAccess(t, f.admin, "POST", url, runtimeUpdateBody(server.DeploymentRevision), tc.code)
+		expectAccess(t, f.admin, "POST", url, `{"action":"update_runtime"}`, tc.code)
 	}
 }
 
@@ -223,18 +180,17 @@ func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
 	base := "/api/v1/servers/" + server.ID
 	status := model.RuntimeStatus{ServerID: server.ID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}
 
-	var delivered string
-	f.runtime.configure = func(d model.Deployment) { delivered = d.Configuration.Image }
+	expectAccess(t, f.admin, "POST", base+"/configuration", `{}`, http.StatusOK)
+	f.runtime.configure = func(model.Deployment) { t.Fatal("runtime action re-sent configuration") }
 	f.runtime.execute = func(_ context.Context, q model.RuntimeRequest) (model.RuntimeStatus, error) {
 		if q.Action == model.ServerActionStatus {
 			return status, nil
 		}
 
-		if delivered != input.Image || q.Action != model.ServerActionUpdateRuntime || q.Content != "" || q.OperationID == "" {
-			t.Fatalf("expected the saved image before a tracked runtime update, got %q, %+v", delivered, q)
+		if q.Action != model.ServerActionUpdateRuntime || q.Content != "" || q.OperationID == "" {
+			t.Fatalf("expected a tracked runtime update, got %+v", q)
 		}
 
-		delivered = ""
 		status = model.RuntimeStatus{ServerID: server.ID, State: model.RuntimeStateRunning, Operation: q.Action, OperationID: q.OperationID, OperationState: model.OperationRunning, Busy: true}
 
 		return status, nil
@@ -252,7 +208,7 @@ func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
 		{model.RuntimeUpdateRollbackFailed, model.OperationFailed, "failed", "Runtime rollback failed"},
 		{"private registry output", model.OperationSucceeded, "interrupted", "Could not confirm the runtime image update"},
 	} {
-		response := request(f.admin, "POST", base+"/actions", runtimeUpdateBody(server.DeploymentRevision))
+		response := request(f.admin, "POST", base+"/actions", `{"action":"update_runtime"}`)
 
 		var accepted model.RuntimeStatus
 		if response.Code != http.StatusAccepted || json.Unmarshal(response.Body.Bytes(), &accepted) != nil || !accepted.Busy || accepted.State != model.RuntimeStateRunning || accepted.OperationID != status.OperationID {
@@ -270,7 +226,7 @@ func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
 		details := request(f.admin, "GET", base+"/activity/operation:"+accepted.OperationID, "")
 
 		var item repository.ServerActivityDetails
-		if details.Code != http.StatusOK || json.Unmarshal(details.Body.Bytes(), &item) != nil || item.Operation == nil || string(item.Operation.State) != tc.state || !strings.Contains(item.Operation.Message, tc.message) || strings.Contains(details.Body.String(), "private registry output") || strings.Contains(details.Body.String(), server.DeploymentRevision) {
+		if details.Code != http.StatusOK || json.Unmarshal(details.Body.Bytes(), &item) != nil || item.Operation == nil || string(item.Operation.State) != tc.state || !strings.Contains(item.Operation.Message, tc.message) || strings.Contains(details.Body.String(), "private registry output") {
 			t.Fatalf("runtime result %q was not recorded safely: %d %s", tc.result, details.Code, details.Body)
 		}
 
@@ -329,11 +285,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 	for _, action := range []string{"install", "start", "update_runtime", "stop", "update", "reinstall", "backup", "restore", "restart", "kill"} {
 		body := `{"action":"` + action + `","backup":"` + backupName + `"}`
 		if action == "update_runtime" {
-			response = request(handler, "GET", endpoint, "")
-			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &server) != nil {
-				t.Fatal(response.Code, response.Body)
-			}
-			body = runtimeUpdateBody(server.DeploymentRevision)
+			expectAccess(t, handler, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 		}
 		response = request(handler, "POST", endpoint+"/actions", body)
 		if response.Code != http.StatusAccepted {
@@ -432,6 +384,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 			if response.Code != http.StatusOK {
 				t.Fatalf("stopped server edit failed: %d %s", response.Code, response.Body)
 			}
+			expectAccess(t, handler, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 		}
 
 		if action == "backup" {

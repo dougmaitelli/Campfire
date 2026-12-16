@@ -96,6 +96,7 @@ func TestMonitoringGameStateAuthorizationAndInvalidation(t *testing.T) {
 		t.Fatal("authorized member cannot read game state")
 	}
 
+	expectAccess(t, f.admin, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 	expectAccess(t, f.admin, "POST", endpoint+"/actions", `{"action":"restart"}`, http.StatusAccepted)
 
 	view := read(f.admin).Servers[0].Game
