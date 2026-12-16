@@ -72,8 +72,8 @@ on the destination. File copies use portable full backups and are subject to the
 backup upload limits.
 
 Open **Activity → Operations** and select the job to follow progress, retry, or
-cancel. Admins can use **Jobs** for a cross-server view. Closing the drawer or
-restarting the panel does not cancel a job; reopen Activity to follow it again.
+cancel. Admins can use **Jobs** for a cross-server view. Leaving the page or
+restarting the panel does not cancel a job.
 Jobs retain recovery state and resume confirmed progress after panel or Spark
 restarts. Inspect an error and retry the existing job rather than starting another.
 

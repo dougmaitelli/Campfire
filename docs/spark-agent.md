@@ -192,7 +192,7 @@ Spark counts logical file sizes using a bounded scan that skips symbolic links
 and counts hard-linked files once.
 
 If a managed counter fails or Spark cannot verify ownership, the last successful
-reading stays visible with an error indicator. Spark caches readings for up to
+reading is reported with the error. Spark caches readings for up to
 30 seconds. The panel's collector refreshes them.
 
 After an interrupted restore, Spark retries cleanup when it next receives a
@@ -207,9 +207,24 @@ resource history and graphs intentionally cover CPU and memory, not disk.
 
 ## Spark diagnostics
 
-Open **Sparks → Spark details → Diagnostics** with `sparks.manage`. While this tab is open, the panel samples host resources and clock timing again five seconds after each reading. Switching back to Overview or closing the drawer stops the updates. A connected Spark with diagnostics support reports its one-minute host load average, free and total RAM, used, total, and available space on the Spark data filesystem, and clock time. A separate read-only stream replays up to 50 retained allowlisted messages from the Spark process and then follows new messages as they are logged. Log attributes, commands, game console output, and raw errors are not sent. The load bar compares load average to the host’s online logical CPUs; it is not CPU utilization. The memory bar shows non-free RAM (total minus free), including reclaimable caches. The disk bar shows used blocks against total filesystem capacity. Available space is shown separately because some free blocks may be reserved. Clock offset is an estimate relative to the midpoint of the panel’s request; round-trip time includes node processing.
+Use **Sparks → Spark details → Diagnostics** with `sparks.manage` to inspect
+a connected host. The panel requests another sample five seconds after each
+reading, only while you view diagnostics. Offline, disabled, and older nodes
+do not provide live measurements.
 
-Offline, disabled, and older nodes do not have live measurements. On connected nodes, log lines retain their full UTC date and time in both search and downloads. A failed host reading does not interrupt the log stream; if the stream itself reconnects, the terminal replaces its buffer with the Spark’s current tail. There is no command input.
+- **Load** compares the one-minute load average with the number of online
+  logical CPUs. It is not CPU utilization.
+- **Memory** is total RAM minus free RAM, including reclaimable caches.
+- **Disk** compares used blocks with total capacity on the Spark data
+  filesystem. Available space excludes reserved blocks.
+- **Clock offset** estimates the difference between the Spark clock and the
+  midpoint of the panel's request. Round-trip time includes node processing.
+
+The read-only Spark log stream starts with up to 50 recent messages and follows
+new ones. It includes only approved messages, not log attributes, commands,
+game console output, or raw errors. Search and downloads retain UTC timestamps.
+A failed host reading does not interrupt the stream. Reconnecting replaces
+earlier output with the Spark's current log tail.
 
 ## Crash diagnostics
 

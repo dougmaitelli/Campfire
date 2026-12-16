@@ -50,7 +50,7 @@ Pick a scenario that makes the result of your change visible:
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Server lifecycle                | **Survival** is running, **Creative** is stopped, **Modded** needs its first install, and **Unavailable** is on an offline Spark.                                                                                                                          |
 | Configuration and Ember changes | **Ember update ready · Mock** needs a definition review. **Restart required · Mock** has unapplied runtime settings. In **Deployment sync · Mock**, send `mock-config resume`, then choose **Sync deployment**; `mock-config pause` blocks delivery again. |
-| Steam game updates              | Only **Valheim Meadows** starts with **Game update available**; **Valheim Plains** is current. Update Meadows, confirm it stays stopped, then start it and check the badge is gone. Send `mock-steam outdated` in its running console to repeat.           |
+| Steam game updates              | Only **Valheim Meadows** starts with **Game update available**; **Valheim Plains** is current. Update Meadows, confirm it stays stopped, then start it and check it is current. Send `mock-steam outdated` in its running console to repeat.               |
 | Runtime image updates           | Send `mock-runtime outdated` in a running server’s console. Choose **Update runtime image** and repeat to check the unchanged result. Stop before updating to test a stopped server.                                                                       |
 | Access boundaries               | Sign in as `observer` for basic operation and read-only schedules on Survival, `viewer` for no assigned servers, or `sam` to sync a deployment without editing its settings. Use the shared mock password.                                                 |
 | History and public status       | Use page two of Jobs, Notifications, or Survival Activity to check filters and pagination. Open [the local public status page](http://127.0.0.1:8081/status/mock-status) signed out to compare online, offline, and unknown intervals.                     |
@@ -91,6 +91,16 @@ docker volume rm "$volume"
 The second container should reuse the Valheim installation; if Steam hasn’t released a newer build, it should report that the game is already up to date.
 
 ## Documentation site
+
+Write guides around what people want to do, the permissions they need, and
+what happens if an action succeeds, fails, or is interrupted. Name a page,
+action, or shortcut when it helps someone find or complete a task. For example,
+write “Check CPU and memory usage in **Console**,” not “Look for the tiles
+below the terminal.”
+
+Leave layout, styling, and transient messages to browser tests and screenshots.
+Update a guide when a change affects what readers must do or how they interpret
+a result, not just because a control moved.
 
 ```sh
 make dependencies-docs

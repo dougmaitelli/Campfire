@@ -178,7 +178,7 @@ values describe configuration, not live CPU or memory usage.
 
 A Linux x86-64 Spark must advertise `server.install.steamcmd.v2`. It runs Campfire's managed installer (`steamcmd:latest`) in a disposable container; only game data (including the Steam app manifest) persists. The game container doesn't need SteamCMD. Use direct startup or explicitly disable the runtime image's own updater. Campfire does not convert imported Eggs or run SteamCMD on start/restart. To install Windows game files on the same Linux Spark, set `"installer": { "type": "steamcmd", "app_id": 1829350, "platform": "windows" }`. The Ember must provide a compatible Wine or Proton runtime; the option selects the download, not the host OS. Omit `platform` (or use `"linux"`) for Linux depots. Both platforms support public-build checks and manual updates. Private branches, credentials and mods are not supported by this installer.
 
-While the server is running, Spark compares the installed game build with the build on Steam’s public branch. If they differ, Campfire shows **Game update available**. The check does not stop the server or download game files. Choosing **Update game files** updates the game installation, not the Ember definition, and leaves the server stopped. See [updating game files](/Campfire/servers/#console).
+Spark checks running servers against Steam’s public branch without stopping the game or downloading files. [Updating game files](/Campfire/servers/#update-game-files) changes the installation, not the Ember definition, and leaves the server stopped.
 
 **Custom script:** Existing script definitions keep their original form:
 
@@ -259,7 +259,7 @@ backups; hiding a field is not encryption.
 | `min_length`, `max_length` | integer          | String-length bounds measured in Unicode characters                                   |
 | `choices`                  | array of strings | Exact allowed values; empty/omitted means unrestricted                                |
 
-Boolean values are the strings `"0"` and `"1"`, shown as toggles in the UI.
+Boolean values are the strings `"0"` and `"1"`.
 Integer values must fit a signed 64-bit integer. URL values must be absolute URLs
 with a host; empty optional URLs remain allowed subject to other constraints.
 Bounds must be consistent, and `required` takes precedence over `nullable`.

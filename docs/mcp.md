@@ -14,7 +14,7 @@ description: Diagnose Campfire servers from a local MCP client and opt in to pow
    /usr/local/bin/campfire-mcp --version
    ```
 
-2. In **My profile → … → API tokens**, create a [personal API token](/Campfire/authentication/#personal-api-tokens) with an expiry. Select `server.view` to inspect servers and `notifications.read` to read your inbox. Omit scopes you don't need. The panel checks the token and your current permissions on every call; a token does not grant new access.
+2. Create a [personal API token](/Campfire/authentication/#personal-api-tokens) with an expiry. Select `server.view` to inspect servers and `notifications.read` to read your inbox. Omit scopes you don't need. The panel checks the token and your current permissions on every call; a token does not grant new access.
 
 3. Configure your MCP client to launch `/usr/local/bin/campfire-mcp` with no arguments. Supply these environment variables to the process:
 

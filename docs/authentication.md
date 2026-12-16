@@ -67,30 +67,27 @@ server permissions does not confer ownership.
 
 1. Sign in as the server's owner or a panel administrator. The person receiving
    access must already have a Campfire account.
-2. Open the server and choose **More server actions → Edit server**, then open
-   the **Access** step.
-3. Under **Access grants**, select **User**, choose the account, and select its
-   **Server access role**. Choose **Add access**.
-4. Continue to the review step and choose **Save changes**.
+2. Open **More server actions → Edit server → Access**.
+3. Under **Access grants**, choose **User**, the account, and its
+   **Server access role**.
+4. Choose **Add access**, review the grants, and save your changes.
 
 To share with everyone assigned to a platform role, select **Platform role**
 instead of **User**. This grants the selected server access role on this server;
-it does not change anyone's platform role. Remove a grant from the same Access
-step and save to revoke it. Other grants or ownership can still provide access.
+it does not change anyone's platform role. To revoke a grant, remove it from
+**Access** and save. Other grants or ownership can still provide access.
 
 ### Server access roles
 
 Server access roles separate power controls, console access, files, backups, schedules,
-configuration, installation, and deletion. The role editor shows these grants in
-a dependency tree and offers presets. Selecting a grant also selects its
+configuration, installation, and deletion. Selecting a grant also selects its
 prerequisites; removing a prerequisite immediately removes its dependent grants
 without an additional confirmation. `server.view` is always selected for a
 server access role. Parent permissions do not automatically select their children.
 
 ### Permission hierarchy
 
-Each child requires its parent and all of that parent's ancestors. The role
-editor uses this same tree:
+Each child requires its parent and all of that parent's ancestors:
 
 ```text
 server.view
@@ -136,12 +133,12 @@ server.view
 
 Reinstallation and backup restoration do not require file-browser grants. Clean
 reinstallation uses `server.reinstall`, not file deletion. File, backup, and
-server deletion are separate grants, highlighted in red in the role editor.
+server deletion are separate grants.
 
 ### Permission presets
 
-Applying a preset replaces the current checkbox selection. Each preset selects
-the following grants and their ancestors; you can then adjust individual boxes.
+Applying a preset replaces your current selection with the listed grants and
+their prerequisites. You can then adjust individual grants.
 
 | Preset               | Selected grants                                                                                                                               |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -194,7 +191,7 @@ This is an inspect-only preview. Changes are rejected by the API, including
 server operations, file writes, schedule changes, and account changes. File reads,
 downloads, and live console output remain available when the selected user's
 permissions allow them. Personal API tokens are unavailable during preview.
-The banner identifies the selected user and provides **Return to Admin**.
+Choose **Return to Admin** to end the preview.
 
 Only authenticated Admin browser sessions can start a preview; server owners,
 custom roles, and API tokens cannot. Preview does not create credentials or a
@@ -277,17 +274,16 @@ For [SFTP key login](/Campfire/server-files/#sftp), open **My profile → Action
 
 ## Personal API tokens
 
-Open **My profile** from your account menu, then choose **API tokens** from the
-header’s **…** actions menu. Create a named token, choose its
-expiry and scopes, and copy the secret when shown; it cannot be retrieved later.
+In **My profile → Actions → API tokens**, create a named token and choose its
+expiry and scopes. Copy the secret immediately; it cannot be retrieved later.
 Send it as `Authorization: Bearer TOKEN` when calling the API.
 
 For request examples, response formats, and the endpoint reference, see the
 [panel API](/Campfire/api/).
 
 A token can only use its account's current permissions. Scopes narrow that
-access; they do not grant additional rights. Revoke tokens from the same dialog
-when they are no longer needed. Both local and OIDC users can create tokens.
+access; they do not grant additional rights. Revoke tokens you no longer need.
+Both local and OIDC users can create tokens.
 
 Leave **Allowed IPs** blank to use the token from any address (the default for existing tokens). To restrict it, choose **Add IP or range** for each IPv4 or IPv6 address or CIDR range, for example `192.0.2.10` or `2001:db8:1234::/48`. You can add up to 64 entries. This applies to both the API and SFTP. To change the list, create a replacement token and revoke the old one.
 
@@ -330,8 +326,7 @@ see [password recovery](/Campfire/operations/#administrator-password-recovery).
 
 ## Active sessions
 
-Open **My profile** from the account menu, then choose **Active sessions** from
-the header’s **…** actions menu to see your signed-in browsers,
+Use **My profile → Actions → Active sessions** to review signed-in browsers,
 sign-in times, and recent activity. **This session** identifies the current browser.
 Sign out any individual session, or choose **Sign out all other devices** to keep
 only the current browser signed in. This also stops push notifications on other
@@ -359,22 +354,26 @@ Campfire-generated inbox alerts use the recipient’s saved language (English if
 
 ## Appearance
 
-In **My profile → Theme**, choose **Campfire** (the original dark theme), **Parchment** (light), **Fjord** (cool dark), **Mocha** (Catppuccin Mocha-inspired pastels), **Emerald** (dark jade), **Porcelain** (cool light), or a [theme installed by the operator](/Campfire/configuration/#installed-panel-themes). The change takes effect immediately, including in other open Campfire tabs. It is saved in this browser, not in your account or on the server. The sign-in screen and public status pages use the same browser preference.
+In **My profile → Theme**, choose a built-in theme or one
+[installed by the operator](/Campfire/configuration/#installed-panel-themes).
+The change applies immediately across Campfire tabs, including the sign-in
+screen and public status pages. The preference is saved in this browser,
+not in your account.
 
 ## My profile and two-factor authentication
 
-Open **My profile** from the account menu at the bottom left. Edit your display
+Open **My profile** from the account menu. Edit your display
 name and email there for a local account, or at your identity provider for an
 OIDC-linked account. Local-password users can also change their password by confirming
-their current password. When 2FA is enabled, saving a password change opens a
-dialog for a fresh authenticator or recovery code. New passwords must meet the
+their current password. With 2FA enabled, you also need a fresh authenticator
+code or an unused recovery code. New passwords must meet the
 central password policy: by default, at least 15 characters including uppercase,
 lowercase, a number, and a symbol. Existing passwords remain valid for sign-in.
 Profile editing does not allow changing your username, role, or enabled state.
 
-Under **Two-factor authentication**, the device table lists your authenticators.
-Choose **Add authenticator**, name the device, and scan the QR code in the dialog.
-A manual setup key is also available. Your signed-in browser authorizes enrollment;
+Under **Two-factor authentication**, choose **Add authenticator** and name the
+device. Scan the QR code or enter the setup key manually in your authenticator.
+Your signed-in browser authorizes enrollment;
 you do not need to enter your password again. Confirm a six-digit code within ten
 minutes to activate the device. The first device also issues ten recovery codes,
 shown once. Additional devices have independent secrets and retain those recovery

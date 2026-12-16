@@ -5,24 +5,16 @@ description: Operate servers, use the console, edit configuration, and apply Emb
 
 ## Open and operate a server
 
-Server rows in **Overview** and **Servers** open the console directly. Both lists
-provide Start, Stop, and Restart controls. If you cannot read the console, the
-server page shows the first tab you can access instead.
+From **Overview** or **Servers**, you can start, stop, or restart a server.
+Open the server to follow its console output. If you lack console access,
+Campfire opens the first section you can use.
 
-**Updates and pending changes** groups Spark, Ember, deployment, game, runtime
-image and restart notices above the server tabs. A single notice starts
-expanded. For multiple notices, select the heading to expand the list.
-**View Spark** opens the node’s details, where administrators can manage its
-update. If an Ember update requires review, apply it before updating game files.
-In **Overview** and **Servers**, expand the pending changes count to see
-multiple server notices.
+Check **Updates and pending changes** for Spark, Ember, game, and runtime image
+updates, deployments that need syncing, and changes that require a restart.
+Administrators can manage agent updates through **View Spark**. If an Ember
+update requires review, apply it before updating game files.
 
-Server-wide progress stays visible above the tabs as you switch between them.
-If you start a restore, follow its progress in the restore dialog instead.
-Backup creation stays in **Backups** and file operations stay in **Files**.
-Success messages disappear after five seconds. You can dismiss a failure
-without changing the server's state. Recovery instructions stay visible
-until recovery is resolved.
+Dismissing a failure does not resolve it or change the server's state.
 
 Power controls require `server.operate`. Updating or reinstalling game files
 requires `server.reinstall`, not `server.configure`. A running process does not
@@ -39,8 +31,8 @@ managed SteamCMD installer, not the runtime image.
 
 Spark checks registry metadata hourly for installed running and stopped servers.
 Servers using the same tag on a Spark share the check, including equivalent
-Docker Hub names. Only a confirmed difference for the Spark’s platform shows
-**Runtime image update available** on the dashboard, server list and server page.
+Docker Hub names. **Runtime image update available** means Spark confirmed
+that the registry image differs from the selected image for this host’s platform.
 The check does not pull images or restart servers. Digest-pinned images are skipped.
 If Docker cannot verify the platform image, no notice is shown and Spark retries
 after five minutes. You can still request an update manually.
@@ -80,57 +72,72 @@ stop, it leaves an inactive game stopped rather than assuming it should start.
 If the local image was removed, use **Update runtime image** to fetch the current
 version. To switch to another tag or digest, change the configured image first.
 
+## Update game files
+
+For running native SteamCMD servers, Spark compares the installed build with
+Steam’s public branch. **Game update available** means the builds differ.
+An unknown build does not trigger a notice. Each Spark shares one hourly lookup
+per App ID, refreshes it after a successful install or update, and retries failed
+lookups after five minutes. Checks do not download files or stop the game.
+
+Back up important saves before choosing **Update game files**. Steam can replace
+modified files even though the update does not clear the directory. Spark pulls
+the managed installer image (`steamcmd:latest`) before stopping a running game.
+If the pull fails, the game stays running. Follow the installer in **Console**,
+then start the game yourself. Campfire does not run SteamCMD on normal starts
+or restarts.
+
+If a download fails or is interrupted, retry **Update game files** with
+`server.reinstall` permission. Neither **Install** nor **Start** can resume it.
+After a Spark crash, game files stay locked until Spark removes any surviving
+installer container, including one started by a restore.
+
+A full portable backup can roll back the game without running SteamCMD.
+A save-data backup cannot repair an incomplete update: finish the update
+before restoring saves. On a never-installed server, a save-data restore
+installs the game first. Do not use a clean reinstall for a routine update.
+
 ## Console
 
-Operators with console write permission can save a typed command by choosing
-**Save command as snippet** at the bottom of the command dropdown. Each server can have up to 100 shared snippets. Reopening the dropdown refreshes the list.
-Type a name or part of a command to filter, or use the chevron to browse all
-snippets. Click to insert, or highlight with ↑/↓ and accept with Tab or Enter.
-Selecting never sends: edit the text, then press Enter or **Send**. With the
-list closed, ↑/↓ recalls commands from your current console session.
-To remove a snippet, hover over its suggestion and click the trash icon, or
-highlight it with the arrow keys and press Shift+Delete. Confirm to delete it.
-On touchscreens the icon is visible without hovering.
-
-The clock opens **Command history**, separate from snippets. It shows up to 100 recently recorded console submissions for that server, with the operator and time.
-This is a convenience history, not a complete audit trail: a command may succeed even if its history entry cannot be saved. A history failure never resends a command.
-Anyone with console read permission can search it. Text is stored as entered;
-operators with write permission can click a row (or focus it and press Enter)
-to copy the command into the terminal input without executing it.
-
-For running native SteamCMD servers, Spark automatically compares the installed build with Steam’s public branch. Each Spark shares an hourly Steam lookup across running servers with the same App ID. It refreshes that lookup after a successful install or update and retries failed lookups after five minutes. A known mismatch shows **Game update available** in the Servers list and server page. No warning is shown for an unknown build. Checks do not download game files or stop the server.
-
-For a native SteamCMD Ember, choose **Update game files** to check Steam and apply updates. Spark pulls the current managed installer image (`steamcmd:latest`) before stopping a running game. If the image cannot be fetched, the game stays running. Watch the installer in the console, then start the game yourself. An update does not clear the directory, but Steam can replace modified game files; back up important saves first. If a game download fails or is interrupted, retry the update in place with `server.reinstall` permission; a first-time Install or Start cannot resume it. A full portable backup can roll the game back without running SteamCMD. A save-data-only backup cannot repair an incomplete update: finish the update first, then restore the saves. On a new, never-installed server, a save-data restore still installs the game first. After a Spark crash, game files stay locked until Spark has removed any surviving installer container, including one started by a restore. Do not use clean reinstall for a routine update. Normal starts and restarts of the vanilla example do not invoke SteamCMD.
-
-The console shows installer output during installation and the game's standard
-output and error streams while running. When Spark explicitly pulls an image
-for an install, update, reinstall, or restore, the console shows Docker's own pull output.
-Reading output requires
+Use **Console** to follow Docker image pulls, installer output, and the running
+game's standard output and error streams. Reading output requires
 `server.console.read`; sending commands requires `server.console.write`. A Log
 viewer can follow output without power controls or command access. See the
 [permission hierarchy](/Campfire/authentication/#permission-hierarchy).
 
-On the **Console** tab, the tiles below the terminal show current CPU, memory,
-and game-data disk usage. The CPU and memory graphs below them show the last
-hour of measurements; gaps indicate unavailable readings. Disk usage has no
-history graph.
+**Console** shows current CPU, memory, and game-data disk usage. CPU and memory
+history covers the last hour. Gaps indicate unavailable readings. Disk usage
+has no history. For [secondary game readings](/Campfire/game-integrations/#secondary-state-fields),
+choose **Show details**.
 
-**Uptime history** shows the last 24 hours of completed availability observations
-for this server, even if it is not on a public status page. Read the 15-minute
-bars from left to right. Green is online and ready, red is observed offline or
-not ready, and yellow is unknown (for example, a disconnected Spark). The
-percentages include unknown time. The end time can lag live status by up to
-five minutes; this is not an external connectivity test.
-
-The dashboard and server list show primary game readings only. If the game integration
-publishes [secondary readings](/Campfire/game-integrations/#secondary-state-fields), select
-**Show details** on the console to see them together. Details stays open during live
-updates and starts collapsed the next time you open the console.
+**Uptime history** covers the last 24 hours in 15-minute intervals, even for
+servers without a public status page. Percentages include time when availability
+was unknown, such as when Spark disconnected. History can lag live status by up
+to five minutes. It measures [observed availability](/Campfire/status-pages/#availability-history),
+not whether players can connect.
 
 ### Send a command
 
 Enter a game command and choose **Send command**. Commands go to the game's
 console input, not a shell on the Spark host. Use the syntax supported by the game.
+
+### Reuse commands
+
+With console write access, choose **Save command as snippet** to share a typed
+command with other operators. Each server can have up to 100 shared snippets.
+Reopen the command list to refresh it, or type part of a name or command to
+filter it. To delete a snippet, use its delete action or highlight it and press
+**Shift+Delete**, then confirm.
+
+**Command history** records up to 100 recent submissions per server, including
+the exact text, operator, and time. Anyone with console read access can search
+it. This is not a complete audit trail: a command can succeed even if Campfire
+cannot save it to history. A history failure never resends the command.
+
+With write access, select a snippet or history entry to edit it **without
+sending it**. Use ↑/↓ and **Tab** or **Enter** to select a snippet. With the
+list closed, ↑/↓ recalls commands from the current session. Review the command,
+then press **Enter** to send it.
 
 ### Logs and reconnection
 
@@ -139,8 +146,8 @@ or reconnecting refreshes recent output; it is not a permanent log archive. Use
 the game's own log files for older records.
 
 If output stops, check Spark connectivity and server status. Reverse proxies must
-allow streaming responses without buffering. Use the **Files** and **Backups**
-tabs for [game files](/Campfire/server-files/) and [snapshots](/Campfire/server-backups/).
+allow streaming responses without buffering. For stored files and snapshots,
+see [Game files](/Campfire/server-files/) and [Game backups](/Campfire/server-backups/).
 
 ## Respond to console alerts
 
@@ -188,17 +195,27 @@ external notifications.
 
 ## Edit a server
 
-Open **More server actions** on the server page and choose **Edit server**.
-This opens the existing editor directly and appears only when you can edit the
-server. Management actions share this menu, with **Delete** last when permitted.
-Resource links from other pages open a read-only details drawer without leaving
-the current page.
+Choose **More server actions → Edit server** to change game settings in
+**Variables**, adjust resources, or edit port mappings. To override the startup
+command, edit **Startup command text** under **General**. Ember variable
+placeholders are supported. **Use Ember default** removes the override.
+Startup command changes apply on the next restart.
 
-Configure game settings in **Variables** and adjust resources and port mappings
-as needed. Publish none, some, or all of the Ember’s declared container ports. On creation, the wizard lists each declared port and preselects only an available host allocation with the same number and protocol. Choose a host allocation for each row you keep. Remove a row to leave that port unpublished; remove all rows to publish nothing. A container port may appear once per protocol, and each mapping needs its own available host binding. **Add mapping** starts blank; choose an Ember suggestion or type a custom port in the same **Container port** field. A value such as `2456/udp` restricts the host choices to UDP; a bare number takes the protocol from the host allocation. Editing a server preserves its saved mappings. `SERVER_PORT` uses the primary if its number and protocol are mapped; otherwise it uses the first mapped container port. With no mappings it uses the primary, then the first declared port, or stays empty. To customize the imported startup command for this server, edit
-**Startup command text** under **General**, or select **Use Ember default** to
-reset it. Ember variable placeholders are supported; changes to the startup
-command apply on the next server restart.
+### Port mappings
+
+You can publish any or none of the Ember's declared ports. When you create a
+server, Campfire suggests available host allocations with the same port number
+and protocol. Choose a host allocation for each port you want to publish and
+remove the rest. Editing a server preserves its saved mappings.
+
+Use **Add mapping** for another declared or custom port. A value such as
+`2456/udp` requires a UDP host allocation; a bare number takes the protocol
+from the host allocation. Each container port can appear once per protocol,
+and each mapping needs its own available host binding.
+
+`SERVER_PORT` uses the primary container port if its number and protocol are
+mapped, otherwise the first mapped container port. With no mappings, it uses
+the primary, then the first declared port, or stays empty if neither exists.
 
 ### Public game address
 
@@ -216,12 +233,9 @@ derived. Multiple matching mappings must agree on the host port. Campfire never
 guesses a public host from a bind interface. If no address can be derived, enter
 a complete override.
 
-Connection previews reflect the saved configuration, not proof that the running
-game has adopted it.
-
-The editor shows the resulting connection address and whether it is inherited.
-Public status pages and shared cards use that same result. It is also visible in
-the server details drawer, but not in internal server lists.
+Check the resulting address before sharing it. Public status pages and shared
+cards use the address from the saved configuration, which may differ from
+what the running game uses.
 
 For games on different public IPs, or networks with external port translation,
 set each server's complete override. Two games can use the same port on different
@@ -233,7 +247,7 @@ server-edit access, without restarting the server.
 
 ## Automatic restart
 
-In the server wizard, **Automatic restart** controls what Docker does after the game process exits:
+**Automatic restart** controls what Docker does after the game process exits:
 
 - **Unless stopped** (default): restart after clean or failed exits, and after Docker restarts unless the server was stopped.
 - **On failure**: restart only after a nonzero exit. A clean exit or Docker daemon restart alone does not start the game.
@@ -253,15 +267,13 @@ not require a restart.
 
 You can edit CPU, memory, disk, and host ports while the server runs. Resources
 still in use stay reserved until Spark confirms they’re free.
-In server details, **Current: Unknown** means Spark has not reported the running
-limit. The saved limit is shown separately. While the drawer is open, it keeps
-checking until the running values match the saved settings.
+Compare the running and saved limits in server details. **Current: Unknown**
+means Spark has not reported the running limit.
 
 ## Apply an Ember update
 
-When an imported Ember changes, **Ember update available** appears on the server
-page and in the server lists, including for running servers. Choose **Review
-Ember update** to apply the updated definition to the saved configuration. This
+When an imported Ember changes, choose **Review Ember update** to apply the
+updated definition to the server's saved configuration, even while it runs. This
 does not stop the server or run the installer. Save-data paths apply immediately;
 container changes take effect on the next restart. The available-update and
 pending-restart notices are independent, so both can appear if the Ember changes

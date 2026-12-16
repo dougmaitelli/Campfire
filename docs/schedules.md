@@ -53,16 +53,14 @@ after saving, especially for times affected by daylight saving changes.
 
 ## Check the result
 
-Open a schedule from its row to view its settings and execution history. The
-drawer shows only that schedule's runs and can load older attempts.
+Open a schedule to review its settings, past runs, and any reported errors.
 `server.schedules.read` allows inspection and requires `server.operate`. Editing requires
 `server.schedules.manage` and the permission for the scheduled action, such as
 `server.operate` for a restart or `server.backups.create` for a backup.
 
-Inspect schedule history for the run's status and any reported error. **Run now**
-lets you trigger a schedule explicitly with `server.schedules.run` and the
-underlying action's permission. The same grants are required to retry a scheduled
-execution. Jobs created or enabled through an API token retain its scope limit
+**Run now** and retrying a scheduled execution both require `server.schedules.run`
+and permission for the underlying action.
+Jobs created or enabled through an API token retain its scope limit
 and recheck the account's current access before dispatch.
 
 For backup schedules, choose **Full server** or **Save data only**, and optionally

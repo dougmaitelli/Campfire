@@ -124,12 +124,11 @@ Use `field.<key>` for custom fields and `players` or `capacity` for built-ins. I
 be unique; registration may precede the readings themselves. Omit the list in a
 newer revision to make all fields primary again. Existing label definitions are unchanged.
 
-The server list and dashboard show only primary readings. On the server console,
-**Show details** reveals all currently published secondary readings together. Details
-starts collapsed on each visit; live updates do not reset the choice. Players and
-capacity are combined when both are present in the same group. This is presentation,
-not access control: the monitoring API still returns the values, and public status
-pages and Discord cards keep their existing behavior.
+The dashboard and server list include only primary readings. Use **Show details**
+in **Console** for secondary readings. Keep players and capacity in the same
+group to show them together. **Secondary fields are not private**: the monitoring
+API still returns them, and the setting does not limit what public status pages
+or Discord cards can share.
 
 #### Inline-label compatibility
 

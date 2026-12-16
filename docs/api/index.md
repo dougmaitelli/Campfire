@@ -7,8 +7,8 @@ Use the panel's HTTP API to build a server dashboard, run scheduled work, or int
 
 ## Make your first request
 
-1. Sign in to your panel. Open your account menu in the lower left, choose **My profile**, then open **… → API tokens** in the drawer header.
-2. Create a named token with the **`server.view`** scope and an expiry of 1–365 days. Copy the secret while it is displayed. You can revoke it from the same menu.
+1. Sign in to your panel and open **My profile → Actions → API tokens**.
+2. Create a named token with the **`server.view`** scope and an expiry of 1–365 days. Copy the secret immediately; you cannot retrieve it later.
 3. Send this request over HTTPS to your panel, replacing `<token>` with the secret.
 
 ```http

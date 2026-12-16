@@ -219,12 +219,10 @@ executions even after the server is deleted, including through an explicit
 before totals and pages are calculated. Token scopes and permission prerequisites
 still apply; an empty server allowlist never grants unrestricted history access.
 
-The frontend uses a shared page reader, `usePagedCollection`, URL-based
-`usePagination`, and the composable `Pagination` control for Previous, numbered
-pages, Next, and Go to page. Navigation replaces rows instead of appending them;
-polling refreshes only the displayed page. Filter changes reset to page 1, and
-browser Back/Forward restores the URL state. Nested histories use separate page
-parameters. Controls are hidden for a single-page collection.
+The frontend shares `usePagedCollection`, `usePagination`, and `Pagination`.
+Navigation replaces the current page rather than appending results. Polling
+refreshes only the current page. Filters reset pagination to page 1, and browser
+Back/Forward restores the URL state. Nested histories use separate page parameters.
 
 Inventory and configuration collections remain unpaginated, including schedule
 definitions and the current active log-alert list; neither silently truncates

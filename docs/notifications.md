@@ -27,9 +27,9 @@ games do not produce downtime alerts.
 
 ### Push on this device
 
-[Install Campfire](/Campfire/authentication/#install-campfire-as-an-app) and open
-it from its app icon. Choose **Enable notifications** on the first launch and
-accept the browser's permission prompt, or choose **Not now**. You can change
+[Install Campfire](/Campfire/authentication/#install-campfire-as-an-app).
+The first time you open the app, choose **Enable notifications** and accept
+the browser's permission prompt, or choose **Not now**. You can change
 this later in **My profile → Push notifications on this device**. If permission
 is already granted, push turns on automatically unless you opted out. If
 notifications are blocked, allow them in the device's site or app settings first.
@@ -44,7 +44,7 @@ phone leaves your desktop and your inbox unchanged. Signing out or revoking the
 device's session stops future sends for that session. Signing out does not turn
 off your push preference: the app can subscribe again at your next sign-in.
 If you lose a device and its session has already expired, choose **Sign out all
-other devices** in **My profile → Active sessions** to stop push everywhere
+other devices** in [Active sessions](/Campfire/authentication/#active-sessions) to stop push everywhere
 except this browser.
 
 The panel needs a trusted HTTPS origin (`CAMPFIRE_PUBLIC_URL`) and outbound

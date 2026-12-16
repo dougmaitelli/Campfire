@@ -9,49 +9,44 @@ signing in.
 
 ## Create and share a page
 
-1. Open **Status pages** in the administrator sidebar.
-2. Choose **Create status page** and enter a title and unique URL slug. The slug
-   forms the last part of the public address: `/status/<slug>`.
-3. Choose **Add server** for each entry, select a server, and review its public
-   display name. These names are separate from the servers' names in the panel.
-4. Order the entries using the up and down arrows.
-5. Choose **Create public page**. The page becomes public immediately.
-6. Use the copy icon beside the public URL to copy it, or open the link to view
-   the page. A checkmark confirms that the URL was copied.
+1. In **Status pages**, choose **Create status page** and enter a title and
+   unique URL slug. The slug forms the last part of the address: `/status/<slug>`.
+2. Add the servers you want to share. Review their order and public names,
+   which are independent of their names in the panel.
+3. Choose **Create public page**. The page becomes public immediately.
+4. Open the public URL to check what visitors can see, then share it.
 
 You can create up to 100 pages, each listing up to 50 servers.
 
 ## Publish a live Discord card
 
-In the status-page drawer, turn on **Publish a live Discord card** and choose a
+Edit the status page, enable **Publish a live Discord card**, and choose a
 channel from the panel's [Discord connection](/Campfire/discord/). The preview
 uses the draft title and public server names in their selected order. Saving
 publishes one Discord message showing each server as online, offline, or unknown.
 Campfire edits that message as availability or page settings change.
 
-Reopen the drawer to check publishing status or retry a failed delivery. Changing
+Use the page settings to check publishing status or retry a failed delivery. Changing
 channels moves the card. Turning publishing off or deleting the page requests
 removal of the Discord message. The public web page remains available when only
 Discord publishing is turned off.
 
 Deleting the page revokes its public URL immediately. If Discord cannot remove
 the message, open **Integrations** and find the page under **Discord cards awaiting
-removal**. Restore bot access to the channel and use the retry action. The entry
-disappears once Campfire confirms removal.
+removal**. Restore bot access to the channel and retry removal.
 
 ## Edit or remove a page
 
-Click a page's row to change its title, URL slug, server selection, public names,
-or ordering, then save your changes. Changes become public immediately. Changing
+In **Status pages**, edit the title, URL slug, servers, public names, or order.
+Saved changes become public immediately. Changing
 the slug breaks the previous URL, so share the new address with your visitors.
 
 Remove a server from the selection to stop listing it on that page. This does not
 stop or delete the server. Deleting a server from Campfire also removes it from
 status pages.
 
-To remove a page, click its row, choose **Delete** in the drawer, and confirm. Its public URL
-will no longer show server availability. Deleting a page does not delete any
-servers.
+To revoke the public URL, choose **Delete** for the page and confirm. This
+does not delete any servers.
 
 ## Understand the statuses
 
@@ -71,19 +66,16 @@ outage if the panel itself is unavailable.
 
 ## Availability history
 
-Faint uptime bars behind the bottom of each server row show the last 24 hours,
-from oldest on the left to newest on the right. Green means observed online and ready, red
-means observed offline or not ready, and yellow means unknown. Mixed intervals
-show the proportion of each state. The accessible graph description includes
-coverage percentages and the history's end time.
+Availability history covers the last 24 hours in 15-minute intervals. Green
+means online and ready, red means offline or not ready, and yellow means
+unknown. Mixed intervals show the proportion of time in each state. The graph
+description includes coverage percentages and the history's end time.
 
-History is retained in completed five-minute intervals and displayed as wider
-15-minute bars. Its newest point can be up to five minutes behind the current
-status. Campfire records elapsed availability with its three-second lifecycle
-collector, independently of resource sampling and public-page visits. Coverage
-is split across five-minute boundaries without dropping seconds, and stored in
-the resource-history buckets under the same retention setting (30 days by
-default). Resource compaction preserves availability coverage. The same history is available in the authenticated server console without publishing a status page.
+Campfire records availability every three seconds, independently of resource
+sampling and page visits. Only completed five-minute intervals count, so history
+can lag live status by up to five minutes. Availability uses the resource
+history retention setting (30 days by default). You can check the same history
+in [Console](/Campfire/servers/#console) without publishing a status page.
 
 Data predating availability collection, missed observations, disconnected
 Sparks, and panel downtime remain unknown; older CPU readings are not treated
@@ -95,12 +87,10 @@ its recorded time if a page refresh fails.
 
 Visitors can see the page title, the public names of the selected servers, their
 current availability, 24-hour availability history, and when they were last
-checked. Each server also shows its game
-artwork, each server's configured or inherited public connection address, and all
-available integration state fields,
-such as player counts, player lists, and the current map. Missing or unavailable
-artwork uses a generic server icon. The copy icon beside a game address copies it
-exactly as configured. Port allocations are not appended to it.
+checked. Each server also shares its game artwork, configured or inherited
+[public game address](/Campfire/servers/#public-game-address), and all available
+integration state fields, such as player counts, player lists, and the current
+map. Copying an address does not append port allocations.
 
 Visitors cannot use the page to manage servers or view their configuration,
 port allocations, resource usage, or logs.

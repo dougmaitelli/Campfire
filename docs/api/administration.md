@@ -105,7 +105,7 @@ When using a remembered browser session, sign in again after 15 minutes before c
 
 Use the stable `code` when handling API errors; `error` is the human-readable message. Campfire checks `Accept-Language` in preference order, preferring an exact regional match. If no requested language matches, it tries the account preference, then English. `Content-Language` identifies the language returned. Campfire translates its own diagnostics, not quoted provider output, filenames, or user-supplied values.
 
-These routes serve the panel's interactive flows. Bearer credentials are rejected on `/auth/*` and `/tokens`, including token listing. For an external client, [create a personal token in the profile drawer](/Campfire/api/#make-your-first-request). Setup, login, session discovery, and the OIDC redirect/callback can be reached before a session exists. Authenticated browser writes require the session's `X-CSRF-Token`.
+These routes serve the panel's interactive flows. Bearer credentials are rejected on `/auth/*` and `/tokens`, including token listing. For an external client, [create a personal API token](/Campfire/api/#make-your-first-request). Setup, login, session discovery, and the OIDC redirect/callback can be reached before a session exists. Authenticated browser writes require the session's `X-CSRF-Token`.
 
 When starting OIDC from a notification, use `?inbox=true` on GET or `"inbox": true` in the POST body to return to Campfire's inbox. This is a fixed destination, not a redirect URL.
 

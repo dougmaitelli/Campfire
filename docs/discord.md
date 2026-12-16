@@ -12,15 +12,15 @@ This is separate from [personal inboxes and Apprise monitoring delivery](/Campfi
    [Discord developer portal](https://discord.com/developers/applications).
 2. Sign in to Campfire as an administrator. Open **Integrations** from the
    account menu, choose **Add integration → Discord**, and enter the bot token.
-3. Use **Add bot to Discord** beside the server selector to install the bot.
-   Returning to Campfire reloads the available servers. Select one and save.
-4. Edit the saved connection, expand **Test delivery**, choose a channel, and
-   send a test message before configuring game-server destinations.
+3. Choose **Add bot to Discord** to install the bot. Return to Campfire,
+   select the Discord server, and save the connection.
+4. Use **Test delivery** on the saved connection to send a message to a
+   channel before configuring game-server destinations.
 
 The bot needs **View Channel**, **Send Messages**, **Embed Links**, **Attach Files**,
 and **Read Message History** in each destination text channel. Channel overrides
 can remove permissions granted by a role. Campfire checks effective permissions
-and explains missing access in its channel selector. The authorization link uses
+and reports missing permissions for each channel. The authorization link uses
 Discord's `bot` scope.
 
 Global setup is administrator-only. Per-server configuration requires
@@ -33,15 +33,13 @@ console-read permission; sharing backup events requires backup-read permission.
    **More server actions → Edit server → Integrations → Add integration**.
 2. Select the saved integration and a channel, then enable the destination.
 3. Choose notification categories, event filters, and optional live-card fields.
-4. Finish the wizard with **Save changes**. **Cancel** discards unsaved changes.
-5. Check matching messages in Discord and delivery outcomes in the server's
-   **Activity → Notifications** tab.
+4. Save your changes, then check matching messages in Discord and delivery
+   outcomes in **Activity → Notifications**.
 
 Add separate destinations for different audiences, such as backup events in an
 admin channel and a server card in a public channel. Each destination has its own
-filters, card choices, and history. Click a destination row to edit it. Changes
-take effect without restarting the game. Disabling a destination preserves its
-channel and preferences for reuse.
+filters, card choices, and history. Changes take effect without restarting the
+game. Disabling a destination preserves its channel and preferences for reuse.
 
 Only new matching events are delivered; enabling a destination does not replay
 existing activity. Power notifications report operation results and observed
@@ -52,9 +50,9 @@ command contents.
 ## Filter game events
 
 Select event types and add optional field conditions to each type. With no rules,
-all event types are included. Rows are alternatives; conditions within a row must
-all match. For example, a condition on `player.joined` does not filter a separate
-`game.announcement` row.
+all event types are included. Otherwise, an event must match at least one rule,
+including all of that rule's conditions. For example, a condition on `player.joined`
+does not filter a separate `game.announcement` rule.
 
 Field comparisons are exact and case-insensitive, as in Activity history. For
 example, `score=1.0` matches the string `"1.0"`, not the number `1`. **Any value**
@@ -65,16 +63,15 @@ saved choices remain available after their source events expire.
 ## Live server cards
 
 Enable the server card to publish a live status message, even if all notification
-categories are unchecked. The card includes the server name, observed runtime
+categories are disabled. The card includes the server name, observed runtime
 status, and the server's public connection address when available. A **Public
 game address** override is used exactly as entered in the server editor. Otherwise,
 the card uses the Spark's default public host and the primary mapped host port,
 just like public status pages. Bind interfaces are never used as fallback hosts.
 
-The address has reserved space and is never shortened to make room for game
-fields. If it exceeds Discord's field limit after formatting, the card and preview
-show a notice asking players to obtain the complete address from the server
-operator. Public status pages still show the full address.
+Campfire never shortens the address. If it exceeds Discord's field limit after
+formatting, the card directs players to ask the operator for the full address.
+Public status pages still show it in full.
 
 Select player count, capacity, and custom game fields to include. Choices come
 from reported game state, with saved selections retained while offline. Registered
@@ -93,8 +90,7 @@ channels, and network errors do not create replacement cards. Moving channels
 requires removal of the old card first. Disabling a card, destination, or global
 connection requests removal; restore bot access if cleanup remains pending.
 
-To publish several servers in one card, choose a channel in the
-[status-page drawer](/Campfire/status-pages/#publish-a-live-discord-card).
+To publish several servers in one card, [publish a status page to Discord](/Campfire/status-pages/#publish-a-live-discord-card).
 After deleting a status page, open **Integrations** to retry any Discord card
 that still appears under **Discord cards awaiting removal**.
 
@@ -156,7 +152,7 @@ or rotated token. After saving, send a test message, check affected cards, and
 retry failed notifications you still want delivered. If another administrator
 changed the connection while you were editing, reload it before saving again.
 
-The enable toggle pauses delivery without discarding settings and works even
+Disabling the integration pauses delivery without discarding settings, even
 when Discord is unavailable. **Remove integration** disconnects its game servers
 and removes the saved credentials, destinations, and delivery records. Existing
 Discord messages remain as history.

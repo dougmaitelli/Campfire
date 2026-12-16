@@ -38,40 +38,31 @@ recorded in the archive.
 
 ### Live progress
 
-The **Servers** list shows both backup and restore progress. On a server's
-page, backup creation appears only in **Backups**. Restore progress appears
-above the server tabs. If you start a restore, follow progress in the locked
-restore dialog instead. The **Backups** library and the server's **Backups**
-tab show S3 synchronization progress for stored archives.
+Track backups and restores in **Servers**. Use **Backups** to check whether an
+archive has finished syncing to S3.
 
-Progress shows the current phase and labelled byte counts. A percentage appears
-when the total is known; otherwise the bar is indeterminate. **100% is not a
-success message**: validation or saving may still be underway. Wait for the
-operation's confirmed result before treating it as complete.
+Byte counts measure work in the current phase. A percentage is available only
+when the total is known. **100% does not mean the operation succeeded**:
+validation or saving may still be underway. Wait for confirmation.
 
 Measurements that remain unchanged for 30 seconds while you view them are marked
 stale. This does not mean the operation succeeded or failed. Older Sparks may
 show only the current phase.
 
-Returning to a page shows the available progress again, but does not resume
-interrupted work. Keep the restore page open when using the stop / restore /
-restart sequence described below.
+Reopening the page lets you check progress but does not resume interrupted work.
 
 ### Scheduled backups
 
-When creating a server, use **Scheduled backups** above the retention limits in
-**Backups**. Leave **Create a backup schedule** unchecked to skip automation.
-Enable it to schedule a full backup using the same timing controls as **Schedules**:
-choose a recurring preset or enter a custom cron expression, select a time zone,
-and check the next runs. Schedules created here are always recurring. Use **Schedules**
-for a one-off backup. When editing a
-server, this section lists its backup schedules, including those created in
-**Schedules**. Follow a schedule link to change its cadence, time zone or backup mode.
+When creating a server, enable **Create a backup schedule** in **Backups** to
+schedule recurring full backups. Choose a preset or a custom cron expression,
+select a time zone, and check the next runs. Skip this option to leave backups
+unscheduled. Use **Schedules** for one-off backups or to change the timing,
+time zone, or backup type of an existing schedule.
 
 Retention applies to all backups on the server, whether manual or scheduled.
 For full and save-data backups, choose **Local retention** and **S3 retention**
-independently. S3 retention controls are shown only when **Background S3 sync**
-is enabled for this server. Turning sync off pauses uploads and automatic S3
+independently. To configure S3 retention, enable **Background S3 sync**
+for this server. Turning sync off pauses uploads and automatic S3
 expiry without resetting the settings. Local retention and explicit deletes are
 unchanged. An S3 deletion already in flight can finish; retries of pending
 automatic S3 deletions wait until sync is enabled again.
@@ -97,15 +88,15 @@ restart completed. See [Schedules](/Campfire/schedules/) to configure recurring 
 
 ## Restore a backup
 
-Every restore asks for confirmation and explains which files will be replaced.
-If the server is running, the dialog offers to stop it, restore the backup, and
-restart it. Clear **Restart server after restoring** to leave it stopped instead.
-The panel waits for each operation to succeed before starting the next. Keep the
-page open until the sequence finishes. A failed restore never starts the server.
-If a check prevents the sequence from starting, the dialog explains why.
-Once the sequence starts, the dialog closes on completion or failure. The result
-appears above the server tabs and identifies any step that failed: stopping
-the server, restoring the backup, or restarting the server.
+Review which files will be replaced before confirming **Restore**. For a running
+server, Campfire stops the game, restores the backup, then restarts the game
+unless you clear **Restart server after restoring**.
+
+**Keep the page open until the sequence finishes.** The panel starts each step
+only after the previous one succeeds. If a step fails, check which one before
+retrying: a failed stop prevents the restore, a failed restore leaves the game
+stopped, and a failed restart does not undo a successful restore.
+
 If the panel loses contact with Spark, the current step may still finish.
 The panel reports an unconfirmed result and does not start the next step.
 Check the server state before retrying.
@@ -137,21 +128,18 @@ Hidden variable values, including passwords and tokens, are included for exact
 recreation. Treat downloaded archives as sensitive credentials and store them
 privately. Import previews do not show hidden values.
 
-To recover into an existing server, open its **Backups** tab. If the server has
-not been installed, choose **Backups** on the **Ready to install** card instead
-of running the installer. Choose **Restore** on a portable archive in the catalog,
-or **Upload backup** first if the archive is on your computer.
-Restoring preserves the server’s settings, ownership, and access grants.
-A full restore replaces its game filesystem;
-a save-data restore replaces only the paths captured in the archive.
+To recover into an existing server, open its **Backups** and choose **Restore**
+on a portable archive. Use **Upload backup** first if the archive is on your
+computer. You can do this before the server's first install. Restoring preserves
+the server’s settings, ownership, and access grants.
 
-To recreate a server, choose **Create from backup** in an existing portable archive's
-**…** actions menu in **Backups**, or choose **Create from backup** in the **Servers** action menu and
-upload an archive. Both use the same inspection and server-creation workflow.
-The upload is finalized into the library before the creation wizard uses it.
-Cancelling the wizard does not discard the archive. Creating a server copies the
-backup into the destination's catalog; it does not consume the original archive
-or change its association. Review the recovered settings, select a destination Spark, and allocate
+To recreate a server, choose **Create from backup** on a portable archive in
+**Backups**, or use **Create from backup** in **Servers** to upload an archive.
+Cancelling server creation does not discard an uploaded archive. Campfire
+copies the backup into the destination's catalog without consuming the original
+or changing its association.
+
+Review the recovered settings, select a destination Spark, and allocate
 new host ports. Ownership and access grants are configured on the destination;
 source placement and grants are not copied. A full backup restores the filesystem
 without running the installer. A save-data backup installs game files before
@@ -201,8 +189,7 @@ finalized archives are never included in that sweep.
 
 ## Name and pin snapshots
 
-Use a backup's actions menu to rename or pin it from the server's **Backups** tab
-or the main **Backups** page. These actions require `server.backups.create`.
+Renaming or pinning a snapshot in **Backups** requires `server.backups.create`.
 Names are stored in the catalog; archive filenames and download/restore references
 remain stable. Metadata can be edited while its Spark is disconnected.
 
@@ -275,13 +262,13 @@ removed. Partial explicit deletion checkpoints completed copy removal; independe
 archives require an explicit retry for remaining unavailable copies. A Spark's
 identity cannot be removed while it stores independent local archives: export or
 copy them elsewhere as needed, then explicitly delete them before removing that
-Spark. The Backups storage column identifies the current storage Spark when
-known. Search by its name or ID, or use `spark:<id>` to match that storage Spark
-exactly, including rows marked **No server**. The blocked-removal error supplies
-this exact filter. Archive IDs are
-also searchable. These are current storage labels, not historical source-server
-metadata. Private filesystem paths and storage keys remain hidden, and normal
-archive permissions still determine which search results are visible.
+Spark.
+
+In **Backups**, search by archive ID or by the name or ID of the Spark currently
+storing the archive. Use `spark:<id>` to match that Spark exactly, including
+archives marked **No server**. If archives block Spark removal, the error
+provides this filter. Searches respect archive permissions and do not expose
+private filesystem paths or storage keys.
 
 The database upgrade assigns stable backup IDs, preserves existing object keys and
 metadata, and makes `server_id` nullable. Legacy orphan records remain visible to

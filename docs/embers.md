@@ -10,12 +10,10 @@ rules, see the [Ember schema reference](/Campfire/ember-schema/).
 
 ## Create or edit an Ember
 
-Choose **Create Ember** to use the visual editor, or select an existing definition
-to edit it. The steps cover basics, installation, runtime, variables, ports,
-configuration files, save-data paths, and review. **JSON / YAML** accepts pasted
-definitions; switching tabs preserves fields and the current step. Supported
-inputs are normalized to the current model when loaded, so the editor shows the
-same model that will be saved. Loading does not rewrite stored definitions.
+Choose **Create Ember** or open an existing definition. You can switch between
+the visual editor and **JSON / YAML** without losing your edits. Campfire
+converts supported inputs to the current format for review. Loading a definition
+does not change the stored version.
 Older definitions with declared ports adopt the first as primary during
 normalization; current definitions retain an intentional **No primary port**
 choice. Review the selection before saving and synchronizing servers.
@@ -24,7 +22,11 @@ In **Ports**, optionally designate one **Primary game port**. If its number and 
 
 ## Browse the official catalog
 
-On **Embers**, open the page actions and choose **Browse official catalog**. The dialog only lists definitions you haven’t imported. Search for a game, select its row, and choose **Review definition**. Campfire lists files in the [official repository](https://github.com/dougmaitelli/campfire-embers) without cloning it or downloading every definition. The preview reads `embers/<slug>/ember.json` at the commit used to list the catalog; importing saves the reviewed definition, not a fresh download from `main`.
+Use **Embers → Browse official catalog** to find games you haven’t imported.
+Select a game and choose **Review definition**. Campfire reads the selected
+definition from the [official repository](https://github.com/dougmaitelli/campfire-embers)
+at the commit used to list the catalog. Importing saves the version you reviewed,
+even if `main` has changed since then.
 
 Campfire tracks the corresponding file on `main` for normal Ember update checks. Browsing does not install game files, replace an Ember, or change a server. If GitHub is unavailable or rate-limits the listing, existing local definitions remain usable.
 
@@ -49,7 +51,7 @@ Empty Egg lists exported as `[]`, `{}`, or `null` are accepted.
 
 ## Conversion behavior
 
-- Egg boolean variables retain `"1"`/`"0"` values and display as toggles.
+- Egg boolean variables retain their `"1"`/`"0"` values.
 - Plain `url` validation is preserved. Protocol-qualified rules such as
   `url:http,https` are unsupported rather than silently discarded.
 - `eula`, `java_version`, `pid_limit`, and `steam_disk_space` features add predefined
