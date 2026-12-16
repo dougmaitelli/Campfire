@@ -40,9 +40,9 @@ recorded in the archive.
 
 The **Servers** list shows both backup and restore progress. On a server's
 page, backup creation appears only in **Backups**. Restore progress appears
-above the resource tiles on every tab. If you start a restore, follow progress
-in the locked restore dialog instead. The **Backups** library and the server's
-**Backups** tab show S3 synchronization progress for stored archives.
+above the server tabs. If you start a restore, follow progress in the locked
+restore dialog instead. The **Backups** library and the server's **Backups**
+tab show S3 synchronization progress for stored archives.
 
 Progress shows the current phase and labelled byte counts. A percentage appears
 when the total is known; otherwise the bar is indeterminate. **100% is not a
@@ -104,7 +104,7 @@ The panel waits for each operation to succeed before starting the next. Keep the
 page open until the sequence finishes. A failed restore never starts the server.
 If a check prevents the sequence from starting, the dialog explains why.
 Once the sequence starts, the dialog closes on completion or failure. The result
-appears above the resource tiles and identifies any step that failed: stopping
+appears above the server tabs and identifies any step that failed: stopping
 the server, restoring the backup, or restarting the server.
 If the panel loses contact with Spark, the current step may still finish.
 The panel reports an unconfirmed result and does not start the next step.

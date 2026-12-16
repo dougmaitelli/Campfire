@@ -179,6 +179,7 @@ for (const [tab, label] of serverTabs) {
     await login(page);
     await openServerTab(page, tab, label);
     if (tab === "console") {
+      await page.setViewportSize({ width: 1400, height: 1200 });
       // Wait for the rendered rows, not just the screen-reader buffer.
       const rows = page.locator(".xterm-rows");
       await expect(rows).toContainText("Saved the game");
@@ -188,7 +189,7 @@ for (const [tab, label] of serverTabs) {
   });
 }
 
-test("console shows resource and uptime history and keeps graphs out of other tabs", async ({
+test("console shows resource tiles below the terminal before usage and uptime history", async ({
   page,
 }) => {
   const to = Math.floor(new Date("2026-10-22T12:00:00Z").getTime() / 1000);
@@ -237,6 +238,21 @@ test("console shows resource and uptime history and keeps graphs out of other ta
   await expect(memory).toContainText("1.5 GiB");
   const uptime = page.getByRole("region", { name: "Uptime history" });
   await expect(uptime).toContainText("Online: 87.5%");
+  const tiles = page.locator(".operations-resources");
+  async function checkPlacement() {
+    const terminal = (await page
+      .locator(".server-terminal-window")
+      .boundingBox())!;
+    const readings = (await tiles.boundingBox())!;
+    expect(terminal.y + terminal.height).toBeLessThanOrEqual(readings.y);
+    expect(readings.y + readings.height).toBeLessThanOrEqual(
+      (await cpu.boundingBox())!.y,
+    );
+    expect(readings.y + readings.height).toBeLessThanOrEqual(
+      (await uptime.boundingBox())!.y,
+    );
+  }
+  await checkPlacement();
   await expect(uptime).toHaveScreenshot([
     "crops",
     "console-uptime-history.png",
@@ -246,14 +262,20 @@ test("console shows resource and uptime history and keeps graphs out of other ta
     "server-resource-graphs.png",
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
+  await checkPlacement();
   await expect(page.locator(".resource-graphs")).toHaveScreenshot([
     "crops",
     "server-resource-graphs-mobile.png",
   ]);
-  await page.getByRole("link", { name: "Files", exact: true }).click();
-  await expect(cpu).toHaveCount(0);
-  await expect(uptime).toHaveCount(0);
-  await page.getByRole("link", { name: "Console", exact: true }).click();
+  const tabs = page.getByRole("navigation", { name: "Server operations" });
+  for (const name of ["Files", "Backups", "Activity"]) {
+    await tabs.getByRole("link", { name, exact: true }).click();
+    await expect(tiles).toHaveCount(0);
+    await expect(cpu).toHaveCount(0);
+    await expect(uptime).toHaveCount(0);
+  }
+  await tabs.getByRole("link", { name: "Console", exact: true }).click();
+  await expect(tiles).toBeVisible();
   await expect(
     cpu.getByRole("img", { name: "CPU usage history" }),
   ).toBeVisible();

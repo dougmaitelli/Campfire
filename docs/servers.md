@@ -10,19 +10,19 @@ provide Start, Stop, and Restart controls. If you cannot read the console, the
 server page shows the first tab you can access instead.
 
 **Updates and pending changes** groups Spark, Ember, deployment, game, runtime
-image and restart notices above the resource tiles. A single notice starts
+image and restart notices above the server tabs. A single notice starts
 expanded. For multiple notices, select the heading to expand the list.
 **View Spark** opens the node’s details, where administrators can manage its
 update. If an Ember update requires review, apply it before updating game files.
 In **Overview** and **Servers**, expand the pending changes count to see
 multiple server notices.
 
-Server-wide actions show progress above the resource tiles, even when you switch
-tabs. Backup creation stays in **Backups**. A restore affects the whole server,
-so its progress appears above the tiles unless you're following it in the restore
-dialog. File operations stay in **Files**. Success messages disappear after
-five seconds. You can dismiss a failure without changing the server's state.
-Recovery instructions stay visible until recovery is resolved.
+Server-wide progress stays visible above the tabs as you switch between them.
+If you start a restore, follow its progress in the restore dialog instead.
+Backup creation stays in **Backups** and file operations stay in **Files**.
+Success messages disappear after five seconds. You can dismiss a failure
+without changing the server's state. Recovery instructions stay visible
+until recovery is resolved.
 
 Power controls require `server.operate`. Updating or reinstalling game files
 requires `server.reinstall`, not `server.configure`. A running process does not
@@ -110,9 +110,10 @@ Reading output requires
 viewer can follow output without power controls or command access. See the
 [permission hierarchy](/Campfire/authentication/#permission-hierarchy).
 
-CPU and memory graphs show measurements from the last hour; gaps indicate
-unavailable readings. Resource bars show current usage, including game-data disk
-usage. Disk usage has no history graph.
+On the **Console** tab, the tiles below the terminal show current CPU, memory,
+and game-data disk usage. The CPU and memory graphs below them show the last
+hour of measurements; gaps indicate unavailable readings. Disk usage has no
+history graph.
 
 **Uptime history** shows the last 24 hours of completed availability observations
 for this server, even if it is not on a public status page. Read the 15-minute

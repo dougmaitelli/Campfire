@@ -120,7 +120,9 @@ test("backup creation stays in Backups and restore measurements survive tab chan
     await expect(group).toBeVisible();
     const box = await group.boundingBox();
     expect(box!.y + box!.height).toBeLessThanOrEqual(
-      (await page.locator(".operations-resources").boundingBox())!.y,
+      (await page
+        .getByRole("navigation", { name: "Server operations" })
+        .boundingBox())!.y,
     );
   }
   await expect(group).toContainText(

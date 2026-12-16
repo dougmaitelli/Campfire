@@ -225,7 +225,9 @@ test("a failed restore leaves the stopped server off and reports the error", asy
   );
   const box = await failure.boundingBox();
   expect(box!.y + box!.height).toBeLessThanOrEqual(
-    (await page.locator(".operations-resources").boundingBox())!.y,
+    (await page
+      .getByRole("navigation", { name: "Server operations" })
+      .boundingBox())!.y,
   );
   expect(actions).toEqual(["stop", "restore"]);
   await expect(page.locator(".page-header .server-state")).toContainText(

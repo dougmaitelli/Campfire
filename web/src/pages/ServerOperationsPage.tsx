@@ -481,15 +481,6 @@ export function ServerOperationsPage({
           </div>
         ) : (
           <>
-            <div className="operations-resources">
-              <ResourceTiles
-                usage={usage}
-                cpuLimit={server.cpu_limit}
-                memoryMB={server.memory_mb}
-                diskMB={server.disk_mb}
-                elapsed={monitoring.elapsed}
-              />
-            </div>
             {monitoring.error && (
               <InlineMessage tone="info" role="status">
                 {monitoring.error}
@@ -533,6 +524,15 @@ export function ServerOperationsPage({
                         </div>
                       )}
                     <ServerConsole server={server} status={status} />
+                    <div className="operations-resources console-panel">
+                      <ResourceTiles
+                        usage={usage}
+                        cpuLimit={server.cpu_limit}
+                        memoryMB={server.memory_mb}
+                        diskMB={server.disk_mb}
+                        elapsed={monitoring.elapsed}
+                      />
+                    </div>
                     <ResourceGraphs
                       serverID={server.id}
                       cpuLimit={server.cpu_limit}
