@@ -123,7 +123,7 @@ func TestQuotaCapabilityReflectsRuntimeSupport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, action := range []string{"install", "start", "restart", "restore", "update", "reinstall"} {
+	for _, action := range []string{"install", "start", "restart", "restore", "update", "update_runtime", "reinstall"} {
 		command := protocol.Command{Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{Action: model.ServerAction(action)}}
 		if err := protocol.Require(selected, protocol.RequiredCapabilities(command)...); err != nil {
 			t.Fatal("optional quotas blocked server operation", action, err)

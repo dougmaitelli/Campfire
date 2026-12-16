@@ -2,6 +2,7 @@ import {
   ServerAction,
   OperationState,
   RuntimeErrorCode,
+  RuntimeUpdateResult,
 } from "../../src/contracts/domains";
 import assert from "node:assert/strict";
 import { test } from "vitest";
@@ -53,6 +54,62 @@ test("an error remains visible when no operation state or code is supplied", () 
     },
   );
 });
+
+test("runtime image progress and outcomes use structured results, not log text", () => {
+  const status = {
+    operation: ServerAction.UpdateRuntime,
+    operation_id: "image",
+    operation_state: OperationState.Running,
+    busy: true,
+    progress: "pulling image",
+  };
+  assert.deepEqual(operationMessage(status), {
+    title: "Runtime image update in progress.",
+    detail: "Pulling image.",
+    tone: "info",
+  });
+  const complete = {
+    ...status,
+    operation_state: OperationState.Succeeded,
+    busy: false,
+    runtime_update_result: RuntimeUpdateResult.Unchanged,
+  };
+  assert.equal(operationMessage(complete, "other"), null);
+  assert.deepEqual(operationMessage(complete, "image"), {
+    title: "Already up to date.",
+    tone: "success",
+  });
+  assert.deepEqual(
+    operationMessage(
+      { ...complete, runtime_update_result: RuntimeUpdateResult.Updated },
+      "image",
+    ),
+    { title: "Runtime image updated.", tone: "success" },
+  );
+});
+
+test.each([
+  [RuntimeUpdateResult.RolledBack, "Previous runtime restored."],
+  [RuntimeUpdateResult.RollbackFailed, "Runtime rollback failed."],
+] as const)(
+  "runtime failure %s preserves the error and recovery outcome",
+  (result, recovery) => {
+    assert.deepEqual(
+      operationMessage({
+        operation: ServerAction.UpdateRuntime,
+        operation_state: OperationState.Failed,
+        runtime_update_result: result,
+        busy: false,
+        error: "new container failed to start",
+      }),
+      {
+        title: `Runtime image update failed. ${recovery}`,
+        detail: "New container failed to start.",
+        tone: "error",
+      },
+    );
+  },
+);
 
 test("an idle operation is not described as in progress", () => {
   assert.equal(

@@ -181,6 +181,8 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 
 	body := fmt.Sprintf(`{"server_id":%q,"name":"Nightly","action":"command","command":%q,"cron_expression":"0 3 * * *","time_zone":"UTC","enabled":true}`, server.ID, command)
 
+	expectAccess(t, ownerHandler, "POST", "/api/v1/schedules", strings.Replace(body, `"action":"command"`, `"action":"update_runtime"`, 1), http.StatusBadRequest)
+
 	response = request(ownerHandler, "POST", "/api/v1/schedules", body)
 	if response.Code != http.StatusCreated || strings.Contains(response.Body.String(), command) {
 		t.Fatal("schedule create or redaction failed", response.Code, response.Body)

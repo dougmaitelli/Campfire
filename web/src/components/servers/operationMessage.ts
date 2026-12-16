@@ -2,6 +2,7 @@ import {
   OperationState,
   ServerAction,
   RuntimeErrorCode,
+  RuntimeUpdateResult,
 } from "../../contracts/domains";
 import i18n from "../../i18n";
 import type { RuntimeStatus } from "../../api/runtime";
@@ -16,6 +17,9 @@ const operationNames: Partial<Record<ServerAction, string>> = {
   },
   get [ServerAction.Update]() {
     return i18n.t("operationMessage.gameFileUpdate");
+  },
+  get [ServerAction.UpdateRuntime]() {
+    return i18n.t("operationMessage.runtimeImageUpdate");
   },
   get [ServerAction.Reinstall]() {
     return i18n.t("operationMessage.reinstallation");
@@ -80,6 +84,8 @@ export function operationMessage(
         | "operation_id"
         | "operation_state"
         | "progress"
+        | "runtime_update_result"
+        | "runtime_recovery_pending"
         | "error"
         | "error_code"
         | "busy"
@@ -91,6 +97,12 @@ export function operationMessage(
   detail?: string;
   tone: "error" | "info" | "success";
 } | null {
+  if (status?.runtime_recovery_pending)
+    return {
+      title: i18n.t("operationMessage.runtimeRecoveryPending"),
+      detail: i18n.t("operationMessage.runtimeRecoveryInstructions"),
+      tone: "error",
+    };
   if (
     !status?.operation_state &&
     !status?.error_code &&
@@ -99,6 +111,10 @@ export function operationMessage(
   )
     return null;
   const name = operationLabel(status.operation);
+  const runtimeResult =
+    status.operation === ServerAction.UpdateRuntime
+      ? status.runtime_update_result
+      : undefined;
   if (
     status.operation_state === OperationState.Interrupted ||
     status.error_code === RuntimeErrorCode.OperationInterrupted
@@ -114,7 +130,12 @@ export function operationMessage(
     status.operation_state === OperationState.Failed
   ) {
     return {
-      title: i18n.t("operationMessage.failed", { name: name }),
+      title:
+        runtimeResult === RuntimeUpdateResult.RolledBack
+          ? i18n.t("operationMessage.runtimeRestored")
+          : runtimeResult === RuntimeUpdateResult.RollbackFailed
+            ? i18n.t("operationMessage.runtimeRollbackFailed")
+            : i18n.t("operationMessage.failed", { name: name }),
       ...(status.error ? { detail: formatErrorMessage(status.error) } : {}),
       tone: "error",
     };
@@ -122,7 +143,12 @@ export function operationMessage(
   if (status.operation_state === OperationState.Succeeded)
     return isCurrentOperationSuccessful(status, currentOperationID)
       ? {
-          title: i18n.t("operationMessage.completed", { name: name }),
+          title:
+            runtimeResult === RuntimeUpdateResult.Unchanged
+              ? i18n.t("operationMessage.runtimeUnchanged")
+              : runtimeResult === RuntimeUpdateResult.Updated
+                ? i18n.t("operationMessage.runtimeUpdated")
+                : i18n.t("operationMessage.completed", { name: name }),
           tone: "success",
         }
       : null;

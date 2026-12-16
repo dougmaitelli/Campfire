@@ -39,17 +39,26 @@ type cpuCounters struct {
 
 // Stats reads one raw Linux Docker sample through the same Unix socket as console input.
 func (Docker) Stats(ctx context.Context, name string) (ContainerSample, error) {
-	socket, err := dockerSocket()
+	client, err := dockerHTTPClient(3 * time.Second)
 	if err != nil {
 		return ContainerSample{}, err
+	}
+
+	return readContainerSample(ctx, client, name)
+}
+
+func dockerHTTPClient(timeout time.Duration) (*http.Client, error) {
+	socket, err := dockerSocket()
+	if err != nil {
+		return nil, err
 	}
 
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	}, DisableKeepAlives: true}
-	defer transport.CloseIdleConnections()
-
-	return readContainerSample(ctx, &http.Client{Transport: transport, Timeout: 3 * time.Second}, name)
+	return &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}, nil
 }
 
 func readContainerSample(ctx context.Context, client *http.Client, name string) (ContainerSample, error) {

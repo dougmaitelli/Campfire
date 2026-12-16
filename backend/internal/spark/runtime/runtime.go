@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"campfire/internal/shared/agentidentity"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 	"campfire/internal/spark/runtime/fileops"
@@ -24,6 +25,7 @@ import (
 // Manager shares lifecycle behavior between the panel and remote Spark processes.
 type Manager struct {
 	steam            steamMonitor
+	images           updateMonitor[string, RegistryImage]
 	folderSizes      diskusage.Cache
 	measurementSlots chan struct{}
 	Directory        string
@@ -47,6 +49,8 @@ type Manager struct {
 	cancel               context.CancelFunc
 	mu                   sync.Mutex
 	entries              map[string]*entry
+	imageLocks           map[string]chan struct{}
+	unresolvedImages     map[string]string // server -> original reference until migration is durable
 	wg                   sync.WaitGroup
 	closed               bool
 	maintenance          sync.RWMutex
@@ -63,6 +67,7 @@ type entry struct {
 	measurement             *folderWalk // protected by mu
 	searching               bool        // protected by mu; the filesystem walk itself does not hold mu
 	hostConsole             *hostConsoleLog
+	platformImage           RegistryImage // local metadata for the selected immutable ID
 	mu                      sync.Mutex
 	recovered               atomic.Bool
 	cancel                  context.CancelFunc
@@ -74,6 +79,9 @@ type entry struct {
 	InstallerCleanupPending bool                    `json:"installer_cleanup_pending,omitempty"`
 	Installed               bool                    `json:"installed"`
 	Images                  []string                `json:"images,omitempty"`
+	RuntimeImageRef         string                  `json:"runtime_image_ref,omitempty"`
+	RuntimeImageID          string                  `json:"runtime_image_id,omitempty"`
+	PendingRuntimeUpdate    *runtimeUpdate          `json:"pending_runtime_update,omitempty"`
 	LastVerifiedQuotaMB     *int64                  `json:"last_verified_quota_mb,omitempty"` // candidate for Verify, never evidence on its own
 	AccountedDiskMB         *int64                  `json:"accounted_disk_mb,omitempty"`      // successful start with the usage check and no kernel quota
 	RunningResources        *model.RunningResources `json:"running_resources,omitempty"`
@@ -130,7 +138,7 @@ func newManager(ctx context.Context, directory string, host Host, local bool) *M
 	m.FileOwner = m.assignFileOwner
 	m.fileOperations = m.newFileOperations(scratch)
 	m.wg.Go(m.watchIdleUploads)
-	m.wg.Go(m.watchSteamBuilds)
+	m.wg.Go(m.watchUpdates)
 
 	return m
 }
@@ -254,6 +262,12 @@ func (m *Manager) load(id string) (*entry, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
+	if ref := m.unresolvedImage(id); ref != "" {
+		if err := m.migrateRuntimeImage(id, ref, e); err != nil {
+			return nil, errImageMigration
+		}
+	}
+
 	if e.recovered.Load() {
 		return e, nil
 	}
@@ -283,7 +297,7 @@ func (m *Manager) persist(id string, e *entry) error {
 		return err
 	}
 
-	return writeAtomic(filepath.Join(m.root(id), "state.json"), data, 0600)
+	return agentidentity.WritePrivate(filepath.Join(m.root(id), "state.json"), data)
 }
 
 // Execute starts a bounded asynchronous operation, or returns current Docker state.
@@ -346,7 +360,10 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 
 	e, err := m.load(q.ServerID)
 	if err != nil {
-		if q.Action == model.ServerActionStatus && errors.Is(err, errInstallerRecovery) {
+		if q.Action == model.ServerActionStatus && (errors.Is(err, errInstallerRecovery) || errors.Is(err, errImageMigration) || m.unresolvedImage(q.ServerID) != "") {
+			if m.unresolvedImage(q.ServerID) != "" {
+				err = errImageMigration
+			}
 			return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateUnknown, Busy: true, FileSystemBusy: true, Error: err.Error(), ErrorCode: runtimeErrorCode(err)}, nil
 		}
 
@@ -367,9 +384,16 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 			return model.RuntimeStatus{}, err
 		}
 	}
-	defer func() { result.UpdateIncomplete = e.UpdateIncomplete }()
+	defer func() {
+		result.UpdateIncomplete = e.UpdateIncomplete
+		result.RuntimeRecoveryPending = e.PendingRuntimeUpdate != nil && !e.Status.Busy
+		result.CanUpdateRuntime = e.Installed && !e.UpdateIncomplete && !result.RuntimeRecoveryPending
+		if resultErr == nil && q.Action == model.ServerActionStatus {
+			result.RuntimeUpdateAvailable = m.runtimeUpdateAvailable(d, e, result)
+		}
+	}()
 
-	if e.UpdateIncomplete && (q.Action == model.ServerActionInstall || q.Action == model.ServerActionStart || q.Action == model.ServerActionRestart) {
+	if e.UpdateIncomplete && (q.Action == model.ServerActionInstall || q.Action == model.ServerActionStart || q.Action == model.ServerActionRestart || q.Action == model.ServerActionUpdateRuntime) {
 		return model.RuntimeStatus{}, errors.New("game update incomplete; retry update or reinstall")
 	}
 
@@ -401,6 +425,11 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 
 		status, err := m.observe(ctx, d, e)
 		if err != nil {
+			if e.PendingRuntimeUpdate != nil {
+				status = e.Status
+				status.State, status.Ready = model.RuntimeStateUnknown, false
+				return status, nil
+			}
 			return model.RuntimeStatus{}, err
 		}
 
@@ -470,7 +499,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	}
 
 	switch q.Action {
-	case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionDelete, model.ServerActionBackup, model.ServerActionRestore:
+	case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionUpdateRuntime, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionDelete, model.ServerActionBackup, model.ServerActionRestore:
 	default:
 		return model.RuntimeStatus{}, errors.New("unsupported runtime operation")
 	}
@@ -504,6 +533,10 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		}
 
 		return model.RuntimeStatus{}, errors.New("another server operation is in progress")
+	}
+
+	if e.PendingRuntimeUpdate != nil && q.Action != model.ServerActionStop && q.Action != model.ServerActionKill && q.Action != model.ServerActionDelete {
+		return model.RuntimeStatus{}, errRuntimeUnconfirmed
 	}
 
 	if q.Action.LocksFileSystem() {
@@ -542,13 +575,16 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 
 	phase := map[model.ServerAction]model.RuntimeState{model.ServerActionInstall: model.RuntimeStateInstalling, model.ServerActionUpdate: model.RuntimeStateUpdating, model.ServerActionReinstall: model.RuntimeStateReinstalling, model.ServerActionStart: model.RuntimeStateStarting, model.ServerActionStop: model.RuntimeStateStopping, model.ServerActionRestart: model.RuntimeStateRestarting, model.ServerActionKill: model.RuntimeStateStopping, model.ServerActionDelete: model.RuntimeStateDeleting}[q.Action]
 	switch q.Action {
-	case model.ServerActionBackup:
+	case model.ServerActionBackup, model.ServerActionUpdateRuntime:
 		status, err := m.observe(ctx, d, e)
 		if err != nil {
 			return model.RuntimeStatus{}, err
 		}
 
 		phase = status.State
+		if q.Action == model.ServerActionUpdateRuntime && phase != model.RuntimeStateRunning && phase != model.RuntimeStateStopped {
+			return model.RuntimeStatus{}, errors.New("wait for the server to finish changing power state")
+		}
 	case model.ServerActionRestore:
 		phase = model.RuntimeStateStopped
 	}
@@ -557,19 +593,42 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 
 	e.hostConsole = nil
 
+	// With a journal, the saved Stop/Kill operation is cancellation intent.
+	// Keep both until Docker confirms shutdown, including across Spark restarts.
+	previousStatus, journal := e.Status, e.PendingRuntimeUpdate
+	if q.Action == model.ServerActionDelete {
+		e.PendingRuntimeUpdate = nil
+	}
 	e.Status = model.RuntimeStatus{ServerID: q.ServerID, State: phase, OperationID: q.OperationID, Operation: q.Action, OperationState: model.OperationQueued, Progress: "Queued", Busy: true, FileSystemBusy: q.Action.LocksFileSystem()}
 	if err := m.persist(q.ServerID, e); err != nil {
-		e.Status.Busy, e.Status.FileSystemBusy = false, false
+		if errors.Is(err, agentidentity.ErrUnsyncedReplacement) {
+			// The new intent is already visible, but no worker was launched.
+			e.Status.Busy, e.Status.FileSystemBusy = false, false
+			e.Status.OperationState, e.Status.Progress = model.OperationFailed, "Failed"
+			e.Status.Error, e.Status.ErrorCode = "could not synchronize runtime state", model.RuntimeOperationFailed
+		} else {
+			e.Status, e.PendingRuntimeUpdate = previousStatus, journal
+		}
 		return model.RuntimeStatus{}, err
 	}
 
+	if err := m.launchOperation(d, q, e); err != nil {
+		return model.RuntimeStatus{}, err
+	}
+	release = false
+
+	return e.Status, nil
+}
+
+// The caller holds e.mu and hands its maintenance read lock to the worker on success.
+func (m *Manager) launchOperation(d model.Deployment, q model.RuntimeRequest, e *entry) error {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
 
 		e.Status.Busy, e.Status.FileSystemBusy = false, false
 
-		return model.RuntimeStatus{}, errors.New("runtime is shutting down")
+		return errors.New("runtime is shutting down")
 	}
 
 	m.wg.Add(1)
@@ -579,11 +638,9 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	e.cancel = cancel
 
 	e.interrupted = false
-	release = false
-
 	go m.run(operationCtx, cancel, d, q, e)
 
-	return e.Status, nil
+	return nil
 }
 
 func (m *Manager) progress(_ string, e *entry, text string) {
@@ -600,8 +657,11 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 	defer cancel()
 
 	var err error
+	var update runtimeOutcome
 
 	switch q.Action {
+	case model.ServerActionUpdateRuntime:
+		update, err = m.updateRuntime(ctx, d, e)
 	case model.ServerActionUpdate, model.ServerActionReinstall:
 		err = m.reinstallMode(ctx, d, e, q.Action, q.Action == model.ServerActionReinstall && q.Content == "clean")
 	case model.ServerActionBackup:
@@ -675,8 +735,10 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 			e.Status.DiskQuotaErrorCode = status.DiskQuotaErrorCode
 		}
 	} else {
-		e.Status.State = model.RuntimeStateUnknown
-		if e.Status.Error == "" {
+		// Observation refreshes telemetry; it cannot invalidate a verified
+		// update (or an unchanged pull). A later status poll retries it.
+		e.Status.State, e.Status.Ready = model.RuntimeStateUnknown, false
+		if e.Status.Error == "" && update.result == "" {
 			e.Status.Error = "could not inspect Docker state"
 			e.Status.ErrorCode = model.RuntimeDockerFailed
 			e.Status.OperationState = model.OperationFailed
@@ -687,7 +749,33 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 		e.Status.State = model.RuntimeStateDeleted
 	}
 
-	if err := m.persist(d.ServerID, e); err != nil {
+	// observe may persist quota observations. Publish a successful selection
+	// and its result only after observation, in the same atomic state write.
+	var persistErr error
+	if e.cancelingRuntimeUpdate() {
+		if observeErr == nil && status.State == model.RuntimeStateStopped {
+			persistErr = m.persistImageState(d.ServerID, e, e.RuntimeImageRef, e.RuntimeImageID, nil)
+		} else {
+			if err == nil {
+				e.Status.Error, e.Status.ErrorCode = errRuntimeUnconfirmed.Error(), model.RuntimeOperationFailed
+				e.Status.OperationState, e.Status.Progress = model.OperationFailed, "Failed"
+			}
+			persistErr = m.persist(d.ServerID, e)
+		}
+	} else if q.Action == model.ServerActionUpdateRuntime && !errors.Is(err, errRuntimeUnconfirmed) && (update.result != "" || m.ctx.Err() == nil) {
+		if update.result != "" {
+			e.Status.RuntimeUpdateResult = update.result
+			e.Status.Progress = runtimeUpdateProgress(update.result)
+		}
+		if update.id == "" {
+			update.ref, update.id = e.RuntimeImageRef, e.RuntimeImageID
+		}
+		persistErr = m.persistImageState(d.ServerID, e, update.ref, update.id, nil)
+	} else {
+		persistErr = m.persist(d.ServerID, e)
+	}
+	if persistErr != nil {
+		e.Status.RuntimeUpdateResult = ""
 		e.Status.Error = "could not persist runtime state"
 		e.Status.ErrorCode = model.RuntimeOperationFailed
 		e.Status.OperationState = model.OperationFailed
@@ -902,6 +990,7 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 		e.mu.Lock()
 		e.closeUploads()
 		e.Installed, e.UpdateIncomplete = false, false
+		e.RuntimeImageRef, e.RuntimeImageID = "", ""
 		e.Revision = ""
 		e.RunningResources = nil
 		e.LastVerifiedQuotaMB = nil
@@ -1079,6 +1168,10 @@ func (m *Manager) installWithPreparedImages(ctx context.Context, d model.Deploym
 }
 
 func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error {
+	return m.startImage(ctx, d, e, "")
+}
+
+func (m *Manager) startImage(ctx context.Context, d model.Deployment, e *entry, imageID string) error {
 	env := environment(d)
 
 	startup, err := model.Startup(d.Ember.Startup, env)
@@ -1102,6 +1195,13 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 		}
 
 		return m.resizeMountedQuota(ctx, volume, d.Configuration.DiskMB)
+	}
+
+	if imageID == "" {
+		imageID, err = m.launchImage(ctx, d, e)
+		if err != nil {
+			return err
+		}
 	}
 
 	if state != "missing" {
@@ -1152,7 +1252,7 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 	// Images may launch their own Tini beneath Docker's PID 1 init process.
 	env["TINI_SUBREAPER"] = "1"
 
-	spec := GameContainerSpec{Deployment: d, Volume: volume, SeccompProfile: seccomp, Startup: startup, Environment: env}
+	spec := GameContainerSpec{Deployment: d, ImageID: imageID, Volume: volume, SeccompProfile: seccomp, Startup: startup, Environment: env}
 	if d.Configuration.GameIntegration && m.GameIntegrationMount != nil {
 		directory, err := m.GameIntegrationMount(d.ServerID)
 		if err != nil {
@@ -1173,11 +1273,12 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 		return err
 	}
 
-	m.rememberImage(d.ServerID, d.Configuration.Image, e)
-
 	err = m.containers().StartContainer(ctx, container(d.ServerID))
 	if err == nil {
 		e.mu.Lock()
+		if e.PendingRuntimeUpdate == nil {
+			e.selectImage(d.Configuration.Image, imageID)
+		}
 		e.Revision = model.ContainerRevision(d)
 		e.RunningResources = d.Configuration.RunningResources()
 
@@ -1206,6 +1307,10 @@ func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
 		return nil
 	}
 
+	return m.stopActive(ctx, d, state, signal)
+}
+
+func (m *Manager) stopActive(ctx context.Context, d model.Deployment, state, signal string) error {
 	var sendCommand func() error
 
 	if state == "running" && d.Ember.Stop != "" && !strings.HasPrefix(d.Ember.Stop, "^") {

@@ -37,9 +37,10 @@ func Visible(server model.Server, ember model.Ember) model.Server {
 
 	server.Variables = variables
 	server.VariableTypes = types
-	// The persisted hash fingerprints execution inputs, including hidden values.
-	// Public views retain the Ember content identifier without exposing that hash.
+	// Both execution fingerprints include hidden values. Only the server
+	// detail for runtime updaters may expose the desired revision.
 	server.EmberHash = model.EmberHash(ember)
+	server.DeploymentRevision = ""
 	server.SavedataAvailable = len(ember.SavedataPaths) > 0
 	server.ConsoleCommands = ember.SupportsConsoleCommands()
 

@@ -15,14 +15,13 @@ import (
 func (m *Manager) pullInstallImages(ctx context.Context, d model.Deployment, e *entry) error {
 	m.progress(d.ServerID, e, "Pulling current images")
 
-	images := []string{d.Configuration.Image}
-	if i := d.Ember.Installer; i != nil && installerImage(i) != d.Configuration.Image {
-		images = append(images, installerImage(i))
+	if err := m.prepareRuntimeImage(ctx, d, e, true); err != nil {
+		return err
 	}
 
-	for _, image := range images {
-		if err := m.pullImage(ctx, e, image); err != nil {
-			return fmt.Errorf("pull image %s: %w", image, err)
+	if i := d.Ember.Installer; i != nil && installerImage(i) != d.Configuration.Image {
+		if err := m.pullImage(ctx, e, installerImage(i)); err != nil {
+			return fmt.Errorf("pull image %s: %w", installerImage(i), err)
 		}
 	}
 

@@ -109,19 +109,19 @@ func TestStopForBackupDeliversSavedPolicyBeforeDispatch(t *testing.T) {
 	}
 
 	request := model.RuntimeRequest{Action: model.ServerActionBackup, ServerID: server.ID, BackupOptions: model.BackupOptions{StopServer: true}}
-	if _, err := d.dispatchRequest(ctx, request); err == nil || remote.calls != 0 {
+	if _, err := d.dispatchRequest(ctx, request, ""); err == nil || remote.calls != 0 {
 		t.Fatal("rejected configuration must not stop the game", remote.calls, err)
 	}
 
 	request.BackupOptions.StopServer = false
-	if _, err := d.dispatchRequest(ctx, request); err != nil || remote.calls != 1 {
+	if _, err := d.dispatchRequest(ctx, request, ""); err != nil || remote.calls != 1 {
 		t.Fatal("ordinary backup must not need sync", remote.calls, err)
 	}
 
 	r.reject = false
 
 	request.BackupOptions.StopServer = true
-	if _, err := d.dispatchRequest(ctx, request); err != nil || r.delivered != model.RestartNever || remote.calls != 2 {
+	if _, err := d.dispatchRequest(ctx, request, ""); err != nil || r.delivered != model.RestartNever || remote.calls != 2 {
 		t.Fatal("missing backup policy delivery", r.delivered, remote.calls, err)
 	}
 }

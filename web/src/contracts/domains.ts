@@ -52,6 +52,7 @@ export type ResourceState = RuntimeState | ConnectionState;
 export enum ServerAction {
   Install = "install",
   Update = "update",
+  UpdateRuntime = "update_runtime",
   Reinstall = "reinstall",
   Start = "start",
   Stop = "stop",
@@ -92,6 +93,12 @@ export enum OperationState {
   Succeeded = "succeeded",
   Failed = "failed",
   Interrupted = "interrupted",
+}
+export enum RuntimeUpdateResult {
+  Unchanged = "unchanged",
+  Updated = "updated",
+  RolledBack = "rolled_back",
+  RollbackFailed = "rollback_failed",
 }
 export enum RuntimeErrorCode {
   OperationFailed = "operation_failed",

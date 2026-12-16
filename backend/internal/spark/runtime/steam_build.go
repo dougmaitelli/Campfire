@@ -176,12 +176,12 @@ func (m *Manager) installedSteamBuild(id string, app uint32) uint64 {
 	return buildNumber(steamValue(manifest, "AppState", "buildid"))
 }
 
-// Unlike a console tail, app metadata must retain its root object. Never accept a truncated reply.
-type steamMetadata struct{ data bytes.Buffer }
+// Unlike a console tail, command metadata must retain its root object.
+type commandMetadata struct{ data bytes.Buffer }
 
-func (b *steamMetadata) Write(p []byte) (int, error) {
+func (b *commandMetadata) Write(p []byte) (int, error) {
 	if len(p) > 8<<20-b.data.Len() {
-		return 0, errors.New("app metadata too large")
+		return 0, errors.New("command metadata too large")
 	}
 
 	return b.data.Write(p)
@@ -209,7 +209,7 @@ func (h dockerHost) PublicSteamBuild(ctx context.Context, app uint32) (uint64, e
 	if d, ok := h.Executor.(interface {
 		runTo(context.Context, io.Reader, io.Writer, ...string) error
 	}); ok {
-		var out steamMetadata
+		var out commandMetadata
 
 		err = d.runTo(ctx, nil, &out, args...)
 		text = out.data.String()

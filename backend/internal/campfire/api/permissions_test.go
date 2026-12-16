@@ -136,12 +136,32 @@ func TestInstallationAndDeletionUseDedicatedGrants(t *testing.T) {
 	power := bearerAPI(f.panel, operator)
 	expectAccess(t, power, "POST", endpoint+"/actions", `{"action":"install"}`, http.StatusBadRequest)
 	expectAccess(t, power, "POST", endpoint+"/actions", `{"action":"update"}`, http.StatusForbidden)
+	expectAccess(t, power, "POST", endpoint+"/actions", `{"action":"update_runtime"}`, http.StatusForbidden)
+	expectAccess(t, power, "POST", endpoint+"/actions", runtimeUpdateBody("stale"), http.StatusForbidden)
+	var limited model.Server
+	response = request(power, "GET", endpoint, "")
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &limited) != nil || limited.DeploymentRevision != "" {
+		t.Fatal("power-only token received the execution fingerprint", response.Body)
+	}
+	expectAccess(t, bearerAPI(f.panel, configurer), "POST", endpoint+"/actions", `{"action":"update_runtime"}`, http.StatusForbidden)
 	_, installer := createTestAPIToken(t, f.admin, fmt.Sprintf(`[%q,%q]`, accessperm.ServerView, accessperm.ServerReinstall))
 	handler := bearerAPI(f.panel, installer)
 
 	for _, action := range []string{`{"action":"update"}`, `{"action":"reinstall","mode":"keep"}`, `{"action":"reinstall","mode":"clean"}`} {
 		expectAccess(t, handler, "POST", endpoint+"/actions", action, http.StatusAccepted)
 	}
+
+	response = request(handler, "GET", endpoint, "")
+	var reviewed model.Server
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &reviewed) != nil || reviewed.DeploymentRevision == "" {
+		t.Fatal(response.Code, response.Body)
+	}
+	expectAccess(t, handler, "POST", endpoint+"/actions", runtimeUpdateBody(reviewed.DeploymentRevision), http.StatusBadRequest)
+	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}, nil
+	}
+	expectAccess(t, handler, "POST", endpoint+"/actions", `{"action":"update_runtime"}`, http.StatusBadRequest)
+	expectAccess(t, handler, "POST", endpoint+"/actions", runtimeUpdateBody(reviewed.DeploymentRevision), http.StatusAccepted)
 
 	expectAccess(t, handler, "PUT", endpoint, configJSON(t, input), http.StatusForbidden)
 	expectAccess(t, handler, "GET", endpoint+"/files", "", http.StatusForbidden)

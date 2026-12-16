@@ -51,7 +51,7 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 		return nil, err
 	}
 
-	status, err := s.runActionUnlocked(ctx, id, model.ServerActionStatus, "")
+	status, err := s.runActionUnlocked(ctx, id, model.ServerActionStatus, "", "")
 	if err != nil {
 		if !errors.Is(err, ErrDeploymentUnavailable) || ctx.Err() != nil {
 			release()
@@ -61,7 +61,7 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 		status.State = model.RuntimeStateUnknown
 	}
 
-	if status.Busy || (status.State != model.RuntimeStateUnknown && status.State != "unavailable" && status.State != model.RuntimeStateRunning && status.State != model.RuntimeStateStopped && status.State != model.RuntimeStateNotInstalled && status.State != model.RuntimeStateDeleted) {
+	if status.Busy || status.RuntimeRecoveryPending || (status.State != model.RuntimeStateUnknown && status.State != "unavailable" && status.State != model.RuntimeStateRunning && status.State != model.RuntimeStateStopped && status.State != model.RuntimeStateNotInstalled && status.State != model.RuntimeStateDeleted) {
 		release()
 		return nil, ErrServerActive
 	}
@@ -144,7 +144,7 @@ func (s *DeploymentService) reservationBeforeEdit(server model.Server, status mo
 }
 
 func (s *DeploymentService) reconcileReservation(ctx context.Context, server model.Server, status model.RuntimeStatus) error {
-	if status.ServerID != server.ID || status.Busy || !s.acknowledged(server) {
+	if status.ServerID != server.ID || status.Busy || status.RuntimeRecoveryPending || !s.acknowledged(server) {
 		return nil
 	}
 

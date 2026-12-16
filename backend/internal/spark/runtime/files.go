@@ -146,117 +146,57 @@ func scanDisk(ctx context.Context, directory string, limitMB int64, ignoreVanish
 	})
 }
 
+func validateConfiguration(directory string, d model.Deployment) error {
+	return processConfiguration(directory, d, false)
+}
+
 func configure(directory string, d model.Deployment) error {
+	return processConfiguration(directory, d, true)
+}
+
+func processConfiguration(directory string, d model.Deployment, apply bool) error {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
 
-	for _, config := range d.Ember.Configs {
-		if !model.SafePath(config.Path) {
+	configs := d.Ember.Configs
+	if len(configs) == 0 {
+		return nil
+	}
+
+	// A managed file cannot also be a parent, even if both paths are
+	// missing and would otherwise pass their individual creation checks.
+	last := make(map[string]int, len(configs))
+	for i, config := range configs {
+		if !model.SafePath(config.Path) || !filePath(config.Path, false) {
 			return errors.New("unsafe configuration path")
 		}
-
-		if err := configParents(root, config.Path, config.Create); err != nil {
-			return err
-		}
-
-		file, err := root.OpenFile(config.Path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-		if err != nil && (!config.Create || !errors.Is(err, os.ErrNotExist)) {
-			return err
-		}
-
-		old := []byte{}
-
-		if file != nil {
-			info, err := file.Stat()
-			if err != nil || !info.Mode().IsRegular() {
-				_ = file.Close()
-				return errors.New("configuration must be a regular file")
+		last[config.Path] = i
+	}
+	for name := range last {
+		for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {
+			if _, exists := last[parent]; exists {
+				return errors.New("configuration parent is also a managed file")
 			}
-
-			var readErr error
-
-			old, readErr = io.ReadAll(io.LimitReader(file, (1<<20)+1))
-			_ = file.Close()
-
-			if readErr != nil {
-				return readErr
-			}
-		} else if config.Parser == model.ConfigParserJSON || config.Parser == model.ConfigParserYAML {
-			old = []byte("{}")
 		}
+	}
 
-		if len(old) > 1<<20 {
-			return errors.New("configuration file too large")
-		}
-
-		var updated []byte
-
-		err = nil
-
-		values := make(map[string]string, len(config.Values))
-
-		env := environment(d)
-
-		if config.Parser != model.ConfigParserJSON && config.Parser != model.ConfigParserYAML {
-			remaining := 1 << 20
-			for key, value := range config.Values {
-				expanded, err := renderBounded(value, env, remaining)
-				if err != nil {
-					return err
-				}
-
-				values[key] = expanded
-				remaining -= len(expanded)
+	env := environment(d)
+	// During preflight, later rules for the same path must see the result
+	// of earlier ones. Retain only outputs that will be read again.
+	preview := make(map[string][]byte)
+	for i, config := range configs {
+		old, exists := preview[config.Path]
+		if !exists {
+			old, err = readConfiguration(root, config)
+			if err != nil {
+				return err
 			}
 		}
 
-		switch config.Parser {
-		case model.ConfigParserProperties:
-			lines := strings.Split(string(old), "\n")
-			for i, line := range lines {
-				key, _, ok := strings.Cut(line, "=")
-				if ok {
-					key = strings.TrimSpace(key)
-					if value, found := values[key]; found {
-						if strings.ContainsAny(value, "\r\n") {
-							return errors.New("invalid properties value")
-						}
-
-						lines[i] = key + "=" + value
-						delete(values, key)
-					}
-				}
-			}
-
-			keys := []string{}
-			for key := range values {
-				keys = append(keys, key)
-			}
-
-			sort.Strings(keys)
-
-			for _, key := range keys {
-				if strings.ContainsAny(values[key], "\r\n") {
-					return errors.New("invalid properties value")
-				}
-
-				lines = append(lines, key+"="+values[key])
-			}
-
-			updated = []byte(strings.Join(lines, "\n"))
-		case model.ConfigParserJSON, model.ConfigParserYAML:
-			updated, err = structuredConfig(old, config, env)
-		case model.ConfigParserINI:
-			updated, err = iniConfig(old, values)
-		case model.ConfigParserFile:
-			updated, err = textConfig(old, values)
-		default:
-			return errors.New("unsupported configuration parser")
-		}
-
+		updated, err := renderConfiguration(old, config, env)
 		if err != nil {
 			return err
 		}
@@ -265,26 +205,143 @@ func configure(directory string, d model.Deployment) error {
 			return errors.New("rewritten configuration exceeds 1 MiB")
 		}
 
-		temporary := filepath.Join(filepath.Dir(config.Path), ".campfire-"+rand.Text())
+		if apply {
+			if err := writeConfiguration(root, config, updated); err != nil {
+				return err
+			}
+		} else if i < last[config.Path] {
+			preview[config.Path] = updated
+		} else if exists {
+			delete(preview, config.Path)
+		}
+	}
 
-		output, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	return nil
+}
+
+func readConfiguration(root *os.Root, config model.ConfigFile) ([]byte, error) {
+	if err := configParents(root, config.Path, config.Create); err != nil {
+		return nil, err
+	}
+
+	file, err := root.OpenFile(config.Path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		if !config.Create || !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if config.Parser == model.ConfigParserJSON || config.Parser == model.ConfigParserYAML {
+			return []byte("{}"), nil
+		}
+		return []byte{}, nil
+	}
+	defer func() { _ = file.Close() }()
+
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("configuration must be a regular file")
+	}
+
+	old, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+	if err != nil {
+		return nil, err
+	}
+
+	if len(old) > 1<<20 {
+		return nil, errors.New("configuration file too large")
+	}
+
+	return old, nil
+}
+
+func renderConfiguration(old []byte, config model.ConfigFile, env map[string]string) ([]byte, error) {
+	if config.Parser == model.ConfigParserJSON || config.Parser == model.ConfigParserYAML {
+		return structuredConfig(old, config, env)
+	}
+
+	values := make(map[string]string, len(config.Values))
+	remaining := 1 << 20
+	for key, value := range config.Values {
+		if err := model.ConfigKey(config.Parser, key); err != nil {
+			return nil, err
+		}
+
+		expanded, err := renderBounded(value, env, remaining)
 		if err != nil {
+			return nil, err
+		}
+
+		if config.Parser == model.ConfigParserProperties && (strings.Contains(key, "=") || strings.ContainsAny(expanded, "\r\n\x00")) {
+			return nil, errors.New("invalid properties replacement")
+		}
+
+		values[key] = expanded
+		remaining -= len(expanded)
+	}
+
+	switch config.Parser {
+	case model.ConfigParserProperties:
+		lines := strings.Split(string(old), "\n")
+		for i, line := range lines {
+			key, _, ok := strings.Cut(line, "=")
+			if ok {
+				key = strings.TrimSpace(key)
+				if value, found := values[key]; found {
+					lines[i] = key + "=" + value
+					delete(values, key)
+				}
+			}
+		}
+
+		keys := []string{}
+		for key := range values {
+			keys = append(keys, key)
+		}
+
+		sort.Strings(keys)
+
+		for _, key := range keys {
+			lines = append(lines, key+"="+values[key])
+		}
+
+		return []byte(strings.Join(lines, "\n")), nil
+	case model.ConfigParserINI:
+		return iniConfig(old, values)
+	case model.ConfigParserFile:
+		return textConfig(old, values)
+	default:
+		return nil, errors.New("unsupported configuration parser")
+	}
+}
+
+func writeConfiguration(root *os.Root, config model.ConfigFile, updated []byte) error {
+	if config.Create {
+		if err := root.MkdirAll(filepath.Dir(config.Path), 0700); err != nil {
 			return err
 		}
+	}
 
-		_, writeErr := output.Write(updated)
-		syncErr := output.Sync()
+	temporary := filepath.Join(filepath.Dir(config.Path), ".campfire-"+rand.Text())
 
-		closeErr := output.Close()
-		if writeErr != nil || syncErr != nil || closeErr != nil {
-			_ = root.Remove(temporary)
-			return errors.Join(writeErr, syncErr, closeErr)
-		}
+	output, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
 
-		if err := root.Rename(temporary, config.Path); err != nil {
-			_ = root.Remove(temporary)
-			return err
-		}
+	_, writeErr := output.Write(updated)
+	syncErr := output.Sync()
+
+	closeErr := output.Close()
+	if writeErr != nil || syncErr != nil || closeErr != nil {
+		_ = root.Remove(temporary)
+		return errors.Join(writeErr, syncErr, closeErr)
+	}
+
+	if err := root.Rename(temporary, config.Path); err != nil {
+		_ = root.Remove(temporary)
+		return err
 	}
 
 	return nil

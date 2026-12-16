@@ -32,8 +32,16 @@ func (d *copyDocker) Run(_ context.Context, _ io.Reader, args ...string) (string
 
 	name := args[len(args)-1]
 	switch args[0] {
+	case "image":
+		if args[1] == "inspect" {
+			return testRuntimeImageID, nil
+		}
 	case "inspect":
 		if value := d.states[name]; value != "" {
+			if args[2] == "{{.Image}}" {
+				return testRuntimeImageID, nil
+			}
+
 			if strings.Contains(args[2], ".HostConfig.RestartPolicy") {
 				return name + " unless-stopped", nil
 			}

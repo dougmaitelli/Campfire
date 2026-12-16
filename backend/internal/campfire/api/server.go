@@ -3,6 +3,7 @@ package api
 import (
 	"campfire/internal/campfire/database"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -239,17 +240,18 @@ func (a *API) deleteServer(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Action     model.ServerAction  `json:"action"`
-		Backup     string              `json:"backup,omitempty"`
-		Mode       model.ReinstallMode `json:"mode,omitempty"`
-		BackupMode model.BackupMode    `json:"backup_mode,omitempty"`
+		Action                     model.ServerAction  `json:"action"`
+		Backup                     string              `json:"backup,omitempty"`
+		Mode                       model.ReinstallMode `json:"mode,omitempty"`
+		BackupMode                 model.BackupMode    `json:"backup_mode,omitempty"`
+		ExpectedDeploymentRevision json.RawMessage     `json:"expected_deployment_revision"`
 	}
 	if !decodeRequest(w, r, &input, 1024) {
 		return
 	}
 
 	switch input.Action {
-	case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup, model.ServerActionRestore:
+	case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionUpdateRuntime, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup, model.ServerActionRestore:
 	default:
 		writeError(w, service.ErrInvalidServer)
 		return
@@ -257,12 +259,17 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 
 	auditOperation(r, audit.ResourceAction("server", string(input.Action)))
 
+	if !a.requireServer(w, r, accessperm.Action(input.Action)) {
+		return
+	}
+
 	if input.Mode != "" && (input.Action != model.ServerActionReinstall || (input.Mode != model.ReinstallKeep && input.Mode != model.ReinstallClean)) {
 		writeError(w, service.ErrInvalidServer)
 		return
 	}
 
-	if !a.requireServer(w, r, accessperm.Action(input.Action)) {
+	if input.Action != model.ServerActionUpdateRuntime && input.ExpectedDeploymentRevision != nil {
+		writeError(w, service.ErrInvalidServer)
 		return
 	}
 
@@ -273,7 +280,7 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 
 	var status model.RuntimeStatus
 
-	if input.BackupMode != "" && input.Action != model.ServerActionBackup {
+	if (input.BackupMode != "" && input.Action != model.ServerActionBackup) || (input.Action == model.ServerActionUpdateRuntime && input.Backup != "") {
 		writeError(w, service.ErrInvalidServer)
 		return
 	}
@@ -287,6 +294,14 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 		status, err = a.deployment.Restore(r.Context(), r.PathValue("id"), input.Backup)
 	case model.ServerActionReinstall:
 		status, err = a.deployment.Reinstall(r.Context(), r.PathValue("id"), input.Mode)
+	case model.ServerActionUpdateRuntime:
+		var expected string
+		if input.ExpectedDeploymentRevision != nil && json.Unmarshal(input.ExpectedDeploymentRevision, &expected) != nil {
+			writeError(w, service.ErrInvalidServer)
+			return
+		}
+
+		status, err = a.deployment.UpdateRuntime(r.Context(), r.PathValue("id"), expected)
 	default:
 		status, err = a.deployment.Action(r.Context(), r.PathValue("id"), input.Action)
 	}

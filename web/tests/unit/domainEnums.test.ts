@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, expectTypeOf, test } from "vitest";
 import * as domains from "../../src/contracts/domains";
 import { Capability } from "../../src/contracts/capabilities";
@@ -8,6 +9,7 @@ import {
   LogSeverity,
 } from "../../src/contracts/logAlerts";
 import type { PublicationStatus } from "../../src/api/fileTypes";
+import type { RuntimeStatus } from "../../src/api/runtime";
 import { isEnumValue } from "../../src/utils/validation";
 
 const catalog = {
@@ -64,6 +66,19 @@ test.each(Object.entries(catalog))(
       expect(isEnumValue<string>(domain, invalid)).toBe(false);
   },
 );
+
+test("runtime update results match Spark's serialized status values", () => {
+  expectTypeOf<RuntimeStatus["runtime_update_result"]>().toEqualTypeOf<
+    domains.RuntimeUpdateResult | undefined
+  >();
+  const results = JSON.parse(
+    readFileSync(
+      "../backend/internal/shared/model/testdata/runtime_update_results.json",
+      "utf8",
+    ),
+  );
+  expect(domains.RuntimeUpdateResult).toEqual(results);
+});
 
 test("domain members preserve serialized contract values", () => {
   expect(JSON.parse(JSON.stringify(catalog))).toMatchSnapshot();

@@ -26,6 +26,10 @@ func (r *limitedCapabilityRouter) CheckRuntime(_ string, request model.RuntimeRe
 		return protocol.Require(nil, protocol.CapabilityReinstall)
 	}
 
+	if request.Action == model.ServerActionUpdateRuntime {
+		return protocol.Require(nil, protocol.CapabilityUpdateRuntime)
+	}
+
 	if request.Action == "delete" && r.denyDelete {
 		return protocol.Require(nil, protocol.CapabilityLifecycle)
 	}
@@ -84,6 +88,10 @@ func TestCapabilityPreflightPreventsConfigurationChangesAndReservations(t *testi
 	var failure *protocol.CommandError
 	if !errors.As(err, &failure) || failure.Code != "unsupported_capability" || limited.deliveries != 0 {
 		t.Fatal("unsupported installer action delivered configuration", limited.deliveries, err)
+	}
+
+	if _, err := f.service.Deployment.UpdateRuntime(t.Context(), f.server.ID, f.server.DeploymentRevision); !errors.As(err, &failure) || failure.Code != protocol.ErrorUnsupportedCapability || limited.deliveries != 0 {
+		t.Fatal("unsupported runtime update delivered configuration", limited.deliveries, err)
 	}
 
 	if _, err := f.service.Begin(context.Background(), f.server.ID, "target", f.ports); !errors.As(err, &failure) {

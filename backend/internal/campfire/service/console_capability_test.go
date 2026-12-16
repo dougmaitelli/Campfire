@@ -25,7 +25,7 @@ func TestConsoleCapabilityRejectsCommandsWithoutBlockingLogs(t *testing.T) {
 		t.Fatal("unsupported console command was not rejected", err)
 	}
 	// Scheduled commands use this same dispatch path.
-	if _, err := d.dispatchRequest(t.Context(), model.RuntimeRequest{ServerID: f.server.ID, Action: model.ServerActionCommand, Content: "say hello"}); !errors.Is(err, ErrInvalidServer) {
+	if _, err := d.dispatchRequest(t.Context(), model.RuntimeRequest{ServerID: f.server.ID, Action: model.ServerActionCommand, Content: "say hello"}, ""); !errors.Is(err, ErrInvalidServer) {
 		t.Fatal("scheduled command bypassed capability", err)
 	}
 

@@ -22,6 +22,10 @@ import (
 type restoreDocker struct{ runs atomic.Int32 }
 
 func (d *restoreDocker) Run(_ context.Context, _ io.Reader, args ...string) (string, error) {
+	if args[0] == "image" && args[1] == "inspect" {
+		return testRuntimeImageID, nil
+	}
+
 	if args[0] == "inspect" {
 		return "no such container", errors.New("missing")
 	}

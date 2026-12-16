@@ -32,6 +32,20 @@ func (h *containerHost) CreateGame(ctx context.Context, spec spark.GameContainer
 		return errors.New("container already exists")
 	}
 
+	id := spec.ImageID
+	if id == "" {
+		tag, err := h.resolveTag(c.Image, d.Configuration.Image)
+		if err != nil {
+			return err
+		}
+
+		id = tag.ID
+	} else if !validImageID(id) {
+		return errors.New("invalid image ID")
+	}
+
+	c.pinImage(id)
+
 	if _, err := os.Stat(h.path("images", c.Image)); err != nil {
 		return fmt.Errorf("create container without pulling: %w", err)
 	}
@@ -171,7 +185,7 @@ func (h *containerHost) PullImage(ctx context.Context, image string, progress io
 	}
 
 	h.mu.Lock()
-	err := h.cacheImage(image)
+	_, err := h.cacheImage(image)
 	h.mu.Unlock()
 
 	if err != nil {

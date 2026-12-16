@@ -581,7 +581,7 @@ func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun)
 		return s.observe(ctx, run, status)
 	}
 
-	status, err := s.deployment.runAction(ctx, run.ServerID, model.ServerActionStatus, "")
+	status, err := s.deployment.Action(ctx, run.ServerID, model.ServerActionStatus)
 	if err != nil {
 		if time.Since(time.Unix(run.StartedAt, 0)) > 46*time.Minute {
 			return s.finish(ctx, run, execution.Interrupted, "Could not confirm the result; verify server state before retrying.")
@@ -600,6 +600,33 @@ func (s *ActivityService) observe(ctx context.Context, run database.ScheduleRun,
 
 	if status.OperationID != run.ID {
 		return s.finish(ctx, run, execution.Interrupted, "The node reports a different operation; verify server state before retrying.")
+	}
+
+	if run.Action == model.ServerActionUpdateRuntime {
+		if status.Busy {
+			return nil
+		}
+
+		// Persist only known result keys, never registry output or Docker errors.
+		switch status.RuntimeUpdateResult {
+		case model.RuntimeUpdateRolledBack, model.RuntimeUpdateRollbackFailed:
+			return s.finish(ctx, run, execution.Failed, "lifecycle.runtime."+string(status.RuntimeUpdateResult))
+		}
+
+		if status.OperationState == model.OperationInterrupted || status.ErrorCode == model.RuntimeOperationInterrupted {
+			return s.finish(ctx, run, execution.Interrupted, "lifecycle.runtime.unconfirmed")
+		}
+
+		if status.Error != "" || status.ErrorCode != "" || status.OperationState == model.OperationFailed {
+			return s.finish(ctx, run, execution.Failed, "lifecycle.runtime.failed")
+		}
+
+		switch status.RuntimeUpdateResult {
+		case model.RuntimeUpdateUnchanged, model.RuntimeUpdateUpdated:
+			return s.finish(ctx, run, execution.Succeeded, "lifecycle.runtime."+string(status.RuntimeUpdateResult))
+		default:
+			return s.finish(ctx, run, execution.Interrupted, "lifecycle.runtime.unconfirmed")
+		}
 	}
 
 	if !status.Busy && status.ErrorCode == model.RuntimeOperationInterrupted {

@@ -22,7 +22,11 @@ test("Spark features report negotiated, outdated and missing capabilities separa
   expect(capabilities).toContainEqual(
     expect.objectContaining({ id: Capability.DiskQuota, state: "unavailable" }),
   );
-  for (const id of [Capability.Configure, Capability.GameIntegration])
+  for (const id of [
+    Capability.Configure,
+    Capability.GameIntegration,
+    Capability.UpdateRuntime,
+  ])
     expect(capabilities).toContainEqual(
       expect.objectContaining({ id, state: "available" }),
     );

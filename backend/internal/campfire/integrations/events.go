@@ -154,7 +154,7 @@ func OperationResult(serverID, id string, action model.ServerAction, state execu
 	switch action {
 	case model.ServerActionBackup, model.ServerActionRestore:
 		category = BackupEvents
-	case model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall:
+	case model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionUpdateRuntime, model.ServerActionReinstall:
 	default:
 		return Event{}, false
 	}

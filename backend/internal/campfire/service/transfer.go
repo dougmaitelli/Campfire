@@ -112,12 +112,12 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 		ports[i].BindIP = ip.Unmap().String()
 	}
 
-	status, err := s.Deployment.runActionUnlocked(ctx, serverID, model.ServerActionStatus, "")
+	status, err := s.Deployment.runActionUnlocked(ctx, serverID, model.ServerActionStatus, "", "")
 	if err != nil {
 		return model.TransferWork{}, err
 	}
 
-	if status.Busy || (status.State != model.RuntimeStateStopped && (status.State != model.RuntimeStateNotInstalled || !status.ContainerAbsent)) {
+	if status.Busy || status.RuntimeRecoveryPending || (status.State != model.RuntimeStateStopped && (status.State != model.RuntimeStateNotInstalled || !status.ContainerAbsent)) {
 		return model.TransferWork{}, ErrServerActive
 	}
 

@@ -13,6 +13,7 @@ const featureTranslationKeys = {
   [Capability.Configure]: "sparkFeatures.serverConfiguration",
   [Capability.SteamCMD]: "sparkFeatures.steamInstaller",
   [Capability.Reinstall]: "sparkFeatures.serverUpdateAndReinstall",
+  [Capability.UpdateRuntime]: "sparkFeatures.runtimeImageUpdates",
   [Capability.Lifecycle]: "sparkFeatures.serverControls",
   [Capability.RestartPolicy]: "sparkFeatures.restartPolicies",
   [Capability.Jobs]: "sparkFeatures.serverJobs",

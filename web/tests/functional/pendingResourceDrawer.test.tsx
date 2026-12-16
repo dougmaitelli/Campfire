@@ -27,6 +27,7 @@ test("details keep polling unknown and different readings until all limits are c
     memory_mb: 4096,
     disk_mb: 0,
     ember_hash: "hash",
+    deployment_revision: "deployment",
     ember_update_available: false,
     owner_user_id: 1,
     permissions: [],

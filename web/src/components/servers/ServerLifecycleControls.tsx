@@ -15,6 +15,7 @@ export function ServerLifecycleControls({
   status,
   disabled,
   canReinstall,
+  runtimeUpdateDisabled = false,
   canOperate = true,
   actions = [],
   onAction,
@@ -22,6 +23,7 @@ export function ServerLifecycleControls({
   status: RuntimeStatus | undefined;
   disabled: boolean;
   canReinstall: boolean;
+  runtimeUpdateDisabled?: boolean;
   canOperate?: boolean;
   actions?: ActionMenuItem[];
   onAction: (action: ServerControlAction) => void;
@@ -30,10 +32,8 @@ export function ServerLifecycleControls({
   const startupPending =
     status?.state === RuntimeState.Starting ||
     status?.state === RuntimeState.Restarting;
-  const { canStop, blocked, running, install } = lifecycleControlState(
-    status,
-    disabled,
-  );
+  const { canStop, blocked, running, install, canUpdateRuntime } =
+    lifecycleControlState(status, disabled);
   const items: ActionMenuItem[] = actions.filter(
     (item) => item.tone !== "danger",
   );
@@ -58,6 +58,15 @@ export function ServerLifecycleControls({
       tone: "warning",
       disabled: blocked || status.state === RuntimeState.Restarting,
       onSelect: () => onAction(ServerAction.Update),
+    });
+  }
+  if (canReinstall && status?.can_update_runtime) {
+    items.push({
+      label: t("serverOperationsPage.updateRuntimeImage"),
+      icon: "download",
+      tone: "warning",
+      disabled: runtimeUpdateDisabled || !canUpdateRuntime,
+      onSelect: () => onAction(ServerAction.UpdateRuntime),
     });
   }
   if (canOperate && canReinstall) {

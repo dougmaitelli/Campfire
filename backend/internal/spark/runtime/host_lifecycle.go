@@ -30,6 +30,7 @@ type LifecycleHost interface {
 // GameContainerSpec describes the accepted deployment and its prepared launch environment.
 type GameContainerSpec struct {
 	Deployment                                   model.Deployment
+	ImageID                                      string
 	Volume, SeccompProfile, IntegrationDirectory string
 	Startup                                      string
 	Environment                                  map[string]string
@@ -87,7 +88,7 @@ func (h dockerHost) CreateGame(ctx context.Context, spec GameContainerSpec) erro
 		args = append(args, "--publish", fmt.Sprintf("%s:%d:%d/%s", ip, port.HostPort, port.ContainerPort, port.Protocol))
 	}
 
-	args = append(args, d.Configuration.Image)
+	args = append(args, spec.ImageID)
 	if d.Ember.StartupMode != model.StartupImage && spec.Startup != "" {
 		shell := d.Ember.StartupShell
 		if shell == "" {

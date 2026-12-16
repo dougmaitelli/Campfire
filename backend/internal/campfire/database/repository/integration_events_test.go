@@ -245,6 +245,7 @@ func TestConfirmedOperationResultsRoutePowerAndBackupsWithoutSecrets(t *testing.
 	}{
 		{model.ServerActionStart, execution.Succeeded, integrations.PowerEvents},
 		{model.ServerActionRestart, execution.Interrupted, integrations.PowerEvents},
+		{model.ServerActionUpdateRuntime, execution.Failed, integrations.PowerEvents},
 		{model.ServerActionBackup, execution.Succeeded, integrations.BackupEvents},
 		{model.ServerActionRestore, execution.Failed, integrations.BackupEvents},
 	} {

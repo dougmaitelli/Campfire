@@ -209,7 +209,7 @@ func (s *BackupService) deleteCopies(ctx context.Context, row database.Backup) e
 		return err
 	}
 
-	status, statusErr := s.Deployment.runActionUnlocked(ctx, row.ServerID, model.ServerActionStatus, "")
+	status, statusErr := s.Deployment.runActionUnlocked(ctx, row.ServerID, model.ServerActionStatus, "", "")
 	if statusErr == nil && status.Busy {
 		return model.FileProblem(model.FileBusy, validation.New("backup.retention.server_busy"))
 	}

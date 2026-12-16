@@ -21,7 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { APIError, API_READ_TIMEOUT_MS } from "../api/client";
 import { replaceCurrentRoute } from "../routing/useCurrentPage";
 import { getServer, serverNeedsEmberReview, type Server } from "../api/servers";
-import { serverAction } from "../api/runtime";
+import { serverAction, type ServerActionRequest } from "../api/runtime";
 import { useServerRuntime } from "../hooks/useServerRuntime";
 import { useServerManagement } from "../hooks/useServerManagement";
 import { useMonitoring } from "../hooks/useMonitoring";
@@ -58,6 +58,14 @@ const confirmations = {
       return i18n.t("serverOperationsPage.updateSteamDescription");
     },
   },
+  [ServerAction.UpdateRuntime]: {
+    get label() {
+      return i18n.t("serverOperationsPage.updateRuntimeImage");
+    },
+    get description() {
+      return i18n.t("serverOperationsPage.updateRuntimeDescription");
+    },
+  },
   [ServerAction.Kill]: {
     get label() {
       return i18n.t("serverOperationsPage.killServer");
@@ -80,6 +88,9 @@ const confirmations = {
   },
 };
 type ConfirmedAction = keyof typeof confirmations;
+type Confirmation =
+  | { action: Exclude<ConfirmedAction, ServerAction.UpdateRuntime> }
+  | { action: ServerAction.UpdateRuntime; server: Server; conflict?: boolean };
 
 export function ServerOperationsPage({
   serverID,
@@ -111,9 +122,17 @@ export function ServerOperationsPage({
   const [reinstallMode, setReinstallMode] = useState<ReinstallMode>(
     ReinstallMode.Keep,
   );
-  const [confirmation, setConfirmation] = useState<ConfirmedAction | null>(
-    null,
-  );
+  const [review, setReview] = useState<Confirmation | null>(null);
+  const [metadataRefresh, setMetadataRefresh] = useState(0);
+  const confirmation = review?.action;
+  const runtimeReview =
+    review?.action === ServerAction.UpdateRuntime ? review : null;
+  const deploymentChanged =
+    runtimeReview !== null &&
+    (runtimeReview.conflict === true ||
+      server === null ||
+      runtimeReview.server.deployment_revision !== server.deployment_revision ||
+      runtimeReview.server.image !== server.image);
   const pending = useRef(false);
   const runtime = useServerRuntime(server ? [server.id] : []);
   const monitoring = useMonitoring();
@@ -129,11 +148,16 @@ export function ServerOperationsPage({
       (spark) => spark.id === server?.spark_id && spark.disabled,
     ) === true;
   const controls = lifecycleControlState(status, controlsDisabled);
+  const canReinstall = canPerformServer(server, "reinstall");
+  const runtimeUpdateDisabled =
+    !server?.image ||
+    !server.deployment_revision ||
+    serverNeedsEmberReview(server);
   const installAttempted =
     requestedAction === ServerAction.Install ||
     status?.operation === ServerAction.Install;
   const message = operationMessage(
-    error && server
+    error && server && !status?.runtime_recovery_pending
       ? {
           error,
           error_code: RuntimeErrorCode.OperationFailed,
@@ -221,9 +245,22 @@ export function ServerOperationsPage({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [serverID]);
+  }, [serverID, metadataRefresh]);
   async function act(action: ServerControlAction) {
     if (!server || pending.current) return;
+    let request: ServerActionRequest;
+    if (action === ServerAction.UpdateRuntime) {
+      if (!runtimeReview || deploymentChanged || runtimeUpdateDisabled) return;
+      request = {
+        action,
+        expected_deployment_revision: runtimeReview.server.deployment_revision,
+      };
+    } else {
+      request =
+        action === ServerAction.Reinstall
+          ? { action, mode: reinstallMode }
+          : { action };
+    }
     pending.current = true;
     setActing(true);
     setRequestedAction(action);
@@ -232,16 +269,20 @@ export function ServerOperationsPage({
     if (action === ServerAction.Install)
       window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
     try {
-      const result = await serverAction(
-        server.id,
-        action === ServerAction.Reinstall
-          ? { action, mode: reinstallMode }
-          : { action },
-      );
+      const result = await serverAction(server.id, request);
       setCurrentOperationID(result.operation_id ?? null);
       runtime.upsert(result);
-      setConfirmation(null);
+      setReview(null);
     } catch (cause) {
+      if (
+        action === ServerAction.UpdateRuntime &&
+        runtimeReview &&
+        cause instanceof APIError &&
+        cause.status === 409
+      ) {
+        setReview({ ...runtimeReview, conflict: true });
+        setMetadataRefresh((value) => value + 1);
+      }
       setError(
         cause instanceof Error
           ? cause.message
@@ -263,7 +304,7 @@ export function ServerOperationsPage({
         if (retryUpdate) {
           setError(null);
           setReinstallMode(ReinstallMode.Keep);
-          setConfirmation(ServerAction.Update);
+          setReview({ action: ServerAction.Update });
         } else void act(ServerAction.Install);
       }}
     >
@@ -333,18 +374,24 @@ export function ServerOperationsPage({
             <ServerLifecycleControls
               status={status}
               disabled={controlsDisabled}
-              canReinstall={canPerformServer(server, "reinstall")}
+              canReinstall={canReinstall}
+              runtimeUpdateDisabled={runtimeUpdateDisabled}
               canOperate={canOperate}
               actions={management.actions}
               onAction={(action) => {
                 if (
                   action === ServerAction.Kill ||
                   action === ServerAction.Update ||
+                  action === ServerAction.UpdateRuntime ||
                   action === ServerAction.Reinstall
                 ) {
                   setError(null);
                   setReinstallMode(ReinstallMode.Keep);
-                  setConfirmation(action);
+                  setReview(
+                    action === ServerAction.UpdateRuntime
+                      ? { action, server }
+                      : { action },
+                  );
                 } else void act(action);
               }}
             />
@@ -432,6 +479,11 @@ export function ServerOperationsPage({
           <strong>{t("serverOperationsPage.gameUpdateAvailable")}</strong>
         </InlineMessage>
       )}
+      {status?.runtime_update_available && (
+        <InlineMessage tone="warning" className="ember-update-notice">
+          <strong>{t("serverOperationsPage.runtimeUpdateAvailable")}</strong>
+        </InlineMessage>
+      )}
       {status?.restart_required && (
         <InlineMessage tone="warning" className="ember-update-notice">
           <strong>{t("emberUpdate.restartRequired")}</strong>
@@ -511,18 +563,25 @@ export function ServerOperationsPage({
                   </a>
                 ))}
             </nav>
+            {status?.runtime_recovery_pending && error && !confirmation && (
+              <InlineMessage role="alert">{error}</InlineMessage>
+            )}
+            {message &&
+              (status?.runtime_recovery_pending === true ||
+                activeTab === "console" ||
+                (error ? requestedAction : status?.operation) ===
+                  ServerAction.UpdateRuntime) && (
+                <InlineMessage tone={message.tone}>
+                  <strong>{message.title}</strong>
+                  {message.detail && <> {message.detail}</>}
+                </InlineMessage>
+              )}
             {activeTab === "activity" ? (
               <ServerActivity key={server.id} server={server} />
             ) : activeTab ? (
               <>
                 {activeTab === "console" && (
                   <>
-                    {message && (
-                      <InlineMessage tone={message.tone}>
-                        <strong>{message.title}</strong>
-                        {message.detail && <> {message.detail}</>}
-                      </InlineMessage>
-                    )}
                     {controls.install &&
                       !acting &&
                       !status?.busy &&
@@ -589,30 +648,75 @@ export function ServerOperationsPage({
           }
           warning={
             confirmation === ServerAction.Reinstall ||
-            confirmation === ServerAction.Update
+            confirmation === ServerAction.Update ||
+            confirmation === ServerAction.UpdateRuntime
           }
           busy={acting}
           disabled={
             confirmation === ServerAction.Kill
               ? !canOperate || !controls.canStop
-              : controls.blocked ||
-                !(
-                  controls.install ||
-                  status?.state === RuntimeState.Stopped ||
-                  (confirmation === ServerAction.Update &&
-                    status?.steamcmd &&
-                    status.state === RuntimeState.Running)
-                )
+              : confirmation === ServerAction.UpdateRuntime
+                ? !canReinstall ||
+                  deploymentChanged ||
+                  runtimeUpdateDisabled ||
+                  !controls.canUpdateRuntime
+                : controls.blocked ||
+                  !(
+                    controls.install ||
+                    status?.state === RuntimeState.Stopped ||
+                    (confirmation === ServerAction.Update &&
+                      status?.steamcmd &&
+                      status.state === RuntimeState.Running)
+                  )
           }
-          error={error}
+          error={
+            deploymentChanged && !runtimeReview.conflict
+              ? t("serverOperationsPage.runtimeDeploymentChanged")
+              : error
+          }
           onClose={() => {
-            setConfirmation(null);
+            setReview(null);
             setError(null);
           }}
           onConfirm={() => {
             void act(confirmation);
           }}
         >
+          {runtimeReview && (
+            <>
+              <code className="runtime-update-image">
+                {runtimeReview.server.image}
+              </code>
+              {deploymentChanged && (
+                <Button
+                  disabled={
+                    acting ||
+                    !canReinstall ||
+                    runtimeUpdateDisabled ||
+                    runtimeReview.server === server
+                  }
+                  onClick={() => {
+                    setError(null);
+                    setReview({ action: ServerAction.UpdateRuntime, server });
+                  }}
+                >
+                  {t("serverOperationsPage.reviewLatestDeployment")}
+                </Button>
+              )}
+              <p>
+                {t(
+                  controls.running
+                    ? "serverOperationsPage.updateRuntimeRunning"
+                    : "serverOperationsPage.updateRuntimeStopped",
+                )}
+              </p>
+              {controls.running && status?.restart_required && (
+                <InlineMessage tone="warning">
+                  {t("serverOperationsPage.updateRuntimePendingChanges")}
+                </InlineMessage>
+              )}
+            </>
+          )}
           {confirmation === ServerAction.Reinstall && (
             <Fieldset className="reinstall-options" disabled={acting}>
               <legend className="visually-hidden">

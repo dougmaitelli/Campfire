@@ -125,12 +125,12 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 			return model.Server{}, err
 		}
 
-		status, err := s.Deployment.runActionUnlocked(ctx, source.ID, model.ServerActionStatus, "")
+		status, err := s.Deployment.runActionUnlocked(ctx, source.ID, model.ServerActionStatus, "", "")
 		if err != nil {
 			return model.Server{}, err
 		}
 
-		if status.Busy || (status.State != model.RuntimeStateRunning && status.State != model.RuntimeStateStopped) {
+		if status.Busy || status.RuntimeRecoveryPending || (status.State != model.RuntimeStateRunning && status.State != model.RuntimeStateStopped) {
 			return model.Server{}, validation.Detail(repository.ErrJobState, "server.copy.source_busy")
 		}
 

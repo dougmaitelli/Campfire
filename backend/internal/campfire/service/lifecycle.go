@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"campfire/internal/campfire/database"
@@ -16,6 +17,7 @@ import (
 )
 
 var errConsoleCommandsUnsupported = validation.Detail(ErrInvalidServer, "lifecycle.console_unsupported")
+var errRuntimeRevisionChanged = validation.Failure(ErrServerConflict, "lifecycle.runtime_revision_changed")
 
 // RuntimeDispatcher invokes the runtime over a Spark session.
 type RuntimeDispatcher interface {
@@ -24,16 +26,25 @@ type RuntimeDispatcher interface {
 
 // Action delivers current configuration before submitting a lifecycle operation.
 func (s *DeploymentService) Action(ctx context.Context, id string, action model.ServerAction) (model.RuntimeStatus, error) {
-	if action == model.ServerActionDelete {
+	if action == model.ServerActionDelete || action == model.ServerActionUpdateRuntime {
 		return model.RuntimeStatus{}, ErrInvalidServer
 	}
 
-	return s.runAction(ctx, id, action, "")
+	return s.runAction(ctx, id, action, "", "")
+}
+
+// UpdateRuntime pulls the image of the reviewed saved deployment only.
+func (s *DeploymentService) UpdateRuntime(ctx context.Context, id, expectedRevision string) (model.RuntimeStatus, error) {
+	if strings.TrimSpace(expectedRevision) == "" {
+		return model.RuntimeStatus{}, validation.Failure(ErrInvalidServer, "lifecycle.runtime_revision_required")
+	}
+
+	return s.runAction(ctx, id, model.ServerActionUpdateRuntime, "", expectedRevision)
 }
 
 // Backup creates a snapshot with a mode chosen for this invocation.
 func (s *DeploymentService) Backup(ctx context.Context, id string, mode model.BackupMode) (model.RuntimeStatus, error) {
-	return s.runAction(ctx, id, model.ServerActionBackup, string(mode.Normalized()))
+	return s.runAction(ctx, id, model.ServerActionBackup, string(mode.Normalized()), "")
 }
 
 func (s *DeploymentService) backupOptions(ctx context.Context, id string, mode model.BackupMode) (model.BackupOptions, error) {
@@ -71,12 +82,12 @@ func (s *DeploymentService) Reinstall(ctx context.Context, id string, mode model
 		return model.RuntimeStatus{}, ErrInvalidServer
 	}
 
-	return s.runAction(ctx, id, model.ServerActionReinstall, string(mode))
+	return s.runAction(ctx, id, model.ServerActionReinstall, string(mode), "")
 }
 
 // Restore restores a named archive on the server's saved execution node.
 func (s *DeploymentService) Restore(ctx context.Context, id, name string) (model.RuntimeStatus, error) {
-	return s.runAction(ctx, id, model.ServerActionRestore, name)
+	return s.runAction(ctx, id, model.ServerActionRestore, name, "")
 }
 
 // Console reads bounded logs or sends one line of game console input.
@@ -86,10 +97,10 @@ func (s *DeploymentService) Console(ctx context.Context, id, content string, rea
 		action = model.ServerActionLogs
 	}
 
-	return s.runAction(ctx, id, action, content)
+	return s.runAction(ctx, id, action, content, "")
 }
 
-func (s *DeploymentService) runAction(ctx context.Context, id string, action model.ServerAction, content string) (model.RuntimeStatus, error) {
+func (s *DeploymentService) runAction(ctx context.Context, id string, action model.ServerAction, content, expectedRevision string) (model.RuntimeStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -99,38 +110,72 @@ func (s *DeploymentService) runAction(ctx context.Context, id string, action mod
 	}
 	defer release()
 
-	return s.runActionUnlocked(ctx, id, action, content)
+	return s.runActionUnlocked(ctx, id, action, content, expectedRevision)
 }
 
-func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, action model.ServerAction, content string) (model.RuntimeStatus, error) {
+func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, action model.ServerAction, content, expectedRevision string) (model.RuntimeStatus, error) {
 	if action != model.ServerActionStatus && action != model.ServerActionLogs && action != model.ServerActionDelete {
 		if err := s.guardServer(ctx, id); err != nil {
 			return model.RuntimeStatus{}, err
 		}
 	}
 
-	// First installation may precede configuration delivery. Spark repeats this
-	// guard under its entry lock; a missing status is not permission to retry.
-	if action == model.ServerActionInstall {
-		if status, err := s.dispatchAction(ctx, id, model.ServerActionStatus, "", ""); err == nil && status.UpdateIncomplete {
-			return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "lifecycle.update_incomplete")
+	tracked := s.Activity != nil && action != model.ServerActionLogs && action != model.ServerActionStatus && action != model.ServerActionCommand
+	if tracked || action == model.ServerActionInstall || action == model.ServerActionUpdate || action == model.ServerActionReinstall || action == model.ServerActionUpdateRuntime {
+		status, err := s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: id, Action: model.ServerActionStatus}, expectedRevision)
+		if err == nil && tracked {
+			if err := s.recordObservation(ctx, id, status); err != nil {
+				return model.RuntimeStatus{}, err
+			}
+
+			if status.Busy && status.Operation == model.ServerActionUpdateRuntime {
+				return model.RuntimeStatus{}, validation.Failure(ErrServerActive, "lifecycle.busy")
+			}
+		}
+
+		if err == nil && status.RuntimeRecoveryPending && action != model.ServerActionStop && action != model.ServerActionKill && action != model.ServerActionDelete {
+			return model.RuntimeStatus{}, validation.Failure(ErrServerActive, "lifecycle.runtime_recovery_pending")
+		}
+
+		switch action {
+		case model.ServerActionInstall:
+			// A first installation may precede configuration delivery. Spark
+			// repeats the incomplete-update guard under its entry lock.
+			if err == nil && status.UpdateIncomplete {
+				return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "lifecycle.update_incomplete")
+			}
+		case model.ServerActionUpdate, model.ServerActionReinstall:
+			if err != nil {
+				return model.RuntimeStatus{}, err
+			}
+
+			steamUpdate := action == model.ServerActionUpdate && status.SteamCMD && status.State == model.RuntimeStateRunning
+			if status.Busy || (!steamUpdate && status.State != model.RuntimeStateStopped && status.State != model.RuntimeStateNotInstalled && status.State != model.RuntimeStateDeleted) {
+				return model.RuntimeStatus{}, ErrServerActive
+			}
+		case model.ServerActionUpdateRuntime:
+			if err != nil {
+				return model.RuntimeStatus{}, err
+			}
+
+			if err := s.checkRuntimeUpdate(ctx, id, status); err != nil {
+				return model.RuntimeStatus{}, err
+			}
+		case model.ServerActionStop, model.ServerActionKill:
+			if err == nil && status.Busy && (status.Operation == model.ServerActionInstall || status.Operation == model.ServerActionReinstall || status.Operation == model.ServerActionUpdate) {
+				status, err := s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: id, Action: action, Content: content}, "")
+				if err == nil {
+					err = s.recordObservation(ctx, id, status)
+				}
+
+				return status, err
+			}
 		}
 	}
 
-	if action == model.ServerActionUpdate || action == model.ServerActionReinstall {
-		status, err := s.dispatchAction(ctx, id, model.ServerActionStatus, "", "")
-		if err != nil {
-			return model.RuntimeStatus{}, err
-		}
-
-		steamUpdate := action == model.ServerActionUpdate && status.SteamCMD && status.State == model.RuntimeStateRunning
-		if status.Busy || (!steamUpdate && status.State != model.RuntimeStateStopped && status.State != model.RuntimeStateNotInstalled && status.State != model.RuntimeStateDeleted) {
-			return model.RuntimeStatus{}, ErrServerActive
-		}
-	}
-
-	if s.Activity == nil || action == model.ServerActionLogs || action == model.ServerActionStatus || action == model.ServerActionCommand {
-		status, err := s.dispatchAction(ctx, id, action, content, "")
+	request := model.RuntimeRequest{ServerID: id, Action: action, Content: content}
+	if !tracked {
+		status, err := s.dispatchRequest(ctx, request, expectedRevision)
 		if err == nil && s.Activity != nil && action == model.ServerActionStatus {
 			err = s.recordObservation(ctx, id, status)
 		}
@@ -138,27 +183,13 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 		return status, err
 	}
 
-	if status, err := s.dispatchAction(ctx, id, model.ServerActionStatus, "", ""); err == nil {
-		if err := s.recordObservation(ctx, id, status); err != nil {
-			return model.RuntimeStatus{}, err
-		}
-
-		if status.Busy && (action == model.ServerActionStop || action == model.ServerActionKill) && (status.Operation == model.ServerActionInstall || status.Operation == model.ServerActionReinstall || status.Operation == model.ServerActionUpdate) {
-			status, err := s.dispatchAction(ctx, id, action, content, "")
-			if err == nil {
-				err = s.recordObservation(ctx, id, status)
-			}
-
-			return status, err
-		}
-	}
-
 	run, err := s.Activity.BeginManual(ctx, id, action, content)
 	if err != nil {
 		return model.RuntimeStatus{}, err
 	}
 
-	status, err := s.dispatchAction(ctx, id, action, content, run.ID)
+	request.OperationID = run.ID
+	status, err := s.dispatchRequest(ctx, request, expectedRevision)
 
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
@@ -182,6 +213,41 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 	}
 
 	return status, nil
+}
+
+func (s *DeploymentService) checkRuntimeUpdate(ctx context.Context, id string, status model.RuntimeStatus) error {
+	switch {
+	case status.Busy:
+		return validation.Failure(ErrServerActive, "lifecycle.busy")
+	case status.UpdateIncomplete:
+		return validation.Detail(ErrInvalidServer, "lifecycle.update_incomplete")
+	case status.State != model.RuntimeStateRunning && status.State != model.RuntimeStateStopped:
+		return validation.Detail(ErrInvalidServer, "lifecycle.runtime_install_required")
+	case status.CanUpdateRuntime:
+		return nil
+	}
+
+	// Only resolve the reason on rejection. A missing eligibility flag from
+	// an older Spark must never fall through to configuration delivery.
+	server, err := s.Servers.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if server.EmberReviewRequired {
+		return validation.Detail(ErrInvalidServer, "deployment.review_required")
+	}
+
+	node, err := s.Sparks.Get(ctx, server.SparkID)
+	if err != nil {
+		return err
+	}
+
+	if err := protocol.Require(node.Capabilities, protocol.CapabilityUpdateRuntime, protocol.CapabilityConfigure); err != nil {
+		return errors.Join(ErrDeploymentUnavailable, err)
+	}
+
+	return validation.Detail(ErrInvalidServer, "lifecycle.runtime_install_required")
 }
 
 func (s *DeploymentService) recordObservation(ctx context.Context, id string, status model.RuntimeStatus) error {
@@ -219,7 +285,7 @@ func (s *DeploymentService) executeTracked(ctx context.Context, run database.Sch
 		return model.RuntimeStatus{}, err
 	}
 
-	if status, err := s.dispatchAction(ctx, run.ServerID, model.ServerActionStatus, "", ""); err == nil {
+	if status, err := s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: run.ServerID, Action: model.ServerActionStatus}, ""); err == nil {
 		if run.OnlyWhenRunning && status.State != model.RuntimeStateRunning {
 			return model.RuntimeStatus{}, errServerNotRunning
 		}
@@ -228,7 +294,7 @@ func (s *DeploymentService) executeTracked(ctx context.Context, run database.Sch
 			return model.RuntimeStatus{}, err
 		}
 
-		if status.Busy {
+		if status.Busy || status.RuntimeRecoveryPending {
 			return model.RuntimeStatus{}, ErrServerActive
 		}
 	} else if run.OnlyWhenRunning {
@@ -240,21 +306,17 @@ func (s *DeploymentService) executeTracked(ctx context.Context, run database.Sch
 		content = string(run.BackupMode.Normalized())
 	}
 
-	return s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: run.ServerID, Action: run.Action, Content: content, OperationID: run.ID, BackupOptions: model.BackupOptions{StopServer: run.Action == model.ServerActionBackup && run.BackupStopServer}})
-}
-
-func (s *DeploymentService) dispatchAction(ctx context.Context, id string, action model.ServerAction, content, operationID string) (model.RuntimeStatus, error) {
-	return s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: id, Action: action, Content: content, OperationID: operationID})
+	return s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: run.ServerID, Action: run.Action, Content: content, OperationID: run.ID, BackupOptions: model.BackupOptions{StopServer: run.Action == model.ServerActionBackup && run.BackupStopServer}}, "")
 }
 
 func configureUpgradeRequired(node model.Spark) bool {
 	return node.Protocol > 0 && !slices.Contains(node.Capabilities, protocol.CapabilityConfigure)
 }
 
-func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.RuntimeRequest) (model.RuntimeStatus, error) {
+func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.RuntimeRequest, expectedRevision string) (model.RuntimeStatus, error) {
 	id, action, content := request.ServerID, request.Action, request.Content
 	switch action {
-	case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionDelete, model.ServerActionStatus, model.ServerActionLogs, model.ServerActionCommand, model.ServerActionBackup, model.ServerActionRestore:
+	case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionUpdateRuntime, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionDelete, model.ServerActionStatus, model.ServerActionLogs, model.ServerActionCommand, model.ServerActionBackup, model.ServerActionRestore:
 	default:
 		return model.RuntimeStatus{}, ErrInvalidServer
 	}
@@ -262,6 +324,14 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 	server, err := s.Servers.Get(ctx, id)
 	if err != nil {
 		return model.RuntimeStatus{}, err
+	}
+
+	if action == model.ServerActionUpdateRuntime && expectedRevision == "" {
+		return model.RuntimeStatus{}, ErrInvalidServer
+	}
+
+	if expectedRevision != "" && server.DeploymentRevision != expectedRevision {
+		return model.RuntimeStatus{}, errRuntimeRevisionChanged
 	}
 
 	if action == model.ServerActionCommand && !server.ConsoleCommands {
@@ -320,6 +390,10 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 	needsSync := !server.EmberReviewRequired
 
 	switch action {
+	case model.ServerActionUpdateRuntime:
+		// A changed image may relaunch with pending settings. Never fall back
+		// to an unreviewed or superseded local deployment.
+		needsSync = true
 	case model.ServerActionStart, model.ServerActionRestart:
 		// An older peer can still launch its local deployment. Do not deliver
 		// or acknowledge pending changes until it supports Configure again.
@@ -340,7 +414,7 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 	}
 
 	if needsSync {
-		if _, err := s.sync(ctx, id); err != nil {
+		if _, err := s.deliverConfiguration(ctx, id, false, expectedRevision); err != nil {
 			return model.RuntimeStatus{}, err
 		}
 	}
@@ -356,6 +430,8 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 			s.gameState.Invalidate(id)
 		}
 
+		// A runtime pull may leave the container untouched. Let the metrics
+		// sampler invalidate game state only if it observes a stop or restart.
 		switch action {
 		case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionDelete, model.ServerActionRestore:
 			s.gameState.Invalidate(id)
@@ -406,6 +482,10 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 				break
 			}
 		}
+	}
+
+	if status.CanUpdateRuntime && (server.EmberReviewRequired || configureUpgradeRequired(node) || (node.Protocol > 0 && !slices.Contains(node.Capabilities, protocol.CapabilityUpdateRuntime))) {
+		status.CanUpdateRuntime = false
 	}
 
 	if s.Crashes != nil {
@@ -482,7 +562,7 @@ func (s *DeploymentService) Delete(ctx context.Context, id string) error {
 		return err
 	}
 
-	status, err := s.runActionUnlocked(ctx, id, model.ServerActionDelete, "")
+	status, err := s.runActionUnlocked(ctx, id, model.ServerActionDelete, "", "")
 	if err != nil {
 		return err
 	}
@@ -497,7 +577,7 @@ func (s *DeploymentService) Delete(ctx context.Context, id string) error {
 		case <-ticker.C:
 		}
 
-		status, err = s.runActionUnlocked(ctx, id, model.ServerActionStatus, "")
+		status, err = s.runActionUnlocked(ctx, id, model.ServerActionStatus, "", "")
 		if err != nil {
 			return err
 		}

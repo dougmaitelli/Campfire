@@ -126,6 +126,7 @@ describe("UI permission policy", () => {
       ServerAction.Backup,
       ServerAction.Restore,
       ServerAction.Reinstall,
+      ServerAction.UpdateRuntime,
       ServerAction.Status,
     ])
       expect(canPerformServerAction(operator, action)).toBe(false);
@@ -147,6 +148,19 @@ describe("UI permission policy", () => {
         ServerAction.Reinstall,
       ),
     ).toBe(true);
+  });
+
+  it("allows runtime updates with reinstall permission but never schedules them", () => {
+    const subject = server(
+      Permission.ServerReinstall,
+      Permission.ServerSchedulesManage,
+      Permission.ServerSchedulesRun,
+    );
+    expect(canPerformServerAction(subject, ServerAction.UpdateRuntime)).toBe(
+      true,
+    );
+    expect(canManageSchedule(subject, ServerAction.UpdateRuntime)).toBe(false);
+    expect(canRunSchedule(subject, ServerAction.UpdateRuntime)).toBe(false);
   });
 
   it("requires schedule authority and authority for the actual scheduled action", () => {

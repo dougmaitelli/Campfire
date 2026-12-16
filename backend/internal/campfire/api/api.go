@@ -202,7 +202,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, repository.ErrLogAlertNotFound):
 		status, message = http.StatusNotFound, err.Error()
 	case errors.Is(err, service.ErrServerActive):
-		status, err = http.StatusConflict, service.ErrServerActive
+		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, service.ErrDeploymentUnavailable):
 		status, err = http.StatusServiceUnavailable, service.ErrDeploymentUnavailable
 	case errors.Is(err, service.ErrInvalidSpark), errors.Is(err, service.ErrInvalidDescription), errors.Is(err, service.ErrEmptySparkUpdate), errors.Is(err, service.ErrInvalidSettings), errors.Is(err, service.ErrInvalidEmber), errors.Is(err, service.ErrInvalidServer):

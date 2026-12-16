@@ -91,9 +91,11 @@ func (s *Server) SetEmberStatus(ember Ember) {
 	deployment, reviewRequired := ember.serverDeployment(*s)
 	s.EmberReviewRequired = reviewRequired
 
+	s.DeploymentRevision = ""
 	s.DeploymentSyncRequired = false
 	if !s.EmberReviewRequired {
-		s.DeploymentSyncRequired = s.EmberHash != DeploymentHash(deployment)
+		s.DeploymentRevision = DeploymentHash(deployment)
+		s.DeploymentSyncRequired = s.EmberHash != s.DeploymentRevision
 	}
 
 	s.EmberUpdateAvailable = s.EmberReviewRequired || s.DeploymentSyncRequired

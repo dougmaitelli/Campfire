@@ -49,7 +49,15 @@ func (m *Manager) Prune(ctx context.Context) (model.PruneResult, error) {
 	}
 	defer m.maintenance.Unlock()
 
+	m.mu.Lock()
+	unresolved := len(m.unresolvedImages) != 0
+	m.mu.Unlock()
+	if unresolved {
+		return result, errImageMigration
+	}
+
 	images := make(map[string]bool)
+	selected := make(map[string]bool)
 	deleted := make(map[string]bool)
 
 	dirs, err := os.ReadDir(m.Directory)
@@ -73,6 +81,12 @@ func (m *Manager) Prune(ctx context.Context) (model.PruneResult, error) {
 		}
 
 		deleted[dir.Name()] = saved.Status.State == model.RuntimeStateDeleted
+		if saved.Installed || saved.UpdateIncomplete {
+			selected[saved.RuntimeImageID] = true
+			if saved.PendingRuntimeUpdate != nil {
+				selected[saved.PendingRuntimeUpdate.ImageID] = true
+			}
+		}
 		for _, id := range saved.Images {
 			if dockerImageID.MatchString(id) {
 				images[id] = true
@@ -116,6 +130,10 @@ func (m *Manager) Prune(ctx context.Context) (model.PruneResult, error) {
 	}
 
 	for id := range images {
+		if selected[id] {
+			continue
+		}
+
 		used, err := host.ImageInUse(ctx, id)
 		if err != nil {
 			return result, errors.New("could not check Docker image references")

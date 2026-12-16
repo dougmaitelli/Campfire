@@ -45,5 +45,11 @@ func (e *entry) hostConsoleWriter() io.Writer {
 }
 
 func (m *Manager) pullImage(ctx context.Context, e *entry, image string) error {
+	unlock, err := m.lockImage(ctx, image)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	return m.containers().PullImage(ctx, image, e.hostConsoleWriter())
 }

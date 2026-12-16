@@ -27,6 +27,8 @@ type transferQuota struct{}
 func (transferQuota) Prepare(context.Context, string, int64) error { return nil }
 func (transferQuota) Verify(context.Context, string, int64) error  { return nil }
 
+const testRuntimeImageID = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
 type transferDocker struct {
 	mu              sync.Mutex
 	state           string
@@ -40,8 +42,13 @@ func (d *transferDocker) Run(_ context.Context, _ io.Reader, args ...string) (st
 
 	switch args[0] {
 	case "image":
-		if args[1] == "inspect" && args[len(args)-1] != d.image {
-			return "no such image", errors.New("missing image")
+		if args[1] == "inspect" {
+			ref := args[len(args)-1]
+			if d.image == "" || (ref != d.image && ref != testRuntimeImageID) {
+				return "no such image", errors.New("missing image")
+			}
+
+			return testRuntimeImageID, nil
 		}
 	case "pull":
 		if d.registryOffline {
@@ -54,13 +61,17 @@ func (d *transferDocker) Run(_ context.Context, _ io.Reader, args ...string) (st
 			return "no such object", errors.New("missing")
 		}
 
+		if args[2] == "{{.Image}}" {
+			return testRuntimeImageID, nil
+		}
+
 		if strings.Contains(args[2], ".HostConfig.RestartPolicy") {
 			return args[len(args)-1] + " unless-stopped", nil
 		}
 
 		return d.state, nil
 	case "create":
-		if !slices.Contains(args, d.image) {
+		if d.image == "" || !slices.Contains(args, testRuntimeImageID) {
 			return "", errors.New("runtime image not present")
 		}
 
@@ -512,6 +523,10 @@ func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := f.service.Deployment.UpdateRuntime(ctx, f.server.ID, f.server.DeploymentRevision); !errors.Is(err, repository.ErrJobActive) {
+		t.Fatal("transfer did not fence runtime updates", err)
+	}
+
 	for _, action := range []model.ServerAction{model.ServerActionStart, model.ServerActionUpdate, model.ServerActionReinstall} {
 		if _, err := f.service.Deployment.Action(ctx, f.server.ID, action); !errors.Is(err, repository.ErrJobActive) {
 			t.Fatal("transfer did not fence server actions", action, err)
@@ -783,7 +798,7 @@ func TestTransferCrashStagingRemovedAfterRestart(t *testing.T) {
 
 			f.source.Close()
 			f.source = transferManager(t, f.source.Directory)
-			f.source.Docker = &transferDocker{state: "exited"}
+			f.source.Docker = &transferDocker{state: "exited", image: f.server.Image}
 			f.router.stores["source"].Runtime = f.source
 			f.target.Close()
 			f.target = transferManager(t, f.target.Directory)

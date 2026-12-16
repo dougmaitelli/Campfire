@@ -158,7 +158,7 @@ func testStartupInvocation(t *testing.T, mode model.StartupMode) {
 			continue
 		}
 
-		image := slices.Index(args, d.Configuration.Image)
+		image := slices.Index(args, fixtureImageID)
 		if image < 0 || slices.Contains(args, "--entrypoint") {
 			t.Fatal("image entrypoint not preserved", args)
 		}

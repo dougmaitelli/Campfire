@@ -220,6 +220,8 @@ func (d *wireDocker) Run(_ context.Context, _ io.Reader, args ...string) (string
 	defer d.mu.Unlock()
 
 	switch args[0] {
+	case "image":
+		return "sha256:" + strings.Repeat("a", 64), nil
 	case "ps":
 		if d.state == "" {
 			return "", nil
@@ -229,6 +231,10 @@ func (d *wireDocker) Run(_ context.Context, _ io.Reader, args ...string) (string
 	case "inspect":
 		if d.state == "" {
 			return "no such object", errors.New("missing")
+		}
+
+		if args[2] == "{{.Image}}" {
+			return "sha256:" + strings.Repeat("a", 64), nil
 		}
 
 		if strings.Contains(args[2], ".HostConfig.RestartPolicy") {
@@ -265,7 +271,7 @@ func testWireRuntime(t *testing.T, hub *agents.Hub, id string) {
 		t.Fatal(err)
 	}
 
-	for _, action := range []string{"install", "start", "stop", "update", "reinstall", "backup", "restore", "restart", "kill", "delete"} {
+	for _, action := range []string{"install", "start", "update_runtime", "stop", "update", "reinstall", "backup", "restore", "restart", "kill", "delete"} {
 		if action == "restore" {
 			file, err := hub.Files(ctx, id, model.FileRequest{ServerID: deployment.ServerID, Operation: "read", Path: "world.bin"})
 			if err != nil {
@@ -303,6 +309,10 @@ func testWireRuntime(t *testing.T, hub *agents.Hub, id string) {
 
 		if status.Error != "" {
 			t.Fatalf("remote %s: %s", action, status.Error)
+		}
+
+		if action == "update_runtime" && (status.RuntimeUpdateResult != model.RuntimeUpdateUnchanged || status.State != model.RuntimeStateRunning) {
+			t.Fatal("runtime refresh interrupted the running game", status)
 		}
 
 		if action == "install" {

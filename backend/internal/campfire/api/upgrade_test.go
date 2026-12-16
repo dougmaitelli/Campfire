@@ -105,7 +105,7 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 		t.Fatal("rejected application changed the pin")
 	}
 
-	for _, action := range []string{"update", "reinstall"} {
+	for _, action := range []string{"update", "update_runtime", "reinstall"} {
 		expectAccess(t, operator, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":%q}`, action), http.StatusForbidden)
 	}
 
@@ -156,6 +156,12 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 	for _, action := range []string{"update", "reinstall"} {
 		expectAccess(t, owner, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":%q}`, action), http.StatusAccepted)
 	}
+
+	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateStopped, CanUpdateRuntime: true}, nil
+	}
+	expectAccess(t, f.admin, "POST", "/api/v1/servers/"+sibling.ID+"/actions", runtimeUpdateBody(sibling.DeploymentRevision), http.StatusConflict)
+	expectAccess(t, owner, "POST", endpoint+"/actions", runtimeUpdateBody(changed.DeploymentRevision), http.StatusAccepted)
 
 	for _, mode := range []string{"keep", "clean"} {
 		expectAccess(t, owner, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":"reinstall","mode":%q}`, mode), http.StatusAccepted)

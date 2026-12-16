@@ -50,6 +50,7 @@ test("orders prerequisites before extensions and unknown capabilities last", () 
     Capability.Configure,
     Capability.SteamCMD,
     Capability.Reinstall,
+    Capability.UpdateRuntime,
     Capability.Lifecycle,
     Capability.RestartPolicy,
     Capability.Jobs,

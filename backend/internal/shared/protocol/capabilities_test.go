@@ -128,6 +128,7 @@ func TestCommandRequirementsPreventOptionalFeatureFallback(t *testing.T) {
 		{Command{Name: ServerJob}, CapabilityJobs},
 		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "metrics"}}, CapabilityMetrics},
 		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "update"}}, CapabilityReinstall},
+		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "update_runtime"}}, CapabilityUpdateRuntime},
 		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "reinstall"}}, CapabilityReinstall},
 		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "reinstall", Content: "clean"}}, CapabilityReinstall},
 		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "start"}}, CapabilityLifecycle},
@@ -193,6 +194,7 @@ func TestRequiredCapabilitiesKeepOperationSpecificRules(t *testing.T) {
 		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "restore"}}, []string{CapabilityLifecycle, CapabilityBackups}},
 		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "restore", BackupSource: &model.BackupSource{}}}, []string{CapabilityLifecycle, CapabilityBackups, CapabilityBackupRemote}},
 		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "reinstall"}}, []string{CapabilityLifecycle, CapabilityReinstall}},
+		{Command{Name: ServerAction, Runtime: &model.RuntimeRequest{Action: "update_runtime"}}, []string{CapabilityLifecycle, CapabilityUpdateRuntime}},
 	} {
 		got := RequiredCapabilities(test.command)
 		if !slices.Equal(got, test.want) {

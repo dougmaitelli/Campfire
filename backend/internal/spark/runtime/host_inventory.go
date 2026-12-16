@@ -13,6 +13,7 @@ type InventoryHost interface {
 	HasServerContainers(ctx context.Context, serverID string) (bool, error)
 	ListOwnedContainers(ctx context.Context) ([]InventoryContainer, error)
 	ContainerImageID(ctx context.Context, containerID string) (string, error)
+	LegacyContainerImage(ctx context.Context, name, configured string) (ref, id string, err error)
 	LookupImage(ctx context.Context, ref string) (id string, found bool, err error)
 	ImageInUse(ctx context.Context, id string) (bool, error)
 	RemoveImage(ctx context.Context, id string) error
@@ -69,6 +70,17 @@ func (h dockerHost) ContainerImageID(ctx context.Context, containerID string) (s
 	// Inspect only the image field: container environments may hold secrets.
 	out, err := h.Run(ctx, nil, "inspect", "--format", "{{.Image}}", containerID)
 	return strings.TrimSpace(out), classifyContainerError(out, err)
+}
+
+// Inspect both fields atomically. The staged deployment may already name
+// another image, and the old mutable tag need no longer exist.
+func (h dockerHost) LegacyContainerImage(ctx context.Context, name, _ string) (string, string, error) {
+	out, err := h.Run(ctx, nil, "inspect", "--type", "container", "--format", "{{.Image}} {{.Config.Image}}", name)
+	if err != nil {
+		return "", "", classifyContainerError(out, err)
+	}
+	id, ref, _ := strings.Cut(strings.TrimSpace(out), " ")
+	return ref, id, nil
 }
 
 func (h dockerHost) LookupImage(ctx context.Context, ref string) (string, bool, error) {

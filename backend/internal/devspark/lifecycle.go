@@ -48,6 +48,14 @@ func (r *Runtime) Action(ctx context.Context, spark string, q model.RuntimeReque
 
 	status := *response.Status
 
+	if q.Action == model.ServerActionCommand && strings.TrimSpace(q.Content) == "mock-runtime outdated" {
+		d, loadErr := n.store.Deployment(spark, q.ServerID)
+		if loadErr != nil {
+			return status, loadErr
+		}
+		err = n.manager.RefreshDevelopmentImage(ctx, d.Configuration.Image)
+	}
+
 	if q.Action == model.ServerActionCommand && strings.HasPrefix(q.Content, "mock-config ") {
 		err = r.configurationCommand(ctx, spark, q.Content)
 	}

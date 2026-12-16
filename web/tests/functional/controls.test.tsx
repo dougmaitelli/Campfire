@@ -179,6 +179,93 @@ test.each([ServerAction.Install, ServerAction.Reinstall, ServerAction.Update])(
   },
 );
 
+test.each([
+  [RuntimeState.Running, false, false],
+  [RuntimeState.Stopped, false, false],
+  [RuntimeState.Starting, false, true],
+  [RuntimeState.Restarting, false, true],
+  [RuntimeState.NotInstalled, false, true],
+  [RuntimeState.Running, true, true],
+] as const)(
+  "runtime update respects power state %s and busy=%s without installer cancellation",
+  (state, busy, disabled) => {
+    render(
+      <ServerLifecycleControls
+        status={runtimeStatus({
+          state,
+          busy,
+          can_update_runtime: true,
+          ...(busy ? { operation: ServerAction.UpdateRuntime } : {}),
+        })}
+        disabled={false}
+        canReinstall
+        onAction={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>("menuitem", {
+        name: "Update runtime image",
+        hidden: true,
+      }).disabled,
+    ).toBe(disabled);
+    if (busy) {
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Stop" })
+          .disabled,
+      ).toBe(true);
+      expect(
+        screen.getByRole<HTMLButtonElement>("menuitem", {
+          name: "Kill",
+          hidden: true,
+        }).disabled,
+      ).toBe(true);
+    }
+  },
+);
+
+test("runtime updates require both Spark eligibility and reinstall permission", () => {
+  const props = { disabled: false, onAction: vi.fn() };
+  const supported = runtimeStatus({ can_update_runtime: true });
+  const menuItem = () =>
+    screen.queryByRole<HTMLButtonElement>("menuitem", {
+      name: "Update runtime image",
+      hidden: true,
+    });
+  const view = render(
+    <ServerLifecycleControls
+      {...props}
+      canReinstall
+      status={runtimeStatus()}
+    />,
+  );
+  expect(menuItem()).toBeNull();
+  view.rerender(
+    <ServerLifecycleControls
+      {...props}
+      canReinstall={false}
+      status={supported}
+    />,
+  );
+  expect(menuItem()).toBeNull();
+  view.rerender(
+    <ServerLifecycleControls
+      {...props}
+      canOperate={false}
+      canReinstall
+      status={supported}
+    />,
+  );
+  expect(menuItem()?.disabled).toBe(false);
+  view.rerender(
+    <ServerLifecycleControls
+      {...props}
+      canReinstall
+      status={{ ...supported, update_incomplete: true }}
+    />,
+  );
+  expect(menuItem()?.disabled).toBe(true);
+});
+
 test("servers awaiting installation keep Start and Reinstall disabled", () => {
   render(
     <ServerLifecycleControls
@@ -226,7 +313,7 @@ test("server management actions remain available independently of power permissi
 test("Delete remains the last server action after power operations", () => {
   render(
     <ServerLifecycleControls
-      status={runtimeStatus()}
+      status={runtimeStatus({ can_update_runtime: true, steamcmd: true })}
       disabled={false}
       canReinstall
       actions={[
@@ -240,5 +327,12 @@ test("Delete remains the last server action after power operations", () => {
     screen
       .getAllByRole("menuitem", { hidden: true })
       .map((item) => item.textContent),
-  ).toEqual(["Edit server", "Kill", "Reinstall", "Delete"]);
+  ).toEqual([
+    "Edit server",
+    "Kill",
+    "Update game files",
+    "Update runtime image",
+    "Reinstall",
+    "Delete",
+  ]);
 });

@@ -1,6 +1,7 @@
 import type { AuthenticatedSession } from "./contracts/auth";
 import { Permission } from "./contracts/permissions";
-import { ServerAction } from "./contracts/domains";
+import { ScheduleAction, ServerAction } from "./contracts/domains";
+import { isEnumValue } from "./utils/validation";
 
 interface Principal extends Partial<
   Pick<AuthenticatedSession, "admin" | "view_as">
@@ -134,6 +135,7 @@ function serverActionPermission(action: ServerAction): Permission | undefined {
     case ServerAction.Kill:
       return Permission.ServerOperate;
     case ServerAction.Update:
+    case ServerAction.UpdateRuntime:
     case ServerAction.Reinstall:
       return Permission.ServerReinstall;
     case ServerAction.Backup:
@@ -165,6 +167,7 @@ export function canManageSchedule(
 ): boolean {
   return (
     canPerformServer(server, "manageSchedules") &&
+    isEnumValue(ScheduleAction, action) &&
     canPerformServerAction(server, action)
   );
 }
@@ -175,6 +178,7 @@ export function canRunSchedule(
 ): boolean {
   return (
     canPerformServer(server, "runSchedules") &&
+    isEnumValue(ScheduleAction, action) &&
     canPerformServerAction(server, action)
   );
 }

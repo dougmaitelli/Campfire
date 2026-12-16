@@ -6,15 +6,6 @@ description: Planned improvements to Campfire.
 Features we want to add to Campfire. This list is not a release schedule;
 scope and order may change.
 
-## Server runtime
-
-- [ ] **Update runtime image** — Let operators refresh a server’s runtime without
-      rerunning the game installer. Pull before stopping; if the pull fails or the
-      image is unchanged, leave the server alone. When the image changes, keep the
-      existing data volume and preserve the server’s running or stopped state.
-      Track the selected image ID per server so another server pulling the same
-      tag cannot silently change the runtime on restart.
-
 ## Backups
 
 - [ ] **Storage-efficient backups** — Evaluate Restic and Kopia for sharing unchanged

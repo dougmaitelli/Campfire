@@ -54,13 +54,13 @@ func (h *containerHost) RunInstaller(ctx context.Context, spec spark.InstallerCo
 	}
 
 	c := newHostContainer(name, d)
-	c.Image = imageID(spec.Image)
 	c.Policy = string(model.RestartNever)
 	c.Status = "running"
 	c.StartedAt = h.opts.Now().UTC()
 
-	err := h.cacheImage(spec.Image)
+	id, err := h.cacheImage(spec.Image)
 	if err == nil {
+		c.Image = id
 		err = h.registerLocked(c)
 	}
 
@@ -459,6 +459,14 @@ func (h *containerHost) Input(ctx context.Context, name, command string) error {
 
 func (h *containerHost) inputLocked(c *hostContainer, command string) error {
 	text := command + "\nCommand accepted.\n"
+	if strings.TrimSpace(command) == "mock-runtime outdated" {
+		if err := h.stageRuntimeUpdate(c); err != nil {
+			return err
+		}
+
+		text += "[development] Runtime image update available.\n"
+	}
+
 	if c.SteamApp != 0 && strings.TrimSpace(command) == "mock-steam outdated" {
 		root, err := os.OpenRoot(h.volume(c.Server))
 		if err != nil {
@@ -590,7 +598,8 @@ func seedHost(dir string, r runtimeRecord, history *spark.ImportedLogWindow) err
 		}
 	}
 
-	if err := h.cacheImage(r.Deployment.Configuration.Image); err != nil {
+	id, err := h.cacheImage(r.Deployment.Configuration.Image)
+	if err != nil {
 		return err
 	}
 
@@ -598,7 +607,9 @@ func seedHost(dir string, r runtimeRecord, history *spark.ImportedLogWindow) err
 		return nil
 	}
 
-	return h.save(h.importedGameContainer(r, history))
+	c := h.importedGameContainer(r, history)
+	c.pinImage(id)
+	return h.save(c)
 }
 
 func (h *containerHost) importedGameContainer(r runtimeRecord, history *spark.ImportedLogWindow) *hostContainer {

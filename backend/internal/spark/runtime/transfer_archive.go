@@ -359,17 +359,8 @@ func (m *Manager) importTransfer(ctx context.Context, d model.Deployment, e *ent
 		}
 
 		// Start requires a cached image; fetch it before publishing the import.
-		image := d.Configuration.Image
-
-		_, found, err := m.containers().LookupImage(ctx, image)
-		if err != nil {
-			return fmt.Errorf("inspect destination runtime image %s: %w", image, err)
-		}
-
-		if !found {
-			if err := m.pullImage(ctx, e, image); err != nil {
-				return fmt.Errorf("prepare destination runtime image %s: %w", image, err)
-			}
+		if err := m.prepareRuntimeImage(ctx, d, e, false); err != nil {
+			return fmt.Errorf("prepare destination runtime image %s: %w", d.Configuration.Image, err)
 		}
 	}
 

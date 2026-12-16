@@ -21,7 +21,7 @@ var server = []Definition{
 	{ServerOperate, "Server", "Install, start, stop, restart, and kill; includes console reading", []ID{ServerConsoleRead}},
 	{ServerConsoleWrite, "Console", "Send console commands", []ID{ServerOperate}},
 	{ServerConfigure, "Server", "Edit configuration, resource reservations, and backup policy", []ID{ServerOperate}},
-	{ServerReinstall, "Server", "Update or reinstall game files", []ID{ServerOperate}},
+	{ServerReinstall, "Server", "Update or reinstall game files and update the runtime image", []ID{ServerOperate}},
 	{ServerFilesRead, "Files", "Browse, read, and download files", []ID{ServerOperate}},
 	{ServerFilesWrite, "Files", "Create, upload, edit, move, archive, extract, and change file permissions", []ID{ServerFilesRead}},
 	{ServerFilesDelete, "Files", "Delete files and folders", []ID{ServerFilesWrite}},
@@ -130,7 +130,7 @@ func Action(action model.ServerAction) ID {
 	switch action {
 	case model.ServerActionInstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill:
 		return ServerOperate
-	case model.ServerActionUpdate, model.ServerActionReinstall:
+	case model.ServerActionUpdate, model.ServerActionUpdateRuntime, model.ServerActionReinstall:
 		return ServerReinstall
 	case model.ServerActionBackup:
 		return ServerBackupsCreate

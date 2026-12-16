@@ -33,21 +33,22 @@ type ServerAction string
 
 // Server actions keep their JSON values across panel and Spark transports.
 const (
-	ServerActionInstall   ServerAction = "install"
-	ServerActionUpdate    ServerAction = "update"
-	ServerActionReinstall ServerAction = "reinstall"
-	ServerActionStart     ServerAction = "start"
-	ServerActionStop      ServerAction = "stop"
-	ServerActionRestart   ServerAction = "restart"
-	ServerActionKill      ServerAction = "kill"
-	ServerActionDelete    ServerAction = "delete"
-	ServerActionStatus    ServerAction = "status"
-	ServerActionLogs      ServerAction = "logs"
-	ServerActionCommand   ServerAction = "command"
-	ServerActionMetrics   ServerAction = "metrics"
-	ServerActionBackup    ServerAction = "backup"
-	ServerActionRestore   ServerAction = "restore"
-	ServerActionTransfer  ServerAction = "transfer"
+	ServerActionInstall       ServerAction = "install"
+	ServerActionUpdate        ServerAction = "update"
+	ServerActionUpdateRuntime ServerAction = "update_runtime"
+	ServerActionReinstall     ServerAction = "reinstall"
+	ServerActionStart         ServerAction = "start"
+	ServerActionStop          ServerAction = "stop"
+	ServerActionRestart       ServerAction = "restart"
+	ServerActionKill          ServerAction = "kill"
+	ServerActionDelete        ServerAction = "delete"
+	ServerActionStatus        ServerAction = "status"
+	ServerActionLogs          ServerAction = "logs"
+	ServerActionCommand       ServerAction = "command"
+	ServerActionMetrics       ServerAction = "metrics"
+	ServerActionBackup        ServerAction = "backup"
+	ServerActionRestore       ServerAction = "restore"
+	ServerActionTransfer      ServerAction = "transfer"
 )
 
 // LocksFileSystem reports whether an asynchronous action needs exclusive game-data access.
@@ -71,6 +72,16 @@ const (
 	OperationSucceeded   OperationState = "succeeded"
 	OperationFailed      OperationState = "failed"
 	OperationInterrupted OperationState = "interrupted"
+)
+
+// RuntimeUpdateResult reports the outcome of a runtime image replacement attempt.
+type RuntimeUpdateResult string
+
+const (
+	RuntimeUpdateUnchanged      RuntimeUpdateResult = "unchanged"
+	RuntimeUpdateUpdated        RuntimeUpdateResult = "updated"
+	RuntimeUpdateRolledBack     RuntimeUpdateResult = "rolled_back"
+	RuntimeUpdateRollbackFailed RuntimeUpdateResult = "rollback_failed"
 )
 
 // RuntimeErrorCode identifies a runtime failure independently of its message.
@@ -121,31 +132,35 @@ func (s RuntimeStatus) ForPanel() RuntimeStatus { s.RuntimeEvidence = RuntimeEvi
 // RuntimeStatus reports observed state and the latest asynchronous operation.
 type RuntimeStatus struct {
 	RuntimeEvidence
-	RunningResources    *RunningResources      `json:"running_resources,omitempty"`
-	ContainerAbsent     bool                   `json:"container_absent,omitempty"` // inspected, not inferred from a missing deployment
-	ActiveRevision      string                 `json:"active_revision,omitempty"`  // observed running container, not staged configuration
-	VerifiedDiskMB      *int64                 `json:"verified_disk_mb,omitempty"` // verified quota, or allocation checked on a successful accounting-only start
-	UpdateIncomplete    bool                   `json:"update_incomplete,omitempty"`
-	GameUpdateAvailable bool                   `json:"game_update_available,omitempty"`
-	SteamCMD            bool                   `json:"steamcmd,omitempty"`
-	ServerID            string                 `json:"server_id"`
-	State               RuntimeState           `json:"state"`
-	Ready               bool                   `json:"ready"`
-	OperationID         string                 `json:"operation_id,omitempty"`
-	Operation           ServerAction           `json:"operation,omitempty"`
-	OperationState      OperationState         `json:"operation_state,omitempty"`
-	Progress            string                 `json:"progress,omitempty"`
-	WorkProgress        *workprogress.Snapshot `json:"work_progress,omitempty"`
-	Error               string                 `json:"error,omitempty"`
-	ErrorCode           RuntimeErrorCode       `json:"error_code,omitempty"`
-	Busy                bool                   `json:"busy"`
-	FileSystemBusy      bool                   `json:"file_system_busy"`
-	RestartRequired     bool                   `json:"restart_required"`
-	DiskQuotaEnforced   bool                   `json:"disk_quota_enforced"`
-	DiskQuotaError      string                 `json:"disk_quota_error,omitempty"`
-	DiskQuotaErrorCode  RuntimeErrorCode       `json:"disk_quota_error_code,omitempty"`
-	Logs                string                 `json:"logs,omitempty"`
-	Metrics             *ResourceUsage         `json:"metrics,omitempty"`
-	LogMonitorError     string                 `json:"log_monitor_error,omitempty"`
-	CrashMonitorError   string                 `json:"crash_monitor_error,omitempty"`
+	RunningResources       *RunningResources      `json:"running_resources,omitempty"`
+	ContainerAbsent        bool                   `json:"container_absent,omitempty"` // inspected, not inferred from a missing deployment
+	ActiveRevision         string                 `json:"active_revision,omitempty"`  // observed running container, not staged configuration
+	VerifiedDiskMB         *int64                 `json:"verified_disk_mb,omitempty"` // verified quota, or allocation checked on a successful accounting-only start
+	UpdateIncomplete       bool                   `json:"update_incomplete,omitempty"`
+	GameUpdateAvailable    bool                   `json:"game_update_available,omitempty"`
+	RuntimeUpdateAvailable bool                   `json:"runtime_update_available,omitempty"`
+	RuntimeRecoveryPending bool                   `json:"runtime_recovery_pending,omitempty"`
+	CanUpdateRuntime       bool                   `json:"can_update_runtime,omitempty"`
+	RuntimeUpdateResult    RuntimeUpdateResult    `json:"runtime_update_result,omitempty"`
+	SteamCMD               bool                   `json:"steamcmd,omitempty"`
+	ServerID               string                 `json:"server_id"`
+	State                  RuntimeState           `json:"state"`
+	Ready                  bool                   `json:"ready"`
+	OperationID            string                 `json:"operation_id,omitempty"`
+	Operation              ServerAction           `json:"operation,omitempty"`
+	OperationState         OperationState         `json:"operation_state,omitempty"`
+	Progress               string                 `json:"progress,omitempty"`
+	WorkProgress           *workprogress.Snapshot `json:"work_progress,omitempty"`
+	Error                  string                 `json:"error,omitempty"`
+	ErrorCode              RuntimeErrorCode       `json:"error_code,omitempty"`
+	Busy                   bool                   `json:"busy"`
+	FileSystemBusy         bool                   `json:"file_system_busy"`
+	RestartRequired        bool                   `json:"restart_required"`
+	DiskQuotaEnforced      bool                   `json:"disk_quota_enforced"`
+	DiskQuotaError         string                 `json:"disk_quota_error,omitempty"`
+	DiskQuotaErrorCode     RuntimeErrorCode       `json:"disk_quota_error_code,omitempty"`
+	Logs                   string                 `json:"logs,omitempty"`
+	Metrics                *ResourceUsage         `json:"metrics,omitempty"`
+	LogMonitorError        string                 `json:"log_monitor_error,omitempty"`
+	CrashMonitorError      string                 `json:"crash_monitor_error,omitempty"`
 }

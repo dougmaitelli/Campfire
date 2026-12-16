@@ -42,16 +42,17 @@ const (
 	CapabilityLifecycle = "server.lifecycle.v1"
 	CapabilityFiles     = "server.files.v2"
 
-	CapabilityBackups      = "server.backups.v4"
-	CapabilityBackupRemote = "server.backups.remote.v1"
-	CapabilityMetrics      = "server.metrics.v1"
-	CapabilityConsole      = "server.console.stream.v1"
-	CapabilityLogAlerts    = "server.log-alerts.v1"
-	CapabilityCrashRecords = "server.crash-records.v1"
-	CapabilityDiskQuota    = "server.disk-quota.v1"
-	CapabilityJobs         = "server.jobs.v1"
-	CapabilityReinstall    = "server.reinstall.v1"
-	CapabilitySelfUpdate   = "spark.self-update.v2"
+	CapabilityBackups       = "server.backups.v4"
+	CapabilityBackupRemote  = "server.backups.remote.v1"
+	CapabilityMetrics       = "server.metrics.v1"
+	CapabilityConsole       = "server.console.stream.v1"
+	CapabilityLogAlerts     = "server.log-alerts.v1"
+	CapabilityCrashRecords  = "server.crash-records.v1"
+	CapabilityDiskQuota     = "server.disk-quota.v1"
+	CapabilityJobs          = "server.jobs.v1"
+	CapabilityReinstall     = "server.reinstall.v1"
+	CapabilityUpdateRuntime = "server.update_runtime.v1"
+	CapabilitySelfUpdate    = "spark.self-update.v2"
 	// LegacySelfUpdate is negotiated only to bootstrap upgrades from old Sparks.
 	LegacySelfUpdate          = "spark.self-update.v1"
 	CapabilityDiagnostics     = "spark.diagnostics.v1"
@@ -62,7 +63,7 @@ const (
 
 // SupportedCapabilities returns a fresh catalog of features implemented here.
 func SupportedCapabilities() []string {
-	return []string{CapabilityConfigure, CapabilitySteamCMD, CapabilityLifecycle, CapabilityRestartPolicy, CapabilityFiles, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilitySelfUpdate, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration}
+	return []string{CapabilityConfigure, CapabilitySteamCMD, CapabilityLifecycle, CapabilityRestartPolicy, CapabilityFiles, CapabilityBackups, CapabilityBackupRemote, CapabilityMetrics, CapabilityConsole, CapabilityLogAlerts, CapabilityCrashRecords, CapabilityDiskQuota, CapabilityJobs, CapabilityReinstall, CapabilityUpdateRuntime, CapabilitySelfUpdate, CapabilityDiagnostics, CapabilityPrune, CapabilityGameIntegration}
 }
 
 // ValidCapabilities bounds handshake input while allowing unknown future names.
@@ -159,11 +160,12 @@ var commandCapabilities = map[CommandName][]string{
 }
 
 var runtimeActionCapabilities = map[model.ServerAction][]string{
-	model.ServerActionMetrics:   {CapabilityMetrics},
-	model.ServerActionBackup:    {CapabilityLifecycle, CapabilityBackups},
-	model.ServerActionRestore:   {CapabilityLifecycle, CapabilityBackups},
-	model.ServerActionUpdate:    {CapabilityLifecycle, CapabilityReinstall},
-	model.ServerActionReinstall: {CapabilityLifecycle, CapabilityReinstall},
+	model.ServerActionMetrics:       {CapabilityMetrics},
+	model.ServerActionBackup:        {CapabilityLifecycle, CapabilityBackups},
+	model.ServerActionRestore:       {CapabilityLifecycle, CapabilityBackups},
+	model.ServerActionUpdate:        {CapabilityLifecycle, CapabilityReinstall},
+	model.ServerActionUpdateRuntime: {CapabilityLifecycle, CapabilityUpdateRuntime},
+	model.ServerActionReinstall:     {CapabilityLifecycle, CapabilityReinstall},
 }
 
 // InstallerCapabilities covers Linux and Windows depots with one installer contract.

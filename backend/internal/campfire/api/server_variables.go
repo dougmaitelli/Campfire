@@ -67,7 +67,12 @@ func (a *API) writeServer(w http.ResponseWriter, r *http.Request, status int, se
 		return
 	}
 
-	writeJSON(w, status, serverview.Visible(server, ember))
+	view := serverview.Visible(server, ember)
+	if slices.Contains(server.Permissions, accessperm.ServerReinstall) {
+		view.DeploymentRevision = server.DeploymentRevision
+	}
+
+	writeJSON(w, status, view)
 }
 
 // Hidden variables are managed by Ember managers, independently of editability.

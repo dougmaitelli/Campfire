@@ -2,6 +2,14 @@
   --console-panel-gap: 24px;
 }
 
+.runtime-update-image {
+  display: block;
+  margin-top: 16px;
+  padding: 12px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+}
+
 .console-panel ~ .console-panel {
   margin-block-start: var(--console-panel-gap);
 }

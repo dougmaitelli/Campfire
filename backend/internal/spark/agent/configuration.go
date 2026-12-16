@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -280,6 +281,18 @@ func (s *ConfigurationStore) RestoreRuntimeMonitors(id string) error {
 
 		if err != nil {
 			return errors.New("invalid saved monitoring placement")
+		}
+
+		if images, ok := s.Runtime.(interface{ RestoreRuntimeImage(model.Deployment) error }); ok {
+			if err := images.RestoreRuntimeImage(deployment); err != nil {
+				// Spark fences the unresolved selection and retries on access.
+				// Do not take unrelated servers offline for a local failure.
+				slog.Warn("Runtime image recovery pending", "server", deployment.ServerID, "error", err)
+				if watchErr := s.watchRuntime(deployment); watchErr != nil {
+					slog.Warn("Runtime monitoring unavailable during recovery", "server", deployment.ServerID, "error", watchErr)
+				}
+				continue
+			}
 		}
 
 		if err := s.watchRuntime(deployment); err != nil {

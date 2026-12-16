@@ -9,11 +9,27 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 )
+
+// RefreshDevelopmentImage makes a simulated registry change visible without
+// waiting for the normal hourly check. No image is pulled.
+func (m *Manager) RefreshDevelopmentImage(ctx context.Context, ref string) error {
+	if strings.Contains(ref, "@") || dockerImageID.MatchString(ref) {
+		return nil
+	}
+	ref = ImageKey(ref)
+	version, err := m.registryImage(ctx, ref)
+	if err != nil {
+		return err
+	}
+	m.images.publish(ref, version, time.Now())
+	return nil
+}
 
 // ImportedLogWindow maps the simulator's byte cursor to timestamps in the
 // materialized runtime container. The fence belongs to that execution only.

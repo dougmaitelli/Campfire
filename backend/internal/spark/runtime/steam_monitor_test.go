@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -21,7 +22,7 @@ func TestSteamMonitorChecksRunningServersOncePerApp(t *testing.T) {
 			calls++
 
 			if app != 7 {
-				t.Fatalf("unexpected app %d", app)
+				t.Errorf("unexpected app %d", app)
 			}
 
 			if fail {
@@ -93,27 +94,26 @@ func TestSteamMonitorChecksRunningServersOncePerApp(t *testing.T) {
 }
 
 func TestSteamBackoffStartsAtLookupCompletion(t *testing.T) {
-	var m steamMonitor
+	synctest.Test(t, func(t *testing.T) {
+		var m steamMonitor
+		var completed [3]time.Time
+		for i, id := range []string{"one", "two", "three"} {
+			m.observe(id, uint32(i+1), true, time.Now())
+		}
 
-	now := time.Now()
-	clock := func() time.Time { return now }
+		m.sweep(t.Context(), time.Now, func(_ context.Context, app uint32) (uint64, error) {
+			time.Sleep(2 * time.Minute)
+			completed[app-1] = time.Now()
+			return 0, errors.New("offline")
+		}, func(string, uint32) uint64 { return 0 })
 
-	for i, id := range []string{"one", "two", "three"} {
-		m.observe(id, uint32(i+1), true, now)
-	}
-
-	var last uint32
-
-	m.sweep(t.Context(), clock, func(_ context.Context, app uint32) (uint64, error) {
-		now = now.Add(2 * time.Minute)
-		last = app
-
-		return 0, errors.New("offline")
-	}, func(string, uint32) uint64 { return 0 })
-
-	if !m.remote[last].next.Equal(now.Add(5 * time.Minute)) {
-		t.Fatal("backoff measured from start of sweep", m.remote[last])
-	}
+		for i, at := range completed {
+			app := uint32(i + 1)
+			if cached := m.remote[app]; cached == nil || !cached.next.Equal(at.Add(5*time.Minute)) {
+				t.Fatalf("app %d: backoff not measured from lookup completion %v: %v", app, at, cached)
+			}
+		}
+	})
 }
 
 func TestSteamBuildSources(t *testing.T) {

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -21,6 +22,29 @@ func (*crashRuntimeFixture) Execute(context.Context, model.Deployment, model.Run
 }
 func (*crashRuntimeFixture) Files(context.Context, model.Deployment, model.FileRequest) (model.FileResult, error) {
 	return model.FileResult{}, nil
+}
+
+type failedMigrationFixture struct{ crashRuntimeFixture }
+
+func (*failedMigrationFixture) RestoreRuntimeImage(d model.Deployment) error {
+	if d.ServerID == "broken" {
+		return errors.New("cannot inspect legacy container")
+	}
+	return nil
+}
+
+func TestRuntimeImageMigrationFailureDoesNotBlockOtherServers(t *testing.T) {
+	rt := &failedMigrationFixture{}
+	store := &ConfigurationStore{Directory: t.TempDir(), Runtime: rt}
+	for _, id := range []string{"broken", "healthy"} {
+		if _, err := store.Deploy(t.Context(), "node", deploymentFixture("node", id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rt.watched = nil
+	if err := store.RestoreRuntimeMonitors("node"); err != nil || !slices.Contains(rt.watched, "healthy") {
+		t.Fatal("one failed migration blocked monitoring", err, rt.watched)
+	}
 }
 
 func TestCrashMonitoringRestoresSavedConfigurationsWithoutLogMonitorDependency(t *testing.T) {

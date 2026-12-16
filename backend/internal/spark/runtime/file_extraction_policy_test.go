@@ -16,7 +16,7 @@ func TestExtractionExcludesFilesystemLifecycleAndTransfers(t *testing.T) {
 	f.call(t, model.FileOperationExtractStart, nil)
 	f.wait(t, "waiting")
 
-	for _, action := range []model.ServerAction{model.ServerActionDelete, model.ServerActionRestore, model.ServerActionInstall, model.ServerActionReinstall, model.ServerActionUpdate, model.ServerActionBackup} {
+	for _, action := range []model.ServerAction{model.ServerActionDelete, model.ServerActionRestore, model.ServerActionInstall, model.ServerActionReinstall, model.ServerActionUpdate, model.ServerActionUpdateRuntime, model.ServerActionBackup} {
 		t.Run(string(action), func(t *testing.T) {
 			_, err := f.m.Execute(t.Context(), f.d, model.RuntimeRequest{ServerID: f.d.ServerID, OperationID: "blocked-" + string(action), Action: action})
 			if err == nil || !strings.Contains(err.Error(), "extraction") {

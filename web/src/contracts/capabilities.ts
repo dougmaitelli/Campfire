@@ -16,5 +16,6 @@ export enum Capability {
   DiskQuota = "server.disk-quota.v1",
   Jobs = "server.jobs.v1",
   Reinstall = "server.reinstall.v1",
+  UpdateRuntime = "server.update_runtime.v1",
   SelfUpdate = "spark.self-update.v2",
 }

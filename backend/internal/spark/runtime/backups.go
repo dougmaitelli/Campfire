@@ -724,7 +724,7 @@ func (m *Manager) restoreBackup(ctx context.Context, d model.Deployment, name st
 	if !installed && manifest.Format == backuparchive.Format && manifest.Mode == model.BackupModeFull {
 		m.progress(d.ServerID, e, "Preparing runtime image")
 
-		if err := m.pullImage(ctx, e, d.Configuration.Image); err != nil {
+		if err := m.prepareRuntimeImage(ctx, d, e, true); err != nil {
 			return err
 		}
 	}

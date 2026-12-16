@@ -433,6 +433,10 @@ export function DashboardPage() {
                           gameUpdateAvailable={
                             runtime.statuses[server.id]?.game_update_available
                           }
+                          runtimeUpdateAvailable={
+                            runtime.statuses[server.id]
+                              ?.runtime_update_available
+                          }
                           restartRequired={
                             runtime.statuses[server.id]?.restart_required
                           }

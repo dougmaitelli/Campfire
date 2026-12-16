@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/locale"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
 	integrationservice "campfire/internal/campfire/service/integrations"
+	"campfire/internal/shared/model"
 )
 
 func (a *API) serverActivityAccess(r *http.Request) (repository.ServerActivityAccess, error) {
@@ -157,6 +159,14 @@ func (a *API) serverActivityDetails(w http.ResponseWriter, r *http.Request) {
 		}
 
 		job = &value
+	}
+
+	if run := details.Operation; run != nil && run.Action == model.ServerActionUpdateRuntime && strings.HasPrefix(run.Message, "lifecycle.runtime.") {
+		key := run.Message
+		run.Message = responseLocale(w).Text(key)
+		if run.Message == "" {
+			run.Message = locale.For(locale.English).Text(key)
+		}
 	}
 
 	canRetry := false

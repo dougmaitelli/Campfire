@@ -130,6 +130,10 @@ func (m *Manager) Job(ctx context.Context, d model.Deployment, q model.JobReques
 		return model.JobResult{}, errors.New("wait for the filename search to finish")
 	}
 
+	if e.PendingRuntimeUpdate != nil {
+		return model.JobResult{}, errRuntimeUnconfirmed
+	}
+
 	if e.Status.Busy || m.fileOperations.Active(q.ServerID) {
 		return model.JobResult{}, errors.New("another server operation or extraction is in progress")
 	}
@@ -612,6 +616,7 @@ func (m *Manager) finishTransfer(ctx context.Context, d model.Deployment, e *ent
 		}
 
 		e.Installed, e.Revision = false, ""
+		e.RuntimeImageRef, e.RuntimeImageID = "", ""
 		e.RunningResources, e.AccountedDiskMB, e.LastVerifiedQuotaMB = nil, nil, nil
 
 		e.Status = model.RuntimeStatus{ServerID: d.ServerID, State: model.RuntimeStateNotInstalled}

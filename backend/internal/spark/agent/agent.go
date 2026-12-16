@@ -171,9 +171,6 @@ func Run(ctx context.Context, config Config) error {
 	slog.Info("Game-data disk quota support", "enabled", manager.DiskQuotaSupported())
 
 	configurations := &ConfigurationStore{Directory: filepath.Join(config.DataDir, "servers"), Runtime: manager}
-	if err := configurations.RestoreRuntimeMonitors(identity.ID); err != nil {
-		return fmt.Errorf("restore runtime monitoring: %w", err)
-	}
 	{
 		sparkID := identity.ID
 
@@ -209,6 +206,11 @@ func Run(ctx context.Context, config Config) error {
 				return fmt.Errorf("restore game integration endpoint: %w", err)
 			}
 		}
+	}
+
+	// Interrupted runtime replacements may need to recreate the game mount.
+	if err := configurations.RestoreRuntimeMonitors(identity.ID); err != nil {
+		return fmt.Errorf("restore runtime monitoring: %w", err)
 	}
 
 	if config.Token == "" {

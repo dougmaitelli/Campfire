@@ -2,6 +2,7 @@ import {
   ServerAction,
   type RuntimeState,
   type RuntimeErrorCode,
+  type RuntimeUpdateResult,
   type OperationState,
   type LifecycleAction,
   type ReinstallMode,
@@ -40,7 +41,11 @@ export interface RuntimeStatus {
   container_absent?: boolean;
   steamcmd?: boolean;
   game_update_available?: boolean;
+  runtime_update_available?: boolean;
+  runtime_recovery_pending?: boolean;
   update_incomplete?: boolean;
+  can_update_runtime?: boolean;
+  runtime_update_result?: RuntimeUpdateResult;
   restart_required?: boolean;
   progress?: string;
   work_progress?: WorkProgress;
@@ -87,11 +92,15 @@ export async function listServerStatuses(
 export type ServerActionRequest =
   | { action: ServerAction.Restore; backup: string }
   | { action: ServerAction.Reinstall; mode?: ReinstallMode }
+  | { action: ServerAction.UpdateRuntime; expected_deployment_revision: string }
   | { action: ServerAction.Backup; backup_mode?: BackupMode }
   | {
       action: Exclude<
         LifecycleAction,
-        ServerAction.Restore | ServerAction.Reinstall | ServerAction.Backup
+        | ServerAction.Restore
+        | ServerAction.Reinstall
+        | ServerAction.Backup
+        | ServerAction.UpdateRuntime
       >;
     };
 

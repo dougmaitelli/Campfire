@@ -17,6 +17,8 @@ import (
 	"campfire/internal/shared/model"
 )
 
+var fixtureImageID = "sha256:" + strings.Repeat("a", 64)
+
 type fakeDocker struct {
 	mu               sync.Mutex
 	states           map[string]string
@@ -76,6 +78,10 @@ func (f *fakeDocker) Run(ctx context.Context, input io.Reader, args ...string) (
 		}
 
 		return "Installed", nil
+	case "image":
+		if args[1] == "inspect" {
+			return fixtureImageID, nil
+		}
 	case "inspect":
 		state, ok := f.states[name]
 		if !ok {
@@ -85,6 +91,10 @@ func (f *fakeDocker) Run(ctx context.Context, input io.Reader, args ...string) (
 		if len(args) > 2 && args[2] == inspectProcessFormat {
 			data, err := json.Marshal(ProcessState{ID: name, Status: state, Running: state == "running", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 			return string(data), err
+		}
+
+		if len(args) > 2 && args[2] == "{{.Image}}" {
+			return fixtureImageID, nil
 		}
 
 		if len(args) > 2 && args[2] == inspectStopPolicy {

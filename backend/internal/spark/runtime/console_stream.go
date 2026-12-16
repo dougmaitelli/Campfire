@@ -106,7 +106,7 @@ func (e *entry) pendingConsole() model.LogPhase {
 			if !e.Installed { // a portable save-data restore may install the game
 				return model.LogInstallation
 			}
-		case model.ServerActionStart, model.ServerActionRestart:
+		case model.ServerActionStart, model.ServerActionRestart, model.ServerActionUpdateRuntime:
 			return model.LogRuntime
 		}
 	}
@@ -228,11 +228,22 @@ func (m *Manager) StreamConsole(ctx context.Context, d model.Deployment, emit fu
 			// Steam pulls the installer before stopping the game. Following the
 			// old game would hide the rest of the pull and the new installer.
 			waitForInstaller := state.Status.Operation == model.ServerActionUpdate && d.Ember.Installer.IsSteamCMD()
+			updatingRuntime := state.Status.Busy && state.Status.Operation == model.ServerActionUpdateRuntime
 			log := state.hostConsole
 			state.mu.Unlock()
 
 			if err := flushHostConsole(log); err != nil {
 				return err
+			}
+
+			// Do not attach to the old game while the runtime pull is streaming.
+			if updatingRuntime {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-ticker.C:
+					continue
+				}
 			}
 
 			name, lookupErr := m.consoleContainer(ctx, d.ServerID, pending, waitForInstaller)

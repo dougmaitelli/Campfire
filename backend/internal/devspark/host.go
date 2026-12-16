@@ -5,11 +5,9 @@ package devspark
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -41,6 +39,7 @@ type containerHost struct {
 type hostContainer struct {
 	hostProcessState
 	ID, Name, Server, Image  string
+	ImageTag                 string `json:",omitempty"` // Canonical tag key when different from the immutable ID.
 	MemoryMB                 int64
 	CPULimit                 float64
 	StartOutput, StopCommand string
@@ -219,10 +218,6 @@ func (h *containerHost) find(key string) *hostContainer {
 
 	return nil
 }
-func imageID(image string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(image))) }
-func (h *containerHost) cacheImage(image string) error {
-	return os.WriteFile(h.path("images", imageID(image)), nil, 0600)
-}
 func newHostContainer(name string, d model.Deployment) *hostContainer {
 	var id [32]byte
 	rand.Read(id[:])
@@ -231,6 +226,11 @@ func newHostContainer(name string, d model.Deployment) *hostContainer {
 		ID: hex.EncodeToString(id[:]), Name: name, Server: d.ServerID, Image: imageID(d.Configuration.Image),
 		MemoryMB: d.Configuration.MemoryMB, CPULimit: d.Configuration.CPULimit, wake: make(chan struct{}),
 		hostProcessState: hostProcessState{Status: "created", Policy: string(d.Configuration.RestartPolicy.Effective())},
+	}
+}
+func (c *hostContainer) pinImage(id string) {
+	if id != c.Image {
+		c.ImageTag, c.Image = c.Image, id
 	}
 }
 func hostDelay(ctx context.Context, d time.Duration) error {

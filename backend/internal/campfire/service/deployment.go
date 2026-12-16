@@ -76,7 +76,7 @@ func (s *DeploymentService) Sync(ctx context.Context, id string) (model.Configur
 }
 
 func (s *DeploymentService) sync(ctx context.Context, id string) (model.ConfigurationReceipt, error) {
-	return s.deliverConfiguration(ctx, id, false)
+	return s.deliverConfiguration(ctx, id, false, "")
 }
 
 // syncChanged reconciles saved edits independently of read-only status requests.
@@ -104,12 +104,12 @@ func (s *DeploymentService) syncChanged(ctx context.Context, id string) error {
 		return nil
 	}
 
-	_, err = s.deliverConfiguration(ctx, id, true)
+	_, err = s.deliverConfiguration(ctx, id, true, "")
 
 	return err
 }
 
-func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string, changedOnly bool) (model.ConfigurationReceipt, error) {
+func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string, changedOnly bool, expectedRevision string) (model.ConfigurationReceipt, error) {
 	if err := s.guardServer(ctx, id); err != nil {
 		return model.ConfigurationReceipt{}, err
 	}
@@ -144,6 +144,10 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	}
 
 	if ember.ServerNeedsEmberReview(server) {
+		if expectedRevision != "" {
+			return model.ConfigurationReceipt{}, errRuntimeRevisionChanged
+		}
+
 		return model.ConfigurationReceipt{}, validation.Detail(ErrInvalidServer, "deployment.review_required")
 	}
 
@@ -159,6 +163,11 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	}
 
 	revision := model.DeploymentHash(deployment)
+	// An Ember replacement can race the status check. Compare the exact
+	// deployment being sent while both server and definition locks are held.
+	if expectedRevision != "" && revision != expectedRevision {
+		return model.ConfigurationReceipt{}, errRuntimeRevisionChanged
+	}
 
 	s.mu.Lock()
 	delivered := s.delivered[id] == revision

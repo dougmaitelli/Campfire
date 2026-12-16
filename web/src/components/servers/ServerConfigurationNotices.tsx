@@ -5,10 +5,12 @@ export function ServerConfigurationNotices({
   server,
   restartRequired,
   gameUpdateAvailable,
+  runtimeUpdateAvailable,
 }: {
   server: Server | undefined;
   restartRequired: boolean | undefined;
   gameUpdateAvailable: boolean | undefined;
+  runtimeUpdateAvailable: boolean | undefined;
 }) {
   const { t } = useTranslation();
   return (
@@ -16,6 +18,11 @@ export function ServerConfigurationNotices({
       {gameUpdateAvailable && (
         <span className="row-description server-configuration-notice">
           {t("serverOperationsPage.gameUpdateAvailable")}
+        </span>
+      )}
+      {runtimeUpdateAvailable && (
+        <span className="row-description server-configuration-notice">
+          {t("serverOperationsPage.runtimeUpdateAvailable")}
         </span>
       )}
       {serverNeedsEmberReview(server) && (

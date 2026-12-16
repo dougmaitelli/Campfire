@@ -1,0 +1,6 @@
+{
+  "Unchanged": "unchanged",
+  "Updated": "updated",
+  "RolledBack": "rolled_back",
+  "RollbackFailed": "rollback_failed"
+}

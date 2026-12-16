@@ -46,6 +46,7 @@ test.each([true, false, undefined])(
       disk_mb: 1024,
       ports: [],
       ember_hash: "hash",
+      deployment_revision: "deployment",
       ember_update_available: false,
       owner_user_id: 1,
       permissions: [

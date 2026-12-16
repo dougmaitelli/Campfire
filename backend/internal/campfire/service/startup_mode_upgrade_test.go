@@ -55,7 +55,8 @@ func TestConfigurationUpgradePreservesLocalLifecycle(t *testing.T) {
 	input := f.server.ServerConfiguration
 	input.Name = "Renamed"
 
-	if _, err := d.Servers.Update(ctx, f.server.ID, input); err != nil {
+	saved, err := d.Servers.Update(ctx, f.server.ID, input)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -74,6 +75,14 @@ func TestConfigurationUpgradePreservesLocalLifecycle(t *testing.T) {
 	}
 
 	var unsupported *protocol.CommandError
+	if status, err := d.Action(ctx, f.server.ID, model.ServerActionStatus); err != nil || status.CanUpdateRuntime {
+		t.Fatal("old Spark offered a runtime image update", status, err)
+	}
+
+	if _, err := d.UpdateRuntime(ctx, f.server.ID, saved.DeploymentRevision); !errors.As(err, &unsupported) || unsupported.Code != protocol.ErrorUnsupportedCapability || old.configures != 0 {
+		t.Fatal("old Spark received a runtime image update", old.configures, err)
+	}
+
 	if _, err := d.Sync(ctx, f.server.ID); !errors.As(err, &unsupported) || unsupported.Code != protocol.ErrorUnsupportedCapability {
 		t.Fatal("expected upgrade before configuration delivery", err)
 	}
@@ -93,7 +102,7 @@ func TestConfigurationUpgradePreservesLocalLifecycle(t *testing.T) {
 		}
 	}
 
-	saved, err := d.Servers.Get(ctx, f.server.ID)
+	saved, err = d.Servers.Get(ctx, f.server.ID)
 	if err != nil || !saved.DeploymentSyncRequired || saved.EmberHash != f.server.EmberHash {
 		t.Fatal("pending changes were acknowledged", err)
 	}

@@ -20,9 +20,12 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/protocol"
 	"campfire/internal/spark/agent"
 	"campfire/internal/spark/runtime"
 )
+
+const testRuntimeImageID = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type lifecycleDocker struct {
 	mu    sync.Mutex
@@ -44,9 +47,17 @@ func (d *lifecycleDocker) Run(_ context.Context, _ io.Reader, args ...string) (s
 	}
 
 	switch args[0] {
+	case "image":
+		if args[1] == "inspect" {
+			return testRuntimeImageID, nil
+		}
 	case "inspect":
 		if d.state == "" {
 			return "no such object", errors.New("missing")
+		}
+
+		if args[2] == "{{.Image}}" {
+			return testRuntimeImageID, nil
 		}
 
 		if strings.Contains(args[2], ".HostConfig.RestartPolicy") {
@@ -67,6 +78,208 @@ func (d *lifecycleDocker) Run(_ context.Context, _ io.Reader, args ...string) (s
 	}
 
 	return "", nil
+}
+
+func runtimeUpdateBody(revision string) string {
+	return fmt.Sprintf(`{"action":"update_runtime","expected_deployment_revision":%q}`, revision)
+}
+
+func TestRuntimeImageUpdateRequiresReviewedDeployment(t *testing.T) {
+	f := newAccessFixture(t)
+	_, ember, input := serverFixture(t, f.admin)
+	ember.Images["New"] = "alpine:3.23"
+	definition, err := json.Marshal(ember)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectAccess(t, f.admin, "PUT", "/api/v1/embers/"+ember.ID, string(definition), http.StatusCreated)
+	created := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+	var server model.Server
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &server) != nil {
+		t.Fatal(created.Code, created.Body)
+	}
+
+	base := "/api/v1/servers/" + server.ID
+	expectAccess(t, f.admin, "POST", base+"/configuration", `{}`, http.StatusOK)
+	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}, nil
+	}
+
+	review := func() string {
+		t.Helper()
+		response := request(f.admin, "GET", base, "")
+		var detail model.Server
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &detail) != nil || detail.DeploymentRevision == "" || detail.Image != input.Image {
+			t.Fatal(response.Code, response.Body)
+		}
+		return detail.DeploymentRevision
+	}
+
+	for _, change := range []func(){
+		func() { input.Image = "alpine:3.23" },
+		func() { input.MemoryMB-- },
+	} {
+		revision := review()
+		change()
+		expectAccess(t, f.admin, "PUT", base, configJSON(t, input), http.StatusOK)
+
+		before := f.runtime.calls.Load()
+		response := request(f.admin, "POST", base+"/actions", runtimeUpdateBody(revision))
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "review") || f.runtime.calls.Load() != before {
+			t.Fatalf("stale confirmation should require another review without reaching Spark: %d %s", response.Code, response.Body)
+		}
+	}
+
+	// Replace the Ember after the initial comparison but before delivery.
+	revision := review()
+	ember.Startup = "sleep {{SECONDS}} # changed during preflight"
+	definition, err = json.Marshal(ember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.runtime.configure = func(model.Deployment) { t.Fatal("delivered an unreviewed Ember") }
+	f.runtime.execute = func(_ context.Context, q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		if q.Action != model.ServerActionStatus {
+			t.Fatalf("unreviewed action: %s", q.Action)
+		}
+		expectAccess(t, f.admin, "PUT", "/api/v1/embers/"+ember.ID, string(definition), http.StatusCreated)
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}, nil
+	}
+	expectAccess(t, f.admin, "POST", base+"/actions", runtimeUpdateBody(revision), http.StatusConflict)
+	f.runtime.execute = nil
+
+	revision = review()
+	var delivered string
+	f.runtime.configure = func(d model.Deployment) { delivered = model.DeploymentHash(d) }
+	expectAccess(t, f.admin, "POST", base+"/actions", runtimeUpdateBody(revision), http.StatusAccepted)
+	if delivered != revision {
+		t.Fatalf("delivered %q instead of reviewed deployment %q", delivered, revision)
+	}
+}
+
+func TestRuntimeImageUpdateRequiresAnEligibleInstalledServer(t *testing.T) {
+	f := newAccessFixture(t)
+	_, _, input := serverFixture(t, f.admin)
+	created := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var server model.Server
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &server) != nil {
+		t.Fatal(created.Code, created.Body)
+	}
+
+	url := "/api/v1/servers/" + server.ID + "/actions"
+	f.runtime.configure = func(model.Deployment) { t.Fatal("rejected action delivered configuration") }
+
+	for _, body := range []string{
+		`{"action":"update_runtime"}`,
+		runtimeUpdateBody(""),
+		runtimeUpdateBody("  "),
+		`{"action":"update_runtime","expected_deployment_revision":null}`,
+		`{"action":"start","expected_deployment_revision":""}`,
+		`{"action":"restart","expected_deployment_revision":null}`,
+		fmt.Sprintf(`{"action":"start","expected_deployment_revision":%q}`, server.DeploymentRevision),
+		fmt.Sprintf(`{"action":"update_runtime","expected_deployment_revision":%q,"image":"unapproved:latest"}`, server.DeploymentRevision),
+		fmt.Sprintf(`{"action":"update_runtime","expected_deployment_revision":%q,"mode":"clean"}`, server.DeploymentRevision),
+		fmt.Sprintf(`{"action":"update_runtime","expected_deployment_revision":%q,"backup":"unrelated"}`, server.DeploymentRevision),
+	} {
+		expectAccess(t, f.admin, "POST", url, body, http.StatusBadRequest)
+	}
+
+	for _, tc := range []struct {
+		status model.RuntimeStatus
+		code   int
+	}{
+		{model.RuntimeStatus{State: model.RuntimeStateNotInstalled}, http.StatusBadRequest},
+		{model.RuntimeStatus{State: model.RuntimeStateStopped, UpdateIncomplete: true}, http.StatusBadRequest},
+		{model.RuntimeStatus{State: model.RuntimeStateRunning, Busy: true, Operation: model.ServerActionBackup}, http.StatusConflict},
+		{model.RuntimeStatus{State: model.RuntimeStateStopped, RuntimeRecoveryPending: true}, http.StatusConflict},
+		{model.RuntimeStatus{State: model.RuntimeStateRunning}, http.StatusConflict}, // older Spark
+	} {
+		f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
+			tc.status.ServerID = q.ServerID
+			return tc.status, nil
+		}
+		expectAccess(t, f.admin, "POST", url, runtimeUpdateBody(server.DeploymentRevision), tc.code)
+	}
+}
+
+func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
+	f := newAccessFixtureWithServices(t, true, func(d *service.DeploymentService, a *service.ActivityService) { d.Activity = a })
+	_, _, input := serverFixture(t, f.admin)
+	input.GameIntegration = true
+	created := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var server model.Server
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &server) != nil {
+		t.Fatal(created.Code, created.Body)
+	}
+
+	frame := protocol.GameFrame{ID: "state", ServerID: server.ID, Publication: model.GamePublication{Version: 1, State: &model.GameState{Players: new(4)}}}
+	if err := f.games.Receive(t.Context(), server.SparkID, frame); err != nil {
+		t.Fatal(err)
+	}
+
+	base := "/api/v1/servers/" + server.ID
+	status := model.RuntimeStatus{ServerID: server.ID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}
+
+	var delivered string
+	f.runtime.configure = func(d model.Deployment) { delivered = d.Configuration.Image }
+	f.runtime.execute = func(_ context.Context, q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		if q.Action == model.ServerActionStatus {
+			return status, nil
+		}
+
+		if delivered != input.Image || q.Action != model.ServerActionUpdateRuntime || q.Content != "" || q.OperationID == "" {
+			t.Fatalf("expected the saved image before a tracked runtime update, got %q, %+v", delivered, q)
+		}
+
+		delivered = ""
+		status = model.RuntimeStatus{ServerID: server.ID, State: model.RuntimeStateRunning, Operation: q.Action, OperationID: q.OperationID, OperationState: model.OperationRunning, Busy: true}
+
+		return status, nil
+	}
+
+	for _, tc := range []struct {
+		result         model.RuntimeUpdateResult
+		reported       model.OperationState
+		state, message string
+	}{
+		{model.RuntimeUpdateUnchanged, model.OperationSucceeded, "succeeded", "Already up to date"},
+		{"", model.OperationFailed, "failed", "Runtime image update failed"},
+		{model.RuntimeUpdateUpdated, model.OperationSucceeded, "succeeded", "Runtime image updated"},
+		{model.RuntimeUpdateRolledBack, model.OperationFailed, "failed", "Previous runtime restored"},
+		{model.RuntimeUpdateRollbackFailed, model.OperationFailed, "failed", "Runtime rollback failed"},
+		{"private registry output", model.OperationSucceeded, "interrupted", "Could not confirm the runtime image update"},
+	} {
+		response := request(f.admin, "POST", base+"/actions", runtimeUpdateBody(server.DeploymentRevision))
+
+		var accepted model.RuntimeStatus
+		if response.Code != http.StatusAccepted || json.Unmarshal(response.Body.Bytes(), &accepted) != nil || !accepted.Busy || accepted.State != model.RuntimeStateRunning || accepted.OperationID != status.OperationID {
+			t.Fatal(response.Code, response.Body)
+		}
+
+		expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"stop"}`, http.StatusConflict)
+		status.Busy, status.CanUpdateRuntime = false, true
+		status.RuntimeUpdateResult, status.OperationState = tc.result, tc.reported
+		if tc.reported == model.OperationFailed {
+			status.Error = "private registry output"
+		}
+
+		expectAccess(t, f.admin, "GET", base+"/status", "", http.StatusOK)
+		details := request(f.admin, "GET", base+"/activity/operation:"+accepted.OperationID, "")
+
+		var item repository.ServerActivityDetails
+		if details.Code != http.StatusOK || json.Unmarshal(details.Body.Bytes(), &item) != nil || item.Operation == nil || string(item.Operation.State) != tc.state || !strings.Contains(item.Operation.Message, tc.message) || strings.Contains(details.Body.String(), "private registry output") || strings.Contains(details.Body.String(), server.DeploymentRevision) {
+			t.Fatalf("runtime result %q was not recorded safely: %d %s", tc.result, details.Code, details.Body)
+		}
+
+		if tc.result == model.RuntimeUpdateUnchanged || tc.result == "" {
+			if view := f.games.Snapshot(server.ID, server.SparkID, true, time.Now().Unix()); view == nil || view.State == nil || *view.State.Players != 4 {
+				t.Fatal("uninterrupted game lost its player state", view)
+			}
+		}
+	}
 }
 
 func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
@@ -113,8 +326,16 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 
 	var backupName string
 
-	for _, action := range []string{"install", "start", "stop", "update", "reinstall", "backup", "restore", "restart", "kill"} {
-		response = request(handler, "POST", endpoint+"/actions", `{"action":"`+action+`","backup":"`+backupName+`"}`)
+	for _, action := range []string{"install", "start", "update_runtime", "stop", "update", "reinstall", "backup", "restore", "restart", "kill"} {
+		body := `{"action":"` + action + `","backup":"` + backupName + `"}`
+		if action == "update_runtime" {
+			response = request(handler, "GET", endpoint, "")
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &server) != nil {
+				t.Fatal(response.Code, response.Body)
+			}
+			body = runtimeUpdateBody(server.DeploymentRevision)
+		}
+		response = request(handler, "POST", endpoint+"/actions", body)
 		if response.Code != http.StatusAccepted {
 			t.Fatalf("%s: %d %s", action, response.Code, response.Body)
 		}
@@ -135,6 +356,10 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 			if !status.Busy {
 				if status.Error != "" {
 					t.Fatal(status.Error)
+				}
+
+				if action == "update_runtime" && (status.State != model.RuntimeStateRunning || status.RuntimeUpdateResult != model.RuntimeUpdateUnchanged || !status.RestartRequired) {
+					t.Fatal("unchanged image disturbed the running server or applied pending settings", status)
 				}
 
 				break

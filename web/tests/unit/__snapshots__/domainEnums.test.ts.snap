@@ -62,6 +62,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "RestartPolicy": "server.restart-policy.v1",
     "SelfUpdate": "spark.self-update.v2",
     "SteamCMD": "server.install.steamcmd.v2",
+    "UpdateRuntime": "server.update_runtime.v1",
   },
   "CompressionState": {
     "Cancelled": "cancelled",
@@ -356,6 +357,12 @@ exports[`domain members preserve serialized contract values 1`] = `
     "Unknown": "unknown",
     "Updating": "updating",
   },
+  "RuntimeUpdateResult": {
+    "RollbackFailed": "rollback_failed",
+    "RolledBack": "rolled_back",
+    "Unchanged": "unchanged",
+    "Updated": "updated",
+  },
   "ScheduleAction": {
     "Backup": "backup",
     "Command": "command",
@@ -380,6 +387,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "Stop": "stop",
     "Transfer": "transfer",
     "Update": "update",
+    "UpdateRuntime": "update_runtime",
   },
   "ServerTab": {
     "Activity": "activity",

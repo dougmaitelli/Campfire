@@ -15,10 +15,55 @@ necessarily mean the game is ready for players; check its output during startup.
 
 Install and reinstall always pull the configured runtime image and, if present,
 its installer image, even when cached. Tags resolve to their current registry
-version; a pinned digest stays pinned. Start and restart use the local runtime
-image without contacting the registry. If that image was removed, pull it back
-onto the Spark before starting. SteamCMD game updates refresh only the managed
-SteamCMD installer, not the runtime image.
+version; a pinned digest stays pinned. Start and restart use the server’s selected
+local image without contacting the registry. Pulling the same tag for a different
+server does not change that selection. SteamCMD game updates refresh only the
+managed SteamCMD installer, not the runtime image.
+
+## Update the runtime image
+
+Spark checks registry metadata hourly for installed running and stopped servers.
+Servers using the same tag on a Spark share the check, including equivalent
+Docker Hub names. Only a confirmed difference for the Spark’s platform shows
+**Runtime image update available** on the dashboard, server list and server page.
+The check does not pull images or restart servers. Digest-pinned images are skipped.
+If Docker cannot verify the platform image, no notice is shown and Spark retries
+after five minutes. You can still request an update manually.
+
+Choose **More server actions → Update runtime image** on an installed server.
+This requires `server.reinstall` and a Spark that supports runtime updates. Spark
+pulls the configured image without running the game installer. If the saved
+configuration changes after you open the confirmation, review the new settings
+and confirm again. Watch the pull in the console. If the pull fails or the image
+is unchanged, the game is not stopped.
+
+When the image changes, a stopped server uses it on the next start. A running
+server stops gracefully and starts with the new image, the same data directory
+and the saved configuration, including pending changes. If the replacement fails
+to start, Spark tries to start the previous image and reports the outcome. This
+does not roll back changes to files or settings. Check the console for game
+readiness after startup.
+
+If Spark cannot recover a server’s image selection after an upgrade, check Docker
+availability and Spark storage. Spark retries on server access and blocks pulls
+of that tag and image cleanup until the selection is safe. Other servers can
+still run.
+
+After starting a replacement or recovering an interrupted update, Spark retries
+Docker inspection before deciding whether to roll back. If it cannot confirm
+the active image, **Runtime image recovery pending** appears. Check Docker and
+Spark storage, then restart Spark to retry recovery. Alternatively, choose
+**Stop** or **Kill** to cancel recovery and stop the server. The previous image
+remains selected. If Spark cannot confirm the stop, recovery stays pending and
+Spark retries the requested stop when it restarts. Starts, restarts, updates
+and transfers are blocked until recovery is resolved.
+
+Spark does not stop a running server if it cannot determine whether the pulled
+image changed for this host. If Spark restarts before recording a completed
+stop, it leaves an inactive game stopped rather than assuming it should start.
+
+If the local image was removed, use **Update runtime image** to fetch the current
+version. To switch to another tag or digest, change the configured image first.
 
 ## Console
 
