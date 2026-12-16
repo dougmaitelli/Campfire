@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { login } from "./screens";
+import { login, mockServerStatus } from "./screens";
 import {
   BackupMode,
   OperationState,
+  RuntimeState,
   ServerAction,
 } from "../web/src/contracts/domains";
 
@@ -46,10 +47,11 @@ async function completeAction(
 }
 
 for (const action of [ServerAction.Backup, ServerAction.Restore]) {
-  test(`${action} confirmations only appear for actions started in the current Backups tab`, async ({
+  test(`${action} confirmations respect operation scope and page session`, async ({
     page,
   }) => {
     await login(page);
+    await page.clock.install();
     const backupID = await completeAction(page, ServerAction.Backup);
     const archive = `full-${backupID}.tar.gz`;
     if (action === ServerAction.Restore) {
@@ -93,6 +95,12 @@ for (const action of [ServerAction.Backup, ServerAction.Restore]) {
         .click();
     }
     await expect(message).toBeVisible();
+    if (action === ServerAction.Backup) {
+      await page.clock.fastForward(3000);
+      await expect(message).toBeVisible();
+      await page.clock.fastForward(2100);
+      await expect(message).toBeHidden({ timeout: 1000 });
+    }
     const tabs = page.getByRole("navigation", {
       name: "Server operations",
       exact: true,
@@ -101,14 +109,67 @@ for (const action of [ServerAction.Backup, ServerAction.Restore]) {
     await expect(
       page.getByRole("region", { name: "Console output", exact: true }),
     ).toBeVisible();
+    if (action === ServerAction.Restore) await expect(message).toBeVisible();
+    else await expect(message).toHaveCount(0);
     await tabs.getByRole("link", { name: "Backups", exact: true }).click();
     await expect(backups).toBeVisible();
-    await expect(message).toHaveCount(0);
+    if (action === ServerAction.Backup) await expect(message).toHaveCount(0);
     await page.reload();
     await expect(backups).toBeVisible();
     await expect(message).toHaveCount(0);
   });
 }
+
+test("progress survives tab changes and success expires despite polling", async ({
+  page,
+}) => {
+  await login(page);
+  await page.clock.install();
+  let status: RuntimeStatus = {
+    server_id: "survival",
+    state: RuntimeState.Running,
+    ready: true,
+    busy: false,
+    file_system_busy: false,
+    disk_quota_enforced: false,
+  };
+  await mockServerStatus(page, "survival", () => ({ ...status }));
+  await page.route("**/api/v1/servers/survival/actions", (route) => {
+    expect(route.request().postDataJSON().action).toBe(ServerAction.Restart);
+    status = {
+      ...status,
+      busy: true,
+      operation: ServerAction.Restart,
+      operation_id: "restart",
+      operation_state: OperationState.Running,
+    };
+    return route.fulfill({ status: 202, json: status });
+  });
+  await page.goto("/#servers/survival/files");
+  await page.getByRole("button", { name: "Restart", exact: true }).click();
+  const progress = page.getByText("Server restart in progress.");
+  await expect(progress).toBeVisible();
+  await page.clock.fastForward(6000);
+  await page
+    .getByRole("navigation", { name: "Server operations" })
+    .getByRole("link", { name: "Activity" })
+    .click();
+  await expect(progress).toBeVisible();
+  status = {
+    ...status,
+    busy: false,
+    operation_state: OperationState.Succeeded,
+  };
+  const success = page.getByText("Server restart completed.");
+  await expect(success).toBeVisible();
+  await expect(progress).toBeHidden();
+  await page.clock.fastForward(3000);
+  await expect(success).toBeVisible();
+  await page.clock.fastForward(2100);
+  await expect(success).toBeHidden({ timeout: 1000 });
+  await page.clock.fastForward(6000);
+  await expect(success).toBeHidden();
+});
 
 test("console lifecycle confirmations are limited to the current page session", async ({
   page,

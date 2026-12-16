@@ -38,10 +38,19 @@ import { BackupImportDrawer } from "../../drawers/BackupImportDrawer";
 import { BackupName } from "./BackupName";
 import { BackupMetadataActions } from "./BackupMetadataActions";
 import { backupDisplayName } from "../../utils/backupDisplayName";
-import { isCurrentOperationSuccessful } from "./operationMessage";
+import { OperationBanner } from "../status/OperationBanner";
+import {
+  RuntimeOperationBanner,
+  type OperationDismissal,
+} from "./RuntimeOperationBanner";
+import { formatErrorMessage } from "../../utils/errors";
 import { ConfirmDialog } from "../layout/ConfirmDialog";
 import { CheckboxField } from "../forms/CheckboxField";
-import { restoreBackup, type RestorePhase } from "./restoreBackup";
+import {
+  restoreBackup,
+  RestoreUnconfirmed,
+  type RestorePhase,
+} from "./restoreBackup";
 import { useConfirmation } from "../../hooks/useConfirmation";
 
 const restoreProgressKeys = {
@@ -50,7 +59,23 @@ const restoreProgressKeys = {
   start: "serverBackups.startingAfterRestore",
 } as const;
 
-export function ServerBackups({ server }: { server: Server }) {
+const restoreFailureKeys = {
+  stop: "serverBackups.restoreStopFailed",
+  restore: "serverBackups.restoreFailed",
+  start: "serverBackups.restoreRestartFailed",
+} as const;
+
+export function ServerBackups({
+  server,
+  dismissal,
+  onRestoreStart,
+  onRestoreEnd,
+}: {
+  server: Server;
+  dismissal: OperationDismissal;
+  onRestoreStart: () => void;
+  onRestoreEnd: (result: RuntimeStatus | null, failure?: string) => void;
+}) {
   const { t } = useTranslation();
   const confirmation = useConfirmation();
   const [entries, setEntries] = useState<Backup[]>([]);
@@ -73,10 +98,8 @@ export function ServerBackups({ server }: { server: Server }) {
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restorePhase, setRestorePhase] = useState<RestorePhase | null>(null);
   const [restoreWasRunning, setRestoreWasRunning] = useState(false);
-  const [restoredOperationID, setRestoredOperationID] = useState<string | null>(
-    null,
-  );
   const restoreAbort = useRef<AbortController | null>(null);
+  const creatingBackup = status?.operation === ServerAction.Backup;
   const running = status?.state === RuntimeState.Running;
   const restoreRunning = busy ? restoreWasRunning : running;
   const canOperate = canPerformServer(server, "operate");
@@ -218,9 +241,12 @@ export function ServerBackups({ server }: { server: Server }) {
     setError(null);
     setRestoreError(null);
     setCurrentOperationID(null);
-    setRestoredOperationID(null);
     setRestoreWasRunning(running);
-    const workflow: { phase: RestorePhase | null } = { phase: null };
+    const workflow: {
+      phase: RestorePhase | null;
+      result: RuntimeStatus | null;
+    } = { phase: null, result: null };
+    let failure: string | undefined;
     try {
       let next: RuntimeStatus;
       if (action === ServerAction.Restore) {
@@ -235,12 +261,12 @@ export function ServerBackups({ server }: { server: Server }) {
             AbortSignal.timeout(45 * 60 * 1000),
           ]),
           (observed) => {
-            if (mounted.current) {
-              setStatus(observed);
-              setCurrentOperationID(observed.operation_id ?? null);
-            }
+            if (mounted.current) setStatus(observed);
+            // A rejected next step does not undo an already confirmed stop or restore.
+            workflow.result = observed.busy ? null : observed;
           },
           (value) => {
+            if (!workflow.phase) onRestoreStart();
             workflow.phase = value;
             setRestorePhase(value);
           },
@@ -249,12 +275,9 @@ export function ServerBackups({ server }: { server: Server }) {
         next = await serverAction(server.id, request);
       }
       if (mounted.current) {
-        setCurrentOperationID(next.operation_id ?? null);
         setStatus(next);
-        if (action === ServerAction.Restore) {
-          setRestoredOperationID(next.operation_id ?? null);
-          setRestore(null);
-        }
+        if (action === ServerAction.Restore) setRestore(null);
+        else setCurrentOperationID(next.operation_id ?? null);
         setRefresh((value) => value + 1);
       }
     } catch (cause) {
@@ -263,15 +286,21 @@ export function ServerBackups({ server }: { server: Server }) {
           cause instanceof Error
             ? cause.message
             : i18n.t("serverBackups.unableToSubmitOperation");
-        if (workflow.phase === ServerAction.Start) {
+        if (workflow.phase) {
           setRestore(null);
-          setError(t("serverBackups.restoreRestartFailed", { message }));
+          failure =
+            cause instanceof RestoreUnconfirmed
+              ? cause.message
+              : t(restoreFailureKeys[workflow.phase], {
+                  message: formatErrorMessage(message),
+                });
         } else if (action === ServerAction.Restore) setRestoreError(message);
         else setError(message);
       }
     } finally {
       pending.current = false;
       restoreAbort.current = null;
+      if (workflow.phase) onRestoreEnd(workflow.result, failure);
       if (mounted.current) {
         setBusy(false);
         setRestorePhase(null);
@@ -343,19 +372,17 @@ export function ServerBackups({ server }: { server: Server }) {
                     {t("serverBackups.restoreNeedsOperate")}
                   </InlineMessage>
                 ))}
-              {(restorePhase !== null || status?.busy) && (
-                <InlineMessage tone="info">
+              {restorePhase !== null && (
+                <OperationBanner tone="info">
                   {status?.busy && status.work_progress ? (
                     <WorkProgress
                       progress={status.work_progress}
                       operationID={status.operation_id}
                     />
-                  ) : restorePhase ? (
-                    t(restoreProgressKeys[restorePhase])
                   ) : (
-                    status?.progress
+                    t(restoreProgressKeys[restorePhase])
                   )}
-                </InlineMessage>
+                </OperationBanner>
               )}
             </div>
           </ConfirmDialog>
@@ -417,38 +444,20 @@ export function ServerBackups({ server }: { server: Server }) {
         {loadError && entries.length > 0 && (
           <InlineMessage role="alert">{loadError}</InlineMessage>
         )}
-        {error && <InlineMessage role="alert">{error}</InlineMessage>}
-        {status?.error && (
-          <InlineMessage role="alert">{status.error}</InlineMessage>
+        {error && (
+          <OperationBanner onDismiss={() => setError(null)}>
+            {error}
+          </OperationBanner>
         )}
-        {status?.busy && !restore && (
-          <InlineMessage tone="info">
-            {status.work_progress ? (
-              <WorkProgress
-                progress={status.work_progress}
-                operationID={status.operation_id}
-              />
-            ) : (
-              status.progress
-            )}
-          </InlineMessage>
+        {creatingBackup && !status.runtime_recovery_pending && (
+          <RuntimeOperationBanner
+            status={status}
+            currentOperationID={currentOperationID}
+            successTitle={t("serverBackups.backupCreated")}
+            onExpire={() => setCurrentOperationID(null)}
+            dismissal={dismissal}
+          />
         )}
-        {status &&
-          !busy &&
-          isCurrentOperationSuccessful(status, currentOperationID) &&
-          (status.operation === ServerAction.Backup ||
-            status.operation === ServerAction.Restore ||
-            restoredOperationID === currentOperationID) && (
-            <InlineMessage tone="success">
-              {status.operation === ServerAction.Backup
-                ? t("serverBackups.backupCreated")
-                : t(
-                    status.state === RuntimeState.Running
-                      ? "serverBackups.backupRestoredTheServerIsRunning"
-                      : "serverBackups.backupRestoredTheServerIsStopped",
-                  )}
-            </InlineMessage>
-          )}
         <Table
           className="server-backups-table table-stacked"
           empty={entries.length === 0}

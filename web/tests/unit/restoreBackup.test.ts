@@ -1,5 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { restoreBackup } from "../../src/components/servers/restoreBackup";
+import {
+  restoreBackup,
+  RestoreUnconfirmed,
+} from "../../src/components/servers/restoreBackup";
+import { APIError } from "../../src/api/client";
 import {
   serverAction,
   serverStatus,
@@ -148,6 +152,44 @@ test.each([ServerAction.Stop, ServerAction.Restore, ServerAction.Start])(
     );
   },
 );
+
+test.each([
+  new DOMException("Lost reply", "TimeoutError"),
+  new APIError("Gateway timeout", 504),
+  new APIError("Request timeout", 408),
+])(
+  "a lost restore submission reply is not a confirmed failure: %s",
+  async (error) => {
+    const controller = fixture(false);
+    vi.mocked(serverAction).mockRejectedValueOnce(error);
+    await expect(
+      restoreBackup(
+        "game",
+        "snapshot.tar.gz",
+        { stop: false, restart: false },
+        controller.signal,
+        vi.fn(),
+        vi.fn(),
+      ),
+    ).rejects.toThrow(RestoreUnconfirmed);
+  },
+);
+
+test("a rejected restore submission preserves the rejection reason", async () => {
+  const controller = fixture(false);
+  const rejection = new APIError("Archive unavailable", 409);
+  vi.mocked(serverAction).mockRejectedValueOnce(rejection);
+  await expect(
+    restoreBackup(
+      "game",
+      "snapshot.tar.gz",
+      { stop: false, restart: false },
+      controller.signal,
+      vi.fn(),
+      vi.fn(),
+    ),
+  ).rejects.toBe(rejection);
+});
 
 test("a server that starts after confirmation requires fresh consent to stop", async () => {
   const controller = fixture();

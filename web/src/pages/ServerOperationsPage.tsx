@@ -1,13 +1,11 @@
 import {
   ReinstallMode,
-  RuntimeErrorCode,
-  OperationState,
   ServerAction,
   ServerTab,
   RuntimeState,
 } from "../contracts/domains";
 import i18n from "../i18n";
-import { useTranslation, Trans } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
 import { NavigationIcon } from "../components/navigation/NavigationIcon";
 import { useResourceLinks } from "../routing/useResourceLinks";
@@ -15,7 +13,6 @@ import { Fieldset } from "../components/forms/Fieldset";
 import { RadioField } from "../components/forms/RadioField";
 import { ContentState } from "../components/layout/ContentState";
 import { InlineMessage } from "../components/status/InlineMessage";
-import { WorkProgress } from "../components/status/WorkProgress";
 import { PageHeader } from "../components/layout/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APIError, API_READ_TIMEOUT_MS } from "../api/client";
@@ -32,6 +29,7 @@ import {
   type ServerControlAction,
 } from "../components/servers/ServerLifecycleControls";
 import { ServerInstallationCard } from "../components/servers/ServerInstallationCard";
+import { ServerUpdatesPanel } from "../components/servers/ServerUpdatesPanel";
 import { lifecycleControlState } from "../components/servers/lifecycleControlState";
 import { Button } from "../components/forms/Button";
 import { ResourceTiles } from "../components/metrics/ResourceTiles";
@@ -44,6 +42,7 @@ import { ServerFileBrowser } from "../components/servers/ServerFileBrowser";
 import { ServerBackups } from "../components/servers/ServerBackups";
 import { ServerLogAlerts } from "../components/servers/ServerLogAlerts";
 import { ConfirmDialog } from "../components/layout/ConfirmDialog";
+import { ServerOperationFeedback } from "../components/servers/ServerOperationFeedback";
 import { operationMessage } from "../components/servers/operationMessage";
 import "./server-operations.css";
 import "../components/navigation/tabs.css";
@@ -109,16 +108,22 @@ export function ServerOperationsPage({
     setServer(saved);
   }, []);
   const links = useResourceLinks();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    supersededID?: string | undefined;
+  } | null>(null);
   const [loadCause, setLoadError] = useState<Error | string | null>(null);
   const { error: loadError } = useRequestError(loadCause);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
+  const [dismissed, dismiss] = useState<string>();
+  const dismissal = { dismissed, dismiss };
   const [currentOperationID, setCurrentOperationID] = useState<string | null>(
     null,
   );
-  const [requestedAction, setRequestedAction] =
-    useState<ServerControlAction | null>(null);
+  const [requestedAction, setRequestedAction] = useState<
+    ServerControlAction | ServerAction.Restore | null
+  >(null);
   const [reinstallMode, setReinstallMode] = useState<ReinstallMode>(
     ReinstallMode.Keep,
   );
@@ -141,33 +146,25 @@ export function ServerOperationsPage({
   const usage = monitoring.snapshot?.servers.find(
     (item) => item.id === serverID,
   )?.usage;
+  const spark = monitoring.snapshot?.sparks?.find(
+    (item) => item.id === server?.spark_id,
+  );
   const controlsDisabled =
-    acting ||
-    management.busy ||
-    monitoring.snapshot?.sparks?.some(
-      (spark) => spark.id === server?.spark_id && spark.disabled,
-    ) === true;
-  const controls = lifecycleControlState(status, controlsDisabled);
+    acting || management.busy || spark?.disabled === true;
+  const canOperate = canPerformServer(server, "operate");
   const canReinstall = canPerformServer(server, "reinstall");
+  const emberReviewRequired = serverNeedsEmberReview(server);
   const runtimeUpdateDisabled =
-    !server?.image ||
-    !server.deployment_revision ||
-    serverNeedsEmberReview(server);
+    !server?.image || !server.deployment_revision || emberReviewRequired;
+  const controls = lifecycleControlState(status, controlsDisabled, {
+    canOperate,
+    canReinstall,
+    emberReviewRequired,
+    runtimeUpdateDisabled,
+  });
   const installAttempted =
     requestedAction === ServerAction.Install ||
     status?.operation === ServerAction.Install;
-  const message = operationMessage(
-    error && server && !status?.runtime_recovery_pending
-      ? {
-          error,
-          error_code: RuntimeErrorCode.OperationFailed,
-          busy: false,
-          operation_state: OperationState.Failed,
-          ...(requestedAction ? { operation: requestedAction } : {}),
-        }
-      : status,
-    currentOperationID,
-  );
   const tabPermissions = {
     console: "readConsole",
     files: "readFiles",
@@ -189,7 +186,6 @@ export function ServerOperationsPage({
     !retryUpdate &&
     activeTab !== ServerTab.Activity &&
     activeTab !== ServerTab.Backups;
-  const canOperate = !showInstallEmpty && canPerformServer(server, "operate");
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -246,6 +242,12 @@ export function ServerOperationsPage({
       clearTimeout(timer);
     };
   }, [serverID, metadataRefresh]);
+  function beginAction(action: ServerControlAction | ServerAction.Restore) {
+    setActing(true);
+    setRequestedAction(action);
+    setCurrentOperationID(null);
+    setError(null);
+  }
   async function act(action: ServerControlAction) {
     if (!server || pending.current) return;
     let request: ServerActionRequest;
@@ -262,10 +264,7 @@ export function ServerOperationsPage({
           : { action };
     }
     pending.current = true;
-    setActing(true);
-    setRequestedAction(action);
-    setCurrentOperationID(null);
-    setError(null);
+    beginAction(action);
     if (action === ServerAction.Install)
       window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
     try {
@@ -283,15 +282,37 @@ export function ServerOperationsPage({
         setReview({ ...runtimeReview, conflict: true });
         setMetadataRefresh((value) => value + 1);
       }
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : i18n.t("serverOperationsPage.unableToRunServerAction"),
-      );
+      setError({
+        message:
+          cause instanceof Error
+            ? cause.message
+            : i18n.t("serverOperationsPage.unableToRunServerAction"),
+        // Only a failed attempt already visible when this retry began is superseded.
+        supersededID:
+          status?.operation === action &&
+          operationMessage(status)?.tone === "error"
+            ? status.operation_id
+            : undefined,
+      });
     } finally {
       pending.current = false;
       setActing(false);
     }
+  }
+  function requestAction(action: ServerControlAction) {
+    if (!server) return;
+    if (
+      action === ServerAction.Kill ||
+      action === ServerAction.Update ||
+      action === ServerAction.UpdateRuntime ||
+      action === ServerAction.Reinstall
+    ) {
+      setError(null);
+      setReinstallMode(ReinstallMode.Keep);
+      setReview(
+        action === ServerAction.UpdateRuntime ? { action, server } : { action },
+      );
+    } else void act(action);
   }
   const installAction = canPerformServer(
     server,
@@ -299,14 +320,14 @@ export function ServerOperationsPage({
   ) ? (
     <Button
       variant="primary"
-      disabled={controls.blocked || controls.running}
-      onClick={() => {
-        if (retryUpdate) {
-          setError(null);
-          setReinstallMode(ReinstallMode.Keep);
-          setReview({ action: ServerAction.Update });
-        } else void act(ServerAction.Install);
-      }}
+      disabled={
+        retryUpdate
+          ? !controls.canUpdateGame
+          : controls.blocked || controls.running
+      }
+      onClick={() =>
+        requestAction(retryUpdate ? ServerAction.Update : ServerAction.Install)
+      }
     >
       <NavigationIcon name="download" />
       {t(
@@ -375,25 +396,11 @@ export function ServerOperationsPage({
               status={status}
               disabled={controlsDisabled}
               canReinstall={canReinstall}
+              emberReviewRequired={emberReviewRequired}
               runtimeUpdateDisabled={runtimeUpdateDisabled}
-              canOperate={canOperate}
+              canOperate={!showInstallEmpty && canOperate}
               actions={management.actions}
-              onAction={(action) => {
-                if (
-                  action === ServerAction.Kill ||
-                  action === ServerAction.Update ||
-                  action === ServerAction.UpdateRuntime ||
-                  action === ServerAction.Reinstall
-                ) {
-                  setError(null);
-                  setReinstallMode(ReinstallMode.Keep);
-                  setReview(
-                    action === ServerAction.UpdateRuntime
-                      ? { action, server }
-                      : { action },
-                  );
-                } else void act(action);
-              }}
+              onAction={requestAction}
             />
           )
         }
@@ -413,82 +420,30 @@ export function ServerOperationsPage({
           busy={status?.busy}
         />
       )}
-      {server &&
-        !showInstallEmpty &&
-        monitoring.snapshot?.sparks?.some(
-          (spark) =>
-            spark.id === server.spark_id && spark.agent_update_available,
-        ) && (
-          <InlineMessage tone="warning">
-            <Trans
-              i18nKey="serverOperationsPage.thisServerSSparkNodeIsNotRunningTheLatest"
-              t={t}
-              components={{
-                a: (
-                  <a href="#sparks">
-                    {t("serverOperationsPage.goToSparksToUpdateIt")}
-                  </a>
-                ),
-              }}
-            />
-          </InlineMessage>
-        )}
-      {serverNeedsEmberReview(server) && (
-        <InlineMessage tone="warning" className="ember-update-notice">
-          <strong>{t("emberUpdate.available")}</strong>
-          <span>{t("emberUpdate.description")}</span>
-          {management.canApplyRevision ? (
-            <Button
-              disabled={management.busy || status?.busy === true}
-              onClick={management.reviewEmber}
-            >
-              {t("emberUpdate.review")}
-            </Button>
-          ) : (
-            <span>{t("emberUpdate.askAdministrator")}</span>
-          )}
-        </InlineMessage>
+      {server && (
+        <ServerUpdatesPanel
+          server={server}
+          status={status}
+          spark={spark}
+          sparkHref={links.spark(server.spark_id)}
+          management={management}
+          controls={controls}
+          onAction={requestAction}
+        />
       )}
-      {server?.deployment_sync_required && (
-        <InlineMessage tone="warning" className="ember-update-notice">
-          <strong>{t("emberUpdate.syncRequired")}</strong>
-          <span>{t("emberUpdate.syncDescription")}</span>
-          {management.canSyncConfiguration && (
-            <Button
-              disabled={management.busy || status?.busy === true}
-              onClick={management.syncConfiguration}
-            >
-              {t("emberUpdate.sync")}
-            </Button>
-          )}
-        </InlineMessage>
-      )}
-      {activeTab !== "backups" && status?.busy && status.work_progress && (
-        <InlineMessage tone="info">
-          <WorkProgress
-            progress={status.work_progress}
-            operationID={status.operation_id}
-          />
-        </InlineMessage>
-      )}
-      {management.error && (
-        <InlineMessage role="alert">{management.error}</InlineMessage>
-      )}
-      {status?.game_update_available && (
-        <InlineMessage tone="warning" className="ember-update-notice">
-          <strong>{t("serverOperationsPage.gameUpdateAvailable")}</strong>
-        </InlineMessage>
-      )}
-      {status?.runtime_update_available && (
-        <InlineMessage tone="warning" className="ember-update-notice">
-          <strong>{t("serverOperationsPage.runtimeUpdateAvailable")}</strong>
-        </InlineMessage>
-      )}
-      {status?.restart_required && (
-        <InlineMessage tone="warning" className="ember-update-notice">
-          <strong>{t("emberUpdate.restartRequired")}</strong>
-          <span>{t("emberUpdate.pendingChanges")}</span>
-        </InlineMessage>
+      {server && (
+        <ServerOperationFeedback
+          status={status}
+          currentOperationID={currentOperationID}
+          onExpire={() => setCurrentOperationID(null)}
+          dismissal={dismissal}
+          requestedAction={requestedAction}
+          requestError={confirmation ? null : (error?.message ?? null)}
+          supersededID={error?.supersededID}
+          dismissRequestError={() => setError(null)}
+          management={management}
+          restoringInDialog={acting && requestedAction === ServerAction.Restore}
+        />
       )}
       {management.dialogs}
       {server && status?.crash_monitor_error && (
@@ -563,19 +518,6 @@ export function ServerOperationsPage({
                   </a>
                 ))}
             </nav>
-            {status?.runtime_recovery_pending && error && !confirmation && (
-              <InlineMessage role="alert">{error}</InlineMessage>
-            )}
-            {message &&
-              (status?.runtime_recovery_pending === true ||
-                activeTab === "console" ||
-                (error ? requestedAction : status?.operation) ===
-                  ServerAction.UpdateRuntime) && (
-                <InlineMessage tone={message.tone}>
-                  <strong>{message.title}</strong>
-                  {message.detail && <> {message.detail}</>}
-                </InlineMessage>
-              )}
             {activeTab === "activity" ? (
               <ServerActivity key={server.id} server={server} />
             ) : activeTab ? (
@@ -618,7 +560,23 @@ export function ServerOperationsPage({
                     }
                   />
                 )}
-                {activeTab === "backups" && <ServerBackups server={server} />}
+                {activeTab === "backups" && (
+                  <ServerBackups
+                    server={server}
+                    dismissal={dismissal}
+                    onRestoreStart={() => beginAction(ServerAction.Restore)}
+                    onRestoreEnd={(result, failure) => {
+                      setActing(false);
+                      if (result) runtime.upsert(result);
+                      if (failure) {
+                        // The contextual restore error owns this step, including after dismissal.
+                        if (result?.operation_id) dismiss(result.operation_id);
+                        setError({ message: failure });
+                      } else
+                        setCurrentOperationID(result?.operation_id ?? null);
+                    }}
+                  />
+                )}
               </>
             ) : (
               <p className="field-help">
@@ -656,23 +614,20 @@ export function ServerOperationsPage({
             confirmation === ServerAction.Kill
               ? !canOperate || !controls.canStop
               : confirmation === ServerAction.UpdateRuntime
-                ? !canReinstall ||
-                  deploymentChanged ||
-                  runtimeUpdateDisabled ||
-                  !controls.canUpdateRuntime
-                : controls.blocked ||
-                  !(
-                    controls.install ||
-                    status?.state === RuntimeState.Stopped ||
-                    (confirmation === ServerAction.Update &&
-                      status?.steamcmd &&
-                      status.state === RuntimeState.Running)
-                  )
+                ? deploymentChanged || !controls.canUpdateRuntime
+                : confirmation === ServerAction.Update
+                  ? !controls.canUpdateGame
+                  : controls.blocked ||
+                    !(
+                      controls.install || status?.state === RuntimeState.Stopped
+                    )
           }
           error={
-            deploymentChanged && !runtimeReview.conflict
-              ? t("serverOperationsPage.runtimeDeploymentChanged")
-              : error
+            confirmation === ServerAction.Update && emberReviewRequired
+              ? t("serverOperationsPage.gameUpdateRequiresReview")
+              : deploymentChanged && !runtimeReview.conflict
+                ? t("serverOperationsPage.runtimeDeploymentChanged")
+                : (error?.message ?? null)
           }
           onClose={() => {
             setReview(null);

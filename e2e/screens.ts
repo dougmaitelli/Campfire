@@ -34,6 +34,13 @@ export async function openProfileAction(
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
+export async function expandServerUpdates(page: Page) {
+  await page
+    .locator("details:not([open]) > summary")
+    .filter({ hasText: "Updates and pending changes" })
+    .click({ timeout: 15_000 });
+}
+
 export async function mockServerStatus(
   page: Page,
   serverID: string,

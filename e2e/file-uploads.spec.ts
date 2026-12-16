@@ -74,10 +74,13 @@ test("file drops show a stable overlay and upload into the open folder", async (
   await expect(
     page.getByText("Files will be uploaded to /world/", { exact: true }),
   ).toBeVisible();
+  await page.clock.install();
   await browser.dispatchEvent("drop", { dataTransfer: transfer });
-  await expect(
-    page.getByText("2 files uploaded.", { exact: true }),
-  ).toBeVisible();
+  const success = browser.getByText("2 files uploaded.", { exact: true });
+  await expect(success).toBeVisible();
+  await page.clock.fastForward(5100);
+  await expect(success).toBeHidden({ timeout: 1000 });
+  await expect(browser.getByText(/Upload results: 2 completed/)).toBeVisible();
   for (const name of ["dropped.txt", "empty.txt"]) {
     await expect(
       browser.getByRole("button", { name, exact: true }),
@@ -278,6 +281,10 @@ test("folder drops and oversized files are rejected before an upload starts", as
   await expect(page.getByRole("alert")).toContainText(
     "Uploads are limited to 1 MiB per file.",
   );
+  await browser
+    .getByRole("button", { name: "Dismiss operation message" })
+    .click();
+  await expect(browser.getByRole("alert")).toHaveCount(0);
   expect(operations).not.toContain("upload.begin");
 });
 

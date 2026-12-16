@@ -4,7 +4,7 @@ import type { CatalogBackupResponse } from "../web/src/api/backups";
 import { BackupState, WorkPhase } from "../web/src/contracts/domains";
 import { login, mockServerStatus, openScreen } from "./screens";
 
-test("measured archive progress survives navigation and never treats bytes as a commit", async ({
+test("backup creation stays in Backups and restore measurements survive tab changes without treating bytes as a commit", async ({
   page,
 }) => {
   await login(page);
@@ -13,6 +13,7 @@ test("measured archive progress survives navigation and never treats bytes as a 
   const base = (await (
     await page.request.get("/api/v1/servers/survival/status")
   ).json()) as RuntimeStatus;
+  let operation = "backup";
   let state = "running";
   let progress = {
     phase: "archiving",
@@ -24,13 +25,23 @@ test("measured archive progress survives navigation and never treats bytes as a 
   };
   const status = () => ({
     ...base,
-    operation_id: "measured-backup",
-    operation: "backup",
+    operation_id: `measured-${operation}`,
+    operation,
     operation_state: state,
     busy: state === "running",
     file_system_busy: state === "running",
-    progress: state === "running" ? "Creating backup" : "Failed",
-    error: state === "failed" ? "Archive publication failed" : "",
+    progress:
+      state === "running"
+        ? operation === "backup"
+          ? "Creating backup"
+          : "Restoring backup"
+        : "Failed",
+    error:
+      state === "failed"
+        ? operation === "backup"
+          ? "Archive publication failed"
+          : "Restore validation failed"
+        : "",
     work_progress: progress,
   });
   await mockServerStatus(page, "survival", status);
@@ -46,13 +57,47 @@ test("measured archive progress survives navigation and never treats bytes as a 
     name: "Creating archive",
     exact: true,
   });
-  await expect(group).toBeVisible();
+  const backups = page.getByRole("region", { name: "Survival backups" });
+  await expect(
+    backups.getByRole("group", { name: "Creating archive" }),
+  ).toBeVisible();
   await expect(group.getByRole("progressbar")).not.toHaveAttribute("value");
   await screenshot(page, "backup-progress.png", group);
   await page.setViewportSize({ width: 390, height: 844 });
+  await group.evaluate((element) =>
+    element.scrollIntoView({ block: "center" }),
+  );
   await screenshot(page, "backup-progress-mobile.png", group);
-  await page.goto("/#servers/survival/activity");
-  await expect(group).toBeVisible();
+  for (const tab of ["activity", "console", "files"]) {
+    await page.goto(`/#servers/survival/${tab}`);
+    await expect(backups).toBeHidden();
+    await expect(group).toHaveCount(0);
+    await expect(page.getByText("Backup in progress.")).toHaveCount(0);
+  }
+  state = "failed";
+  await page.goto("/#servers/survival/backups");
+  const archiveFailure = backups
+    .getByRole("alert")
+    .filter({ hasText: "Archive publication failed." });
+  await expect(archiveFailure).toContainText("Backup failed.");
+  await expect(group).toHaveCount(0);
+  await page.goto("/#servers/survival/console");
+  await expect(backups).toBeHidden();
+  await expect(page.getByText(/Archive publication failed/)).toHaveCount(0);
+  await page.goto("/#servers/survival/backups");
+  await archiveFailure
+    .getByRole("button", { name: "Dismiss operation message" })
+    .click();
+  await page.clock.fastForward(6000);
+  await expect(archiveFailure).toHaveCount(0);
+  await page.goto("/#servers/survival/files");
+  await expect(backups).toBeHidden();
+  await page.goto("/#servers/survival/backups");
+  await expect(backups.getByRole("table")).toBeVisible();
+  await expect(archiveFailure).toHaveCount(0);
+
+  operation = "restore";
+  state = "running";
   progress = {
     ...progress,
     phase: "extracting",
@@ -65,7 +110,19 @@ test("measured archive progress survives navigation and never treats bytes as a 
     name: "Extracting and validating archive",
     exact: true,
   });
-  await expect(group).toBeVisible();
+  for (const tab of ["console", "files", "backups", "activity"]) {
+    await page.goto(`/#servers/survival/${tab}`);
+    await expect(
+      page
+        .getByRole("navigation", { name: "Server operations" })
+        .locator("[aria-current=page]"),
+    ).toHaveAttribute("href", `#servers/survival/${tab}`);
+    await expect(group).toBeVisible();
+    const box = await group.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(
+      (await page.locator(".operations-resources").boundingBox())!.y,
+    );
+  }
   await expect(group).toContainText(
     "Measured total reached; the operation is still in progress.",
   );
@@ -73,11 +130,15 @@ test("measured archive progress survives navigation and never treats bytes as a 
   await expect(group).toContainText("No recent measurements");
   await expect(group.getByRole("progressbar")).toHaveCount(0);
   state = "failed";
-  await page.goto("/#servers/survival/backups");
-  await expect(
-    page.getByText("Archive publication failed", { exact: true }),
-  ).toBeVisible();
+  const failure = page
+    .getByRole("alert")
+    .filter({ hasText: "Restore validation failed" });
+  await expect(failure).toBeVisible();
   await expect(group).toHaveCount(0);
+  await page.goto("/#servers/survival/backups");
+  await expect(backups).toBeVisible();
+  await expect(failure).toBeVisible();
+  await expect(backups.getByText(/Restore validation failed/)).toHaveCount(0);
 });
 
 test("catalog polling replaces synchronization measurements across navigation", async ({
@@ -157,6 +218,18 @@ test("a user-started restore shows measurements inside its locked dialog", async
     };
     await route.fulfill({ response, json: observed });
   });
+  await mockServerStatus(page, "creative", () =>
+    observed && !release
+      ? observed
+      : {
+          server_id: "creative",
+          state: "stopped",
+          busy: false,
+          ready: false,
+          file_system_busy: false,
+          disk_quota_enforced: false,
+        },
+  );
   await page.route("**/api/v1/servers/creative/status", async (route) => {
     if (observed && !release) await route.fulfill({ json: observed });
     else await route.continue();
@@ -178,6 +251,7 @@ test("a user-started restore shows measurements inside its locked dialog", async
       exact: true,
     }),
   ).toBeVisible();
+  await page.waitForResponse("**/api/v1/servers/status");
   await expect(page.locator(".work-progress")).toHaveCount(1);
   await expect(
     dialog.getByRole("button", { name: "Cancel", exact: true }),

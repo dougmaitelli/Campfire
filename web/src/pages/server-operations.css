@@ -51,6 +51,12 @@
     color: var(--accent);
   }
 }
+
+.server-operations > .operation-feedback,
+.panel-content > .operation-feedback {
+  margin-bottom: 16px;
+}
+
 .operations-resources {
   container: operations-resources / inline-size;
   min-width: 0;
@@ -58,31 +64,6 @@
   & .metric-tiles {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin-bottom: 0;
-  }
-}
-.ember-update-notice {
-  display: grid;
-  align-items: center;
-  gap: 8px 12px;
-
-  & > .button {
-    justify-self: start;
-  }
-}
-
-@media (width > 48rem) {
-  .ember-update-notice:has(> .button) {
-    grid-template-columns: minmax(0, 1fr) auto;
-
-    & > strong,
-    & > span {
-      grid-column: 1;
-    }
-
-    & > .button {
-      grid-column: 2;
-      grid-row: 1 / span 2;
-    }
   }
 }
 .server-operations:has(> .server-install-empty) {

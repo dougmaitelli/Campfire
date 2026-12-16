@@ -4,6 +4,9 @@
 
 .server-configuration-notice {
   color: var(--warning);
+  & summary {
+    cursor: pointer;
+  }
 }
 
 .server-table td.game-state-inline-cell {

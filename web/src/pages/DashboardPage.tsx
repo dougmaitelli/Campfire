@@ -430,16 +430,7 @@ export function DashboardPage() {
                           </ResourceLink>
                         </span>
                         <ServerConfigurationNotices
-                          gameUpdateAvailable={
-                            runtime.statuses[server.id]?.game_update_available
-                          }
-                          runtimeUpdateAvailable={
-                            runtime.statuses[server.id]
-                              ?.runtime_update_available
-                          }
-                          restartRequired={
-                            runtime.statuses[server.id]?.restart_required
-                          }
+                          status={runtime.statuses[server.id]}
                           server={serverInventory.items.find(
                             (item) => item.id === server.id,
                           )}

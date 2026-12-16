@@ -14,6 +14,7 @@ import { DetailsList, DetailItem } from "../layout/DetailsList";
 import { FormField } from "../forms/FormField";
 import { Button } from "../forms/Button";
 import { InlineMessage } from "../status/InlineMessage";
+import { OperationBanner } from "../status/OperationBanner";
 import { compressArchive } from "../files/compressArchive";
 import {
   archiveFolderName,
@@ -588,6 +589,7 @@ export function ServerFileBrowser({
     if (pending.current || !canWrite) return;
     pending.current = true;
     setBusy(true);
+    setError(null);
     setFileOperationNotice(null);
     const controller = new AbortController();
     transfer.current = controller;
@@ -621,7 +623,13 @@ export function ServerFileBrowser({
           operation: "extract",
           outcomes,
           tone:
-            summary.failed > 0 || summary.unconfirmed > 0 ? "error" : "info",
+            summary.failed > 0 || summary.unconfirmed > 0
+              ? "error"
+              : summary.skipped > 0 ||
+                  summary.cancelled > 0 ||
+                  extractionState === ExtractionState.Cancelled
+                ? "info"
+                : "success",
           text,
         });
       }
@@ -1067,9 +1075,14 @@ export function ServerFileBrowser({
         {fileOperationNotice && (
           <>
             {fileOperationNotice.text && (
-              <InlineMessage tone={fileOperationNotice.tone}>
+              <OperationBanner
+                tone={fileOperationNotice.tone}
+                onDismiss={() =>
+                  setFileOperationNotice({ ...fileOperationNotice, text: null })
+                }
+              >
                 {fileOperationNotice.text}
-              </InlineMessage>
+              </OperationBanner>
             )}
             <FileResults
               outcomes={fileOperationNotice.outcomes}
@@ -1077,7 +1090,11 @@ export function ServerFileBrowser({
             />
           </>
         )}
-        {error && <InlineMessage role="alert">{error}</InlineMessage>}
+        {error && (
+          <OperationBanner onDismiss={() => setError(null)}>
+            {error}
+          </OperationBanner>
+        )}
         {loadError && (entries.length > 0 || editor !== null) && (
           <InlineMessage role="alert">
             {loadError.message}

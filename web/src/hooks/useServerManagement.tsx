@@ -273,6 +273,7 @@ export function useServerManagement(
     actions,
     busy,
     error,
+    dismissError: () => setError(null),
     canApplyRevision,
     canSyncConfiguration,
     syncConfiguration: () => void syncConfiguration(),

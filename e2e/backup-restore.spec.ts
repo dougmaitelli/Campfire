@@ -2,7 +2,7 @@ import { test, expect, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { Role } from "../web/src/api/access";
 import type { Server } from "../web/src/api/servers";
-import { login, openServerTab } from "./screens";
+import { login, mockServerStatus, openServerTab } from "./screens";
 
 for (const access of ["read", "create", "restore"] as const) {
   test(`backup ${access} access only exposes authorized actions`, async ({
@@ -196,6 +196,9 @@ test("a failed restore leaves the stopped server off and reports the error", asy
       response,
       json: {
         ...status,
+        busy: false,
+        file_system_busy: false,
+        state: "stopped",
         operation_state: "failed",
         error: "The backup archive could not be restored.",
       },
@@ -213,16 +216,30 @@ test("a failed restore leaves the stopped server off and reports the error", asy
   await dialog
     .getByRole("button", { name: "Stop, restore and restart", exact: true })
     .click();
-  await expect(dialog.getByRole("alert")).toHaveText(
+  await expect(dialog).toHaveCount(0);
+  const failure = page
+    .getByRole("alert")
+    .filter({ hasText: "Backup restoration failed." });
+  await expect(failure).toContainText(
     "The backup archive could not be restored.",
   );
+  const box = await failure.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(
+    (await page.locator(".operations-resources").boundingBox())!.y,
+  );
   expect(actions).toEqual(["stop", "restore"]);
+  await expect(page.locator(".page-header .server-state")).toContainText(
+    "Stopped",
+  );
   expect(
     await (await page.request.get("/api/v1/servers/survival/status")).json(),
   ).toMatchObject({ state: "stopped" });
-  await expect(
-    dialog.getByRole("button", { name: "Cancel", exact: true }),
-  ).toBeEnabled();
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await expect(failure).toBeVisible();
+  await failure
+    .getByRole("button", { name: "Dismiss operation message" })
+    .click();
+  await expect(failure).toHaveCount(0);
 });
 
 for (const failed of ["stop", "start"] as const) {
@@ -232,6 +249,10 @@ for (const failed of ["stop", "start"] as const) {
     await login(page);
     await openServerTab(page, "backups", "Backups");
     const actions: string[] = [];
+    let status = await (
+      await page.request.get("/api/v1/servers/survival/status")
+    ).json();
+    await mockServerStatus(page, "survival", () => status);
     await page.route("**/api/v1/servers/survival/actions", async (route) => {
       const action = (route.request().postDataJSON() as { action: string })
         .action;
@@ -240,18 +261,16 @@ for (const failed of ["stop", "start"] as const) {
       const observed = await (
         await page.request.get("/api/v1/servers/survival/status")
       ).json();
-      await route.fulfill({
-        status: 202,
-        json: {
-          ...observed,
-          operation_id: `failed-${failed}`,
-          operation: failed,
-          operation_state: "failed",
-          busy: false,
-          file_system_busy: false,
-          error: `${failed} failed`,
-        },
-      });
+      status = {
+        ...observed,
+        operation_id: `failed-${failed}`,
+        operation: failed,
+        operation_state: "failed",
+        busy: false,
+        file_system_busy: false,
+        error: `${failed} failed`,
+      };
+      await route.fulfill({ status: 202, json: status });
     });
     await page
       .getByRole("row")
@@ -265,23 +284,130 @@ for (const failed of ["stop", "start"] as const) {
     await dialog
       .getByRole("button", { name: "Stop, restore and restart", exact: true })
       .click();
-    if (failed === "stop") {
-      await expect(dialog.getByRole("alert")).toHaveText("stop failed");
-      expect(actions).toEqual(["stop"]);
-    } else {
-      await expect(dialog).toHaveCount(0);
-      await expect(
-        page
-          .getByRole("alert")
-          .filter({ hasText: "Backup restored, but restarting failed" }),
-      ).toBeVisible();
-      expect(actions).toEqual(["stop", "restore", "start"]);
-    }
+    await expect(dialog).toHaveCount(0);
+    const failure = page
+      .getByRole("alert")
+      .filter({ hasText: new RegExp(`${failed} failed`, "i") });
+    await expect(failure).toContainText(
+      failed === "stop"
+        ? "Could not stop the server before restoring."
+        : "Backup restored, but restarting failed.",
+    );
+    expect(actions).toEqual(
+      failed === "stop" ? ["stop"] : ["stop", "restore", "start"],
+    );
+    await page.waitForResponse("**/api/v1/servers/status");
+    await failure
+      .getByRole("button", { name: "Dismiss operation message" })
+      .click();
+    await page.waitForResponse("**/api/v1/servers/status");
+    await expect(failure).toHaveCount(0);
     expect(
       await (await page.request.get("/api/v1/servers/survival/status")).json(),
     ).toMatchObject({ state: failed === "stop" ? "running" : "stopped" });
   });
 }
+
+for (const phase of ["stop", "restore", "start"] as const) {
+  test(`lost ${phase} status leaves the restore step unconfirmed`, async ({
+    page,
+  }) => {
+    await login(page);
+    await openServerTab(page, "backups", "Backups");
+    const actions: string[] = [];
+    await page.route("**/api/v1/servers/survival/actions", async (route) => {
+      const { action } = route.request().postDataJSON() as { action: string };
+      actions.push(action);
+      await route.fulfill({
+        status: 202,
+        json: {
+          server_id: "survival",
+          state: "stopped",
+          operation: action,
+          operation_id: action,
+          operation_state: action === phase ? "running" : "succeeded",
+          busy: action === phase,
+        },
+      });
+    });
+    await page.route("**/api/v1/servers/survival/status", (route) =>
+      actions.includes(phase) ? route.abort("timedout") : route.continue(),
+    );
+    await page
+      .getByRole("row")
+      .filter({ hasText: "mock-nightly.tar.gz" })
+      .getByRole("button", { name: "Restore", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Restore backup for Survival?",
+    });
+    await dialog
+      .getByRole("button", { name: "Stop, restore and restart" })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    const banner = page
+      .getByRole("alert")
+      .filter({ hasText: "Check the server state before retrying." });
+    await expect(banner).toContainText(
+      {
+        stop: "Could not confirm whether the server stopped",
+        restore: "Could not confirm whether the backup was restored",
+        start: "Backup restored, but the server restart could not be confirmed",
+      }[phase],
+    );
+    await expect(banner).not.toContainText(/failed|start the server manually/i);
+    expect(actions).toEqual(
+      ["stop", "restore", "start"].slice(
+        0,
+        ["stop", "restore", "start"].indexOf(phase) + 1,
+      ),
+    );
+    await banner
+      .getByRole("button", { name: "Dismiss operation message" })
+      .click();
+    await expect(banner).toHaveCount(0);
+  });
+}
+
+test("a restore preflight rejection stays inside the confirmation dialog", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "backups", "Backups");
+  await page
+    .getByRole("row")
+    .filter({ hasText: "mock-nightly.tar.gz" })
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Restore backup for Survival?",
+  });
+  const confirm = dialog.getByRole("button", {
+    name: "Stop, restore and restart",
+  });
+  await expect(confirm).toBeEnabled();
+  const actions: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/survival/actions"))
+      actions.push(request.postDataJSON().action);
+  });
+  await page.route("**/api/v1/servers/survival/status", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), busy: true },
+    });
+  });
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Wait until the server is running or stopped",
+  );
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(
+    page.getByText(/Wait until the server is running or stopped/),
+  ).toHaveCount(0);
+  expect(actions).toEqual([]);
+});
 
 test("restorers without power permission get an explanation before stopping", async ({
   page,

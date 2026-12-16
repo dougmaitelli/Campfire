@@ -68,15 +68,6 @@ dialog[data-covered-modal]::backdrop {
   inset-block-start: 8px;
   inset-inline-end: 8px;
   flex-shrink: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-
-  &:hover:not(:disabled) {
-    background: var(--surface-hover);
-    color: var(--text);
-  }
 }
 
 .confirm-dialog-description {

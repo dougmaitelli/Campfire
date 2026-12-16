@@ -9,6 +9,21 @@ Server rows in **Overview** and **Servers** open the console directly. Both list
 provide Start, Stop, and Restart controls. If you cannot read the console, the
 server page shows the first tab you can access instead.
 
+**Updates and pending changes** groups Spark, Ember, deployment, game, runtime
+image and restart notices above the resource tiles. A single notice starts
+expanded. For multiple notices, select the heading to expand the list.
+**View Spark** opens the node’s details, where administrators can manage its
+update. If an Ember update requires review, apply it before updating game files.
+In **Overview** and **Servers**, expand the pending changes count to see
+multiple server notices.
+
+Server-wide actions show progress above the resource tiles, even when you switch
+tabs. Backup creation stays in **Backups**. A restore affects the whole server,
+so its progress appears above the tiles unless you're following it in the restore
+dialog. File operations stay in **Files**. Success messages disappear after
+five seconds. You can dismiss a failure without changing the server's state.
+Recovery instructions stay visible until recovery is resolved.
+
 Power controls require `server.operate`. Updating or reinstalling game files
 requires `server.reinstall`, not `server.configure`. A running process does not
 necessarily mean the game is ready for players; check its output during startup.

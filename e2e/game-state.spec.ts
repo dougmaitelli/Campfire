@@ -163,9 +163,7 @@ test("secondary readings are available only in console details", async ({
   }
   await readings.click();
   await expect(page).toHaveURL(/#servers\/survival\/console$/);
-  const warning = page.getByText(
-    /This server’s Spark node is not running the latest version/,
-  );
+  const warning = page.getByText("Spark update available", { exact: true });
   await expect(warning).toBeVisible();
   const show = readings.getByRole("button", { name: "Show details" });
   await show.click();

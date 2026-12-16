@@ -288,7 +288,15 @@ test("extraction asks about an actual file, not the destination, on desktop and 
     "crops",
     "file-extract-conflict-mobile.png",
   ]);
+  await page.clock.install();
   await choose(page, "Overwrite");
+  const success = page.getByText(
+    "Extraction finished. Check the entry results below.",
+    { exact: true },
+  );
+  await expect(success).toBeVisible();
+  await page.clock.fastForward(5100);
+  await expect(success).toBeHidden({ timeout: 1000 });
   await expect(
     page.getByText(
       "Extraction results: 2 completed, 0 skipped, 0 failed, 0 not extracted.",

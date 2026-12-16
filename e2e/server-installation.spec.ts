@@ -2,7 +2,14 @@ import type { Page } from "@playwright/test";
 import { test, expect, runtimeStatus, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { MonitoringSnapshot } from "../web/src/api/monitoring";
-import { login, mockServerStatus, openServerJob } from "./screens";
+import type { RuntimeStatus } from "../web/src/api/runtime";
+import { Permission } from "../web/src/contracts/permissions";
+import {
+  expandServerUpdates,
+  login,
+  mockServerStatus,
+  openServerJob,
+} from "./screens";
 import type { ServerJob } from "../web/src/api/jobs";
 import {
   JobType,
@@ -278,6 +285,14 @@ test("first installation starts from an empty state and keeps failed installer o
   });
   await expect(tabs).toBeHidden();
   await expect(consoleOutput).toBeHidden();
+  const sparkUpdate = page.getByText("Spark update available", { exact: true });
+  await expect(sparkUpdate).toBeVisible();
+  await page.goto("/#servers/survival/backups");
+  await expect(tabs).toBeVisible();
+  await expect(sparkUpdate).toBeVisible();
+  await page.goto("/#servers/survival/files");
+  await expect(tabs).toBeHidden();
+  await expect(sparkUpdate).toBeVisible();
   await screenshot(page, "server-install-empty.png");
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "server-install-empty-mobile.png");
@@ -339,6 +354,7 @@ for (const state of [RuntimeState.Running, RuntimeState.Stopped]) {
     const notice = page.getByText("Runtime image update available", {
       exact: true,
     });
+    await expandServerUpdates(page);
     await expect(notice).toBeVisible();
     if (state === RuntimeState.Stopped) {
       await page.getByRole("button", { name: "Stop", exact: true }).click();
@@ -358,6 +374,7 @@ for (const state of [RuntimeState.Running, RuntimeState.Stopped]) {
         ).toBeVisible();
       }
       await page.goto(`/#servers/${id}/console`);
+      await expandServerUpdates(page);
       await expect(notice).toBeVisible();
     }
     const name = "Update runtime image";
@@ -407,6 +424,303 @@ for (const state of [RuntimeState.Running, RuntimeState.Stopped]) {
     }
   });
 }
+
+test("combined server updates keep distinct confirmations and respect server grants", async ({
+  page,
+}) => {
+  await login(page);
+  let readOnly = false;
+  await page.route("**/api/v1/servers/survival", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        deployment_sync_required: true,
+        ...(readOnly
+          ? {
+              permissions: [
+                Permission.ServerView,
+                Permission.ServerConsoleRead,
+              ],
+            }
+          : {}),
+      },
+    });
+  });
+  await mockServerStatus(page, "survival", () => ({
+    server_id: "survival",
+    state: RuntimeState.Running,
+    ready: true,
+    busy: false,
+    file_system_busy: false,
+    disk_quota_enforced: false,
+    steamcmd: true,
+    can_update_runtime: true,
+    game_update_available: true,
+    runtime_update_available: true,
+  }));
+  await page.goto("/#servers/survival/console");
+  const panel = page.getByRole("group", {
+    name: "Updates and pending changes",
+  });
+  const summary = panel.locator("summary");
+  await expect(summary).toContainText("4");
+  await expect(panel.getByText("Game update available")).toBeHidden();
+  await expect(page.locator(".xterm-rows")).toContainText("Saved the game");
+  await screenshot(page, "server-updates-collapsed.png", panel);
+  await summary.click();
+  await expect(panel.getByRole("listitem")).toHaveCount(4);
+  await expect(panel.getByRole("link", { name: "View Spark" })).toHaveAttribute(
+    "href",
+    /^#sparks\//,
+  );
+  await expect(
+    panel.getByRole("button", { name: "Sync deployment" }),
+  ).toBeEnabled();
+  await screenshot(page, "server-updates.png");
+  await summary.click();
+  await expect(panel.getByText("Game update available")).toBeHidden();
+  await summary.press("Enter");
+  for (const [name, description] of [
+    ["Update game files", "SteamCMD"],
+    ["Update runtime image", "Game files will not be reinstalled"],
+  ] as const) {
+    await panel.getByRole("button", { name }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(description);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "server-updates-mobile.png", panel);
+  readOnly = true;
+  await page.reload();
+  await expect(summary).toContainText("4");
+  await expect(panel.getByText("Game update available")).toBeHidden();
+  await summary.click();
+  await expect(panel.getByRole("listitem")).toHaveCount(4);
+  await expect(panel.getByRole("button")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1400, height: 900 });
+  for (const route of ["servers", "dashboard"]) {
+    await page.goto(`/#${route}`);
+    const row = page.getByRole("row").filter({ hasText: "Survival" });
+    await row.getByText("2 pending changes").click();
+    await expect(row.getByText("Game update available")).toBeVisible();
+    await expect(row.getByText("Runtime image update available")).toBeVisible();
+  }
+});
+
+test("Ember review blocks game updates even with an open confirmation", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await login(page);
+  let review = false;
+  await page.route("**/api/v1/servers/survival", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), ember_review_required: review },
+    });
+  });
+  await mockServerStatus(page, "survival", () => ({
+    server_id: "survival",
+    state: RuntimeState.Running,
+    ready: true,
+    busy: false,
+    file_system_busy: false,
+    disk_quota_enforced: false,
+    steamcmd: true,
+    game_update_available: true,
+  }));
+  await page.goto("/#servers/survival/console");
+  const count = page
+    .getByRole("status")
+    .filter({ hasText: "Updates and pending changes" });
+  await expect(count).toHaveText("Updates and pending changes: 2");
+  await expect(count).toHaveAttribute("aria-live", "polite");
+  await expandServerUpdates(page);
+  const name = "Update game files";
+  const panel = page.getByRole("group", {
+    name: "Updates and pending changes",
+  });
+  const update = panel.getByRole("button", { name });
+  await update.click();
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name, exact: true });
+  await expect(confirm).toBeEnabled();
+  review = true;
+  await page.clock.fastForward(11000);
+  await expect(confirm).toBeDisabled();
+  const reason =
+    "Review and apply the Ember update before updating the game files.";
+  await expect(dialog.getByRole("alert")).toHaveText(reason);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(count).toHaveText("Updates and pending changes: 3");
+  await expect(update).toBeDisabled();
+  await expect(panel.getByText(reason)).toBeVisible();
+  await page.getByRole("button", { name: "More server actions" }).click();
+  await expect(page.getByRole("menuitem", { name })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await panel.locator("summary").click();
+  review = false;
+  await page.clock.fastForward(11000);
+  await expect(count).toHaveText("Updates and pending changes: 2");
+  await expect(panel.getByText("Game update available")).toBeHidden();
+  await expandServerUpdates(page);
+  await expect(update).toBeEnabled();
+});
+
+test("a rejected retry only hides the failure it supersedes", async ({
+  page,
+}) => {
+  await login(page);
+  let status: RuntimeStatus = {
+    server_id: "survival",
+    state: RuntimeState.Running,
+    ready: true,
+    busy: false,
+    file_system_busy: false,
+    disk_quota_enforced: false,
+    operation: ServerAction.Restart,
+    operation_id: "previous-restart",
+    operation_state: OperationState.Failed,
+    error: "Previous restart failed",
+  };
+  await mockServerStatus(page, "survival", () => ({ ...status }));
+  await page.route("**/api/v1/servers/survival/actions", (route) =>
+    route.fulfill({ status: 409, json: { error: "Retry rejected" } }),
+  );
+  await page.goto("/#servers/survival/console");
+  const previous = page
+    .getByRole("alert")
+    .filter({ hasText: "Previous restart failed" });
+  await expect(previous).toBeVisible();
+  await page.getByRole("button", { name: "Restart", exact: true }).click();
+  const rejected = page
+    .getByRole("alert")
+    .filter({ hasText: "Retry rejected" });
+  await expect(rejected).toBeVisible();
+  await expect(previous).toHaveCount(0);
+  status = {
+    ...status,
+    operation_id: "scheduled-restart",
+    error: "Scheduled restart failed",
+  };
+  const scheduled = page
+    .getByRole("alert")
+    .filter({ hasText: "Scheduled restart failed" });
+  await expect(scheduled).toBeVisible();
+  await expect(rejected).toBeVisible();
+  await rejected
+    .getByRole("button", { name: "Dismiss operation message" })
+    .click();
+  await expect(scheduled).toBeVisible();
+});
+
+test("panel actions report rejected restarts and asynchronous game failures across tabs", async ({
+  page,
+}) => {
+  await login(page);
+  let status: RuntimeStatus = {
+    server_id: "survival",
+    state: RuntimeState.Running,
+    ready: true,
+    busy: false,
+    file_system_busy: false,
+    disk_quota_enforced: false,
+    steamcmd: true,
+    game_update_available: true,
+    restart_required: true,
+  };
+  await mockServerStatus(page, "survival", () => ({ ...status }));
+  await page.route("**/api/v1/servers/survival/status", (route) =>
+    route.fulfill({ json: status }),
+  );
+  await page.route("**/api/v1/servers/survival/actions", async (route) => {
+    const { action } = route.request().postDataJSON();
+    if (action === ServerAction.Restart)
+      return route.fulfill({
+        status: 409,
+        json: { error: "Restart rejected" },
+      });
+    expect(action).toBe(ServerAction.Update);
+    status = {
+      ...status,
+      game_update_available: false,
+      restart_required: false,
+      busy: true,
+      operation: ServerAction.Update,
+      operation_id: "game-update",
+      operation_state: OperationState.Running,
+    };
+    await route.fulfill({ status: 202, json: status });
+  });
+  await page.goto("/#servers/survival/files");
+  await expandServerUpdates(page);
+  const panel = page.getByRole("group", {
+    name: "Updates and pending changes",
+  });
+  await panel.getByRole("button", { name: "Restart server" }).click();
+  const rejected = page
+    .getByRole("alert")
+    .filter({ hasText: "Server restart failed." });
+  await expect(rejected).toContainText("Restart rejected.");
+  const dismiss = page.getByRole("button", {
+    name: "Dismiss operation message",
+  });
+  await dismiss.click();
+  await expect(rejected).toBeHidden();
+  const name = "Update game files";
+  await panel.getByRole("button", { name }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name, exact: true })
+    .click();
+  const progress = page.getByText("Game file update in progress.");
+  await expect(progress).toBeVisible();
+  await expect(dismiss).toHaveCount(0);
+  const tabs = page.getByRole("navigation", { name: "Server operations" });
+  await tabs.getByRole("link", { name: "Backups" }).click();
+  await expect(
+    page.getByRole("table", { name: "Server backups" }),
+  ).toBeVisible();
+  await expect(progress).toBeVisible();
+  status = {
+    ...status,
+    busy: false,
+    operation_state: OperationState.Failed,
+    error: "Steam download failed",
+  };
+  const failure = page
+    .getByRole("alert")
+    .filter({ hasText: "Game file update failed." });
+  await expect(failure).toContainText("Steam download failed.");
+  await expect(progress).toBeHidden();
+  await expect(page.getByText(/Steam download failed/)).toHaveCount(1);
+  const banner = await failure.boundingBox();
+  expect(banner!.y + banner!.height).toBeLessThanOrEqual(
+    (await page.locator(".operations-resources").boundingBox())!.y,
+  );
+  await tabs.getByRole("link", { name: "Activity" }).click();
+  await expect(failure).toBeVisible();
+  await dismiss.click();
+  await expect(failure).toBeHidden();
+  const poll = page.waitForResponse("**/api/v1/servers/status");
+  await tabs.getByRole("link", { name: "Backups" }).click();
+  await expect(
+    page.getByRole("table", { name: "Server backups" }),
+  ).toBeVisible();
+  await poll;
+  await expect(page.getByText(/Steam download failed/)).toHaveCount(0);
+  await tabs.getByRole("link", { name: "Console" }).click();
+  await expect(failure).toBeHidden();
+  status = { ...status, operation_id: "another-update" };
+  await expect(failure).toBeVisible();
+  await tabs.getByRole("link", { name: "Activity" }).click();
+  await expect(failure).toBeVisible();
+});
 
 test("runtime confirmation warns about pending changes and rechecks eligibility", async ({
   page,
@@ -552,16 +866,17 @@ for (const operation of [ServerAction.Stop, ServerAction.Kill]) {
     page,
   }) => {
     await login(page);
+    let state: RuntimeState = RuntimeState.Paused;
     await mockServerStatus(page, "survival", () => ({
       server_id: "survival",
-      state: RuntimeState.Paused,
+      state,
       ready: false,
       busy: false,
       file_system_busy: false,
       disk_quota_enforced: false,
       operation,
       operation_state: OperationState.Failed,
-      runtime_recovery_pending: true,
+      runtime_recovery_pending: state === RuntimeState.Paused,
     }));
     await page.goto("/#servers/survival/console");
     const tabs = page.getByRole("navigation", { name: "Server operations" });
@@ -572,7 +887,21 @@ for (const operation of [ServerAction.Stop, ServerAction.Kill]) {
       await expect(
         page.getByText(/restart Spark to retry recovery/),
       ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Dismiss operation message" }),
+      ).toHaveCount(0);
     }
+    state = RuntimeState.Unknown;
+    const badge = page.locator(".page-header .server-state");
+    await expect(badge).toContainText("Unavailable");
+    await expect(
+      page.getByText(/restart Spark to retry recovery/),
+    ).toBeVisible();
+    state = RuntimeState.Stopped;
+    await expect(badge).toContainText("Stopped");
+    await expect(
+      page.getByText(/restart Spark to retry recovery/),
+    ).toBeHidden();
   });
 }
 

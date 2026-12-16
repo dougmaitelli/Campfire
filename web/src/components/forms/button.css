@@ -178,6 +178,18 @@ input[type="file"]:not(:disabled)::file-selector-button:active {
   --_button-sheen: linear-gradient(180deg, var(--control-shade), transparent);
 }
 
+.button.button-ghost {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+
+  &:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+}
+
 .button:focus-visible,
 input[type="file"]:focus-visible::file-selector-button {
   box-shadow: 0 0 0 4px var(--ember-glow);

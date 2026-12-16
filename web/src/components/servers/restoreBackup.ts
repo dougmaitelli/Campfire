@@ -1,4 +1,5 @@
 import i18n from "../../i18n";
+import { APIError } from "../../api/client";
 import {
   serverAction,
   serverStatus,
@@ -15,6 +16,14 @@ export type RestorePhase =
   | typeof ServerAction.Restore
   | typeof ServerAction.Start;
 
+export class RestoreUnconfirmed extends Error {}
+
+const unconfirmedKeys = {
+  stop: "serverBackups.restoreStopUnconfirmed",
+  restore: "serverBackups.restoreUnconfirmed",
+  start: "serverBackups.restoreRestartUnconfirmed",
+} as const;
+
 export async function restoreBackup(
   serverID: string,
   archive: string,
@@ -26,20 +35,35 @@ export async function restoreBackup(
   async function run(action: RestorePhase, expectedState: RuntimeState) {
     signal.throwIfAborted();
     onPhase(action);
-    let status = await serverAction(
-      serverID,
-      action === ServerAction.Restore
-        ? { action, backup: archive }
-        : { action },
-    );
+    const unconfirmed = (cause?: unknown) =>
+      new RestoreUnconfirmed(i18n.t(unconfirmedKeys[action]), { cause });
+    let status: RuntimeStatus;
+    try {
+      status = await serverAction(
+        serverID,
+        action === ServerAction.Restore
+          ? { action, backup: archive }
+          : { action },
+      );
+    } catch (cause) {
+      // Only an explicit rejection tells us the step did not start.
+      if (
+        cause instanceof APIError &&
+        cause.status < 500 &&
+        cause.status !== 408
+      )
+        throw cause;
+      throw unconfirmed(cause);
+    }
     const operationID = status.operation_id;
-    if (!operationID)
-      throw new Error(i18n.t("serverBackups.restoreOperationUnconfirmed"));
+    if (!operationID) throw unconfirmed();
     for (;;) {
-      signal.throwIfAborted();
-      onStatus(status);
+      if (signal.aborted) throw unconfirmed(signal.reason);
       if (status.operation_id !== operationID)
-        throw new Error(i18n.t("serverBackups.restoreOperationChanged"));
+        throw new RestoreUnconfirmed(
+          i18n.t("serverBackups.restoreOperationChanged"),
+        );
+      onStatus(status);
       if (
         status.error ||
         status.error_code ||
@@ -54,15 +78,19 @@ export async function restoreBackup(
           status.operation_state !== OperationState.Succeeded ||
           status.state !== expectedState
         )
-          throw new Error(i18n.t("serverBackups.restoreOperationUnconfirmed"));
+          throw unconfirmed();
         return status;
       }
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      signal.throwIfAborted();
-      status = await serverStatus(
-        serverID,
-        AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-      );
+      try {
+        signal.throwIfAborted();
+        status = await serverStatus(
+          serverID,
+          AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+        );
+      } catch (cause) {
+        throw unconfirmed(cause);
+      }
     }
   }
 

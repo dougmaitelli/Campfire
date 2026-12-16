@@ -96,6 +96,7 @@ export function BaseDialog({
           <h2 id={headingId}>{heading}</h2>
           <Button
             type="button"
+            variant="ghost"
             iconOnly
             className="confirm-dialog-close"
             aria-label={t("common.close")}

@@ -108,6 +108,14 @@ test("cancelling a dispatched fresh-folder extraction reports completion as unco
         exact: true,
       }),
     ).toHaveCount(0);
+    await page
+      .getByRole("alert")
+      .getByRole("button", { name: "Dismiss operation message" })
+      .click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(
+      page.getByText(/Extraction results: .*1 unconfirmed/),
+    ).toBeVisible();
     expect(cancelRequests).toBeGreaterThan(0);
   } finally {
     release();

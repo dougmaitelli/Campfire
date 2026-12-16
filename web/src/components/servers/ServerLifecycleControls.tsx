@@ -15,6 +15,7 @@ export function ServerLifecycleControls({
   status,
   disabled,
   canReinstall,
+  emberReviewRequired = false,
   runtimeUpdateDisabled = false,
   canOperate = true,
   actions = [],
@@ -23,6 +24,7 @@ export function ServerLifecycleControls({
   status: RuntimeStatus | undefined;
   disabled: boolean;
   canReinstall: boolean;
+  emberReviewRequired?: boolean;
   runtimeUpdateDisabled?: boolean;
   canOperate?: boolean;
   actions?: ActionMenuItem[];
@@ -32,8 +34,22 @@ export function ServerLifecycleControls({
   const startupPending =
     status?.state === RuntimeState.Starting ||
     status?.state === RuntimeState.Restarting;
-  const { canStop, blocked, running, install, canUpdateRuntime } =
-    lifecycleControlState(status, disabled);
+  const {
+    canStop,
+    blocked,
+    running,
+    install,
+    canRestart,
+    showGameUpdate,
+    canUpdateGame,
+    showRuntimeUpdate,
+    canUpdateRuntime,
+  } = lifecycleControlState(status, disabled, {
+    canOperate,
+    canReinstall,
+    emberReviewRequired,
+    runtimeUpdateDisabled,
+  });
   const items: ActionMenuItem[] = actions.filter(
     (item) => item.tone !== "danger",
   );
@@ -45,27 +61,21 @@ export function ServerLifecycleControls({
       disabled: !canStop,
       onSelect: () => onAction(ServerAction.Kill),
     });
-  if (
-    status?.steamcmd &&
-    canReinstall &&
-    (!install ||
-      status.update_incomplete ||
-      status.operation === ServerAction.Update)
-  ) {
+  if (showGameUpdate) {
     items.push({
       label: t("serverOperationsPage.updateGameFiles"),
       icon: "download",
       tone: "warning",
-      disabled: blocked || status.state === RuntimeState.Restarting,
+      disabled: !canUpdateGame,
       onSelect: () => onAction(ServerAction.Update),
     });
   }
-  if (canReinstall && status?.can_update_runtime) {
+  if (showRuntimeUpdate) {
     items.push({
       label: t("serverOperationsPage.updateRuntimeImage"),
       icon: "download",
       tone: "warning",
-      disabled: runtimeUpdateDisabled || !canUpdateRuntime,
+      disabled: !canUpdateRuntime,
       onSelect: () => onAction(ServerAction.UpdateRuntime),
     });
   }
@@ -109,7 +119,7 @@ export function ServerLifecycleControls({
             variant="secondary"
             title={t("common.restart")}
             aria-label={t("common.restart")}
-            disabled={blocked || !running}
+            disabled={!canRestart}
             onClick={() => onAction(ServerAction.Restart)}
           >
             <NavigationIcon name="restart" />

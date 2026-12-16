@@ -1,6 +1,6 @@
 import { test, expect, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
-import { login, openServerTab } from "./screens";
+import { expandServerUpdates, login, openServerTab } from "./screens";
 import type { Ember } from "../web/src/contracts/ember";
 
 import type { Server } from "../web/src/api/servers";
@@ -83,6 +83,7 @@ test("reviewing an Ember can publish one or both newly declared UDP ports", asyn
   });
   expect(updated.ok(), await updated.text()).toBeTruthy();
   await page.reload();
+  await expandServerUpdates(page);
   await page
     .getByRole("button", { name: "Review Ember update", exact: true })
     .click();
@@ -272,12 +273,13 @@ test("pending deployment sync is distinct from Ember value review", async ({
     },
   );
   await openServerTab(page, "console", "Console");
+  await expandServerUpdates(page);
   const notice = page
-    .locator(".ember-update-notice")
+    .getByRole("listitem")
     .filter({ hasText: "Deployment sync pending" });
   await expect(notice).toBeVisible();
   await expect(notice).toContainText(
-    "Saved settings are ready to sync to Spark. Container changes take effect on the next restart.",
+    "Send saved settings to Spark. Container changes apply on restart.",
   );
   await expect(
     notice.getByRole("button", { name: "Sync deployment", exact: true }),
@@ -344,8 +346,9 @@ for (const mobile of [false, true]) {
     });
     expect(update.ok(), await update.text()).toBeTruthy();
     // The open page discovers a manual definition edit through metadata polling.
+    await expandServerUpdates(page);
     const notice = page
-      .locator(".ember-update-notice")
+      .getByRole("listitem")
       .filter({ hasText: "Ember update available" });
     await expect(notice).toBeVisible({ timeout: 15_000 });
     const suffix = mobile ? "-mobile" : "";
@@ -460,7 +463,7 @@ for (const mobile of [false, true]) {
     await expect(editor).toHaveCount(0);
     await expect(notice).toHaveCount(0);
     const pending = page
-      .locator(".ember-update-notice")
+      .getByRole("listitem")
       .filter({ hasText: "Restart required" });
     await expect(pending).toBeVisible();
     await screenshot(page, `server-restart-required${suffix}.png`, pending);
@@ -470,8 +473,11 @@ for (const mobile of [false, true]) {
     ).json()) as RuntimeStatus;
     expect(running.state).toBe("running");
     await page.reload();
+    await expandServerUpdates(page);
     await expect(pending).toBeVisible();
-    await page.getByRole("button", { name: "Restart", exact: true }).click();
+    await pending
+      .getByRole("button", { name: "Restart server", exact: true })
+      .click();
     await expect(pending).toHaveCount(0, { timeout: 20_000 });
     const saved = (await (
       await page.request.get("/api/v1/servers/survival")
@@ -577,5 +583,6 @@ test("ordinary runtime edits request a restart and metadata edits do not", async
     .getByRole("button", { name: "Save changes", exact: true })
     .click();
   await expect(editor).toHaveCount(0);
+  await expandServerUpdates(page);
   await expect(pending).toBeVisible();
 });

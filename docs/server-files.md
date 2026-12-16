@@ -124,6 +124,9 @@ the result is **unconfirmed**, not assumed to have failed or completed; check th
 destination before retrying. A failed conflict check never falls back to a blind
 overwrite.
 
+Upload and extraction results remain available in **Files** after a success
+message expires or you dismiss an error. Expand the results to check each entry.
+
 Use **⋯ → Rename** on a file or folder to change its name. No selection is required.
 The **⋯ → Delete** action applies only to that row, even when other rows are
 selected. Confirm the named file or folder before deleting it. Deleting a folder
