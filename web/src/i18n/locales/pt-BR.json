@@ -47,8 +47,6 @@
   },
   "serverActivity": {
     "title": "Atividade",
-    "newest": "Atividade mais recente",
-    "older": "Atividade anterior",
     "details": "Detalhes da atividade",
     "type": "Tipo de atividade",
     "summary": "Atividade",
@@ -66,7 +64,6 @@
     "anyStatus": "Todos os estados",
     "viewSource": "Ver atividade de origem",
     "sourceUnavailable": "A atividade de origem não está disponível.",
-    "olderNotifications": "Carregar notificações anteriores",
     "attempts": "Tentativas de entrega",
     "delivered": "Entregue",
     "nextAttempt": "Próxima tentativa de entrega",
@@ -399,14 +396,12 @@
     "auditRecords2": "Registros de auditoria",
     "deletedAccount": "Conta excluída",
     "filter": "Filtrar",
-    "loadOlderRecords": "Carregar registros anteriores",
     "noAuditRecords": "Nenhum registro de auditoria",
     "outcome": "Resultado",
     "serverID": "server:ID",
     "serverRestart": "server.restart",
     "target": "Alvo",
     "time": "Horário",
-    "unableToLoadAuditRecords": "Não foi possível carregar os registros de auditoria.",
     "unauthenticated": "Não autenticado"
   },
   "auth": {
@@ -570,7 +565,6 @@
     "memory": "Memória",
     "name": "Nome",
     "size": "Tamanho",
-    "notConfigured": "Não configurado",
     "notifications": "Notificações",
     "pending": "Pendente",
     "ports": "Portas",
@@ -968,7 +962,6 @@
   },
   "notificationsPage": {
     "healthAndResourceAlertsRecoveriesAndMessagesForYourAccount": "Alertas de disponibilidade e recursos, recuperações e mensagens para sua conta.",
-    "loadOlder": "Carregar anteriores",
     "markAllRead": "Marcar todas como lidas",
     "markRead": "Marcar como lida",
     "markReadTitle": "Marcar como lida: {{title}}",
@@ -985,7 +978,6 @@
     "severityInfo": "Informação",
     "severityWarning": "Aviso",
     "unableToLoadNotifications": "Não foi possível carregar as notificações.",
-    "unableToLoadOlderNotifications": "Não foi possível carregar as notificações anteriores.",
     "unableToUpdateNotifications": "Não foi possível atualizar as notificações.",
     "unread": "Não lidas"
   },
@@ -1135,7 +1127,6 @@
     "executions": "execuções",
     "finished": "Término",
     "scheduleHistoryDescription": "Execuções dos agendamentos únicos e recorrentes. Uma operação interrompida pode já ter sido executada; verifique o servidor antes de repetir.",
-    "loadOlderExecutions": "Carregar execuções anteriores",
     "manual": "Manual",
     "nameServer": "Nome / servidor",
     "nextRun": "Próxima execução",
@@ -1156,9 +1147,7 @@
     "schedules": "agendamentos",
     "serverAction": "Servidor / ação",
     "state": "Estado",
-    "unableToChangeSchedule": "Não foi possível alterar o agendamento.",
-    "unableToLoadExecutions": "Não foi possível carregar as execuções.",
-    "unableToLoadHistory": "Não foi possível carregar o histórico."
+    "unableToChangeSchedule": "Não foi possível alterar o agendamento."
   },
   "backupMetadata": {
     "actions": "Ações do backup {{name}}",
@@ -1234,15 +1223,13 @@
     "created": "Criado em",
     "waiting": "Aguardando",
     "waitingForSparks": "Aguardando a conexão de {{sparks}}.",
-    "unableToLoad": "Não foi possível carregar as tarefas do servidor.",
     "unableToChange": "Não foi possível atualizar a tarefa.",
     "unexpectedResponse": "Resposta de tarefa do servidor inesperada.",
     "empty": "Ainda não há tarefas.",
     "exporting": "Preparando arquivo de origem",
     "importing": "Validando e importando",
     "job": "{{type}} {{id}}",
-    "progress": "Bytes do arquivo copiados",
-    "loadOlder": "Carregar tarefas anteriores"
+    "progress": "Bytes do arquivo copiados"
   },
   "serverDetailsDrawer": {
     "currentUnavailable": "Os valores atuais dos recursos não estão disponíveis. As configurações salvas são exibidas.",
@@ -2072,7 +2059,6 @@
     "Files": "Arquivos",
     "Backups": "Backups",
     "Schedules": "Agendamentos",
-    "Integrations": "Integrações",
     "Platform": "Plataforma"
   },
   "viewAs": {

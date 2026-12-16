@@ -47,8 +47,6 @@
   },
   "serverActivity": {
     "title": "Activity",
-    "newest": "Newest activity",
-    "older": "Older activity",
     "details": "Activity details",
     "type": "Activity type",
     "summary": "Activity",
@@ -66,7 +64,6 @@
     "anyStatus": "All statuses",
     "viewSource": "View source activity",
     "sourceUnavailable": "The source activity is unavailable.",
-    "olderNotifications": "Load older notifications",
     "attempts": "Delivery attempts",
     "delivered": "Delivered",
     "nextAttempt": "Next delivery attempt",
@@ -399,14 +396,12 @@
     "auditRecords2": "Audit records",
     "deletedAccount": "Deleted account",
     "filter": "Filter",
-    "loadOlderRecords": "Load older records",
     "noAuditRecords": "No audit records",
     "outcome": "Outcome",
     "serverID": "server:ID",
     "serverRestart": "server.restart",
     "target": "Target",
     "time": "Time",
-    "unableToLoadAuditRecords": "Unable to load audit records.",
     "unauthenticated": "Unauthenticated"
   },
   "auth": {
@@ -570,7 +565,6 @@
     "memory": "Memory",
     "name": "Name",
     "size": "Size",
-    "notConfigured": "Not configured",
     "notifications": "Notifications",
     "pending": "Pending",
     "ports": "Ports",
@@ -968,7 +962,6 @@
   },
   "notificationsPage": {
     "healthAndResourceAlertsRecoveriesAndMessagesForYourAccount": "Health and resource alerts, recoveries, and messages for your account.",
-    "loadOlder": "Load older",
     "markAllRead": "Mark all read",
     "markRead": "Mark read",
     "markReadTitle": "Mark read: {{title}}",
@@ -985,7 +978,6 @@
     "severityInfo": "Info",
     "severityWarning": "Warning",
     "unableToLoadNotifications": "Unable to load notifications.",
-    "unableToLoadOlderNotifications": "Unable to load older notifications.",
     "unableToUpdateNotifications": "Unable to update notifications.",
     "unread": "Unread"
   },
@@ -1135,7 +1127,6 @@
     "executions": "executions",
     "finished": "Finished",
     "scheduleHistoryDescription": "Runs of your one-off and recurring schedules. Interrupted work may already have executed; inspect the server before retrying.",
-    "loadOlderExecutions": "Load older executions",
     "manual": "Manual",
     "nameServer": "Name / server",
     "nextRun": "Next run",
@@ -1156,9 +1147,7 @@
     "schedules": "schedules",
     "serverAction": "Server / action",
     "state": "State",
-    "unableToChangeSchedule": "Unable to change schedule.",
-    "unableToLoadExecutions": "Unable to load executions.",
-    "unableToLoadHistory": "Unable to load history."
+    "unableToChangeSchedule": "Unable to change schedule."
   },
   "backupMetadata": {
     "actions": "Backup actions for {{name}}",
@@ -1234,15 +1223,13 @@
     "created": "Created",
     "waiting": "Waiting",
     "waitingForSparks": "Waiting for {{sparks}} to connect.",
-    "unableToLoad": "Unable to load server jobs.",
     "unableToChange": "Unable to update the job.",
     "unexpectedResponse": "Unexpected server job response.",
     "empty": "No jobs yet.",
     "exporting": "Preparing source archive",
     "importing": "Validating and importing",
     "job": "{{type}} {{id}}",
-    "progress": "Archive bytes copied",
-    "loadOlder": "Load older jobs"
+    "progress": "Archive bytes copied"
   },
   "serverDetailsDrawer": {
     "currentUnavailable": "Current resource values are unavailable. Showing saved settings.",
@@ -2072,7 +2059,6 @@
     "Files": "Files",
     "Backups": "Backups",
     "Schedules": "Schedules",
-    "Integrations": "Integrations",
     "Platform": "Platform"
   },
   "viewAs": {
