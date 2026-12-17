@@ -1,0 +1,254 @@
+package plugins
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+
+	"golang.org/x/sys/unix"
+)
+
+// ErrModuleUnavailable never includes a path, module contents or a digest.
+var ErrModuleUnavailable = fmt.Errorf("%w: plugin module missing or changed", ErrUnavailable)
+
+var packageDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// ModuleStore is private panel state, not a directory of auto-loaded plugins.
+type ModuleStore struct{ Directory string }
+
+// Lock serializes publication through database commit and garbage collection
+// across panel processes. Readers need no lock: open files are immutable.
+func (s ModuleStore) Lock() (*os.File, error) {
+	if err := os.MkdirAll(s.Directory, 0700); err != nil {
+		return nil, ErrUnavailable
+	}
+
+	dir, err := os.OpenFile(s.Directory, unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+
+	if err := unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		_ = dir.Close()
+
+		return nil, ErrUnavailable
+	}
+
+	return dir, nil
+}
+
+// Open each component relative to its pinned parent. Neither a symlink nor a
+// malformed catalog entry can redirect a read, publication or cleanup.
+func moduleDir(parent *os.File, name string, create bool) (*os.File, error) {
+	if create {
+		if err := unix.Mkdirat(int(parent.Fd()), name, 0700); err != nil && !errors.Is(err, unix.EEXIST) {
+			return nil, err
+		}
+	}
+
+	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	return os.NewFile(uintptr(fd), filepath.Join(parent.Name(), name)), nil
+}
+
+func moduleHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// Read verifies the exact buffer passed to the runtime, not a prior path lookup.
+func (s ModuleStore) Read(id, digest, expected string) ([]byte, error) {
+	if !pluginID.MatchString(id) || !packageDigest.MatchString(digest) {
+		return nil, ErrModuleUnavailable
+	}
+
+	root, err := os.OpenFile(s.Directory, unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, ErrModuleUnavailable
+	}
+	defer func() { _ = root.Close() }()
+
+	plugin, err := moduleDir(root, id, false)
+	if err != nil {
+		return nil, ErrModuleUnavailable
+	}
+	defer func() { _ = plugin.Close() }()
+
+	version, err := moduleDir(plugin, digest, false)
+	if err != nil {
+		return nil, ErrModuleUnavailable
+	}
+	defer func() { _ = version.Close() }()
+
+	fd, err := unix.Openat(int(version.Fd()), "plugin.wasm", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, ErrModuleUnavailable
+	}
+
+	file := os.NewFile(uintptr(fd), "plugin.wasm")
+	defer func() { _ = file.Close() }()
+
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxPackageBytes {
+		return nil, ErrModuleUnavailable
+	}
+
+	data := make([]byte, info.Size())
+	if _, err := io.ReadFull(file, data); err != nil || moduleHash(data) != expected {
+		return nil, ErrModuleUnavailable
+	}
+
+	return data, nil
+}
+
+// Publish makes a validated package durable without replacing existing code.
+// The caller holds Lock until the catalog change has finished.
+func (s ModuleStore) Publish(root *os.File, p Package) (string, error) {
+	if !pluginID.MatchString(p.Manifest.ID) || !packageDigest.MatchString(p.Digest) || len(p.Module) == 0 || len(p.Module) > MaxPackageBytes {
+		return "", ErrInvalid
+	}
+
+	plugin, err := moduleDir(root, p.Manifest.ID, true)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	defer func() { _ = plugin.Close() }()
+
+	version, err := moduleDir(plugin, p.Digest, true)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	defer func() { _ = version.Close() }()
+
+	// A crashed writer can leave only this private staging name. The lock
+	// ensures no other writer is using it.
+	parent := int(root.Fd())
+	if err := removePending(parent); err != nil {
+		return "", ErrUnavailable
+	}
+
+	fd, err := unix.Openat(parent, ".pending", unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0400)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	defer func() { _ = removePending(parent) }()
+
+	file := os.NewFile(uintptr(fd), ".pending")
+	_, writeErr := file.Write(p.Module)
+	syncErr := file.Sync()
+	closeErr := file.Close()
+
+	if writeErr != nil || syncErr != nil || closeErr != nil {
+		return "", ErrUnavailable
+	}
+
+	hash := moduleHash(p.Module)
+
+	if err := unix.Linkat(parent, ".pending", int(version.Fd()), "plugin.wasm", 0); err != nil {
+		if !errors.Is(err, unix.EEXIST) {
+			return "", ErrUnavailable
+		}
+
+		if _, err := s.Read(p.Manifest.ID, p.Digest, hash); err != nil {
+			return "", err
+		}
+	}
+
+	state, err := os.Open(filepath.Dir(s.Directory))
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	defer func() { _ = state.Close() }()
+
+	if version.Sync() != nil || plugin.Sync() != nil || root.Sync() != nil || state.Sync() != nil {
+		return "", ErrUnavailable
+	}
+
+	return hash, nil
+}
+
+func removePending(fd int) error {
+	err := unix.Unlinkat(fd, ".pending", 0)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+
+	return err
+}
+
+// Prune removes only managed files outside the active and rollback versions.
+// Take the catalog snapshot under Lock, never before acquiring it.
+func (s ModuleStore) Prune(root *os.File, live map[string][2]string) error {
+	if err := removePending(int(root.Fd())); err != nil {
+		return err
+	}
+
+	entries, err := root.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+
+	var result error
+
+	for _, entry := range entries {
+		if entry.IsDir() && pluginID.MatchString(entry.Name()) {
+			if err := pruneVersions(root, entry.Name(), live[entry.Name()]); err != nil {
+				result = err
+			}
+		}
+	}
+
+	return result
+}
+
+func pruneVersions(root *os.File, id string, keep [2]string) error {
+	plugin, err := moduleDir(root, id, false)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = plugin.Close() }()
+
+	entries, err := plugin.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		digest := entry.Name()
+		if !entry.IsDir() || !packageDigest.MatchString(digest) || digest == keep[0] || digest == keep[1] {
+			continue
+		}
+
+		version, err := moduleDir(plugin, digest, false)
+		if err != nil {
+			return err
+		}
+
+		err = unix.Unlinkat(int(version.Fd()), "plugin.wasm", 0)
+		_ = version.Close()
+
+		if err != nil && !errors.Is(err, unix.ENOENT) {
+			return err
+		}
+
+		if err := unix.Unlinkat(int(plugin.Fd()), digest, unix.AT_REMOVEDIR); err != nil && !errors.Is(err, unix.ENOTEMPTY) {
+			return err
+		}
+	}
+
+	if keep[0] == "" {
+		if err := unix.Unlinkat(int(root.Fd()), id, unix.AT_REMOVEDIR); err != nil && !errors.Is(err, unix.ENOTEMPTY) {
+			return err
+		}
+	}
+
+	return nil
+}

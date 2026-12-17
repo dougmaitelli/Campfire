@@ -146,6 +146,15 @@ func auditRouteTarget(r *http.Request, pattern, target string) string {
 		label := ""
 
 		switch part {
+		case "{id}":
+			if strings.Contains(pattern, "/plugins/{id}") {
+				id, err := url.PathUnescape(parts[i])
+				if err == nil && safeAuditIdentifier(id) != "" {
+					target = "plugin:" + id
+				}
+			}
+		case "{run}":
+			label = "run"
 		case "{grantID}":
 			label = "grant"
 		case "{userID}":

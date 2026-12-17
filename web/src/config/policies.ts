@@ -39,6 +39,7 @@ export const PublicStatusPolicy = { FreshSeconds: 15 } as const;
 export const RequestTimeout = {
   Default: 35000,
   Read: 15000,
+  PluginUpload: 3 * 60 * 1000,
   Archive: 30 * 60 * 1000,
 } as const;
 export const BuiltinRole = {

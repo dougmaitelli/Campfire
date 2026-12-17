@@ -1,0 +1,341 @@
+package api_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/iotest"
+	"time"
+
+	"campfire/internal/campfire/api"
+	"campfire/internal/campfire/audit"
+	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/service"
+	"campfire/internal/shared/model"
+)
+
+func TestPluginRoutesRequireAdministratorSession(t *testing.T) {
+	f := newAccessFixture(t)
+	_, member := f.user("plugin-reader", database.UserRole)
+	other, _ := f.user("plugin-admin", database.AdminRole)
+	_, preview := previewAs(t, f.admin, other.ID)
+	_, token := createTestAPIToken(t, f.admin, `["*"]`)
+	bearer := bearerAPI(f.panel, token)
+
+	const base = "/api/v1/plugins"
+	expectAccess(t, f.panel, "GET", base, "", http.StatusUnauthorized)
+	expectAccess(t, f.admin, "GET", base, "", http.StatusServiceUnavailable)
+
+	for _, route := range []struct{ method, suffix string }{
+		{"GET", ""}, {"GET", "/test.events"}, {"GET", "/test.events/activity"},
+		{"POST", "/preview"}, {"POST", ""}, {"PUT", "/test.events/package"},
+		{"PUT", "/test.events/configuration"}, {"POST", "/test.events/rollback"},
+		{"POST", "/test.events/enable"}, {"POST", "/test.events/disable"},
+		{"POST", "/test.events/activity/1/retry"}, {"POST", "/test.events/activity/1/resolve"},
+		{"DELETE", "/test.events"},
+	} {
+		for _, handler := range []http.Handler{member, preview, bearer} {
+			expectAccess(t, handler, route.method, base+route.suffix, "", http.StatusForbidden)
+		}
+	}
+}
+
+func withPluginRevision(handler http.Handler, revision string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("X-Plugin-Revision", revision)
+		handler.ServeHTTP(w, r)
+	})
+}
+
+func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
+	var (
+		deployment *service.DeploymentService
+		activity   *service.ActivityService
+	)
+
+	f := newAccessFixtureWithServices(t, true, func(d *service.DeploymentService, a *service.ActivityService) {
+		deployment, activity = d, a
+	})
+	state := t.TempDir()
+	setup := service.NewPluginService(f.db.ORM(), state, deployment)
+	t.Cleanup(setup.Close)
+	admin := authenticatedTestAPI(t, f.db, api.New(nil, nil, nil).WithActivity(activity).WithPlugins(setup))
+
+	_, _, input := serverFixture(t, f.admin)
+	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var server model.Server
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &server) != nil {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	const (
+		base   = "/api/v1/plugins"
+		path   = base + "/test.events"
+		secret = "private-plugin-token"
+	)
+
+	var data bytes.Buffer
+
+	archive := zip.NewWriter(&data)
+	for name, content := range map[string]string{
+		"manifest.json": `{"schema":1,"id":"test.events","name":"Events","description":"Report power events","version":"1.0.0","author":"Example","api_version":1,"permissions":["events.power","http"],"network":{"hosts":["events.example.com"]},"settings":[{"key":"token","type":"secret","required":true}]}`,
+		// One memory page and a handle() export that returns success.
+		"plugin.wasm": "\x00asm\x01\x00\x00\x00\x01\x05\x01\x60\x00\x01\x7f\x03\x02\x01\x00\x05\x04\x01\x01\x01\x01" +
+			"\x07\x13\x02\x06memory\x02\x00\x06handle\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b",
+	} {
+		entry, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := entry.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), "POST", base, &data)
+	req.Header.Set("Content-Type", "application/zip")
+
+	response = httptest.NewRecorder()
+	admin.ServeHTTP(response, req)
+
+	var view plugins.View
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.State != "installed" || view.Digest == "" {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	config := fmt.Sprintf(`{"digest":%q,"settings":{"token":%q},"server_ids":[%q]}`, view.Digest, secret, server.ID)
+
+	expectAccess(t, admin, "PUT", path+"/configuration", config, http.StatusBadRequest)
+
+	response = request(withPluginRevision(admin, view.Revision), "PUT", path+"/configuration", config)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), secret) || json.Unmarshal(response.Body.Bytes(), &view) != nil || !slices.Equal(view.ConfiguredSecrets, []string{"token"}) {
+		t.Fatal("configuration should return only the name of the secret", response.Code)
+	}
+
+	reviewed := withPluginRevision(admin, view.Revision)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", strings.Replace(config, `"`+secret+`"`, "null", 1), http.StatusBadRequest)
+
+	approval := fmt.Sprintf(`{"digest":%q,"permissions":["events.power","http"],"hosts":["events.example.com"]`, view.Digest)
+	expectAccess(t, reviewed, "POST", path+"/enable", approval+`}`, http.StatusBadRequest)
+	expectAccess(t, reviewed, "POST", path+"/enable", approval+`,"server_ids":[]}`, http.StatusConflict)
+
+	// Another administrator rotates only the credential; every visible
+	// package, scope and permission field in the pending approval still matches.
+	changed, err := setup.Configure(t.Context(), view.Manifest.ID, view.Revision, plugins.Config{
+		Digest: view.Digest, Settings: map[string]string{"token": "replacement"}, ServerIDs: view.ServerIDs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	approval += fmt.Sprintf(`,"server_ids":[%q]}`, server.ID)
+
+	expectAccess(t, reviewed, "PUT", path+"/configuration", config, http.StatusConflict)
+	expectAccess(t, reviewed, "POST", path+"/enable", approval, http.StatusConflict)
+	expectAccess(t, reviewed, "DELETE", path, "", http.StatusConflict)
+
+	response = request(withPluginRevision(admin, changed.Revision), "POST", path+"/enable", approval)
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.State != "enabled" {
+		t.Fatal("fresh approval failed", response.Code)
+	}
+
+	enabled := withPluginRevision(admin, view.Revision)
+	expectAccess(t, enabled, "DELETE", path, "", http.StatusConflict)
+
+	response = request(enabled, "POST", path+"/disable", `{}`)
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.State != "disabled" {
+		t.Fatal("disable failed", response.Code)
+	}
+
+	if err := os.Remove(filepath.Join(state, "plugins", view.Manifest.ID, view.Digest, "plugin.wasm")); err != nil {
+		t.Fatal(err)
+	}
+
+	disabled := withPluginRevision(admin, view.Revision)
+
+	response = request(disabled, "POST", path+"/enable", approval)
+	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "plugin.module_unavailable") || strings.Contains(response.Body.String(), state) {
+		t.Fatal("missing module diagnostic", response.Code, response.Body)
+	}
+
+	expectAccess(t, disabled, "DELETE", path, "", http.StatusNoContent)
+
+	for _, action := range []audit.Action{"plugin.install", "plugin.configure", "plugin.enable", "plugin.disable", "plugin.remove"} {
+		if event := assertAuditOutcome(t, f, action, audit.Succeeded, "plugin:test.events"); event.Target != "plugin:test.events" {
+			t.Fatalf("%s retained more than the plugin ID", action)
+		}
+	}
+}
+
+type pluginUploadRecorder struct {
+	*httptest.ResponseRecorder
+	readDeadline, writeDeadline time.Time
+}
+
+func (w *pluginUploadRecorder) SetReadDeadline(deadline time.Time) error {
+	w.readDeadline = deadline
+	return nil
+}
+
+func (w *pluginUploadRecorder) SetWriteDeadline(deadline time.Time) error {
+	w.writeDeadline = deadline
+	return nil
+}
+
+func TestPluginUploadDeadlines(t *testing.T) {
+	f := newAccessFixture(t)
+	setup := service.NewPluginService(f.db.ORM(), t.TempDir(), nil)
+	t.Cleanup(setup.Close)
+	admin := authenticatedTestAPI(t, f.db, api.New(nil, nil, nil).WithPlugins(setup))
+
+	const base = "/api/v1/plugins"
+	for _, route := range []struct{ method, path string }{
+		{"POST", base + "/preview"},
+		{"POST", base},
+		{"PUT", base + "/test.events/package"},
+	} {
+		t.Run(route.path, func(t *testing.T) {
+			body := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(fmt.Errorf("private-upload-data: %w", os.ErrDeadlineExceeded)))
+			req := httptest.NewRequestWithContext(t.Context(), route.method, route.path, body)
+			req.Header.Set("Accept-Language", "pt-BR")
+
+			w := &pluginUploadRecorder{ResponseRecorder: httptest.NewRecorder()}
+			start := time.Now()
+
+			withPluginRevision(admin, "reviewed").ServeHTTP(w, req)
+
+			if w.readDeadline.Before(start.Add(2*time.Minute)) || w.readDeadline.After(time.Now().Add(2*time.Minute)) ||
+				!w.writeDeadline.After(w.readDeadline) || !w.writeDeadline.Before(w.readDeadline.Add(time.Minute)) {
+				t.Fatal("upload deadlines", start, w.readDeadline, w.writeDeadline)
+			}
+
+			var response struct{ Code, Error string }
+			if w.Code != http.StatusRequestTimeout || json.Unmarshal(w.Body.Bytes(), &response) != nil ||
+				response.Code != "plugin.upload_timeout" || response.Error == "" || w.Header().Get("Content-Language") != "pt-BR" ||
+				strings.Contains(w.Body.String(), "private-upload-data") {
+				t.Fatal(w.Code, w.Body, w.Header())
+			}
+		})
+	}
+}
+
+func TestPluginUploadCapacityIncludesPendingBodies(t *testing.T) {
+	f := newAccessFixture(t)
+	setup := service.NewPluginService(f.db.ORM(), t.TempDir(), nil)
+	admin := authenticatedTestAPI(t, f.db, api.New(nil, nil, nil).WithPlugins(setup))
+
+	const base = "/api/v1/plugins"
+
+	// Pipe writes return only once the handler has started reading. Leave
+	// both bodies open while the third request competes for admission.
+	var uploads [2]*io.PipeWriter
+
+	done := make(chan int, len(uploads))
+
+	for i, path := range []string{base, base + "/preview"} {
+		body, upload := io.Pipe()
+		uploads[i] = upload
+
+		t.Cleanup(func() { _ = upload.Close() })
+
+		req := httptest.NewRequestWithContext(t.Context(), "POST", path, body)
+
+		go func() {
+			w := httptest.NewRecorder()
+			admin.ServeHTTP(w, req)
+
+			_ = body.Close()
+
+			done <- w.Code
+		}()
+
+		if _, err := upload.Write([]byte("partial")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	body := strings.NewReader("unread")
+	req := httptest.NewRequestWithContext(t.Context(), "PUT", base+"/test.events/package", body)
+	w := &pluginUploadRecorder{ResponseRecorder: httptest.NewRecorder()}
+	withPluginRevision(admin, "reviewed").ServeHTTP(w, req)
+
+	if !w.readDeadline.IsZero() || !w.writeDeadline.IsZero() {
+		t.Fatal("rejected upload extended deadlines", w.readDeadline, w.writeDeadline)
+	}
+
+	if w.Code != http.StatusServiceUnavailable || body.Len() != len("unread") {
+		t.Fatal("replacement upload read despite full capacity", w.Code, body.Len())
+	}
+
+	for _, upload := range uploads {
+		if err := upload.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		if status := <-done; status != http.StatusBadRequest {
+			t.Fatal("partial archive status", status)
+		}
+	}
+
+	expectAccess(t, admin, "POST", base+"/preview", "invalid", http.StatusBadRequest)
+}
+
+func TestPluginRequestBoundaries(t *testing.T) {
+	f := newAccessFixture(t)
+	setup := service.NewPluginService(f.db.ORM(), t.TempDir(), nil)
+	t.Cleanup(setup.Close)
+	admin := authenticatedTestAPI(t, f.db, api.New(nil, nil, nil).WithPlugins(setup))
+
+	const path = "/api/v1/plugins/test.events/activity"
+	expectAccess(t, admin, "GET", path+"?page_size=101", "", http.StatusBadRequest)
+
+	attempt := withPluginRevision(admin, "reviewed")
+	for _, run := range []string{"0", "01", "+1", "9223372036854775808"} {
+		expectAccess(t, attempt, "POST", path+"/"+run+"/retry", `{}`, http.StatusBadRequest)
+		expectAccess(t, attempt, "POST", path+"/"+run+"/resolve", `{"delivered":true}`, http.StatusBadRequest)
+	}
+
+	expectAccess(t, attempt, "POST", path+"/1/retry", `{}`, http.StatusNotFound)
+
+	for _, body := range []string{`{}`, `{"delivered":null}`, `{"delivered":false} {}`, `{"delivered":true,"retry":true}`} {
+		expectAccess(t, attempt, "POST", path+"/1/resolve", body, http.StatusBadRequest)
+	}
+
+	for _, tc := range []struct {
+		reader io.Reader
+		length int64
+		status int
+		code   string
+	}{
+		{strings.NewReader("private-upload-data"), -1, http.StatusBadRequest, "plugin.invalid"},
+		{iotest.ErrReader(io.ErrUnexpectedEOF), -1, http.StatusBadRequest, "plugin.invalid"},
+		{iotest.ErrReader(os.ErrDeadlineExceeded), plugins.MaxPackageBytes + 1, http.StatusRequestEntityTooLarge, "plugin.too_large"},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/v1/plugins/preview", tc.reader)
+		req.Header.Set("Accept-Language", "pt-BR")
+		req.ContentLength = tc.length
+		w := httptest.NewRecorder()
+		admin.ServeHTTP(w, req)
+
+		var body struct{ Code, Error string }
+		if w.Code != tc.status || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Code != tc.code || body.Error == "" || w.Header().Get("Content-Language") != "pt-BR" || strings.Contains(w.Body.String(), "private-upload-data") {
+			t.Fatal(w.Code, w.Body, w.Header())
+		}
+	}
+}

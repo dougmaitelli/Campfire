@@ -1,0 +1,355 @@
+package service
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/execution"
+	"campfire/internal/campfire/pagination"
+	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/secretstore"
+	"campfire/internal/shared/model"
+
+	"gorm.io/gorm"
+)
+
+func pluginBundle(t *testing.T, m plugins.Manifest, result byte) []byte {
+	t.Helper()
+
+	// Export one page of memory and handle() returning the chosen outcome.
+	module := []byte("\x00asm\x01\x00\x00\x00\x01\x05\x01\x60\x00\x01\x7f\x03\x02\x01\x00\x05\x03\x01\x00\x01\x07\x13\x02\x06memory\x02\x00\x06handle\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b")
+	module[len(module)-2] = result
+
+	manifest, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+
+	z := zip.NewWriter(&buf)
+	for _, entry := range []struct {
+		name    string
+		content []byte
+	}{{"manifest.json", manifest}, {"plugin.wasm", module}} {
+		w, err := z.Create(entry.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := w.Write(entry.content); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return buf.Bytes()
+}
+
+func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *testing.T) {
+	ctx := t.Context()
+	activity, db, _, _ := activityFixture(t)
+	state := t.TempDir()
+	s := NewPluginService(db.ORM(), state, activity.deployment)
+	m := plugins.Manifest{ID: "example.events", Schema: 1, APIVersion: 1, Name: "Events", Version: "1.0.0", Permissions: []string{"events.power"}, Settings: []plugins.Setting{{Key: "token", Type: "secret", Required: true}, {Key: "chat", Type: "integer"}}}
+
+	first, err := s.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := plugins.Config{Digest: first.Digest, ServerIDs: []string{"game"}, Settings: map[string]string{"token": "never-public", "chat": "bad"}}
+	if _, err := s.Configure(ctx, m.ID, first.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
+		t.Fatal("invalid setting was accepted", err)
+	}
+
+	config.Settings["chat"] = "-10"
+
+	configured, err := s.Configure(ctx, m.ID, first.Revision, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	item, err := s.store.Get(ctx, m.ID)
+	if err != nil || item.Secrets["token"] == "" || item.Settings["token"] != "" {
+		t.Fatal("credential not protected", err)
+	}
+
+	ref := item.Secrets["token"]
+
+	delete(config.Settings, "token")
+
+	saved, err := s.Configure(ctx, m.ID, configured.Revision, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.Version = "1.1.0"
+	m.Permissions = append(m.Permissions, "http")
+	m.Network.Hosts = []string{"example.org"}
+
+	pkg := pluginBundle(t, m, 1)
+	if _, err := s.Update(ctx, m.ID, configured.Revision, pkg); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("stale package review replaced a changed installation", err)
+	}
+
+	updated, err := s.Update(ctx, m.ID, saved.Revision, pkg)
+	if err != nil || updated.State != "disabled" || updated.Settings["chat"] != "-10" || !slices.Equal(updated.ConfiguredSecrets, []string{"token"}) {
+		t.Fatal("compatible settings not retained", updated, err)
+	}
+
+	approval := plugins.Approval{Digest: updated.Digest, Permissions: first.Manifest.Permissions, ServerIDs: config.ServerIDs}
+	if _, err := s.Enable(ctx, m.ID, updated.Revision, approval); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("older grants enabled expanded access", err)
+	}
+
+	rolled, err := s.Rollback(ctx, m.ID, updated.Revision)
+	if err != nil || rolled.Digest != first.Digest || rolled.State != "disabled" || !slices.Equal(rolled.PreviousHosts, m.Network.Hosts) {
+		t.Fatal("incorrect rollback", rolled, err)
+	}
+
+	if _, err := s.Rollback(ctx, m.ID, updated.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("stale confirmation swapped the packages back", err)
+	}
+
+	approval.Digest = first.Digest
+
+	enabled, err := s.Enable(ctx, m.ID, rolled.Revision, approval)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Disable(ctx, m.ID, rolled.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("stale disable stopped a newly enabled plugin", err)
+	}
+
+	disabled, err := s.Disable(ctx, m.ID, enabled.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.Settings[0].Type = "string"
+
+	updated, err = s.Update(ctx, m.ID, disabled.Revision, pluginBundle(t, m, 0))
+	if err != nil || len(updated.ConfiguredSecrets) != 0 || updated.Settings["token"] != "" {
+		t.Fatal("secret was reclassified as public", err)
+	}
+
+	reloaded, err := s.Get(ctx, m.ID)
+	if err != nil || !slices.Equal(reloaded.PreviousSettings, first.Manifest.Settings) || !slices.Equal(updated.PreviousSettings, reloaded.PreviousSettings) {
+		t.Fatal("missing rollback setting definitions", reloaded, err)
+	}
+
+	if _, err := s.secrets.Get(ref); !errors.Is(err, secretstore.ErrUnavailable) {
+		t.Fatal("obsolete credential is still readable", err)
+	}
+}
+
+// Commit the real transaction but lose the acknowledgement on its way back.
+type lostPluginAckPool struct{ *sql.DB }
+type lostPluginAckTx struct{ *sql.Tx }
+
+func (p lostPluginAckPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+	tx, err := p.DB.BeginTx(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	return &lostPluginAckTx{tx}, nil
+}
+
+func (tx lostPluginAckTx) Commit() error {
+	if err := tx.Tx.Commit(); err != nil {
+		return err
+	}
+
+	return errors.New("lost commit acknowledgement")
+}
+
+func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
+	activity, db, _, _ := activityFixture(t)
+	ctx := t.Context()
+	state := t.TempDir()
+	s := NewPluginService(db.ORM(), state, activity.deployment)
+	m := plugins.Manifest{ID: "example.credentials", Schema: 1, APIVersion: 1, Name: "Credentials", Version: "1.0.0", Permissions: []string{"events.power"}, Settings: []plugins.Setting{{Key: "token", Type: "secret", Required: true}}}
+
+	p, err := s.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := plugins.Config{Digest: p.Digest, ServerIDs: []string{"missing"}, Settings: map[string]string{"token": "rejected"}}
+	if _, err := s.Configure(ctx, m.ID, p.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
+		t.Fatal("invalid server scope accepted", err)
+	}
+
+	if refs, err := filepath.Glob(filepath.Join(s.secrets.Directory, "secret-*")); err != nil || len(refs) != 0 {
+		t.Fatal("rolled-back credential retained", err)
+	}
+
+	pool, err := db.ORM().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	conn := db.ORM().Session(&gorm.Session{Initialized: true})
+	conn.Statement.ConnPool = lostPluginAckPool{pool}
+
+	interrupted := NewPluginService(conn, state, activity.deployment)
+
+	config.ServerIDs = []string{"game"}
+	config.Settings["token"] = "committed"
+
+	if _, err := interrupted.Configure(ctx, m.ID, p.Revision, config); !errors.Is(err, plugins.ErrUnavailable) {
+		t.Fatal("ambiguous save did not report failure", err)
+	}
+
+	current, err := s.store.Get(ctx, m.ID)
+	if err != nil || current.Generation == p.Revision {
+		t.Fatal("expected a committed configuration", err)
+	}
+
+	if value, err := s.secrets.Get(current.Secrets["token"]); err != nil || value != config.Settings["token"] {
+		t.Fatal("lost acknowledgement destroyed the committed credential", err)
+	}
+
+	m.Version = "2.0.0"
+	if _, err := interrupted.Update(ctx, m.ID, current.Generation, pluginBundle(t, m, 1)); !errors.Is(err, plugins.ErrUnavailable) {
+		t.Fatal("ambiguous update did not report failure", err)
+	}
+
+	updated, err := s.Get(ctx, m.ID)
+	if err != nil || updated.Manifest.Version != m.Version {
+		t.Fatal("expected a committed replacement", err)
+	}
+
+	approval := plugins.Approval{Digest: updated.Digest, Permissions: m.Permissions, ServerIDs: config.ServerIDs}
+	if _, err := s.Enable(ctx, m.ID, updated.Revision, approval); err != nil {
+		t.Fatal("lost acknowledgement destroyed the committed module", err)
+	}
+}
+
+func TestPluginStaleRemovalCannotDeleteReinstallation(t *testing.T) {
+	ctx := t.Context()
+	activity, db, _, _ := activityFixture(t)
+	s := NewPluginService(db.ORM(), t.TempDir(), activity.deployment)
+	m := plugins.Manifest{ID: "example.notify", Schema: 1, APIVersion: 1, Name: "Notify", Version: "1.0.0", Permissions: []string{"events.power"}}
+	pkg := pluginBundle(t, m, 0)
+
+	old, err := s.Install(ctx, pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Remove(ctx, m.ID, old.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(filepath.Join(s.modules.Directory, m.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("removed plugin still has installed modules", err)
+	}
+
+	current, err := s.Install(ctx, pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Remove(ctx, m.ID, old.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("deleted a new installation of the same package", err)
+	}
+
+	if got, err := s.Get(ctx, m.ID); err != nil || got.Revision != current.Revision {
+		t.Fatal("replacement installation lost", got, err)
+	}
+}
+
+func TestPluginWorkerSuspendsFailuresAndNotifiesOnlyAdministrators(t *testing.T) {
+	ctx := t.Context()
+	activity, db, _, _ := activityFixture(t)
+	state := t.TempDir()
+	s := NewPluginService(db.ORM(), state, activity.deployment)
+	m := plugins.Manifest{ID: "example.broken", Schema: 1, APIVersion: 1, Name: "Broken", Version: "1.0.0", Permissions: []string{"events.power", "servers.read"}}
+
+	p, err := s.Install(ctx, pluginBundle(t, m, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := plugins.Config{Digest: p.Digest, ServerIDs: []string{"game"}}
+
+	configured, err := s.Configure(ctx, m.ID, p.Revision, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	approval := plugins.Approval{Digest: p.Digest, Permissions: m.Permissions, ServerIDs: config.ServerIDs}
+	if _, err := s.Enable(ctx, m.ID, configured.Revision, approval); err != nil {
+		t.Fatal(err)
+	}
+
+	publisher := repository.NewEventPublisher(db.ORM(), false)
+
+	for i := range 6 {
+		e := events.OperationFinished{OperationID: fmt.Sprintf("run-%d", i), ServerID: "game", Action: model.ServerActionStart, State: execution.Succeeded}
+		if _, err := publisher.Publish(ctx, e, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A new worker must pick up committed work without an in-memory wakeup.
+	s = NewPluginService(db.ORM(), state, activity.deployment)
+	for range 5 {
+		if claimed, err := s.deliverPlugin(ctx); !claimed || err != nil {
+			t.Fatal("lost work", err)
+		}
+	}
+
+	if claimed, err := s.deliverPlugin(ctx); claimed || err != nil {
+		t.Fatal("executed after suspension", err)
+	}
+
+	item, err := s.Get(ctx, m.ID)
+	if err != nil || item.State != "faulted" || item.Failures != 5 {
+		t.Fatal("repeated failures did not suspend", item, err)
+	}
+
+	inbox := repository.NewNotificationRepository(db.ORM())
+	for _, user := range []int64{1, 2} {
+		messages, err := inbox.List(ctx, repository.NotificationAccess{UserID: user, Admin: user == 1}, 0, false)
+		if err != nil || user == 1 && (len(messages) != 1 || messages[0].Message.Name != m.ID) || user == 2 && len(messages) != 0 {
+			t.Fatal("incorrect fault notification recipients", user, messages, err)
+		}
+	}
+
+	history, err := s.Activity(ctx, m.ID, pagination.Request{Page: 1, Size: 10})
+	if err != nil || len(history.Items) != 6 || history.Items[0].State != "cancelled" || history.Items[1].State != "failed" {
+		t.Fatal("unexpected history", history, err)
+	}
+
+	if _, err := s.Enable(ctx, m.ID, item.Revision, approval); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Retry(ctx, m.ID, history.Items[1].ID, history.Items[1].Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	if claimed, err := s.deliverPlugin(ctx); !claimed || err != nil {
+		t.Fatal("manual recovery did not resume delivery", err)
+	}
+}

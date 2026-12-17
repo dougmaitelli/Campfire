@@ -1,0 +1,156 @@
+package runtime
+
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+
+	"campfire/internal/campfire/plugins"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+)
+
+// ServerInfo is the complete projection granted by servers.read.
+type ServerInfo struct {
+	ID, Name, State string
+}
+
+// Invocation contains only values and operations scoped to one execution.
+type Invocation struct {
+	Manifest   plugins.Manifest
+	Trigger    plugins.Trigger
+	Settings   map[string]string
+	Server     ServerInfo
+	Get        func(string) ([]byte, error)
+	Put        func(string, []byte) error
+	BeforeSend func() error
+}
+
+func (s *sandbox) bindHost(ctx context.Context, r wazero.Runtime) error {
+	host := r.NewHostModuleBuilder("campfire")
+	host.NewFunctionBuilder().WithFunc(s.read).Export("read")
+
+	if s.Manifest.Allows(plugins.PermissionStorage) {
+		host.NewFunctionBuilder().WithFunc(s.put).Export("put")
+	}
+
+	if s.Manifest.Allows(plugins.PermissionHTTP) {
+		host.NewFunctionBuilder().WithFunc(s.header).Export("header")
+		host.NewFunctionBuilder().WithFunc(s.http).Export("http")
+	}
+
+	_, err := host.Instantiate(ctx)
+
+	return err
+}
+
+func (s *sandbox) read(ctx context.Context, mod api.Module, keyPtr, keyLen, outPtr, outCap uint32) int32 {
+	if ctx.Err() != nil || s.reads >= 256 || keyLen == 0 || keyLen > 136 {
+		return -2
+	}
+
+	s.reads++
+	mem := mod.Memory()
+
+	key, ok := mem.Read(keyPtr, keyLen)
+	if !ok || !utf8.Valid(key) {
+		return -2
+	}
+
+	out, ok := mem.Read(outPtr, outCap)
+	if !ok {
+		return -2
+	}
+
+	name := string(key)
+	prefix, field, _ := strings.Cut(name, ".")
+
+	switch prefix {
+	case "server":
+		if !s.Manifest.Allows(plugins.PermissionServerRead) || s.Server.ID == "" || s.Server.ID != s.Trigger.ServerID() {
+			return -2
+		}
+
+		switch field {
+		case "id":
+			return readText(out, s.Server.ID)
+		case "name":
+			return readText(out, s.Server.Name)
+		case "state":
+			return readText(out, s.Server.State)
+		default:
+			return -2
+		}
+	case "setting":
+		for _, setting := range s.Manifest.Settings {
+			if setting.Key == field {
+				if value, ok := s.Settings[field]; ok {
+					return readText(out, value)
+				}
+
+				break
+			}
+		}
+
+		return -1
+	case "storage":
+		if !s.Manifest.Allows(plugins.PermissionStorage) || s.Get == nil || len(field) == 0 || len(field) > 128 {
+			return -2
+		}
+
+		data, err := s.Get(field)
+		if err != nil {
+			return -2
+		}
+
+		if data == nil {
+			return -1
+		}
+
+		return readBytes(out, data)
+	default:
+		n, ok := s.Trigger.ReadInput(name, out)
+		if !ok {
+			return -2
+		}
+
+		return int32(n)
+	}
+}
+
+func readText(out []byte, value string) int32 {
+	if len(value) <= len(out) {
+		copy(out, value)
+	}
+
+	return int32(len(value))
+}
+
+func readBytes(out, data []byte) int32 {
+	if len(data) <= len(out) {
+		copy(out, data)
+	}
+
+	return int32(len(data))
+}
+
+func (s *sandbox) put(ctx context.Context, mod api.Module, keyPtr, keyLen, valuePtr, valueLen uint32) int32 {
+	if ctx.Err() != nil || s.puts >= 32 || s.Put == nil || keyLen == 0 || keyLen > 128 || valueLen > 64<<10 {
+		return -1
+	}
+
+	s.puts++
+
+	key, ok := mod.Memory().Read(keyPtr, keyLen)
+	if !ok || !utf8.Valid(key) {
+		return -1
+	}
+
+	value, ok := mod.Memory().Read(valuePtr, valueLen)
+	if !ok || s.Put(string(key), value) != nil {
+		return -1
+	}
+
+	return 0
+}

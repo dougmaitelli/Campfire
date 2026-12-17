@@ -1,0 +1,111 @@
+---
+title: Panel plugins
+description: Install, approve, update, and troubleshoot event notification plugins.
+---
+
+A panel plugin receives selected server events and can send notifications to an
+approved destination. It runs in Campfire, not on Spark or inside a game. You don't
+need to restart the panel. Discord and Apprise continue to work independently.
+
+## Install and approve
+
+Use an administrator session, not an API token or **View as**. Open **Plugins**
+from the account menu.
+
+1. Obtain a `.campfire-plugin` package from a source you trust. Check its origin
+   and checksum independently. The package name, author, and description are
+   supplied by the publisher, not verified identities.
+2. Preview the package and review its version, permissions, and network hosts.
+   Installation alone does not run the plugin.
+3. Configure the settings and select specific servers. Creating another server
+   does not grant access to it. Secret fields are write-only. The panel accepts
+   single-line secrets; use the [administration API](/Campfire/api/administration/#plugins)
+   for credentials containing line breaks.
+4. Review the package and server selection before enabling it. To change settings
+   or access, disable it first and approve the new configuration afterward.
+
+### Telegram example
+
+[Build the reference package](/Campfire/plugin-development/) and install it.
+Create a bot with Telegram's **BotFather** and enter its token without a `bot`
+prefix. Set the chat ID to a numeric ID or `@channelusername`. Start a conversation
+with the bot or grant it permission to post in the destination. Approve the
+selected servers, power and backup events, and `api.telegram.org`.
+
+After the next server state change or backup, compare the plugin's activity with
+the Telegram chat. A server operation and its subsequent state change can produce
+separate messages. Rotate the token with BotFather if it is exposed.
+
+## What approval grants
+
+| Permission       | Access                                                                         |
+| ---------------- | ------------------------------------------------------------------------------ |
+| `events.power`   | Power state changes and outcomes of power, installation, and update operations |
+| `events.backups` | Backup and restore outcomes, not archive contents                              |
+| `events.game`    | Published game event text and fields, not uploaded media                       |
+| `events.alerts`  | Console alert summaries and authored guidance, not raw log lines or evidence   |
+| `servers.read`   | The event server's ID, name, and last observed state                           |
+| `storage`        | Private persistent key/value data for this installation                        |
+| `http`           | One HTTPS GET, POST, or PUT per execution to an explicitly approved host       |
+
+All requested permissions are approved together. Event filters can narrow these
+categories. The plugin can read its own settings, **including secrets**, and can
+send data it receives to any approved host. Approval restricts hosts, not accounts,
+paths, or recipients on those hosts. Requests can carry custom headers such as
+`Authorization` and arbitrary body data. Use dedicated credentials and review the
+publisher's code and data handling. A plugin can retain data it was previously
+authorized to read. Reducing scope is not a way to erase that data.
+
+There is no access to arbitrary files, environment variables, shell commands,
+Spark, the panel database, or other plugins. Plugins cannot modify servers or
+inject browser code. Network requests exclude private addresses and redirects.
+
+## Update, disable, or remove
+
+Disable a plugin to stop new work and cancel pending work. An external request
+already in flight may still arrive. Check unconfirmed deliveries before changing
+packages. Events missed while disabled are not replayed.
+
+Upload a newer version with the same ID. Compare permissions and destinations,
+then recheck the settings and approve it before use. Campfire retains one previous
+version for rollback. Both updates and rollbacks preserve private storage and
+settings with matching keys and types. Neither restores old settings or approval.
+Review the list of settings that will be lost before confirming. If another
+administrator changes the plugin while you are editing, copy any unsaved values
+you need before reloading. Review the new configuration before approving it.
+Back up data before changing versions; an older version might not understand data
+written by a newer one.
+
+Removal deletes both versions, settings, credentials, storage, and plugin activity.
+It does not erase the administrator audit history or retract sent messages.
+Revoke unused credentials with the provider as well.
+
+## Delivery and recovery
+
+Plugin activity is separate from the server operation's outcome. A completed
+execution is not a read receipt. Temporary failures have up to three attempts.
+A lost response or interrupted send can leave delivery **unconfirmed**. Check the
+destination first: mark it delivered if present, or confirm non-delivery before
+retrying. Retrying a message that already arrived can create duplicates.
+
+After five consecutive terminal failures or unconfirmed outcomes, Campfire
+suspends the plugin and notifies administrators. Review its activity, fix the
+configuration or package, and explicitly enable it again. Retry only confirmed
+failures that still match the enabled package and server scope.
+
+The panel supports up to 32 installations. Each has one execution at a time,
+32 MiB of WebAssembly memory, a five-second execution limit, and up to 10 MiB of
+private storage. Each retains up to 1,024 activity entries, with at most 256
+outstanding. Resolve unconfirmed deliveries promptly. New events are skipped when
+the backlog is full or an event exceeds 64 KiB. This is not an archival feed.
+
+Back up and restore the database together with two directories in the panel's
+persistent state: `plugins/` (current and rollback WebAssembly files) and
+`plugin-secrets/` (encrypted credentials and their key). The database holds
+manifests, checksums, settings, grants, work, and private plugin data.
+Restoring an older backup can replay work completed after that backup.
+
+Campfire manages `plugins/` on the existing state volume. Copying a file there
+does not install a plugin. Campfire checks the file before enabling, running,
+or rolling back a plugin and removes unreferenced versions. If a file is missing
+or changed, restore the matching file from backup before retrying.

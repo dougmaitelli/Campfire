@@ -12,6 +12,7 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/locale"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/service"
 )
 
@@ -91,6 +92,11 @@ var localLoginDisabled = localizedError("auth.local_disabled")
 var knownErrors = map[error]errorText{
 	service.ErrAuthInput:                         localizedError("auth.input"),
 	service.ErrAdminExists:                       localizedError("auth.admin_exists"),
+	plugins.ErrInvalid:                           localizedError("plugin.invalid"),
+	plugins.ErrConflict:                          localizedError("plugin.conflict"),
+	plugins.ErrNotFound:                          localizedError("plugin.not_found"),
+	plugins.ErrUnavailable:                       localizedError("plugin.unavailable"),
+	plugins.ErrModuleUnavailable:                 localizedError("plugin.module_unavailable"),
 	statuspage.ErrInput:                          localizedError("status.input"),
 	statuspage.ErrNotFound:                       localizedError("status.not_found"),
 	statuspage.ErrConflict:                       localizedError("status.conflict"),

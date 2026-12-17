@@ -54,6 +54,27 @@ test-go:
 test-harness:
 	go -C backend test -race -tags=e2e ./e2e
 
+PLUGIN_TOOLCHAIN := campfire-plugin-toolchain:20.1.8
+
+.PHONY: plugin-toolchain test-plugin-sdk
+plugin-toolchain:
+	@docker image inspect $(PLUGIN_TOOLCHAIN) >/dev/null 2>&1 || \
+		printf '%s\n' 'FROM alpine:3.22' 'RUN apk add --no-cache clang20=20.1.8-r0 lld20=20.1.8-r0 zip=3.0-r13' | \
+		docker build -t $(PLUGIN_TOOLCHAIN) -
+
+# Both guest and host tests must consume this build, not an earlier package.
+test-plugin-sdk: plugin-toolchain
+	@set -eu; \
+	mkdir -p .cache; \
+	out=$$(mktemp -d "$$PWD/.cache/plugin-sdk.XXXXXX"); \
+	trap 'rm -rf "$$out"' EXIT; \
+	docker run --rm --network none --user "$$(id -u):$$(id -g)" \
+		-v "$$PWD/plugins:/plugins:ro" -v "$$out:/out" $(PLUGIN_TOOLCHAIN) \
+		/plugins/sdk/build.sh /plugins/telegram /out/telegram.campfire-plugin; \
+	export CAMPFIRE_TELEGRAM_PACKAGE="$$out/telegram.campfire-plugin"; \
+	node --test plugins/telegram/telegram.test.mjs; \
+	go -C backend test -tags=pluginsdk -count=1 -run '^TestTelegramPackage$$' ./internal/campfire/plugins/runtime
+
 # Requires an existing disposable PostgreSQL database with CREATE SCHEMA access.
 test-postgres:
 	@test -n "$$CAMPFIRE_TEST_POSTGRES" || (echo "Set CAMPFIRE_TEST_POSTGRES to a PostgreSQL test URL"; exit 1)

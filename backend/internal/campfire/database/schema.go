@@ -24,6 +24,7 @@ func baselineModels() []any {
 		&GameEvent{}, &GameEventFieldLabel{}, &GameIntegrationRegistration{}, &GameMedia{},
 		&LogAlertIssue{}, &Integration{}, &ServerIntegration{}, &IntegrationMessage{}, &ServerCrash{},
 		&StatusPage{}, &StatusPageEntry{}, &ConsoleSnippet{}, &ConsoleHistory{},
+		&Plugin{}, &PluginGrant{}, &PluginRun{}, &PluginValue{},
 	}
 }
 

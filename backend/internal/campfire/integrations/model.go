@@ -109,8 +109,13 @@ func (b Binding) Validate() error {
 		return errors.New("invalid integration binding")
 	}
 
-	seen := make(map[Category]bool, len(b.Subscriptions))
-	for _, subscription := range b.Subscriptions {
+	return ValidateSubscriptions(b.Subscriptions)
+}
+
+// ValidateSubscriptions checks category uniqueness and bounds event filters.
+func ValidateSubscriptions(subscriptions []Subscription) error {
+	seen := make(map[Category]bool, len(subscriptions))
+	for _, subscription := range subscriptions {
 		if !subscription.Category.Valid() || seen[subscription.Category] || len(subscription.Rules) > 128 {
 			return errors.New("invalid integration subscriptions")
 		}

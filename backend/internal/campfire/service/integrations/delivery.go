@@ -54,34 +54,40 @@ func (w *DeliveryWorker) Start(ctx context.Context) {
 	}()
 
 	for range 4 {
-		w.wg.Add(1)
-		go func() {
-			defer w.wg.Done()
-
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-
-			for {
+		w.wg.Go(func() {
+			RunDeliverySlot(ctx, func(ctx context.Context) (bool, error) {
 				claim, err := w.Store.ClaimMessage(ctx, time.Now())
-				if err == nil && claim != nil {
-					err = w.deliver(ctx, *claim)
+				if err != nil || claim == nil {
+					return false, err
 				}
 
-				if err != nil && ctx.Err() == nil {
-					slog.Error("deliver integration notifications", "error", err)
-				}
+				return true, w.deliver(ctx, *claim)
+			})
+		})
+	}
+}
 
-				if err == nil && claim != nil {
-					continue
-				}
+// RunDeliverySlot drains a durable queue, waiting only when idle or unavailable.
+// Separate slots prevent slow plugin code from occupying built-in provider workers.
+func RunDeliverySlot(ctx context.Context, deliver func(context.Context) (bool, error)) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-				}
-			}
-		}()
+	for ctx.Err() == nil {
+		claimed, err := deliver(ctx)
+		if err != nil && ctx.Err() == nil {
+			slog.Error("deliver integration notifications", "error", err)
+		}
+
+		if err == nil && claimed {
+			continue
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 
