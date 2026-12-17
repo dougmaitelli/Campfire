@@ -4,7 +4,6 @@ import {
   previewIntegrationCard,
   type IntegrationCard,
 } from "../../api/integrations";
-import { RuntimeState } from "../../contracts/domains";
 import { IntegrationCardEmbeds } from "../integrations/IntegrationCardEmbeds";
 import { InlineMessage } from "../status/InlineMessage";
 
@@ -59,9 +58,6 @@ export function IntegrationCardPreview({
   const card = current?.card;
   const expired =
     card !== undefined && card.expires_at > 0 && now >= card.expires_at;
-  const state = expired
-    ? RuntimeState.Unknown
-    : (card?.state ?? RuntimeState.Unknown);
   const preview = expired ? card.expired_preview : card?.preview;
   return (
     <section
@@ -74,7 +70,7 @@ export function IntegrationCardPreview({
       ) : !card ? (
         <p className="field-help">{t("common.loading")}</p>
       ) : (
-        preview && <IntegrationCardEmbeds preview={preview} state={state} />
+        preview && <IntegrationCardEmbeds preview={preview} discordAppearance />
       )}
     </section>
   );

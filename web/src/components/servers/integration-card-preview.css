@@ -10,10 +10,6 @@
   padding: 16px;
   overflow-wrap: anywhere;
 
-  &[data-state="running"] {
-    border-left-color: var(--success);
-  }
-
   & > strong {
     font-size: 16px;
   }
@@ -33,5 +29,69 @@
   & dd {
     margin: 0;
     white-space: pre-wrap;
+  }
+}
+
+.integration-card-preview:has([data-discord-embed]) {
+  container-type: inline-size;
+}
+
+/* Keep the Discord embed readable in either panel theme. */
+.integration-server-card[data-discord-embed] {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(100%, 520px);
+  margin-top: 6px;
+  border: 0;
+  border-left: 4px solid #4e5058;
+  border-radius: 4px;
+  padding: 12px;
+  background: #1c1e27;
+  color: #f2f3f5;
+  line-height: 1.375;
+
+  & dl {
+    grid-template-columns: repeat(3, minmax(0, max-content));
+    gap: 10px 12px;
+    margin: 12px 0;
+  }
+
+  & dl > div {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  & dl > [data-inline] {
+    grid-column: auto;
+  }
+
+  & dt {
+    margin: 0 0 2px;
+    color: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: pre-wrap;
+  }
+
+  & dd {
+    color: #dbdee1;
+    font-size: 14px;
+  }
+
+  & > .field-help {
+    color: #b5bac1;
+    font-size: 12px;
+  }
+}
+
+@container (max-width: 260px) {
+  .integration-server-card[data-discord-embed] dl {
+    grid-template-columns: repeat(2, minmax(0, max-content));
+  }
+}
+
+@container (max-width: 180px) {
+  .integration-server-card[data-discord-embed] dl {
+    grid-template-columns: minmax(0, max-content);
   }
 }

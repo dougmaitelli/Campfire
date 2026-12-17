@@ -221,7 +221,8 @@ export async function retryIntegrationCard(
 export interface RenderedIntegrationCard {
   embeds: {
     title: string;
-    fields: { name: string; value: string }[];
+    color?: number;
+    fields: { name: string; value: string; inline?: boolean }[];
     footer: { text: string };
   }[];
 }

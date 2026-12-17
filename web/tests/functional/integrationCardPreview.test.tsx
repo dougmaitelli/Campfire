@@ -34,10 +34,11 @@ const card: IntegrationCard = {
     embeds: [
       {
         title: "Game server",
+        color: 0x80b976,
         fields: [
-          { name: "Status", value: "Running" },
+          { name: "Status", value: "Running", inline: true },
           { name: "Address", value: "games.example.test:25565" },
-          { name: "Players", value: "3" },
+          { name: "Players", value: "3", inline: true },
         ],
         footer: { text: "Campfire server" },
       },
@@ -47,8 +48,9 @@ const card: IntegrationCard = {
     embeds: [
       {
         title: "Game server",
+        color: 0xd46c69,
         fields: [
-          { name: "Status", value: "Unknown" },
+          { name: "Status", value: "Unknown", inline: true },
           { name: "Address", value: "games.example.test:25565" },
           { name: "Players", value: "Unavailable" },
         ],
@@ -104,11 +106,15 @@ test("preview fetches only on input changes while local expiry still advances", 
   expect(screen.getByText("Game server")).toBeTruthy();
 });
 
-test("preview consumes the actual Discord presentation without adding formatting", async () => {
+test("preview preserves Discord color, field order, inline layout and literal text", async () => {
   const response = structuredClone(card);
-  response.preview.embeds[0]!.fields.push({
+  const embed = response.preview.embeds[0]!;
+  embed.color = 0x012345;
+  embed.fields[1]!.value = "one.example.test:25565\ntwo.example.test:25565";
+  embed.fields.push({
     name: "Server.status…",
-    value: "truncated value…",
+    value: "**Sam**, @everyone…",
+    inline: true,
   });
   response.fields.push({
     id: "field.details",
@@ -124,9 +130,22 @@ test("preview consumes the actual Discord presentation without adding formatting
     />,
   );
   await screen.findByText("Game server");
-  expect(container.querySelector("dd")?.textContent).toBe("Running");
-  expect(screen.getByText("Server.status…")).toBeTruthy();
-  expect(screen.getByText("truncated value…")).toBeTruthy();
+  const cardElement = container.querySelector<HTMLElement>(
+    ".integration-server-card",
+  );
+  expect(cardElement?.style.borderLeftColor).toBe("rgb(1, 35, 69)");
+  expect(
+    Array.from(container.querySelectorAll("dl > div"), (group) => [
+      group.querySelector("dt")?.textContent,
+      group.querySelector("dd")?.textContent,
+      group.hasAttribute("data-inline"),
+    ]),
+  ).toEqual([
+    ["Status", "Running", true],
+    ["Address", "one.example.test:25565\ntwo.example.test:25565", false],
+    ["Players", "3", true],
+    ["Server.status…", "**Sam**, @everyone…", true],
+  ]);
   expect(screen.queryByText("unbounded value")).toBeNull();
   expect(container.querySelector(".status-pill")).toBeNull();
 });
@@ -141,6 +160,10 @@ test("expired preview uses the server's unknown presentation and hides stale val
   );
   await screen.findByText("Game server");
   expect(container.querySelector("dd")?.textContent).toBe("Unknown");
+  const cardElement = container.querySelector<HTMLElement>(
+    ".integration-server-card",
+  );
+  expect(cardElement?.style.borderLeftColor).toBe("rgb(212, 108, 105)");
   expect(screen.getByText("games.example.test:25565")).toBeTruthy();
   expect(screen.getByText("Unavailable")).toBeTruthy();
   expect(screen.queryByText("3")).toBeNull();

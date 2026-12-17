@@ -300,40 +300,25 @@ test("per-server Discord settings persist, enforce channel access, and keep card
         card.expires_at = Math.floor(
           new Date("2026-10-22T12:01:00Z").getTime() / 1000,
         );
-        card.addresses = ["games.example.test:25565 / TCP"];
         const values: Record<string, string> = {
           players: "3",
           capacity: "20",
           "field.invite_code": "test-invite",
           "field.map": "World",
         };
-        for (const field of card.fields) {
-          if (field.id === "field.invite_code") {
-            field.name = "Join code";
+        // Override game readings, not the Discord renderer's field layout.
+        for (const preview of [card.preview, card.expired_preview]) {
+          const fields = preview.embeds[0]!.fields;
+          for (const reading of card.fields) {
+            const field = fields.find((item) => item.name === reading.name)!;
+            if (reading.id === "field.invite_code") field.name = "Join code";
+            if (reading.id === "field.map") field.name = "World name";
+            field.value =
+              preview === card.preview
+                ? (values[reading.id] ?? "Unavailable")
+                : "Unavailable";
           }
-          if (field.id === "field.map") {
-            field.name = "World name";
-          }
-          field.value = values[field.id] ?? "";
-          field.available = field.id in values;
         }
-        card.preview.embeds[0]!.fields = [
-          { name: "Status", value: "Running" },
-          { name: "Address", value: card.addresses.join("\n") },
-          ...card.fields.map((field) => ({
-            name: field.name,
-            value: field.available ? field.value : "Unavailable",
-          })),
-        ];
-        card.expired_preview = structuredClone(card.preview);
-        card.expired_preview.embeds[0]!.fields = [
-          { name: "Status", value: "Unknown" },
-          { name: "Address", value: card.addresses.join("\n") },
-          ...card.fields.map((field) => ({
-            name: field.name,
-            value: "Unavailable",
-          })),
-        ];
       }
       await route.fulfill({ response, json: card });
     },
@@ -437,10 +422,16 @@ test("per-server Discord settings persist, enforce channel access, and keep card
     name: "Server card preview",
     exact: true,
   });
-  await expect(cardPreview).toContainText("games.example.test:25565 / TCP");
+  await expect(cardPreview).toContainText("127.0.0.1:25565");
   await expect(cardPreview).toContainText("test-invite");
   await expect(cardPreview).toContainText("Join code");
   await expect(cardPreview).not.toContainText("Capacity");
+  async function fieldPosition(label: string) {
+    return cardPreview.getByText(label, { exact: true }).evaluate((node) => {
+      const { x, y } = node.getBoundingClientRect();
+      return { x, y };
+    });
+  }
   const publishing = drawer.getByRole("region", {
     name: "Card publishing",
     exact: true,
@@ -448,16 +439,26 @@ test("per-server Discord settings persist, enforce channel access, and keep card
   await expect(
     publishing.getByText("Published", { exact: true }),
   ).toBeVisible();
+  const worldField = drawer.getByRole("checkbox", {
+    name: "World name",
+    exact: true,
+  });
+  await worldField.check();
+  await expect(cardPreview.getByText("World", { exact: true })).toBeVisible();
+  const players = await fieldPosition("Players");
+  const join = await fieldPosition("Join code");
+  const world = await fieldPosition("World name");
+  expect(players.y).toBeGreaterThan((await fieldPosition("Address")).y);
+  expect([join.y, world.y]).toEqual([players.y, players.y]);
+  expect(new Set([players.x, join.x, world.x]).size).toBe(3);
   await screenshot(page, "integrations-server.png", drawer);
+  await worldField.uncheck();
+  await expect(cardPreview.getByText("World", { exact: true })).toHaveCount(0);
   const readings = page.locator(".game-state-readings");
   await expect(readings).toHaveCount(1);
   const previewsBeforeRefresh = previewRequests;
   hasGameState = false;
   await expect(readings).toHaveCount(0);
-  const worldField = drawer.getByRole("checkbox", {
-    name: "World name",
-    exact: true,
-  });
   await expect(worldField).toBeVisible();
   // Monitoring changes do not refetch the unchanged preview.
   expect(previewRequests).toBe(previewsBeforeRefresh);

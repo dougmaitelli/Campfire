@@ -1,23 +1,35 @@
 import type { RenderedIntegrationCard } from "../../api/integrations";
-import type { RuntimeState } from "../../contracts/domains";
-import { GameFieldReading } from "../servers/GameField";
 import "../servers/integration-card-preview.css";
 
 export function IntegrationCardEmbeds({
   preview,
-  state,
+  discordAppearance = false,
 }: {
   preview: RenderedIntegrationCard;
-  state?: RuntimeState;
+  discordAppearance?: boolean;
 }) {
   return (
     <>
       {preview.embeds.map((embed, index) => (
-        <div className="integration-server-card" data-state={state} key={index}>
+        <div
+          className="integration-server-card"
+          data-discord-embed={discordAppearance || undefined}
+          key={index}
+          style={
+            discordAppearance && embed.color !== undefined
+              ? {
+                  borderLeftColor: `#${embed.color.toString(16).padStart(6, "0")}`,
+                }
+              : undefined
+          }
+        >
           <strong>{embed.title}</strong>
           <dl>
             {embed.fields.map((field, fieldIndex) => (
-              <GameFieldReading key={fieldIndex} field={field} unavailable="" />
+              <div key={fieldIndex} data-inline={field.inline || undefined}>
+                <dt>{field.name}</dt>
+                <dd>{field.value}</dd>
+              </div>
             ))}
           </dl>
           <span className="field-help">{embed.footer.text}</span>
