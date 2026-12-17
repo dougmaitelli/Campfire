@@ -40,6 +40,7 @@ type Services struct {
 	Statuses      *service.RuntimeStatusService
 	Games         *service.GameIntegrationService
 	Integrations  *integrations.DiscordIntegrationService
+	Plugins       *service.PluginService
 
 	auth           *service.AuthService
 	imports        *service.BackupRecoveryService
@@ -108,6 +109,7 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 		Statuses:       service.NewRuntimeStatusService(deployment),
 		Games:          games,
 		Integrations:   integration,
+		Plugins:        service.NewPluginService(orm, opts.StateDir, deployment),
 		auth:           auth,
 		imports:        &service.BackupRecoveryService{Sessions: imports, Backups: deployment.Backups, Embers: embers, Servers: servers, Access: auth.Access()},
 		pages:          pages,
@@ -130,6 +132,7 @@ func (s *Services) API(origin string) *api.API {
 		WithNotifications(s.Notifications).
 		WithPush(s.Push).
 		WithIntegrations(s.Integrations).
+		WithPlugins(s.Plugins).
 		WithStatusPages(s.pages).
 		WithServerActivity(s.serverActivity).
 		WithAuthentication(s.auth, origin)

@@ -137,6 +137,11 @@ func (a *API) stopViewAs(w http.ResponseWriter, r *http.Request) {
 // previewRequest permits reads, including file reads transported as POSTs.
 // Normal permission checks still run after this check.
 func previewRequest(r *http.Request) bool {
+	// The previewed user can be another administrator.
+	if r.URL.Path == "/api/v1/plugins" || strings.HasPrefix(r.URL.Path, "/api/v1/plugins/") {
+		return false
+	}
+
 	if r.URL.Path == "/api/v1/auth/profile" || strings.HasPrefix(r.URL.Path, "/api/v1/auth/profile/") || r.URL.Path == "/api/v1/auth/mfa" || strings.HasPrefix(r.URL.Path, "/api/v1/auth/mfa/") || r.URL.Path == "/api/v1/auth/sessions" || strings.HasPrefix(r.URL.Path, "/api/v1/auth/sessions/") || r.URL.Path == "/api/v1/tokens" || strings.HasPrefix(r.URL.Path, "/api/v1/tokens/") {
 		return false
 	}

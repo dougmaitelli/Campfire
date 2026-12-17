@@ -144,6 +144,12 @@ export const routeRegistry = {
     ),
     adminOnly: true,
   },
+  plugins: {
+    Page: lazy(() =>
+      import("../pages/PluginsPage").then((m) => ({ default: m.PluginsPage })),
+    ),
+    adminOnly: true,
+  },
   audit: {
     Page: lazy(() =>
       import("../pages/AuditPage").then((m) => ({ default: m.AuditPage })),
@@ -160,7 +166,8 @@ export function canAccessPage(
 ): boolean {
   return (
     !routeRegistry[page].adminOnly ||
-    canPerformPlatform(session, "administration")
+    (canPerformPlatform(session, "administration") &&
+      (page !== "plugins" || !session?.view_as))
   );
 }
 

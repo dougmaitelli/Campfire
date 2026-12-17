@@ -48,7 +48,7 @@ Include `server.view` when selecting any other `server.*` scope. Campfire adds p
 ## HTTP conventions
 
 - Send `Authorization: Bearer <token>` on each authenticated request over HTTPS. Standalone clients can omit cookies, `Origin`, and CSRF headers. Browser session writes use the session cookie and `X-CSRF-Token`. The [/auth and /tokens routes](/Campfire/api/administration/#browser-account-routes) are for the panel's interactive sign-in and account flows.
-- Request bodies use JSON. Send one JSON object with `Content-Type: application/json`. Send `{}` when an endpoint requires an empty object. Requests without a body, such as `GET /servers`, do not need a `Content-Type` header.
+- Request bodies use JSON except for [plugin package uploads](/Campfire/api/administration/#plugins), which require an administrator session and raw ZIP bytes. For JSON, send one object with `Content-Type: application/json`. Send `{}` when an endpoint requires an empty object. Requests without a body, such as `GET /servers`, do not need a `Content-Type` header.
 - Responses default to JSON. File downloads use `application/octet-stream`, backup downloads use `application/gzip`, game-event attachments use their recorded media type, and the live console uses `text/event-stream`. Browser OIDC sign-in uses HTTP redirects.
 - `201` means a resource was created. `202` means work was accepted and may still fail. Follow its status or execution history. `204` has no response body.
 - Percent-encode path segments and query values that contain spaces or other reserved characters.
@@ -88,4 +88,4 @@ API errors generally include a JSON `error` string for display. Branch on the HT
 | File operations, backup archives, and imports                              | [Files and backups](/Campfire/api/storage/)                  |
 | Schedules, execution history, copies, transfers, jobs, and audit           | [Schedules, jobs, and audit](/Campfire/api/automation/)      |
 | Notifications, public status, and Discord                                  | [Notifications and publishing](/Campfire/api/publishing/)    |
-| Provisioning, Sparks, Embers, accounts, roles, and grants                  | [Administration and accounts](/Campfire/api/administration/) |
+| Provisioning, Sparks, Embers, plugins, accounts, roles, and grants         | [Administration and accounts](/Campfire/api/administration/) |

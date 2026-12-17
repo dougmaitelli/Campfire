@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuthentication } from "../../hooks/useAuthentication";
 import { canPerformPlatform } from "../../permissions";
+import { canAccessPage } from "../../routing/routeRegistry";
 import { linkOIDC, stopViewAs } from "../../api/auth";
 import { NavigationIcon } from "./NavigationIcon";
 import { Button } from "../forms/Button";
@@ -27,7 +28,11 @@ const IntegrationsDrawer = lazy(() =>
   })),
 );
 
-export function AccountMenu() {
+export function AccountMenu({
+  onNavigate,
+}: {
+  onNavigate?: (() => void) | undefined;
+}) {
   const { t } = useTranslation();
   const auth = useAuthentication();
   const [open, setOpen] = useState(false);
@@ -137,6 +142,18 @@ export function AccountMenu() {
               <NavigationIcon name="link" />
               {t("integrations.title")}
             </button>
+          )}
+          {canAccessPage(auth.session, "plugins") && (
+            <a
+              href="#plugins"
+              onClick={() => {
+                setOpen(false);
+                onNavigate?.();
+              }}
+            >
+              <NavigationIcon name="plugins" />
+              {t("common.plugins")}
+            </a>
           )}
           {auth.session?.view_as ? (
             <button

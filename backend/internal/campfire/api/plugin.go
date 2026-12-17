@@ -1,0 +1,352 @@
+package api
+
+import (
+	"bytes"
+	"errors"
+	"net"
+	"net/http"
+	"strconv"
+	"time"
+
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/locale"
+	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/service"
+)
+
+const pluginRevision = "X-Plugin-Revision"
+
+// WithPlugins enables management of panel-local plugins.
+func (a *API) WithPlugins(s *service.PluginService) *API {
+	a.plugins = s
+	a.pluginUploads = make(chan struct{}, 2)
+
+	return a
+}
+
+func (a *API) pluginAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p := currentUser(r)
+		if !p.Admin || p.APITokenID != 0 {
+			writeError(w, repository.ErrAccessDenied)
+			return
+		}
+
+		if a.plugins == nil {
+			writeError(w, plugins.ErrUnavailable)
+			return
+		}
+
+		w.Header().Set("Cache-Control", "no-store")
+
+		if r.PathValue("id") != "" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(pluginRevision) == "" {
+			writeError(w, plugins.ErrInvalid)
+			return
+		}
+
+		next(w, r)
+	}
+}
+
+func pluginDiagnostic(w http.ResponseWriter, key string) string {
+	if key == "" {
+		return ""
+	}
+
+	if text := responseLocale(w).Text(key); text != "" {
+		return text
+	}
+
+	return locale.For(locale.English).Text(key)
+}
+
+func (a *API) listPlugins(w http.ResponseWriter, r *http.Request) {
+	items, err := a.plugins.List(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	for i := range items {
+		items[i].Error = pluginDiagnostic(w, items[i].Error)
+	}
+
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (a *API) getPlugin(w http.ResponseWriter, r *http.Request) {
+	item, err := a.plugins.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	item.Error = pluginDiagnostic(w, item.Error)
+	writeJSON(w, http.StatusOK, item)
+}
+
+// Bound the entire upload, including slow request bodies, before allocating
+// any package buffers. Preview, installation and replacement share the limit.
+func (a *API) pluginUpload(next func(http.ResponseWriter, *http.Request, []byte)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case a.pluginUploads <- struct{}{}:
+			defer func() { <-a.pluginUploads }()
+		default:
+			writeError(w, plugins.ErrUnavailable)
+			return
+		}
+
+		if data, ok := readPluginPackage(w, r); ok {
+			next(w, r, data)
+		}
+	}
+}
+
+func readPluginPackage(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if r.ContentLength > plugins.MaxPackageBytes {
+		writeMessage(w, http.StatusRequestEntityTooLarge, localizedError("plugin.too_large"), nil)
+		return nil, false
+	}
+
+	// Leave time for package validation and a response even if the body
+	// consumes the entire upload window.
+	controller := http.NewResponseController(w)
+	deadline := time.Now().Add(2 * time.Minute)
+	_ = controller.SetReadDeadline(deadline)
+	_ = controller.SetWriteDeadline(deadline.Add(30 * time.Second))
+
+	var data bytes.Buffer
+	if r.ContentLength > 0 {
+		// ReadFrom needs MinRead free bytes for the final EOF check.
+		data.Grow(int(r.ContentLength) + bytes.MinRead)
+	}
+
+	if _, err := data.ReadFrom(http.MaxBytesReader(w, r.Body, plugins.MaxPackageBytes)); err != nil {
+		var (
+			tooLarge  *http.MaxBytesError
+			transport net.Error
+		)
+
+		switch {
+		case errors.As(err, &tooLarge):
+			writeMessage(w, http.StatusRequestEntityTooLarge, localizedError("plugin.too_large"), nil)
+		case errors.As(err, &transport) && transport.Timeout():
+			writeMessage(w, http.StatusRequestTimeout, localizedError("plugin.upload_timeout"), nil)
+		default:
+			writeError(w, plugins.ErrInvalid)
+		}
+
+		return nil, false
+	}
+
+	return data.Bytes(), true
+}
+
+func (a *API) previewPlugin(w http.ResponseWriter, r *http.Request, data []byte) {
+	manifest, err := a.plugins.Preview(r.Context(), data)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, manifest)
+}
+
+func (a *API) installPlugin(w http.ResponseWriter, r *http.Request, data []byte) {
+	item, err := a.plugins.Install(r.Context(), data)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	auditTarget(r, "plugin:"+item.Manifest.ID)
+	writeJSON(w, http.StatusCreated, item)
+}
+
+func (a *API) updatePlugin(w http.ResponseWriter, r *http.Request, data []byte) {
+	item, err := a.plugins.Update(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision), data)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
+	// A JSON null must not be decoded as an empty string: that deletes a secret.
+	var input struct {
+		Digest    string             `json:"digest"`
+		Settings  map[string]*string `json:"settings"`
+		ServerIDs []string           `json:"server_ids"`
+	}
+	if !decodeRequest(w, r, &input, 1<<20) {
+		return
+	}
+
+	if input.Settings == nil || input.ServerIDs == nil || input.Digest == "" {
+		writeError(w, plugins.ErrInvalid)
+		return
+	}
+
+	settings := make(map[string]string, len(input.Settings))
+	for key, value := range input.Settings {
+		if value == nil {
+			writeError(w, plugins.ErrInvalid)
+			return
+		}
+
+		settings[key] = *value
+	}
+
+	item, err := a.plugins.Configure(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision), plugins.Config{Digest: input.Digest, Settings: settings, ServerIDs: input.ServerIDs})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (a *API) enablePlugin(w http.ResponseWriter, r *http.Request) {
+	var input plugins.Approval
+	if !decodeRequest(w, r, &input, 1<<20) {
+		return
+	}
+
+	if input.Digest == "" || input.Permissions == nil || input.Hosts == nil || input.ServerIDs == nil {
+		writeError(w, plugins.ErrInvalid)
+		return
+	}
+
+	item, err := a.plugins.Enable(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision), input)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, item)
+}
+
+func pluginActionRequest(w http.ResponseWriter, r *http.Request) bool {
+	var input *struct{}
+	if !decodeRequest(w, r, &input, 1024) {
+		return false
+	}
+
+	if input == nil {
+		writeError(w, plugins.ErrInvalid)
+		return false
+	}
+
+	return true
+}
+
+func (a *API) rollbackPlugin(w http.ResponseWriter, r *http.Request) {
+	if !pluginActionRequest(w, r) {
+		return
+	}
+
+	item, err := a.plugins.Rollback(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (a *API) disablePlugin(w http.ResponseWriter, r *http.Request) {
+	if !pluginActionRequest(w, r) {
+		return
+	}
+
+	item, err := a.plugins.Disable(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (a *API) removePlugin(w http.ResponseWriter, r *http.Request) {
+	if err := a.plugins.Remove(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision)); err != nil {
+		writeError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) pluginActivity(w http.ResponseWriter, r *http.Request) {
+	page, ok := pageRequest(w, r)
+	if !ok {
+		return
+	}
+
+	items, err := a.plugins.Activity(r.Context(), r.PathValue("id"), page)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	for i := range items.Items {
+		items.Items[i].Error = pluginDiagnostic(w, items.Items[i].Error)
+	}
+
+	writeJSON(w, http.StatusOK, items)
+}
+
+func pluginRunID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	raw := r.PathValue("run")
+
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+		writeError(w, plugins.ErrInvalid)
+		return 0, false
+	}
+
+	return id, true
+}
+
+func (a *API) retryPluginRun(w http.ResponseWriter, r *http.Request) {
+	id, ok := pluginRunID(w, r)
+	if !ok || !pluginActionRequest(w, r) {
+		return
+	}
+
+	if err := a.plugins.Retry(r.Context(), r.PathValue("id"), id, r.Header.Get(pluginRevision)); err != nil {
+		writeError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) resolvePluginRun(w http.ResponseWriter, r *http.Request) {
+	id, ok := pluginRunID(w, r)
+	if !ok {
+		return
+	}
+
+	var input struct {
+		Delivered *bool `json:"delivered"`
+	}
+	if !decodeRequest(w, r, &input, 1024) {
+		return
+	}
+
+	if input.Delivered == nil {
+		writeError(w, plugins.ErrInvalid)
+		return
+	}
+
+	if err := a.plugins.Resolve(r.Context(), r.PathValue("id"), id, r.Header.Get(pluginRevision), *input.Delivered); err != nil {
+		writeError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}

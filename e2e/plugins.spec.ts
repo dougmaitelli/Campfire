@@ -1,0 +1,368 @@
+import { crc32 } from "node:zlib";
+import type { Page } from "@playwright/test";
+import type { Plugin, PluginRun } from "../web/src/api/plugins";
+import type { Page as Paginated } from "../web/src/api/pagination";
+import { readAuthenticatedSession } from "./auth";
+import { expect, screenshot, test } from "./fixtures";
+import { login } from "./screens";
+
+// Store the two short entries uncompressed, without a native ZIP tool or an SDK build.
+function archive(files: Record<string, Buffer>) {
+  const entries: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const [filename, data] of Object.entries(files)) {
+    const name = Buffer.from(filename);
+    const header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt32LE(crc32(data), 14);
+    header.writeUInt32LE(data.length, 18);
+    header.writeUInt32LE(data.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    const record = Buffer.alloc(46);
+    record.writeUInt32LE(0x02014b50);
+    record.writeUInt16LE(20, 4);
+    header.copy(record, 6, 4);
+    record.writeUInt32LE(offset, 42);
+    entries.push(header, name, data);
+    directory.push(record, name);
+    offset += header.length + name.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(directory.length / 2, 8);
+  end.writeUInt16LE(directory.length / 2, 10);
+  end.writeUInt32LE(
+    directory.reduce((total, part) => total + part.length, 0),
+    12,
+  );
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...entries, ...directory, end]);
+}
+
+function pluginFile(update = false) {
+  const manifest = {
+    schema: 1,
+    id: "community.gamefeed",
+    name: "Game feed",
+    description: "Process game events for selected servers.",
+    author: "Community",
+    version: update ? "1.1.0" : "1.0.0",
+    api_version: 1,
+    permissions: update
+      ? ["events.game", "http", "storage"]
+      : ["events.game", "http"],
+    network: { hosts: [update ? "alerts.example.com" : "events.example.com"] },
+    settings: [
+      { key: "channel", label: "Channel", type: "string", required: true },
+      { key: "token", label: "Access token", type: "secret", required: true },
+      { key: "limit", label: "Message limit", type: "integer" },
+      { key: "details", label: "Include details", type: "boolean" },
+    ],
+  };
+  // Export memory and handle() i32. Version 1 fails once invoked, and the
+  // update succeeds. Neither module imports anything or contacts a host.
+  const wasm = Buffer.from(
+    "0061736d010000000105016000017f03020100050401010101" +
+      "071302066d656d6f727902000668616e646c6500000a0601040041" +
+      (update ? "000b" : "010b"),
+    "hex",
+  );
+  return {
+    name: "gamefeed.campfire-plugin",
+    mimeType: "application/zip",
+    buffer: archive({
+      "manifest.json": Buffer.from(JSON.stringify(manifest)),
+      "plugin.wasm": wasm,
+    }),
+  };
+}
+
+async function openInventory(page: Page) {
+  await login(page);
+  await page.getByRole("button", { name: /Account options for/ }).click();
+  await page.getByRole("link", { name: "Plugins", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Plugins" }),
+  ).toBeVisible();
+  await expect(page.getByText("No plugins installed")).toBeVisible();
+}
+
+async function waitForRuns(page: Page, ...states: string[]) {
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(
+        "/api/v1/plugins/community.gamefeed/activity?page=1&page_size=20",
+      );
+      const data: Paginated<PluginRun> = await response.json();
+      return data.items.map((item) => item.state);
+    })
+    .toEqual(states);
+}
+
+async function publish(page: Page, id: string) {
+  const event = await page.request.post("/__test/integrations/game-event", {
+    headers: { "X-Campfire-E2E": "integration" },
+    data: {
+      server_id: "survival",
+      event: {
+        id,
+        type: "player.joined",
+        title: "Morgan joined the game",
+        occurred_at: "2026-10-22T12:00:00Z",
+        data: { player: "Morgan" },
+      },
+    },
+  });
+  expect(event.ok()).toBeTruthy();
+}
+
+test("review a package, configure scoped access, retry a failure, update, roll back and delete", async ({
+  page,
+}) => {
+  await openInventory(page);
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  const tab = (name: string) => drawer.getByRole("tab", { name, exact: true });
+  const action = (name: string) =>
+    drawer.getByRole("button", { name, exact: true });
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const upload = install.getByLabel("Plugin package");
+  await upload.setInputFiles({
+    name: "broken.campfire-plugin",
+    mimeType: "application/zip",
+    buffer: Buffer.from("not a package"),
+  });
+  await expect(install.getByRole("alert")).toBeVisible();
+  await expect(
+    install.getByRole("button", { name: "Install plugin" }),
+  ).toBeDisabled();
+  await upload.setInputFiles(pluginFile());
+  await expect(install.getByText("events.example.com")).toBeVisible();
+  await expect(install.getByText("events.game")).toBeVisible();
+  await install.getByRole("button", { name: "Install plugin" }).click();
+  await expect(drawer.getByText("Installed", { exact: true })).toBeVisible();
+  await tab("Permissions").click();
+  await expect(action("Enable plugin")).toBeDisabled();
+  await tab("Settings").click();
+  await drawer.getByLabel("Channel", { exact: true }).fill("community");
+  await drawer
+    .getByLabel("Access token", { exact: true })
+    .fill("plugin-browser-test-secret");
+  await drawer.getByLabel("Message limit").fill("12");
+  await drawer.getByRole("switch", { name: "Include details" }).check();
+  await drawer.getByRole("checkbox", { name: /^Survival/ }).check();
+  await action("Save changes").click();
+  await expect(drawer.getByText("Survival (survival)")).toBeVisible();
+  await tab("Settings").click();
+  await expect(drawer.getByLabel("Access token", { exact: true })).toHaveValue(
+    "",
+  );
+  await expect(drawer.getByLabel("Message limit")).toHaveValue("12");
+  await expect(
+    drawer.getByRole("switch", { name: "Include details" }),
+  ).toBeChecked();
+  await screenshot(page, "plugins-settings.png", drawer);
+  await drawer.getByLabel("Channel", { exact: true }).fill("game-room");
+  await action("Save changes").click();
+  const approval = page.getByRole("dialog", {
+    name: "Enable plugin?",
+    exact: true,
+  });
+  await action("Enable plugin").click();
+  await expect(approval).toContainText("Survival (survival)");
+  await expect(approval).not.toContainText("Creative");
+  await expect(approval).toContainText("events.example.com");
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await expect(action("Update plugin")).toHaveCount(0);
+  await expect(action("Delete")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await screenshot(page, "plugins.png");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "plugins-mobile.png");
+  await page.setViewportSize({ width: 1400, height: 900 });
+
+  await publish(page, "plugin-browser");
+  await waitForRuns(page, "failed");
+  await page.getByRole("button", { name: "Game feed" }).click();
+  await tab("Activity").click();
+  await expect(
+    drawer.getByRole("row").filter({ hasText: "player.joined" }),
+  ).toContainText("Failed");
+  await action("Retry").click();
+  await expect
+    .poll(async () => {
+      const result = await page.request.get(
+        "/api/v1/plugins/community.gamefeed",
+      );
+      const plugin: Plugin = await result.json();
+      return plugin.failures;
+    })
+    .toBe(2);
+  await tab("Overview").click();
+  async function disable() {
+    await action("Disable plugin").click();
+    await page
+      .getByRole("dialog", { name: "Disable plugin?", exact: true })
+      .getByRole("button", { name: "Disable plugin" })
+      .click();
+    await expect(drawer.getByText("Disabled", { exact: true })).toBeVisible();
+  }
+  await disable();
+  await action("Update plugin").click();
+  const update = page.getByRole("dialog", { name: "Update plugin" });
+  await update.getByLabel("Plugin package").setInputFiles(pluginFile(true));
+  await expect(update.getByText("Added", { exact: true })).toHaveCount(2);
+  await expect(update.getByText("Removed", { exact: true })).toHaveCount(1);
+  await expect(update).toContainText("alerts.example.com");
+  await screenshot(page, "plugins-update.png", update);
+  await update.getByRole("button", { name: "Update plugin" }).click();
+  await expect(drawer.getByText("1.1.0", { exact: true })).toBeVisible();
+  await tab("Settings").click();
+  await expect(drawer.getByLabel("Channel", { exact: true })).toHaveValue(
+    "game-room",
+  );
+  await expect(drawer.getByLabel("Access token", { exact: true })).toHaveValue(
+    "",
+  );
+  await tab("Permissions").click();
+  await action("Enable plugin").click();
+  await expect(approval).toContainText("alerts.example.com");
+  await expect(approval).not.toContainText("events.example.com");
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await publish(page, "plugin-browser-update");
+  await waitForRuns(page, "delivered", "failed");
+  await tab("Activity").click();
+  await expect(drawer.getByText("Delivered", { exact: true })).toBeVisible();
+  await expect(
+    drawer.getByText("Retry unavailable for this package or server scope."),
+  ).toBeVisible();
+  await expect(action("Retry")).toHaveCount(0);
+  await tab("Overview").click();
+  await disable();
+  await action("Roll back").click();
+  const rollback = page.getByRole("dialog", { name: "Roll back" });
+  await expect(rollback.getByText("Removed", { exact: true })).toHaveCount(2);
+  await expect(rollback.getByText("Added", { exact: true })).toHaveCount(1);
+  await rollback.getByRole("button", { name: "Roll back" }).click();
+  await expect(drawer.getByText("Disabled", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page
+      .getByRole("table", { name: "Plugins" })
+      .getByRole("row")
+      .filter({ hasText: "Game feed" }),
+  ).toContainText("1.0.0");
+  await page.getByRole("button", { name: "Game feed" }).click();
+  await tab("Settings").click();
+  await drawer.getByRole("checkbox", { name: /Remove saved secret/ }).check();
+  await action("Save changes").click();
+  await expect(action("Enable plugin")).toBeDisabled();
+  await tab("Overview").click();
+  await action("Delete").click();
+  const deletion = page.getByRole("dialog", {
+    name: "Delete plugin?",
+    exact: true,
+  });
+  await deletion.getByRole("button", { name: "Cancel" }).click();
+  await action("Delete").click();
+  await deletion.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("No plugins installed")).toBeVisible();
+});
+
+test("an external package update preserves a draft until reload, and Back discards edits once", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await openInventory(page);
+  const { csrf_token } = await readAuthenticatedSession(
+    await page.request.get("/api/v1/auth/session"),
+  );
+  const headers = {
+    "X-CSRF-Token": csrf_token,
+    Origin: new URL(page.url()).origin,
+    "Content-Type": "application/zip",
+  };
+  const base = "/api/v1/plugins";
+  const install = await page.request.post(base, {
+    headers,
+    data: pluginFile().buffer,
+  });
+  expect(install.status()).toBe(201);
+  const plugin: Plugin = await install.json();
+  await page.clock.fastForward(11000);
+  await page.getByRole("button", { name: "Game feed" }).click();
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  await drawer.getByRole("tab", { name: "Settings" }).click();
+  const channel = drawer.getByLabel("Channel", { exact: true });
+  const token = drawer.getByLabel("Access token", { exact: true });
+  await token.fill("draft-replacement");
+  await channel.fill("one\ntwo");
+  await page.keyboard.press("ControlOrMeta+a");
+
+  const update = await page.request.put(
+    `${base}/${plugin.manifest.id}/package`,
+    {
+      headers: { ...headers, "X-Plugin-Revision": plugin.revision },
+      data: pluginFile(true).buffer,
+    },
+  );
+  expect(update.status()).toBe(200);
+  await page.clock.fastForward(11000);
+  await expect(drawer.getByText(/This plugin has changed/)).toBeVisible();
+  await expect(
+    drawer.getByRole("button", { name: "Save changes" }),
+  ).toBeDisabled();
+  const reload = drawer.getByRole("button", { name: "Reload plugin" });
+  await expect(channel).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press("Shift+Tab");
+  await expect(reload).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(channel).toBeFocused();
+  await page.keyboard.press("Backspace");
+  await expect(channel).toHaveValue("one\ntwo");
+  const discard = page.getByRole("dialog", { name: "Discard changes" });
+  const confirm = discard.getByRole("button", { name: "Discard changes" });
+  await reload.click();
+  await discard.getByRole("button", { name: "Cancel" }).click();
+  await expect(channel).toHaveValue("one\ntwo");
+  await expect(token).toHaveValue("draft-replacement");
+  await reload.click();
+  await confirm.click();
+  await expect(channel).toHaveValue("");
+  await expect(token).toHaveValue("");
+
+  await channel.focus();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(channel).toHaveValue("one\ntwo");
+  await token.focus();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(drawer.getByRole("alert")).toContainText("Line breaks");
+  await expect(token).toHaveValue("");
+  await page.goBack();
+  await confirm.click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Overview" }),
+  ).toBeVisible();
+  await expect(discard).toHaveCount(0);
+});
+
+test("non-administrators cannot open the plugin inventory by link or URL", async ({
+  page,
+}) => {
+  await login(page, "viewer");
+  await page.getByRole("button", { name: /Account options for/ }).click();
+  await expect(
+    page.getByRole("link", { name: "Plugins", exact: true }),
+  ).toHaveCount(0);
+  await page.goto("/#plugins");
+  await expect(
+    page.getByRole("heading", { name: "You do not have access to this page" }),
+  ).toBeVisible();
+  expect((await page.request.get("/api/v1/plugins")).status()).toBe(403);
+});

@@ -1,0 +1,489 @@
+package repository_test
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/plugins"
+)
+
+func expirePluginRun(t *testing.T, db *database.Database, id int64) {
+	t.Helper()
+
+	if err := db.ORM().Model(&database.PluginRun{}).Where("id = ?", id).Update("next_attempt_at", time.Now().Unix()-1).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPluginExclusiveLeaseAndRecoveryAcrossConnections(t *testing.T) {
+	db, _, source := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first", "second"), "enabled")
+	publishPluginEvent(t, db, gameFact("first", "one"))
+	publishPluginEvent(t, db, gameFact("first", "two"))
+
+	other, err := database.Open(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = other.Close() })
+
+	restarted := repository.NewPluginRepository(other.ORM())
+
+	old := claimPlugin(t, store)
+
+	trigger, ok := old.Trigger.(*plugins.EventTrigger)
+	if !ok || old.Attempts != 1 || trigger.Event.Data["player"] != "Alex" || old.State != "running" {
+		t.Fatal("invalid initial claim", old)
+	}
+
+	mismatched := old
+	mismatched.ServerID = "second"
+
+	if !old.AuthorizedBy(item) || mismatched.AuthorizedBy(item) {
+		t.Fatal("event authorization did not bind the claimed server")
+	}
+
+	if next, err := restarted.Claim(ctx); err != nil || next != nil {
+		t.Fatal("second worker ran the same installation", next, err)
+	}
+
+	expirePluginRun(t, db, old.ID)
+
+	if err := store.BeforeSend(ctx, old); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("expired lease started a send", err)
+	}
+
+	work := claimPlugin(t, restarted)
+	if work.ID != old.ID || work.Lease == old.Lease || work.Attempts != 2 {
+		t.Fatal("interrupted work was not reclaimed", work)
+	}
+
+	if _, err := store.Finish(ctx, old, "delivered", "", false); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("stale worker overwrote the new lease", err)
+	}
+
+	if err := restarted.BeforeSend(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := restarted.BeforeSend(ctx, work); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("duplicate send marker", err)
+	}
+
+	expirePluginRun(t, db, work.ID)
+
+	if next, err := store.Claim(ctx); err != nil || next != nil {
+		t.Fatal("automatically replayed interrupted send", next, err)
+	}
+
+	if err := store.Retry(ctx, item.Manifest.ID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("uncertain request was blindly retried", err)
+	}
+
+	if err := store.Resolve(ctx, "other.plugin", work.ID, work.Revision, false); !errors.Is(err, plugins.ErrNotFound) {
+		t.Fatal("another plugin resolved this send", err)
+	}
+
+	if err := store.Resolve(ctx, item.Manifest.ID, work.ID, work.Revision, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := pluginActivity(t, store, item.Manifest.ID); !got[1].CanRetry || got[0].CanRetry {
+		t.Fatal("activity did not distinguish confirmed failure from pending work", got)
+	}
+
+	if err := store.Retry(ctx, item.Manifest.ID, work.ID, work.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Retry(ctx, item.Manifest.ID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("double retry", err)
+	}
+
+	seen := map[int64]bool{}
+
+	for range 2 {
+		job := claimPlugin(t, store)
+		if seen[job.ID] || job.Attempts != 1 {
+			t.Fatal("duplicate work or manual attempt not reset", job)
+		}
+
+		seen[job.ID] = true
+		if _, err := store.Finish(ctx, job, "delivered", "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if !seen[work.ID] {
+		t.Fatal("resolved work did not re-enter queue")
+	}
+}
+
+func TestPluginReconciliationTargetsOnlyTheReviewedAttempt(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
+	id := item.Manifest.ID
+
+	publishPluginEvent(t, db, gameFact("first", "one"))
+
+	uncertain := func() plugins.Run {
+		t.Helper()
+
+		work := claimPlugin(t, store)
+		if err := store.BeforeSend(ctx, work); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := store.Finish(ctx, work, "uncertain", "", false); err != nil {
+			t.Fatal(err)
+		}
+
+		return pluginActivity(t, store, id)[0]
+	}
+
+	first := uncertain()
+	if err := store.Resolve(ctx, id, first.ID, first.Revision, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Retry(ctx, id, first.ID, first.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	second := uncertain()
+	if first.ID != second.ID || first.Attempts != second.Attempts {
+		t.Fatal("expected another manual attempt of the same run", first, second)
+	}
+
+	if err := store.Resolve(ctx, id, first.ID, first.Revision, true); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("stale confirmation marked a later attempt delivered", err)
+	}
+
+	if err := store.Resolve(ctx, id, second.ID, second.Revision, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Retry(ctx, id, first.ID, first.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("stale retry requeued a later attempt", err)
+	}
+
+	if err := store.Retry(ctx, id, second.ID, second.Revision); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPluginDisableFencesStorageSendAndPendingWork(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
+	publishPluginEvent(t, db, gameFact("first", "one"))
+	publishPluginEvent(t, db, gameFact("first", "two"))
+
+	work := claimPlugin(t, store)
+	if err := store.BeforeSend(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+
+	item = savePlugin(t, store, item, "disabled")
+
+	activity := pluginActivity(t, store, work.PluginID)
+	if activity[0].State != "cancelled" || activity[1].State != "uncertain" {
+		t.Fatal("disable lost send boundary", activity)
+	}
+
+	if err := store.Resolve(ctx, work.PluginID, work.ID, work.Revision, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("retry succeeded while disabled", err)
+	}
+
+	item = savePlugin(t, store, item, "enabled")
+	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	newWork := claimPlugin(t, store)
+	if newWork.Generation != item.Generation || newWork.ID != work.ID {
+		t.Fatal("retry not bound to fresh grant", newWork)
+	}
+
+	if err := store.PutValue(ctx, work, "key", []byte("bad")); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("old grant wrote storage", err)
+	}
+
+	if _, err := store.Finish(ctx, work, "failed", "", false); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("old grant completed a new attempt", err)
+	}
+
+	savePlugin(t, store, item, "disabled")
+
+	if err := store.BeforeSend(ctx, newWork); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("disabled invocation sent data", err)
+	}
+
+	if runs := pluginActivity(t, store, work.PluginID); runs[1].State != "cancelled" {
+		t.Fatal("running attempt not cancelled", runs)
+	}
+}
+
+func TestPluginServerRemovalRevokesCurrentAndFutureWork(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "second"), "enabled")
+	publishPluginEvent(t, db, gameFact("second", "one"))
+	publishPluginEvent(t, db, gameFact("second", "two"))
+	work := claimPlugin(t, store)
+
+	var server database.Server
+	if err := db.ORM().Where("id = ?", "second").Take(&server).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Delete(&server).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Omit("Spark", "Ember", "Owner").Create(&server).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.BeforeSend(ctx, work); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("deleted server grant survived recreation", err)
+	}
+
+	if _, err := store.GetValue(ctx, work, "any"); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("storage readable after revocation", err)
+	}
+
+	if _, err := store.Finish(ctx, work, "failed", "", false); err != nil {
+		t.Fatal(err)
+	}
+
+	publishPluginEvent(t, db, gameFact("second", "new"))
+
+	if got, err := store.Claim(ctx); err != nil || got != nil {
+		t.Fatal("old grant was claimable", got, err)
+	}
+
+	item, err := store.Get(ctx, item.Manifest.ID)
+	if err != nil || len(item.ServerIDs) != 0 || len(pluginActivity(t, store, work.PluginID)) != 2 {
+		t.Fatal("reused server inherited subscription", item, err)
+	}
+
+	item = savePlugin(t, store, item, "disabled")
+	item.ServerIDs = []string{"second"}
+	item = savePlugin(t, store, item, "disabled")
+	savePlugin(t, store, item, "enabled")
+
+	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("delivered original server event under a different grant", err)
+	}
+
+	if got := pluginActivity(t, store, work.PluginID); got[1].CanRetry {
+		t.Fatal("activity offered retry for another server's grant", got)
+	}
+}
+
+func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
+	publishPluginEvent(t, db, gameFact("first", "retry"))
+
+	for attempt := 1; attempt <= 3; attempt++ {
+		job := claimPlugin(t, store)
+		if job.Attempts != attempt {
+			t.Fatal("attempt counter not persisted", job)
+		}
+
+		if suspended, err := store.Finish(ctx, job, "failed", "temporary failure", true); err != nil || suspended {
+			t.Fatal(suspended, err)
+		}
+
+		if got, err := store.Claim(ctx); err != nil || got != nil {
+			t.Fatal("backoff not honored", got, err)
+		}
+
+		expirePluginRun(t, db, job.ID)
+	}
+
+	status, err := store.Get(ctx, item.Manifest.ID)
+	if err != nil || status.Failures != 1 || pluginActivity(t, store, item.Manifest.ID)[0].State != "failed" {
+		t.Fatal("retry exhaustion not counted once", status, err)
+	}
+
+	for i := range 7 {
+		publishPluginEvent(t, db, gameFact("first", fmt.Sprint(i)))
+	}
+
+	for i := range 6 {
+		job := claimPlugin(t, store)
+
+		result := "failed"
+		if i == 0 {
+			result = "delivered"
+		}
+
+		if suspended, err := store.Finish(ctx, job, result, "failure", false); err != nil || suspended != (i == 5) {
+			t.Fatal("suspension ignored consecutive failures", i, suspended, err)
+		}
+	}
+
+	status, err = store.Get(ctx, item.Manifest.ID)
+	if err != nil || status.State != "faulted" || status.Generation == item.Generation || status.Failures != 5 {
+		t.Fatal("suspension did not fence the plugin", status, err)
+	}
+
+	if got, err := store.Claim(ctx); err != nil || got != nil || pluginActivity(t, store, item.Manifest.ID)[0].State != "cancelled" {
+		t.Fatal("suspended plugin kept running", got, err)
+	}
+}
+
+func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
+	for _, outcome := range []string{"uncertain", "failed"} {
+		t.Run(outcome, func(t *testing.T) {
+			db, _, _ := integrationStore(t)
+			ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+
+			if err := db.ORM().Create(&database.User{ID: 1, Username: "admin", RoleID: database.AdminRole, CredentialVersion: 1}).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
+
+			for i := range 4 {
+				publishPluginEvent(t, db, gameFact("first", fmt.Sprint(i)))
+
+				if _, err := store.Finish(ctx, claimPlugin(t, store), "failed", "failure", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			publishPluginEvent(t, db, gameFact("first", "interrupted"))
+
+			work := claimPlugin(t, store)
+			if outcome == "uncertain" {
+				if err := store.BeforeSend(ctx, work); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				for range 2 {
+					expirePluginRun(t, db, work.ID)
+					work = claimPlugin(t, store)
+				}
+			}
+
+			publishPluginEvent(t, db, gameFact("first", "pending"))
+			expirePluginRun(t, db, work.ID)
+
+			for range 2 {
+				if next, err := store.Claim(ctx); err != nil || next != nil {
+					t.Fatal("ran work after the fifth failure", next, err)
+				}
+			}
+
+			status, err := store.Get(ctx, item.Manifest.ID)
+			if err != nil || status.State != "faulted" || status.Failures != 5 {
+				t.Fatal("recovery did not suspend the plugin", status, err)
+			}
+
+			runs := pluginActivity(t, store, item.Manifest.ID)
+			if len(runs) != 6 || runs[0].State != "cancelled" || runs[1].State != outcome || runs[1].Error == "" {
+				t.Fatal("lost interrupted delivery outcome", runs)
+			}
+
+			notices, err := repository.NewNotificationRepository(db.ORM()).List(ctx, repository.NotificationAccess{UserID: 1, Admin: true}, 0, false)
+			if err != nil || len(notices) != 1 || notices[0].Message.Name != item.Manifest.ID {
+				t.Fatal("expected one suspension notice", notices, err)
+			}
+		})
+	}
+}
+
+func TestPluginStorageIsolationAndQuotaReplacement(t *testing.T) {
+	db, _, _ := integrationStore(t)
+
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	for _, id := range []string{"community.one", "community.two"} {
+		savePlugin(t, store, installPlugin(t, store, id, "first"), "enabled")
+	}
+
+	publishPluginEvent(t, db, gameFact("first", "one"))
+
+	first, second := claimPlugin(t, store), claimPlugin(t, store)
+	if first.PluginID == second.PluginID {
+		t.Fatal("per-plugin lease failed")
+	}
+
+	if err := store.PutValue(ctx, first, "key", []byte("private")); err != nil {
+		t.Fatal(err)
+	}
+
+	if v, err := store.GetValue(ctx, second, "key"); err != nil || v != nil {
+		t.Fatal("storage was shared across plugins", v, err)
+	}
+
+	forged := second
+
+	forged.PluginID = first.PluginID
+	if _, err := store.GetValue(ctx, forged, "key"); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("lease was transferable", err)
+	}
+
+	if err := store.PutValue(ctx, first, "key", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if v, err := store.GetValue(ctx, first, "key"); err != nil || v != nil {
+		t.Fatal("delete left a readable value", v, err)
+	}
+
+	for _, key := range []string{"", "bad\x00key", strings.Repeat("x", 129)} {
+		if err := store.PutValue(ctx, first, key, []byte("bad")); !errors.Is(err, plugins.ErrInvalid) {
+			t.Fatal("invalid key accepted", err)
+		}
+	}
+
+	if err := store.PutValue(ctx, first, "key", make([]byte, 65537)); !errors.Is(err, plugins.ErrInvalid) {
+		t.Fatal("oversize value accepted", err)
+	}
+
+	for _, limit := range []struct {
+		work        plugins.Work
+		count, size int
+	}{{first, 160, 65536}, {second, 1024, 1}} {
+		value := bytes.Repeat([]byte{17}, limit.size)
+
+		seed := make([]database.PluginValue, limit.count)
+		for i := range seed {
+			seed[i] = database.PluginValue{PluginID: limit.work.PluginID, Key: fmt.Sprint(i), Size: limit.size, Value: value}
+		}
+
+		if err := db.ORM().CreateInBatches(&seed, 50).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		if err := store.PutValue(ctx, limit.work, "another", []byte{1}); !errors.Is(err, plugins.ErrInvalid) {
+			t.Fatal("exceeded quota", limit.count, err)
+		}
+
+		if err := store.PutValue(ctx, limit.work, "1", []byte{0}); err != nil {
+			t.Fatal("replacement at capacity failed", limit.count, err)
+		}
+
+		if v, err := store.GetValue(ctx, limit.work, "1"); err != nil || !bytes.Equal(v, []byte{0}) {
+			t.Fatal("replacement lost binary value", v, err)
+		}
+	}
+}

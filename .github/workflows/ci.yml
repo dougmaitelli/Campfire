@@ -107,6 +107,7 @@ jobs:
       - run: make dependencies
       - run: make tools
       - run: make check
+      - run: make test-plugin-sdk
       - run: make test-postgres
         env:
           CAMPFIRE_TEST_POSTGRES: postgresql://campfire:campfire@127.0.0.1:5432/campfire?sslmode=disable

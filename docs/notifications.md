@@ -80,6 +80,9 @@ cards. They are configured separately from Apprise and personal inboxes. See
 [Discord integration](/Campfire/discord/) for bot setup, destinations, filters,
 cards, and delivery recovery.
 
+Administrators can also install [panel plugins](/Campfire/plugins/) to forward
+selected server events to other destinations, such as Telegram.
+
 ## Activity and delivery troubleshooting
 
 Open a server's **Activity** tab to investigate what happened without changing

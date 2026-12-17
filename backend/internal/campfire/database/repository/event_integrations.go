@@ -43,5 +43,9 @@ func (*EventPublisher) integrationMessages(ctx context.Context, tx *gorm.DB, eve
 		return false, nil
 	}
 
-	return true, NewIntegrationRepository(tx).RouteEvent(ctx, outgoing, at)
+	if err := NewIntegrationRepository(tx).RouteEvent(ctx, outgoing, at); err != nil {
+		return true, err
+	}
+
+	return true, routePluginEvent(tx, outgoing, at)
 }
