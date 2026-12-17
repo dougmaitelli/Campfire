@@ -30,6 +30,12 @@ Upgrading the mock world does not count as a game restart: a running game keeps 
 
 Use `make dev` with an [enrolled Spark](/Campfire/spark-agent/#install-and-enroll) to test an actual installer, running game, Docker restart, kernel-enforced disk quota, or game socket. In mock mode the container and host responses are synthetic; a successful run does not validate those integrations.
 
+## Commits and pull requests
+
+Use Conventional Commits for pull request titles and direct commits to `master`, for example `fix(spark): restore the deployed configuration` or `feat: add a backup schedule`. Mark breaking changes with `!` before the colon in the PR title, even if a commit already includes a `BREAKING CHANGE:` footer.
+
+Run `make hooks` to install or refresh the [shared commit and push checks](https://github.com/dougmaitelli/gh-actions#install-local-hooks) in your clone.
+
 ## Tests and checks
 
 Start with the smallest test that covers the change. Put regression tests beside the production behavior they protect; use `dev-mock` for manual validation rather than testing its seed data or simulated transitions.
@@ -71,6 +77,10 @@ Sign in as `mfa-demo` with the shared mock password. Use the development-only TO
 - **Spark file operations:** Classify new requests in `backend/internal/shared/model/file_execution.go` and check authorization and negotiated capabilities. Test cancellation and conflicts for long operations, and verify whether a failed operation should leave partial files or publish nothing.
 - **MCP:** `make test-mcp-integration` builds the CLI and exercises it over stdio against an authenticated panel. `make test-backend` includes this uncached check.
 - **Crash diagnostics:** To exercise real Docker restart and OOM behavior, have `node:26-bookworm-slim` available locally and run `CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go -C backend test -race ./internal/spark/runtime -run TestLiveDockerCrashEvidenceAcrossAutomaticRestarts -count=1`. This opt-in test does not pull the image.
+
+## Releases
+
+See the [monthly dependency release guide](https://github.com/dougmaitelli/gh-actions#schedule-monthly-patch-releases) for release criteria, previews, and recovery.
 
 ## Build
 

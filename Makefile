@@ -11,7 +11,7 @@ BUILD_LDFLAGS := -X campfire/internal/shared/buildinfo.Version=$(VERSION) -X cam
 .PHONY: dependencies dependencies-backend dependencies-frontend \
 	build build-ui build-campfire build-campfire-mcp build-spark test test-backend test-mcp-integration test-frontend test-postgres \
 	format format-backend format-frontend format-check format-check-backend format-check-frontend \
-	lint lint-backend lint-frontend vet check tools dev dev-mock dev-ui preview
+	lint lint-backend lint-frontend vet check tools hooks dev dev-mock dev-ui preview
 
 dependencies: dependencies-backend dependencies-frontend
 
@@ -92,6 +92,16 @@ vet:
 	go -C backend vet ./...
 
 check: format-check vet lint test build
+
+hooks:
+	@set -eu; \
+		dir="$$(git rev-parse --absolute-git-dir)/gh-actions/latest"; \
+		if [ -d "$$dir/.git" ]; then \
+			git -C "$$dir" pull --ff-only; \
+		else \
+			git clone --depth 1 --branch latest https://github.com/dougmaitelli/gh-actions.git "$$dir"; \
+		fi; \
+		git config --local core.hooksPath "$$dir/hooks"
 
 tools: $(GOLANGCI_LINT)
 
