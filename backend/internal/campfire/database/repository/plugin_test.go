@@ -39,7 +39,7 @@ func savePlugin(t *testing.T, store *repository.PluginRepository, item plugins.I
 	previous := item.Generation
 
 	item.Generation, item.State = item.Generation+"+", state
-	if err := store.Save(t.Context(), item, previous); err != nil {
+	if _, err := store.Save(t.Context(), &item, previous); err != nil {
 		t.Fatal(err)
 	}
 
@@ -89,7 +89,7 @@ func TestPluginPackageScopeCASAndRemoval(t *testing.T) {
 	bad := item
 
 	bad.Generation, bad.ServerIDs = "invalid", []string{"unknown"}
-	if err := store.Save(ctx, bad, item.Generation); !errors.Is(err, plugins.ErrInvalid) {
+	if _, err := store.Save(ctx, &bad, item.Generation); !errors.Is(err, plugins.ErrInvalid) {
 		t.Fatal("unknown scope accepted", err)
 	}
 
@@ -98,7 +98,7 @@ func TestPluginPackageScopeCASAndRemoval(t *testing.T) {
 	}
 
 	bad.State, bad.ServerIDs = "enabled", item.ServerIDs
-	if err := store.Save(ctx, bad, item.Generation); !errors.Is(err, plugins.ErrInvalid) {
+	if _, err := store.Save(ctx, &bad, item.Generation); !errors.Is(err, plugins.ErrInvalid) {
 		t.Fatal("approved a deleting server", err)
 	}
 
@@ -108,11 +108,11 @@ func TestPluginPackageScopeCASAndRemoval(t *testing.T) {
 	updated.Manifest.Permissions = []string{"events.game"}
 	updated.ModuleDigest = "replacement wasm"
 
-	if err := store.Save(ctx, updated, item.Generation); err != nil {
+	if _, err := store.Save(ctx, &updated, item.Generation); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := store.Save(ctx, bad, item.Generation); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := store.Save(ctx, &bad, item.Generation); !errors.Is(err, plugins.ErrConflict) {
 		t.Fatal("stale edit overwrote replacement", err)
 	}
 
@@ -126,7 +126,7 @@ func TestPluginPackageScopeCASAndRemoval(t *testing.T) {
 	}
 
 	item.Generation = "restored"
-	if err := store.Save(ctx, item, updated.Generation); err != nil {
+	if _, err := store.Save(ctx, &item, updated.Generation); err != nil {
 		t.Fatal(err)
 	}
 
@@ -172,7 +172,7 @@ func TestPluginPublisherTransactionFiltersAndIdentity(t *testing.T) {
 	item.Manifest.Subscriptions = []integrations.Subscription{{Category: integrations.GameEvents, Rules: []integrations.EventRule{{Type: "player.joined", Fields: map[string]string{"player": "alex"}}}}}
 
 	item.Manifest.Version, item.Digest, item.Generation = "1.1.0", "filtered", "filter"
-	if err := store.Save(ctx, item, "initial"); err != nil {
+	if _, err := store.Save(ctx, &item, "initial"); err != nil {
 		t.Fatal(err)
 	}
 

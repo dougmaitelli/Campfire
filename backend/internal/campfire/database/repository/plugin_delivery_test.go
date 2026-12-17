@@ -47,8 +47,12 @@ func TestPluginExclusiveLeaseAndRecoveryAcrossConnections(t *testing.T) {
 	mismatched := old
 	mismatched.ServerID = "second"
 
-	if !old.AuthorizedBy(item) || mismatched.AuthorizedBy(item) {
-		t.Fatal("event authorization did not bind the claimed server")
+	if current, err := store.Invocation(ctx, old); err != nil || current.Digest != item.Digest {
+		t.Fatal("claim did not authorize its package", err)
+	}
+
+	if _, err := store.Invocation(ctx, mismatched); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("event authorization did not bind the claimed server", err)
 	}
 
 	if next, err := restarted.Claim(ctx); err != nil || next != nil {
@@ -214,7 +218,7 @@ func TestPluginDisableFencesStorageSendAndPendingWork(t *testing.T) {
 	}
 
 	newWork := claimPlugin(t, store)
-	if newWork.Generation != item.Generation || newWork.ID != work.ID {
+	if newWork.Generation != item.Generation || newWork.Lease == work.Lease || newWork.ID != work.ID {
 		t.Fatal("retry not bound to fresh grant", newWork)
 	}
 
@@ -234,6 +238,122 @@ func TestPluginDisableFencesStorageSendAndPendingWork(t *testing.T) {
 
 	if runs := pluginActivity(t, store, work.PluginID); runs[1].State != "cancelled" {
 		t.Fatal("running attempt not cancelled", runs)
+	}
+}
+
+func TestPluginLiveEditKeepsUninterruptedGrants(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first", "second"), "enabled")
+	publishPluginEvent(t, db, gameFact("first", "active"))
+	publishPluginEvent(t, db, gameFact("second", "removed"))
+	publishPluginEvent(t, db, gameFact("first", "queued"))
+
+	active := claimPlugin(t, store)
+	item.ServerIDs = []string{"first"}
+	item.Settings["channel"] = "changed"
+	item = savePlugin(t, store, item, "enabled")
+
+	if err := store.PutValue(ctx, active, "key", []byte("value")); err != nil {
+		t.Fatal("unaffected invocation lost storage", err)
+	}
+
+	if err := store.BeforeSend(ctx, active); err != nil {
+		t.Fatal("unaffected invocation lost network access", err)
+	}
+
+	item.ServerIDs = []string{"second", "first"}
+	item = savePlugin(t, store, item, "enabled")
+
+	if _, err := store.Finish(ctx, active, "failed", "failure", false); err != nil {
+		t.Fatal("unaffected send lost its lease", err)
+	}
+
+	// The save uses the revision read before the delivery finished.
+	item = savePlugin(t, store, item, "enabled")
+	if item.Failures != 1 || item.Error != "failure" {
+		t.Fatal("live edit overwrote the delivery result", item)
+	}
+
+	queued := claimPlugin(t, store)
+
+	current, err := store.Invocation(ctx, queued)
+	if err != nil || queued.ServerID != "first" || current.Settings["channel"] != "changed" {
+		t.Fatal("queued work lost its grant or used stale settings", queued, err)
+	}
+
+	history := pluginActivity(t, store, item.Manifest.ID)
+	if len(history) != 3 || history[1].State != "cancelled" || !history[2].CanRetry {
+		t.Fatal("removal or reordering changed unrelated work", history)
+	}
+
+	if err := store.Retry(ctx, active.PluginID, active.ID, active.Revision); err != nil {
+		t.Fatal("uninterrupted grant lost retry", err)
+	}
+}
+
+func TestPluginLiveRevocationFencesOldLeaseAndRetry(t *testing.T) {
+	for _, sending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sending=%t", sending), func(t *testing.T) {
+			db, _, _ := integrationStore(t)
+			ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+			item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
+			publishPluginEvent(t, db, gameFact("first", "active"))
+			work := claimPlugin(t, store)
+
+			want := "cancelled"
+			if sending {
+				want = "uncertain"
+
+				if err := store.BeforeSend(ctx, work); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			previous := item.Generation
+			item.Generation, item.ServerIDs = "removed", nil
+
+			if revoked, err := store.Save(ctx, &item, previous); err != nil || revoked != work.Lease {
+				t.Fatal("did not identify the revoked execution", revoked, err)
+			}
+
+			publishPluginEvent(t, db, gameFact("first", "unassigned"))
+
+			item.ServerIDs = []string{"first"}
+			savePlugin(t, store, item, "enabled")
+
+			if history := pluginActivity(t, store, work.PluginID); len(history) != 1 || history[0].State != want {
+				t.Fatal("incorrect delivery boundary after reassignment", history)
+			}
+
+			if _, err := store.Invocation(ctx, work); !errors.Is(err, plugins.ErrConflict) {
+				t.Fatal("revoked lease read settings", err)
+			}
+
+			if err := store.BeforeSend(ctx, work); !errors.Is(err, plugins.ErrConflict) {
+				t.Fatal("revoked lease sent data", err)
+			}
+
+			if err := store.PutValue(ctx, work, "key", []byte("bad")); !errors.Is(err, plugins.ErrConflict) {
+				t.Fatal("revoked lease wrote storage", err)
+			}
+
+			if sending {
+				if err := store.Resolve(ctx, work.PluginID, work.ID, work.Revision, false); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
+					t.Fatal("new grant revived an old delivery", err)
+				}
+			}
+
+			publishPluginEvent(t, db, gameFact("first", "new"))
+
+			if next := claimPlugin(t, store); next.ID == work.ID || next.ServerID != "first" {
+				t.Fatal("new grant did not receive new work", next)
+			}
+		})
 	}
 }
 

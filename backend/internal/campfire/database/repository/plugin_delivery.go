@@ -61,7 +61,7 @@ func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, error) {
 			return err
 		}
 
-		trigger, _, err := recoverPluginTrigger(tx, row, false)
+		trigger, _, err := recoverPluginTrigger(tx, row)
 		if errors.Is(err, plugins.ErrConflict) {
 			return updatePluginRun(tx, row.ID, "cancelled", "", now, 0)
 		}
@@ -99,16 +99,33 @@ func pluginLease(tx *gorm.DB, w plugins.Work, now int64) *gorm.DB {
 		Where("lease = ? AND state IN ? AND next_attempt_at > ?", w.Lease, []string{"running", "sending"}, now)
 }
 
-// All host capabilities use the persisted lease and the current approved
-// package, not a permission or scope supplied by the caller.
+// A configuration revision can change without revoking this server. Bind
+// execution to the original grant token, including after removal and re-add.
+func authorizedPlugin(tx *gorm.DB, w plugins.Work) *gorm.DB {
+	lease := pluginLease(tx, w, time.Now().Unix()).Select("1").
+		Where("plugin_runs.digest = plugins.digest AND plugin_runs.grant_token = g.token")
+
+	return pluginGrants(tx, w.ServerID).Where("plugins.id = ? AND EXISTS (?)", w.PluginID, lease)
+}
+
+// Invocation reads credentials and code references only for a current claim.
+func (r *PluginRepository) Invocation(ctx context.Context, w plugins.Work) (plugins.Installation, error) {
+	var row database.Plugin
+	if err := authorizedPlugin(r.db.WithContext(ctx), w).Limit(1).Find(&row).Error; err != nil {
+		return plugins.Installation{}, err
+	}
+
+	if row.ID == "" || w.Trigger == nil || w.Trigger.ServerID() != w.ServerID || !w.Trigger.Matches(row.Manifest) {
+		return plugins.Installation{}, plugins.ErrConflict
+	}
+
+	return installation(row), nil
+}
+
 func checkPluginCapability(tx *gorm.DB, w plugins.Work, permission string) error {
 	var target database.Plugin
 
-	lease := pluginLease(tx, w, time.Now().Unix()).Select("digest")
-
-	err := pluginGrants(tx, w.ServerID).Select("plugins.manifest").
-		Where("plugins.id = ? AND plugins.generation = ? AND plugins.digest IN (?)", w.PluginID, w.Generation, lease).
-		Limit(1).Find(&target).Error
+	err := authorizedPlugin(tx, w).Select("plugins.manifest").Limit(1).Find(&target).Error
 	if err != nil {
 		return err
 	}
@@ -160,7 +177,7 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, state, me
 		now := time.Now().Unix()
 
 		var row database.PluginRun
-		if err := pluginLease(tx, w, now).Select("id", "plugin_id", "generation", "state", "attempts").Limit(1).Find(&row).Error; err != nil {
+		if err := pluginLease(tx, w, now).Select("id", "plugin_id", "state", "attempts").Limit(1).Find(&row).Error; err != nil {
 			return err
 		}
 
@@ -195,7 +212,7 @@ func finishPluginRun(tx *gorm.DB, row *database.PluginRun, state, message string
 	}
 
 	var item database.Plugin
-	if err := tx.Select("failures").Where("id = ? AND generation = ? AND state = ?", row.PluginID, row.Generation, "enabled").Take(&item).Error; err != nil {
+	if err := tx.Select("failures").Where("id = ? AND state = ?", row.PluginID, "enabled").Take(&item).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, plugins.ErrConflict
 		}
@@ -220,7 +237,7 @@ func finishPluginRun(tx *gorm.DB, row *database.PluginRun, state, message string
 		return false, err
 	}
 
-	if err := revokePlugin(tx, row.PluginID, now); err != nil {
+	if _, err := revokePlugin(tx, row.PluginID, now, false); err != nil {
 		return false, err
 	}
 
@@ -248,7 +265,7 @@ func (r *PluginRepository) Retry(ctx context.Context, id string, run int64, revi
 			return err
 		}
 
-		_, generation, err := recoverPluginTrigger(tx, row, true)
+		_, generation, err := recoverPluginTrigger(tx, row)
 		if err != nil {
 			return err
 		}

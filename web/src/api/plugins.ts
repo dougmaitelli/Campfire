@@ -143,7 +143,6 @@ export async function enablePlugin(plugin: Plugin) {
         digest,
         permissions: manifest.permissions,
         hosts: manifest.network?.hosts ?? [],
-        server_ids: plugin.server_ids ?? [],
       },
       { headers: revisionHeaders(plugin) },
     ),

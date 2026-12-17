@@ -1,38 +1,29 @@
 ---
 title: Plugin development
-description: Build, package and test a sandboxed Campfire event handler with the v1 WebAssembly API and C SDK.
+description: Build and test a sandboxed event handler with TinyGo or another compiler targeting Campfire's WebAssembly API v1.
 ---
 
 A plugin handles **one server event at a time** in the panel. It can read its settings, keep private state and make an HTTPS request to an approved destination. It cannot run commands, change servers, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
 
 ## Build the Telegram example
 
-The [C SDK](https://github.com/dougmaitelli/Campfire/tree/master/plugins/sdk) consists of `campfire.h` and `build.sh`. Copy the two files together to use them outside the repository. The [Telegram example](https://github.com/dougmaitelli/Campfire/tree/master/plugins/telegram) uses only this SDK.
+The [plugins directory](https://github.com/dougmaitelli/Campfire/tree/master/plugins) is a standalone Go module. It contains the [TinyGo SDK](https://github.com/dougmaitelli/Campfire/tree/master/plugins/sdk), a packaging script and two examples. It does not depend on the panel's Go module. You can copy that directory alone to develop plugins.
 
-With a POSIX shell, Clang with the wasm32 target, `wasm-ld` and Info-ZIP `zip`, run from the repository root:
-
-```sh
-plugins/sdk/build.sh plugins/telegram .cache/plugins/telegram.campfire-plugin
-```
-
-Alternatively, use Docker and Make to build with Clang and LLD 20.1.8 and Info-ZIP 3.0. Only the toolchain setup needs network access. The panel does not need Docker to run plugins.
+From the repository root, use a POSIX shell, Docker and Info-ZIP `zip`:
 
 ```sh
-make plugin-toolchain
-mkdir -p .cache/plugins
-docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$PWD/plugins:/plugins:ro" -v "$PWD/.cache/plugins:/out" \
-  campfire-plugin-toolchain:20.1.8 \
-  /plugins/sdk/build.sh /plugins/telegram /out/telegram.campfire-plugin
+plugins/build.sh plugins/examples/telegram .cache/plugins/telegram.campfire-plugin
 ```
 
-To test the example as CI does, install Docker, Make, Node.js 24 or later, `unzip` and the Go version specified in `backend/go.mod`. Run:
+The script uses TinyGo 0.45.0 in a container with networking disabled. Only the initial image pull needs network access. To use a local installation of the same compiler instead, prefix the command with `TINYGO=tinygo`. Neither Docker nor TinyGo is needed to run a packaged plugin on the panel.
+
+To test both examples in the full repository, also install Make, Node.js 24 or later, `unzip` and the Go version specified in `backend/go.mod`. Run:
 
 ```sh
 make test-plugin-sdk
 ```
 
-This builds a fresh temporary archive from the current C source and manifest with the Docker toolchain. Node.js tests the packaged module, then Campfire validates the same archive and runs it in the panel's WebAssembly sandbox. Both tests capture requests locally without real credentials or contact with Telegram.
+This builds fresh packages, checks Telegram's requests in Node.js and executes both packages in Campfire's sandbox. Tests use local captures, not real credentials or network requests.
 
 To check reproducibility, build to two filenames with the same toolchain and compare them with `cmp`. The script strips debug metadata and fixes ZIP entry order, mode and timestamps. Keep your own code free of build dates and absolute paths.
 
@@ -40,38 +31,33 @@ The plugin requests `events.power`, `events.backups` and `http` for `api.telegra
 
 ## Write a plugin
 
-Create a directory with `manifest.json` and `plugin.c`. For example, this plugin stores the ID of the last successful backup it processes across the selected servers. It needs no network access.
+Copy [the backup example](https://github.com/dougmaitelli/Campfire/tree/master/plugins/examples/backup) to a new directory under `plugins/`. Give it a unique ID in `manifest.json` and edit `main.go`. This example needs only `events.backups` and `storage`. Its subscription selects `backup.succeeded`, so a failed backup never overwrites the last success.
 
-```json
-{
-  "schema": 1,
-  "id": "examples.backup",
-  "name": "Last backup",
-  "version": "1.0.0",
-  "description": "Remember the last successful backup event.",
-  "author": "Examples",
-  "api_version": 1,
-  "permissions": ["events.backups", "storage"],
-  "subscriptions": [
-    { "category": "backup", "rules": [{ "type": "backup.succeeded" }] }
-  ]
+```go
+package main
+
+import "github.com/dougmaitelli/Campfire/plugins/sdk"
+
+func main() {}
+
+//export handle
+func handle() int32 { return sdk.Run(remember) }
+
+func remember() int32 {
+    var id [256]byte
+    n := sdk.Read("event.id", id[:])
+    if n <= 0 || n > len(id) || !sdk.Put("last_backup", id[:n]) {
+        return sdk.Failed
+    }
+    return sdk.OK
 }
 ```
 
-```c
-#include "campfire.h"
+Use TinyGo's `//export handle` exactly as shown. Campfire calls only `handle`, not `main` or `_initialize`. `sdk.Run` initializes the Go runtime inside the invocation before calling your function. The build targets `wasm-unknown` without WASI or a scheduler. Avoid libraries that require OS services or large amounts of code. For example, `encoding/json` can exceed the code budget; the Telegram example encodes just the two strings it sends.
 
-int handle(void) {
-  char id[256];
-  size_t n = cf_required(CF_LITERAL("event.id"), id, sizeof(id));
-  if (!n) return CF_FAILED;
-  return cf_put(CF_LITERAL("last_backup"), id, n) == 0 ? CF_OK : CF_FAILED;
-}
-```
+`sdk.Read(key, out)` returns a byte count, `sdk.Missing` or `sdk.Invalid`. Check the count against `len(out)` before slicing. `sdk.Put(key, value)` returns a boolean; use `nil` to delete a key.
 
-`CF_LITERAL` expands a **string literal** into its pointer and byte length, excluding the terminator. For a pointer or a buffer, pass the actual length instead. `cf_required` returns zero for an empty, missing, invalid or oversized value. Use `cf_read` to distinguish these cases. The SDK builds `plugin.c` as freestanding C11, without libc or WASI.
-
-Build with `plugins/sdk/build.sh SOURCE_DIR OUTPUT.campfire-plugin`. Have an administrator preview the package in **Plugins** to validate it against the panel's actual sandbox before installing. Installation alone does not run it. An administrator selects servers, supplies settings and approves capabilities and hosts before enabling it. New servers are not included automatically.
+Build with `plugins/build.sh SOURCE_DIR OUTPUT.campfire-plugin`. Have an administrator preview the package in **Plugins** to validate it against the panel's actual sandbox before installing. Installation alone does not run it. An administrator approves capabilities and hosts before enabling it. Settings and credentials are shared by all assigned servers and can change between invocations. New servers are not included automatically.
 
 ## Package and manifest
 
@@ -107,7 +93,7 @@ For example, `{"fields":{"state":"failed","operation_id":""}}` matches an event 
 
 ### Settings
 
-The optional `settings` array defines up to 32 fields. Give each a unique `key` matching `^[a-z][a-z0-9_]{0,63}$` and a `type`. Optional properties are `required` (boolean, checked before enabling), `label` (128 bytes) and `description` (512 bytes).
+The optional `settings` array defines up to 32 fields. Give each a unique `key` matching `^[a-z][a-z0-9_]{0,63}$` and a `type`. Optional properties are `required` (boolean, enforced while enabled), `label` (128 bytes) and `description` (512 bytes).
 
 ```json
 { "key": "bot_token", "type": "secret", "label": "Bot token", "required": true }
@@ -146,33 +132,32 @@ Pass `put` a **bare** key such as `last_backup`, not `storage.last_backup`. It r
 
 `http` allows **one** HTTPS request per execution, not one per method. Use an approved exact hostname on port 443. Private destinations and redirects are blocked. The URL must fit 8,192 bytes; the request and response bodies are each limited to 1 MiB.
 
-| Method | SDK constant | ABI value | Request body                                      |
-| ------ | ------------ | --------- | ------------------------------------------------- |
-| GET    | `CF_GET`     | `1`       | None (`NULL, 0`); put query parameters in the URL |
-| POST   | `CF_POST`    | `2`       | Arbitrary bytes, including an empty body          |
-| PUT    | `CF_PUT`     | `3`       | Arbitrary bytes, including an empty body          |
+| Method | SDK constant | ABI value | Request body                                  |
+| ------ | ------------ | --------- | --------------------------------------------- |
+| GET    | `sdk.GET`    | `1`       | None (`nil`); put query parameters in the URL |
+| POST   | `sdk.POST`   | `2`       | Arbitrary bytes, including an empty body      |
+| PUT    | `sdk.PUT`    | `3`       | Arbitrary bytes, including an empty body      |
 
-Call `cf_header` before `cf_http` to set application headers such as `Authorization`, `Accept`, or `Content-Type`. The host does not infer a content type, encode the body, or check that it matches the declared type. Supply a concrete media type with optional parameters, for example `application/json`, `application/octet-stream`, or `multipart/form-data; boundary=example`. For multipart, construct the body with the matching boundary.
+Call `sdk.Header` before `sdk.HTTP` to set application headers such as `Authorization`, `Accept`, or `Content-Type`. The host does not infer a content type, encode the body, or check that it matches the declared type. Supply a concrete media type with optional parameters, for example `application/json`, `application/octet-stream`, or `multipart/form-data; boundary=example`. For multipart, construct the body with the matching boundary.
 
-Each invocation accepts up to 32 distinct headers and 16 KiB total across names and values. Names are case-insensitive HTTP tokens without underscores. Values must be valid UTF-8 HTTP field values without line breaks. Duplicate, malformed or reserved headers return `-1` and prevent the request; success returns `0`. Campfire reserves routing, proxy, forwarding, framing, connection and method-override headers, including `Host`, `Content-Length`, `Connection` and `Transfer-Encoding`. Use a dedicated secret setting for credentials; never embed keys in the package.
+Each invocation accepts up to 32 distinct headers and 16 KiB total across names and values. Names are case-insensitive HTTP tokens without underscores. Values must be valid UTF-8 HTTP field values without line breaks. `sdk.Header` returns `false` for duplicate, malformed or reserved headers and prevents the request. The underlying `header` import returns `-1` for failure or `0` for success. Campfire reserves routing, proxy, forwarding, framing, connection and method-override headers, including `Host`, `Content-Length`, `Connection` and `Transfer-Encoding`. Use a dedicated secret setting for credentials; never embed keys in the package.
 
-The return value is the HTTP status or `-1` on failure. On any HTTP status, `outLenPtr` receives the full response length as a little-endian 32-bit integer unless the pointer is zero. The host copies the response without a terminator only if it fits. Pass `NULL, 0, NULL` for the last three arguments to discard the response.
+The return value is the HTTP status or `-1` on failure. On any HTTP status, `outLenPtr` receives the full response length as a little-endian 32-bit integer unless the pointer is zero. The host copies the response without a terminator only if it fits. `sdk.HTTP` returns the status and full response size. Pass `nil` as its last argument to discard the response.
 
-```c
-if (cf_header(CF_LITERAL("Accept"), CF_LITERAL("application/json")) != 0)
-  return CF_FAILED;
-char data[4096];
-size_t len;
-int status = cf_http(CF_GET, CF_LITERAL("https://api.example.org/status"),
-                     NULL, 0, data, sizeof(data), &len);
-if (status == 200 && len <= sizeof(data)) {
-  // Process exactly len bytes of data.
+```go
+if !sdk.Header("Accept", "application/json") {
+    return sdk.Failed
+}
+var data [4096]byte
+status, n := sdk.HTTP(sdk.GET, "https://api.example.org/status", nil, data[:])
+if status == 200 && n <= len(data) {
+    // Process data[:n].
 }
 ```
 
-Return `CF_OK` (`0`) when complete, `CF_FAILED` (`1`) for a permanent failure or `CF_RETRY` (`2`) for a safe transient failure. The host controls retries; do not loop or resend yourself. A network outcome takes precedence over the return code:
+Return `sdk.OK` (`0`) when complete, `sdk.Failed` (`1`) for a permanent failure or `sdk.Retry` (`2`) for a safe transient failure. The host controls retries; do not loop or resend yourself. A network outcome takes precedence over the return code:
 
-- A successful 2xx send needs `CF_OK`. A trap, timeout or nonzero result after sending may leave delivery uncertain.
+- A successful 2xx send needs `sdk.OK`. A trap, timeout or nonzero result after sending may leave delivery uncertain.
 - HTTP 429 and temporary DNS resolution failures are retryable. Other rejected requests such as HTTP 401 are permanent failures.
 - A 5xx response or a transport failure after sending may mean the recipient processed the request. Campfire records uncertain delivery for operator review rather than automatically sending again.
 

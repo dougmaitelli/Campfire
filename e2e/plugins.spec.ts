@@ -202,7 +202,31 @@ test("review a package, configure scoped access, retry a failure, update, roll b
       return plugin.failures;
     })
     .toBe(2);
-  await tab("Overview").click();
+  await tab("Settings").click();
+  await drawer.getByRole("checkbox", { name: /^Survival/ }).uncheck();
+  await drawer.getByLabel("Channel", { exact: true }).fill("live-room");
+  await drawer
+    .getByLabel("Access token", { exact: true })
+    .fill("rotated-token");
+  await action("Save changes").click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await publish(page, "plugin-unassigned");
+  await tab("Settings").click();
+  await expect(drawer.getByLabel("Channel", { exact: true })).toHaveValue(
+    "live-room",
+  );
+  await expect(drawer.getByLabel("Access token", { exact: true })).toHaveValue(
+    "",
+  );
+  await expect(
+    drawer.getByRole("checkbox", { name: /^Survival/ }),
+  ).not.toBeChecked();
+  await drawer.getByRole("checkbox", { name: /^Survival/ }).check();
+  await action("Save changes").click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await publish(page, "plugin-reassigned");
+  await waitForRuns(page, "failed", "failed");
+
   async function disable() {
     await action("Disable plugin").click();
     await page
@@ -223,7 +247,7 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(drawer.getByText("1.1.0", { exact: true })).toBeVisible();
   await tab("Settings").click();
   await expect(drawer.getByLabel("Channel", { exact: true })).toHaveValue(
-    "game-room",
+    "live-room",
   );
   await expect(drawer.getByLabel("Access token", { exact: true })).toHaveValue(
     "",
@@ -235,12 +259,12 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await approval.getByRole("button", { name: "Approve and enable" }).click();
   await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
   await publish(page, "plugin-browser-update");
-  await waitForRuns(page, "delivered", "failed");
+  await waitForRuns(page, "delivered", "failed", "failed");
   await tab("Activity").click();
   await expect(drawer.getByText("Delivered", { exact: true })).toBeVisible();
   await expect(
     drawer.getByText("Retry unavailable for this package or server scope."),
-  ).toBeVisible();
+  ).toHaveCount(2);
   await expect(action("Retry")).toHaveCount(0);
   await tab("Overview").click();
   await disable();

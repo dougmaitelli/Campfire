@@ -17,6 +17,7 @@ web/test-results
 bin
 docs
 demo
+plugins
 data
 spark-data
 secrets

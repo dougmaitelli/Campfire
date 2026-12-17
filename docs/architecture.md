@@ -252,7 +252,7 @@ and Activity workflows.
 
 [Panel plugins](/Campfire/plugins/) subscribe to the same server events, with a
 separate bounded queue and execution slots. A plugin runs in a fresh WebAssembly
-sandbox after the event commits. Its approved server scope and permissions limit
+sandbox after the event commits. Its current server grants and approved permissions limit
 what it can read, store, or send. There is no plugin code on Spark. Unconfirmed
 plugin sends require operator reconciliation rather than automatic redelivery.
 The panel stores immutable WebAssembly files on its state volume. The database

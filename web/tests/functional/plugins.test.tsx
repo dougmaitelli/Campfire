@@ -350,7 +350,11 @@ test("approval describes field presence and cannot follow a changed revision wit
   expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
     "reconfigured",
   );
-  expect(JSON.parse(String(request.body)).digest).toBe(installed.digest);
+  expect(JSON.parse(String(request.body))).toEqual({
+    digest: installed.digest,
+    permissions: installed.manifest.permissions,
+    hosts: [],
+  });
 });
 
 test("a missing required setting named constructor blocks approval", async () => {

@@ -99,10 +99,10 @@ type Config struct {
 	ServerIDs []string          `json:"server_ids"`
 }
 
-// Approval binds the administrator's decision to the exact package and grants.
+// Approval binds trust to the exact package, permissions and destinations.
+// Server assignments are granted independently by saving Config.
 type Approval struct {
 	Digest      string   `json:"digest"`
-	ServerIDs   []string `json:"server_ids"`
 	Permissions []string `json:"permissions"`
 	Hosts       []string `json:"hosts"`
 }
@@ -132,17 +132,10 @@ type Trigger interface {
 	ReadInput(key string, out []byte) (int, bool)
 }
 
-// Work ties a claimed run to a single attempt and installation generation.
+// Work identifies one leased attempt. The repository rechecks the persisted
+// grant and package before exposing settings or authorizing a host operation.
 type Work struct {
 	Run
 	PluginID, Generation, Lease string
 	Trigger                     Trigger
-}
-
-// AuthorizedBy rechecks the claim against the current installation before
-// reading settings or binding any host capabilities.
-func (w Work) AuthorizedBy(item Installation) bool {
-	return item.State == "enabled" && item.Manifest.ID == w.PluginID && item.Generation == w.Generation &&
-		w.Trigger != nil && w.Trigger.ServerID() == w.ServerID && slices.Contains(item.ServerIDs, w.ServerID) &&
-		w.Trigger.Matches(item.Manifest)
 }

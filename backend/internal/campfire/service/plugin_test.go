@@ -113,7 +113,7 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 		t.Fatal("compatible settings not retained", updated, err)
 	}
 
-	approval := plugins.Approval{Digest: updated.Digest, Permissions: first.Manifest.Permissions, ServerIDs: config.ServerIDs}
+	approval := plugins.Approval{Digest: updated.Digest, Permissions: first.Manifest.Permissions}
 	if _, err := s.Enable(ctx, m.ID, updated.Revision, approval); !errors.Is(err, plugins.ErrConflict) {
 		t.Fatal("older grants enabled expanded access", err)
 	}
@@ -238,9 +238,82 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 		t.Fatal("expected a committed replacement", err)
 	}
 
-	approval := plugins.Approval{Digest: updated.Digest, Permissions: m.Permissions, ServerIDs: config.ServerIDs}
+	approval := plugins.Approval{Digest: updated.Digest, Permissions: m.Permissions}
 	if _, err := s.Enable(ctx, m.ID, updated.Revision, approval); err != nil {
 		t.Fatal("lost acknowledgement destroyed the committed module", err)
+	}
+}
+
+func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *testing.T) {
+	ctx := t.Context()
+	activity, db, _, _ := activityFixture(t)
+	state := t.TempDir()
+	s := NewPluginService(db.ORM(), state, activity.deployment)
+	m := plugins.Manifest{
+		ID: "example.live", Schema: 1, APIVersion: 1, Name: "Live", Version: "1.0.0", Permissions: []string{"events.power"},
+		Settings: []plugins.Setting{{Key: "token", Type: "secret", Required: true}, {Key: "channel", Type: "string", Required: true}},
+	}
+
+	installed, err := s.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := plugins.Config{Digest: installed.Digest, Settings: map[string]string{"token": "original", "channel": "old"}}
+
+	configured, err := s.Configure(ctx, m.ID, installed.Revision, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	enabled, err := s.Enable(ctx, m.ID, configured.Revision, plugins.Approval{Digest: installed.Digest, Permissions: m.Permissions})
+	if err != nil || enabled.State != "enabled" || len(enabled.ServerIDs) != 0 {
+		t.Fatal("package approval required a server", enabled, err)
+	}
+
+	config.ServerIDs = []string{"game"}
+	config.Settings = map[string]string{"channel": "new"}
+
+	assigned, err := s.Configure(ctx, m.ID, enabled.Revision, config)
+	if err != nil || assigned.State != "enabled" || !slices.Equal(assigned.ConfiguredSecrets, []string{"token"}) {
+		t.Fatal("assignment lost authorization or saved secret", assigned, err)
+	}
+
+	for _, settings := range []map[string]string{{"token": "", "channel": "new"}, {"token": "replacement"}} {
+		config.Settings = settings
+		if _, err := s.Configure(ctx, m.ID, assigned.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
+			t.Fatal("live edit cleared a required setting", err)
+		}
+	}
+
+	config.Settings = map[string]string{"token": "rotated", "channel": "latest"}
+	if _, err := s.Configure(ctx, m.ID, enabled.Revision, config); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("stale configuration changed a live plugin", err)
+	}
+
+	old, err := s.store.Get(ctx, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := s.Configure(ctx, m.ID, assigned.Revision, config)
+	if err != nil || changed.State != "enabled" || changed.Revision == assigned.Revision || changed.Settings["token"] != "" {
+		t.Fatal("rotation changed approval or exposed a secret", changed, err)
+	}
+
+	if _, err := s.secrets.Get(old.Secrets["token"]); !errors.Is(err, secretstore.ErrUnavailable) {
+		t.Fatal("retired credential still available", err)
+	}
+
+	reopened := NewPluginService(db.ORM(), state, activity.deployment)
+
+	current, err := reopened.store.Get(ctx, m.ID)
+	if err != nil || current.State != "enabled" || !slices.Equal(current.ServerIDs, config.ServerIDs) {
+		t.Fatal("live configuration did not persist", current, err)
+	}
+
+	if values, err := reopened.values(current); err != nil || values["token"] != "rotated" || values["channel"] != "latest" {
+		t.Fatal("new invocation did not receive the saved configuration", err)
 	}
 }
 
@@ -297,7 +370,7 @@ func TestPluginWorkerSuspendsFailuresAndNotifiesOnlyAdministrators(t *testing.T)
 		t.Fatal(err)
 	}
 
-	approval := plugins.Approval{Digest: p.Digest, Permissions: m.Permissions, ServerIDs: config.ServerIDs}
+	approval := plugins.Approval{Digest: p.Digest, Permissions: m.Permissions}
 	if _, err := s.Enable(ctx, m.ID, configured.Revision, approval); err != nil {
 		t.Fatal(err)
 	}

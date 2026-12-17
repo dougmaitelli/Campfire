@@ -120,7 +120,7 @@ func (m Manifest) validPermissions() bool {
 	return true
 }
 
-// Accepts checks one nonempty value. Completeness is enforced on enable.
+// Accepts checks one nonempty value. Enabled plugins require complete settings.
 func (s Setting) Accepts(value string) bool {
 	if len(value) > 4096 || !utf8.ValidString(value) || strings.ContainsRune(value, 0) || strings.TrimSpace(value) == "" {
 		return false

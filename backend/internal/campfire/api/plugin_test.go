@@ -131,9 +131,10 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	reviewed := withPluginRevision(admin, view.Revision)
 	expectAccess(t, reviewed, "PUT", path+"/configuration", strings.Replace(config, `"`+secret+`"`, "null", 1), http.StatusBadRequest)
 
-	approval := fmt.Sprintf(`{"digest":%q,"permissions":["events.power","http"],"hosts":["events.example.com"]`, view.Digest)
-	expectAccess(t, reviewed, "POST", path+"/enable", approval+`}`, http.StatusBadRequest)
-	expectAccess(t, reviewed, "POST", path+"/enable", approval+`,"server_ids":[]}`, http.StatusConflict)
+	approval := fmt.Sprintf(`{"digest":%q,"permissions":["events.power","http"],"hosts":["events.example.com"]}`, view.Digest)
+
+	expectAccess(t, reviewed, "POST", path+"/enable", `{"digest":"x","permissions":[]}`, http.StatusBadRequest)
+	expectAccess(t, reviewed, "POST", path+"/enable", strings.Replace(approval, "events.example.com", "other.example.com", 1), http.StatusConflict)
 
 	// Another administrator rotates only the credential; every visible
 	// package, scope and permission field in the pending approval still matches.
@@ -143,8 +144,6 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	approval += fmt.Sprintf(`,"server_ids":[%q]}`, server.ID)
 
 	expectAccess(t, reviewed, "PUT", path+"/configuration", config, http.StatusConflict)
 	expectAccess(t, reviewed, "POST", path+"/enable", approval, http.StatusConflict)

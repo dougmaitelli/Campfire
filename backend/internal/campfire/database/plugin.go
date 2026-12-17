@@ -36,9 +36,10 @@ type PluginGrant struct {
 // PluginRun doubles as the outbox and bounded activity history. NextAttemptAt
 // is a due time for pending work and a lease deadline while running or sending.
 type PluginRun struct {
-	ID         int64  `gorm:"primaryKey;autoIncrement;index:plugin_history,priority:2"`
-	PluginID   string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:1;index:plugin_history,priority:1;index:plugin_queue,priority:1"`
-	Plugin     Plugin `gorm:"foreignKey:PluginID;constraint:OnDelete:CASCADE"`
+	ID       int64  `gorm:"primaryKey;autoIncrement;index:plugin_history,priority:2"`
+	PluginID string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:1;index:plugin_history,priority:1;index:plugin_queue,priority:1"`
+	Plugin   Plugin `gorm:"foreignKey:PluginID;constraint:OnDelete:CASCADE"`
+	// Generation records the revision that queued this run, not a live grant.
 	Generation string `gorm:"type:text;not null"`
 	Digest     string `gorm:"type:text;not null"`
 	ServerID   string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:2"`
