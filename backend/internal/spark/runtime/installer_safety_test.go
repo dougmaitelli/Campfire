@@ -21,7 +21,7 @@ type unavailableInstaller struct {
 }
 
 func (d *unavailableInstaller) Run(ctx context.Context, input io.Reader, args ...string) (string, error) {
-	if args[0] == d.reject || args[0] == "image" {
+	if args[0] == d.reject {
 		return "", errors.New("unavailable")
 	}
 
@@ -37,18 +37,14 @@ func TestSteamInstallerPreflightPreservesRunningServer(t *testing.T) {
 	d := runtimeFixture()
 	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 7}
 
-	m := newTestManager(t.Context(), t.TempDir())
+	docker := &unavailableInstaller{&fakeDocker{states: map[string]string{}}, ""}
+	host := steamTestHost{dockerHost{docker}, true}
+
+	m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: host})
 	defer m.Close()
 
-	if !m.SupportsSteamCMD() {
-		t.Skip("requires linux/amd64")
-	}
-
-	docker := &unavailableInstaller{&fakeDocker{states: map[string]string{}}, ""}
-	m.Docker = docker
-	m.Ownership = func(string, string) error { return nil }
-	awaitOperation(t, m, d, "install", "first")
-	awaitOperation(t, m, d, "start", "start")
+	runtimeAction(t, m, d, "install", "first")
+	runtimeAction(t, m, d, "start", "start")
 
 	docker.reject = "pull"
 
