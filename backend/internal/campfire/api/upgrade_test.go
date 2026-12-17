@@ -163,6 +163,7 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
 		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateStopped, CanUpdateRuntime: true}, nil
 	}
+
 	for _, action := range []string{"update", "reinstall"} {
 		expectAccess(t, owner, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":%q}`, action), http.StatusAccepted)
 	}

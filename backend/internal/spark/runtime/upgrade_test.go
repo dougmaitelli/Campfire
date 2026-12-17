@@ -231,6 +231,7 @@ func TestMaintenanceCannotReplaceFirstInstallation(t *testing.T) {
 
 	rejectMaintenance := func() {
 		t.Helper()
+
 		for _, action := range []model.ServerAction{model.ServerActionUpdate, model.ServerActionReinstall} {
 			request := model.RuntimeRequest{ServerID: d.ServerID, Action: action, OperationID: string(action)}
 			if _, err := m.Execute(t.Context(), d, request); err == nil {
@@ -239,12 +240,13 @@ func TestMaintenanceCannotReplaceFirstInstallation(t *testing.T) {
 		}
 	}
 	rejectMaintenance()
+
 	if status := awaitOperation(t, m, d, "install", "initial"); status.OperationState != model.OperationFailed || status.State != model.RuntimeStateNotInstalled {
 		t.Fatal(status)
 	}
+
 	rejectMaintenance()
 }
-
 func TestUpdateAndReinstallPreserveFilesAndFenceFailedInstall(t *testing.T) {
 	d := runtimeFixture()
 	docker := &fakeDocker{states: make(map[string]string)}

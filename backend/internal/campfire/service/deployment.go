@@ -178,6 +178,7 @@ func (s *DeploymentService) deployJobServer(ctx context.Context, deployment mode
 	}
 
 	_, err = s.sendConfiguration(ctx, server, deployment, model.DeploymentHash(deployment))
+
 	return err
 }
 

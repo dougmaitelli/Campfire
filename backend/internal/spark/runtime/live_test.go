@@ -27,6 +27,7 @@ func TestLiveDockerRuntimeUpdate(t *testing.T) {
 	// Use the production Docker provider (including platform inspection),
 	// without probing for quota support inside the test container.
 	m := newManager(ctx, t.TempDir(), Host{}, false)
+
 	m.Docker = Docker{}
 	defer m.Close()
 
@@ -41,9 +42,11 @@ func TestLiveDockerRuntimeUpdate(t *testing.T) {
 	d.Ember.Startup, d.Ember.Stop = "exec sleep 120", "^SIGTERM"
 
 	name := container(d.ServerID)
+
 	t.Cleanup(func() {
 		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
+
 		_ = m.containers().RemoveContainer(cleanup, name, true)
 	})
 
@@ -51,46 +54,58 @@ func TestLiveDockerRuntimeUpdate(t *testing.T) {
 	if err := os.MkdirAll(volume, 0755); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := m.persist(d.ServerID, &entry{Installed: true}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := m.RestoreRuntimeImage(d); err != nil {
 		t.Fatal(err)
 	}
 
 	var previous string
+
 	for _, op := range []string{"start", "refresh", "unchanged"} {
 		action := model.ServerActionUpdateRuntime
 		if op == "start" {
 			action = model.ServerActionStart
 		}
+
 		status, err := m.Execute(ctx, d, model.RuntimeRequest{ServerID: d.ServerID, Action: action, OperationID: op})
 		for err == nil && status.Busy {
 			time.Sleep(50 * time.Millisecond)
+
 			status, err = m.Execute(ctx, d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionStatus})
 		}
+
 		if err != nil || status.OperationState != model.OperationSucceeded || status.State != model.RuntimeStateRunning {
 			t.Fatalf("%s: %+v, %v", op, status, err)
 		}
+
 		image, err := m.containers().ContainerImageID(ctx, name)
 		if err != nil || (op == "start") != (image == old) {
 			t.Fatalf("%s: actual image %q, previous %q: %v", op, image, old, err)
 		}
+
 		local, err := (Docker{}).PlatformImage(ctx, image)
 		if err != nil {
 			t.Fatalf("%s: selected platform: %v", op, err)
 		}
+
 		remote, err := (Docker{}).RegistryImage(ctx, ref)
 		if err != nil || (op == "start") != local.different(remote) {
 			t.Fatalf("%s: registry image %+v, selected %+v: %v", op, remote, local, err)
 		}
+
 		if local, err := m.cachedImage(ctx, ref); err != nil || local != image {
 			t.Fatalf("%s: registry inspection changed the local tag: %q, %v", op, local, err)
 		}
+
 		current, _, err := m.containers().RestartPolicy(ctx, name)
 		if err != nil || (op == "unchanged") != (previous == current) {
 			t.Fatalf("%s: unexpected container replacement %q -> %q: %v", op, previous, current, err)
 		}
+
 		previous = current
 	}
 }

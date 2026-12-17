@@ -288,9 +288,11 @@ func (s *ConfigurationStore) RestoreRuntimeMonitors(id string) error {
 				// Spark fences the unresolved selection and retries on access.
 				// Do not take unrelated servers offline for a local failure.
 				slog.Warn("Runtime image recovery pending", "server", deployment.ServerID, "error", err)
+
 				if watchErr := s.watchRuntime(deployment); watchErr != nil {
 					slog.Warn("Runtime monitoring unavailable during recovery", "server", deployment.ServerID, "error", watchErr)
 				}
+
 				continue
 			}
 		}

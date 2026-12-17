@@ -173,8 +173,10 @@ func processConfiguration(directory string, d model.Deployment, apply bool) erro
 		if !model.SafePath(config.Path) || !filePath(config.Path, false) {
 			return errors.New("unsafe configuration path")
 		}
+
 		last[config.Path] = i
 	}
+
 	for name := range last {
 		for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {
 			if _, exists := last[parent]; exists {
@@ -229,9 +231,11 @@ func readConfiguration(root *os.Root, config model.ConfigFile) ([]byte, error) {
 		if !config.Create || !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
+
 		if config.Parser == model.ConfigParserJSON || config.Parser == model.ConfigParserYAML {
 			return []byte("{}"), nil
 		}
+
 		return []byte{}, nil
 	}
 	defer func() { _ = file.Close() }()
@@ -240,6 +244,7 @@ func readConfiguration(root *os.Root, config model.ConfigFile) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("configuration must be a regular file")
 	}
@@ -263,6 +268,7 @@ func renderConfiguration(old []byte, config model.ConfigFile, env map[string]str
 
 	values := make(map[string]string, len(config.Values))
 	remaining := 1 << 20
+
 	for key, value := range config.Values {
 		if err := model.ConfigKey(config.Parser, key); err != nil {
 			return nil, err

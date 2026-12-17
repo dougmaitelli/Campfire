@@ -77,6 +77,7 @@ const (
 // RuntimeUpdateResult reports the outcome of a runtime image replacement attempt.
 type RuntimeUpdateResult string
 
+// Runtime update results distinguish an unchanged image from replacement and rollback outcomes.
 const (
 	RuntimeUpdateUnchanged      RuntimeUpdateResult = "unchanged"
 	RuntimeUpdateUpdated        RuntimeUpdateResult = "updated"

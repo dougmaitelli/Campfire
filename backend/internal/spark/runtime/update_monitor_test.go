@@ -28,11 +28,14 @@ func startUpdatePoll(t *testing.T, host *updatePollHost) (*Manager, context.Canc
 	ctx, cancel := context.WithCancel(t.Context())
 	m := &Manager{ctx: ctx, containerHost: host}
 	done := make(chan struct{})
+
 	go func() {
 		m.watchUpdates()
 		close(done)
 	}()
+
 	synctest.Wait()
+
 	return m, cancel, done
 }
 
@@ -47,7 +50,9 @@ func TestUpdatePollingSkipsBusySourceWithoutDelayingOther(t *testing.T) {
 		t.Run(busy, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var slow, fast atomic.Int32
+
 				release := make(chan struct{})
+
 				host := &updatePollHost{
 					steam:    func(context.Context) { slow.Add(1); <-release },
 					registry: func(context.Context) { fast.Add(1) },
@@ -55,10 +60,12 @@ func TestUpdatePollingSkipsBusySourceWithoutDelayingOther(t *testing.T) {
 				if busy == "registry" {
 					host.steam, host.registry = host.registry, host.steam
 				}
+
 				m, cancel, done := startUpdatePoll(t, host)
 				check := func(wantSlow, wantFast int32) {
 					t.Helper()
 					synctest.Wait()
+
 					if slow.Load() != wantSlow || fast.Load() != wantFast {
 						t.Errorf("slow/fast calls = %d/%d, want %d/%d", slow.Load(), fast.Load(), wantSlow, wantFast)
 					}
@@ -84,6 +91,7 @@ func TestUpdatePollingSkipsBusySourceWithoutDelayingOther(t *testing.T) {
 func TestUpdatePollingBoundsAndDrainsBothSources(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var steam, images, canceled atomic.Int32
+
 		release := make(chan struct{})
 		block := func(calls *atomic.Int32) func(context.Context) {
 			return func(ctx context.Context) {
@@ -93,27 +101,35 @@ func TestUpdatePollingBoundsAndDrainsBothSources(t *testing.T) {
 				<-release // Cleanup can outlive cancellation.
 			}
 		}
+
 		m, cancel, done := startUpdatePoll(t, &updatePollHost{steam: block(&steam), registry: block(&images)})
 		for n := 1; n <= 8; n++ {
 			trackUpdatePair(m, n)
 		}
+
 		time.Sleep(updateSweepInterval)
 		synctest.Wait()
+
 		if steam.Load() != 2 || images.Load() != 2 {
 			t.Errorf("concurrent checks: steam=%d registry=%d", steam.Load(), images.Load())
 		}
+
 		cancel()
 		synctest.Wait()
+
 		if canceled.Load() != 4 {
 			t.Errorf("only %d workers saw cancellation", canceled.Load())
 		}
+
 		select {
 		case <-done:
 			t.Error("poller exited before lookup cleanup")
 		default:
 		}
+
 		close(release)
 		<-done
+
 		if steam.Load() != 2 || images.Load() != 2 {
 			t.Error("started pending checks after cancellation")
 		}
@@ -126,35 +142,45 @@ func TestUpdateSweepMakesProgressAroundStalledLookup(t *testing.T) {
 		for key := 1; key <= 6; key++ {
 			monitor.track(strconv.Itoa(key), key, true, time.Now())
 		}
+
 		var stalled, localReads atomic.Int32
+
 		release := make(chan struct{})
+
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
+
 			monitor.sweep(t.Context(), time.Now, func(_ context.Context, key int) (int, error) {
 				if stalled.CompareAndSwap(0, int32(key)) {
 					<-release
 				}
+
 				return key, nil
 			}, func(_ string, key int) int {
 				localReads.Add(1)
 				return key + 1
 			})
 		}()
+
 		synctest.Wait()
+
 		for key := 1; key <= 6; key++ {
 			id := strconv.Itoa(key)
 			if key == int(stalled.Load()) {
 				monitor.track(id, key, false, time.Now())
 				continue
 			}
+
 			local, remote := monitor.track(id, key, true, time.Now())
 			if local != key+1 || remote != key {
 				t.Errorf("key %d stalled behind another lookup: local=%d remote=%d", key, local, remote)
 			}
 		}
+
 		close(release)
 		<-done
+
 		if localReads.Load() != 5 {
 			t.Errorf("local reads = %d, want only the five still-active targets", localReads.Load())
 		}

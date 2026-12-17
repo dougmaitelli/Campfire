@@ -84,6 +84,7 @@ func TestRuntimeImageUpdateUsesDeployedImageUntilSync(t *testing.T) {
 	f := newAccessFixture(t)
 	_, ember, input := serverFixture(t, f.admin)
 	ember.Images["New"] = "alpine:3.23"
+
 	definition, err := json.Marshal(ember)
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +92,7 @@ func TestRuntimeImageUpdateUsesDeployedImageUntilSync(t *testing.T) {
 
 	expectAccess(t, f.admin, "PUT", "/api/v1/embers/"+ember.ID, string(definition), http.StatusCreated)
 	created := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
 	var server model.Server
 	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &server) != nil {
 		t.Fatal(created.Code, created.Body)
@@ -108,6 +110,7 @@ func TestRuntimeImageUpdateUsesDeployedImageUntilSync(t *testing.T) {
 	expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"update_runtime"}`, http.StatusAccepted)
 
 	response := request(f.admin, "GET", base, "")
+
 	var detail model.Server
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &detail) != nil || !detail.DeploymentSyncRequired || detail.Image != input.Image {
 		t.Fatal("runtime update acknowledged an unsent image", response.Code, response.Body)
@@ -216,7 +219,9 @@ func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
 		}
 
 		expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"stop"}`, http.StatusConflict)
+
 		status.Busy, status.CanUpdateRuntime = false, true
+
 		status.RuntimeUpdateResult, status.OperationState = tc.result, tc.reported
 		if tc.reported == model.OperationFailed {
 			status.Error = "private registry output"
@@ -287,6 +292,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 		if action == "update_runtime" {
 			expectAccess(t, handler, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 		}
+
 		response = request(handler, "POST", endpoint+"/actions", body)
 		if response.Code != http.StatusAccepted {
 			t.Fatalf("%s: %d %s", action, response.Code, response.Body)
@@ -384,6 +390,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 			if response.Code != http.StatusOK {
 				t.Fatalf("stopped server edit failed: %d %s", response.Code, response.Body)
 			}
+
 			expectAccess(t, handler, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
 		}
 

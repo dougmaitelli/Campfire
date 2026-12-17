@@ -39,6 +39,7 @@ func TestRuntimeUpdateResultWireContract(t *testing.T) {
 		if err := json.Unmarshal(data, &status); err != nil {
 			t.Fatal(err)
 		}
+
 		if status.Result == "" || status.Result != wire[name] {
 			t.Errorf("%s serialized as %q, want %q", name, status.Result, wire[name])
 		}

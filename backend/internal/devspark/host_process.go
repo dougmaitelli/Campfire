@@ -609,6 +609,7 @@ func seedHost(dir string, r runtimeRecord, history *spark.ImportedLogWindow) err
 
 	c := h.importedGameContainer(r, history)
 	c.pinImage(id)
+
 	return h.save(c)
 }
 

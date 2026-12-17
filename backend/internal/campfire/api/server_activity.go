@@ -163,6 +163,7 @@ func (a *API) serverActivityDetails(w http.ResponseWriter, r *http.Request) {
 
 	if run := details.Operation; run != nil && run.Action == model.ServerActionUpdateRuntime && strings.HasPrefix(run.Message, "lifecycle.runtime.") {
 		key := run.Message
+
 		run.Message = responseLocale(w).Text(key)
 		if run.Message == "" {
 			run.Message = locale.For(locale.English).Text(key)

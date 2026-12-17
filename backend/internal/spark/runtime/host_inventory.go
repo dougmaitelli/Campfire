@@ -79,7 +79,9 @@ func (h dockerHost) LegacyContainerImage(ctx context.Context, name, _ string) (s
 	if err != nil {
 		return "", "", classifyContainerError(out, err)
 	}
+
 	id, ref, _ := strings.Cut(strings.TrimSpace(out), " ")
+
 	return ref, id, nil
 }
 

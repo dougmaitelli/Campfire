@@ -142,6 +142,7 @@ func (r *TransferRepository) Advance(ctx context.Context, id string, phase model
 		}
 
 		data.TargetRevision = revision
+
 		encoded, err := json.Marshal(data)
 		if err != nil {
 			return err

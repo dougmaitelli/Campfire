@@ -52,6 +52,7 @@ func (m *Manager) Prune(ctx context.Context) (model.PruneResult, error) {
 	m.mu.Lock()
 	unresolved := len(m.unresolvedImages) != 0
 	m.mu.Unlock()
+
 	if unresolved {
 		return result, errImageMigration
 	}
@@ -87,6 +88,7 @@ func (m *Manager) Prune(ctx context.Context) (model.PruneResult, error) {
 				selected[saved.PendingRuntimeUpdate.ImageID] = true
 			}
 		}
+
 		for _, id := range saved.Images {
 			if dockerImageID.MatchString(id) {
 				images[id] = true

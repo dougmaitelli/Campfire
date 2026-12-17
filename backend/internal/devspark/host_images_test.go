@@ -29,6 +29,7 @@ func TestLegacyImageWithoutContainerStaysPinnedAcrossPeerPull(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		dir := t.TempDir()
+
 		h, err := newContainerHost(dir, Options{})
 		if err != nil {
 			t.Fatal(err)
@@ -37,45 +38,57 @@ func TestLegacyImageWithoutContainerStaysPinnedAcrossPeerPull(t *testing.T) {
 
 		d := deployment("spark", "stopped")
 		d.Configuration.Image = "alpine"
+
 		old := imageHash("alpine")
 		if err := os.WriteFile(h.path("images", old), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := os.MkdirAll(h.volume(d.ServerID), 0700); err != nil {
 			t.Fatal(err)
 		}
 
 		root := filepath.Join(dir, "runtime")
+
 		status := model.RuntimeStatus{ServerID: d.ServerID, State: model.RuntimeStateStopped}
 		if err := spark.ImportState(root, status, true, model.ContainerRevision(d), spark.ImportedLogWindow{}); err != nil {
 			t.Fatal(err)
 		}
+
 		m := spark.NewWithHost(ctx, root, spark.Host{Containers: h})
 		defer m.Close()
+
 		if err := m.RestoreRuntimeImage(d); err != nil {
 			t.Fatal(err)
 		}
 
 		peer := deployment("spark", "peer")
+
 		peer.Configuration.Image = "docker.io/library/alpine:latest"
 		if err := h.CreateGame(ctx, spark.GameContainerSpec{Deployment: peer}); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := h.StartContainer(ctx, "campfire-peer"); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := h.Input(ctx, "campfire-peer", "mock-runtime outdated"); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := h.PullImage(ctx, "alpine:latest", io.Discard); err != nil {
 			t.Fatal(err)
 		}
+
 		if got := cachedImage(t, h, d.Configuration.Image); got == old {
 			t.Fatal("peer pull did not move the shared tag")
 		}
+
 		if err := h.RemoveContainer(ctx, "campfire-peer", true); err != nil {
 			t.Fatal(err)
 		}
+
 		if _, err := m.Prune(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +96,9 @@ func TestLegacyImageWithoutContainerStaysPinnedAcrossPeerPull(t *testing.T) {
 		if _, err := m.Execute(ctx, d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionStart, OperationID: "start"}); err != nil {
 			t.Fatal(err)
 		}
+
 		synctest.Wait()
+
 		if got, err := h.ContainerImageID(ctx, "campfire-stopped"); err != nil || got != old {
 			t.Fatalf("start after peer pull and prune used %q, %v; want %q", got, err, old)
 		}
@@ -93,62 +108,80 @@ func TestLegacyImageWithoutContainerStaysPinnedAcrossPeerPull(t *testing.T) {
 func TestLegacyRunningImageUpdatesSharedTagAfterReconnect(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
+
 	const name = "campfire-game"
+
 	d := deployment("spark", "game")
 	d.Configuration.Image = "library/alpine"
+
 	const raw = "index.docker.io/library/alpine:latest"
+
 	old := imageHash(raw)
 
 	open := func() *containerHost {
 		t.Helper()
+
 		h, err := newContainerHost(dir, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return h
 	}
 
 	h := open()
 	c := h.newGameContainer(name, d)
+
 	c.Image, c.Status = old, "running"
 	if err := h.save(c); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(h.path("images", old), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+
 	h.close()
 
 	h = open()
 	if ref, id, err := h.LegacyContainerImage(ctx, name, "vendor/alpine"); err != nil || ref != old || id != old {
 		t.Fatalf("unrelated configuration relabeled the process: %q, %q, %v", ref, id, err)
 	}
+
 	if ref, id, err := h.LegacyContainerImage(ctx, name, d.Configuration.Image); err != nil || ref != d.Configuration.Image || id != old {
 		t.Fatalf("legacy process image: %q, %q, %v", ref, id, err)
 	}
+
 	h.close()
 
 	h = open()
 	defer h.close()
+
 	if remote, err := h.RegistryImage(ctx, "alpine:latest"); err != nil || remote.ID != old {
 		t.Fatalf("migration invented a registry update: %+v, %v", remote, err)
 	}
+
 	if err := h.Input(ctx, name, "mock-runtime outdated"); err != nil {
 		t.Fatal(err)
 	}
+
 	remote, err := h.RegistryImage(ctx, "docker.io/alpine")
 	if err != nil || remote.ID == old || cachedImage(t, h, raw) != old {
 		t.Fatalf("staged update: %+v, %v", remote, err)
 	}
+
 	if err := h.PullImage(ctx, "alpine", io.Discard); err != nil {
 		t.Fatal(err)
 	}
+
 	if got := cachedImage(t, h, raw); got != remote.ID {
 		t.Fatalf("alias still points at %q after pull; want %q", got, remote.ID)
 	}
+
 	if got, err := h.ContainerImageID(ctx, c.ID); err != nil || got != old {
 		t.Fatalf("running image changed: %q, %v", got, err)
 	}
+
 	if err := h.RemoveImage(ctx, old); err == nil {
 		t.Fatal("removed a running process's image")
 	}
@@ -156,12 +189,15 @@ func TestLegacyRunningImageUpdatesSharedTagAfterReconnect(t *testing.T) {
 	if err := h.RemoveImage(ctx, remote.ID); err != nil {
 		t.Fatal(err)
 	}
+
 	if got, found, err := h.LookupImage(ctx, raw); err != nil || found {
 		t.Fatalf("pruning resurrected legacy tag: %q, %v, %v", got, found, err)
 	}
+
 	if err := h.RemoveContainer(ctx, name, true); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := h.RemoveImage(ctx, old); err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +225,7 @@ func TestRuntimeImageTagMovesOnlyOnPullAndKeepsContainerPins(t *testing.T) {
 
 		return h
 	}
+
 	h := open()
 	defer func() { h.close() }()
 
@@ -203,6 +240,7 @@ func TestRuntimeImageTagMovesOnlyOnPullAndKeepsContainerPins(t *testing.T) {
 	}
 
 	h.close()
+
 	h = open()
 	if id := cachedImage(t, h, ref); id != old {
 		t.Fatalf("staging replaced local tag before pull: %q -> %q", old, id)
@@ -236,6 +274,7 @@ func TestRuntimeImageTagMovesOnlyOnPullAndKeepsContainerPins(t *testing.T) {
 	}
 
 	h.close()
+
 	h = open()
 	if id := cachedImage(t, h, ref); id != updated || pull() != updated {
 		t.Fatalf("reconnect or repeat pull changed the tag from %q", updated)

@@ -22,12 +22,16 @@ func (m *Manager) RefreshDevelopmentImage(ctx context.Context, ref string) error
 	if strings.Contains(ref, "@") || dockerImageID.MatchString(ref) {
 		return nil
 	}
+
 	ref = ImageKey(ref)
+
 	version, err := m.registryImage(ctx, ref)
 	if err != nil {
 		return err
 	}
+
 	m.images.publish(ref, version, time.Now())
+
 	return nil
 }
 

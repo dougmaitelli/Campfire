@@ -36,19 +36,23 @@ func TestAllocationSyncWithMatchingDeployment(t *testing.T) {
 	for _, scenario := range []string{"reverted", "legacy"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newTransferFixture(t)
+
 			ctx, d, id := t.Context(), f.service.Deployment, f.server.ID
 			if scenario == "legacy" {
 				// Snapshots persisted before allocation acknowledgements had no flag.
 				if err := f.db.ORM().Exec("UPDATE servers SET retained_reservation = ? WHERE id = ?", `{"disk_mb":32}`, id).Error; err != nil {
 					t.Fatal(err)
 				}
+
 				d.delivered = nil
 			} else {
 				next := f.server.ServerConfiguration
+
 				next.MemoryMB /= 2
 				if _, err := d.Servers.Update(ctx, id, next); err != nil {
 					t.Fatal(err)
 				}
+
 				if _, err := d.Servers.Update(ctx, id, f.server.ServerConfiguration); err != nil {
 					t.Fatal(err)
 				}
@@ -58,16 +62,20 @@ func TestAllocationSyncWithMatchingDeployment(t *testing.T) {
 			if err != nil || pending.EmberHash != f.server.EmberHash || !pending.DeploymentSyncRequired || pending.EmberReviewRequired {
 				t.Fatal("allocation needs sync despite matching deployment", pending, err)
 			}
+
 			if _, err := d.Action(ctx, id, model.ServerActionStart); !errors.Is(err, ErrServerConflict) {
 				t.Fatal("started with an unconfirmed allocation", err)
 			}
+
 			if err := d.syncChanged(ctx, id); err != nil {
 				t.Fatal(err)
 			}
+
 			synced, err := d.Servers.Get(ctx, id)
 			if err != nil || synced.DeploymentSyncRequired || synced.EmberUpdateAvailable {
 				t.Fatal("sync did not clear allocation notice", synced, err)
 			}
+
 			if _, err := d.Action(ctx, id, model.ServerActionStart); err != nil || waitIdleReservationStatus(t, d, id).State != model.RuntimeStateRunning {
 				t.Fatal("confirmed allocation did not allow start", err)
 			}

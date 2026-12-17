@@ -30,17 +30,20 @@ func (*failedMigrationFixture) RestoreRuntimeImage(d model.Deployment) error {
 	if d.ServerID == "broken" {
 		return errors.New("cannot inspect legacy container")
 	}
+
 	return nil
 }
 
 func TestRuntimeImageMigrationFailureDoesNotBlockOtherServers(t *testing.T) {
 	rt := &failedMigrationFixture{}
+
 	store := &ConfigurationStore{Directory: t.TempDir(), Runtime: rt}
 	for _, id := range []string{"broken", "healthy"} {
 		if _, err := store.Deploy(t.Context(), "node", deploymentFixture("node", id)); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	rt.watched = nil
 	if err := store.RestoreRuntimeMonitors("node"); err != nil || !slices.Contains(rt.watched, "healthy") {
 		t.Fatal("one failed migration blocked monitoring", err, rt.watched)

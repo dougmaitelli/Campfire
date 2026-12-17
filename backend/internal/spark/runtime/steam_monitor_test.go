@@ -96,14 +96,18 @@ func TestSteamMonitorChecksRunningServersOncePerApp(t *testing.T) {
 func TestSteamBackoffStartsAtLookupCompletion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var m steamMonitor
+
 		var completed [3]time.Time
+
 		for i, id := range []string{"one", "two", "three"} {
 			m.observe(id, uint32(i+1), true, time.Now())
 		}
 
 		m.sweep(t.Context(), time.Now, func(_ context.Context, app uint32) (uint64, error) {
 			time.Sleep(2 * time.Minute)
+
 			completed[app-1] = time.Now()
+
 			return 0, errors.New("offline")
 		}, func(string, uint32) uint64 { return 0 })
 

@@ -14,6 +14,15 @@ import (
 	"campfire/internal/shared/model"
 )
 
+func TestRegistryImageWithoutInspector(t *testing.T) {
+	m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: newRuntimeImageHost()})
+	t.Cleanup(m.Close)
+
+	if _, err := m.registryImage(t.Context(), "alpine:latest"); !errors.Is(err, errImageMetadata) {
+		t.Fatalf("expected unavailable registry metadata, got %v", err)
+	}
+}
+
 type registryTestHost struct {
 	*runtimeImageHost
 	checks []string
@@ -28,9 +37,11 @@ func TestRuntimeImageNoticesUseServerSelectionAndShareTag(t *testing.T) {
 	h := &registryTestHost{runtimeImageHost: newRuntimeImageHost()}
 	m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: h})
 	t.Cleanup(m.Close)
+
 	d := runtimeFixture()
 	d.Ember.Installer = nil
 	ref := d.Configuration.Image
+
 	h.remote = refreshedImageID
 	for _, item := range []struct {
 		server, image, id string
@@ -48,29 +59,38 @@ func TestRuntimeImageNoticesUseServerSelectionAndShareTag(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		e.Installed = true
 		e.selectImage(item.image, item.id)
+
 		if item.running {
-			h.Executor.(*fakeDocker).states[container(item.server)] = "running"
+			h.docker.states[container(item.server)] = "running"
 		}
 	}
+
 	flag := func(server string) bool {
 		t.Helper()
+
 		target := d
+
 		target.ServerID = server
 		if server == "alias" {
 			target.Configuration.Image = "docker.io/library/" + ref
 		}
+
 		if server == "pinned" {
 			target.Configuration.Image = "alpine@" + fixtureImageID
 		}
+
 		if server == "pending" {
 			target.Configuration.Image = "new:latest"
 		}
+
 		s, err := m.Execute(t.Context(), target, model.RuntimeRequest{ServerID: server, Action: model.ServerActionStatus})
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return s.RuntimeUpdateAvailable
 	}
 	for _, id := range []string{"old", "current", "alias", "stopped", "pinned", "pending", "missing", "fresh"} {
@@ -78,18 +98,24 @@ func TestRuntimeImageNoticesUseServerSelectionAndShareTag(t *testing.T) {
 			t.Fatalf("unverified notice for %s", id)
 		}
 	}
+
 	if len(h.checks) != 0 {
 		t.Fatal("status request queried registry")
 	}
+
 	m.images.sweep(t.Context(), time.Now, m.registryImage, nil)
+
 	if !flag("old") || !flag("alias") || !flag("stopped") || flag("current") || flag("pinned") || flag("pending") || flag("missing") || flag("fresh") {
 		t.Fatal("notice did not match the individual server selection")
 	}
+
 	if !slices.Equal(h.checks, []string{ref}) || len(h.pulled) != 0 || h.stops != 0 || len(h.created) != 0 {
 		t.Fatal("checks pulled, interrupted servers or queried redundant tags", h.checks, h.pulled, h.stops, h.created)
 	}
+
 	d.ServerID = "stopped"
 	runtimeAction(t, m, d, "update_runtime", "refresh")
+
 	if flag("stopped") || !flag("old") || flag("current") || len(h.checks) != 1 {
 		t.Fatal("pull did not refresh shared metadata independently of each selection")
 	}
@@ -105,12 +131,14 @@ func (h *platformTestHost) PlatformImage(_ context.Context, id string) (Registry
 	if !ok {
 		return RegistryImage{}, errImageMetadata
 	}
+
 	return image, nil
 }
 
 func TestRunningRuntimeUpdateRequiresPlatformChange(t *testing.T) {
 	old := RegistryImage{ID: fixtureImageID, manifest: fixtureImageID}
 	next := RegistryImage{ID: refreshedImageID, manifest: refreshedImageID}
+
 	classic := RegistryImage{ID: refreshedImageID, config: refreshedImageID}
 	for _, tc := range []struct {
 		name              string
@@ -130,19 +158,24 @@ func TestRunningRuntimeUpdateRequiresPlatformChange(t *testing.T) {
 			}}
 			m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: h})
 			t.Cleanup(m.Close)
+
 			d := runtimeFixture()
 			d.Ember.Installer = nil
 			runtimeAction(t, m, d, "install", "install")
 			runtimeAction(t, m, d, "start", "start")
+
 			h.remote = refreshedImageID
 			s := awaitOperation(t, m, d, "update_runtime", "refresh")
+
 			wantOp := model.OperationSucceeded
 			if tc.result == "" {
 				wantOp = model.OperationFailed
 			}
+
 			if s.OperationState != wantOp || s.State != model.RuntimeStateRunning || s.RuntimeUpdateResult != tc.result {
 				t.Fatalf("unexpected runtime update: %+v", s)
 			}
+
 			if tc.result == model.RuntimeUpdateUpdated {
 				if h.stops != 1 || !slices.Equal(h.created, []string{fixtureImageID, refreshedImageID}) {
 					t.Fatal("did not switch to changed platform image", h.stops, h.created)
@@ -156,8 +189,11 @@ func TestRunningRuntimeUpdateRequiresPlatformChange(t *testing.T) {
 
 func TestRuntimeImageCheckCacheAndPullFence(t *testing.T) {
 	var monitor updateMonitor[string, RegistryImage]
+
 	now := time.Unix(1, 0)
+
 	const ref = "game:latest"
+
 	observe := func() RegistryImage {
 		_, remote := monitor.track("game", ref, true, now)
 		return remote
@@ -175,18 +211,23 @@ func TestRuntimeImageCheckCacheAndPullFence(t *testing.T) {
 			return RegistryImage{ID: fixtureImageID}, nil
 		}
 	}
+
 	sweep := func(after time.Duration) RegistryImage {
 		now = now.Add(after)
+
 		observe()
 		monitor.sweep(t.Context(), func() time.Time { return now }, lookup, nil)
+
 		return observe()
 	}
 	if sweep(0).config != refreshedImageID || sweep(59*time.Minute).config != refreshedImageID || calls != 1 {
 		t.Fatal("hourly check repeated or lost", calls)
 	}
+
 	if sweep(time.Minute) != (RegistryImage{}) || sweep(4*time.Minute) != (RegistryImage{}) || calls != 2 {
 		t.Fatal("failed check advertised stale update or ignored backoff", calls)
 	}
+
 	if sweep(time.Minute).ID != refreshedImageID || calls != 3 {
 		t.Fatal("late registry result superseded successful pull", calls)
 	}
@@ -202,13 +243,17 @@ func TestDockerRegistryCheckUsesImmutableLocalReference(t *testing.T) {
 			if r.Method == "GET" && r.URL.Path == "/images/"+fixtureImageID+"/json" && r.URL.Query().Get("manifests") == "true" {
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"Id":"` + fixtureImageID + `"}`))}, nil
 			}
+
 			if r.Method != "GET" || r.URL.Path != "/distribution/"+tc.ref+"/json" || r.URL.RawQuery != "" {
 				t.Fatal("unexpected Docker request", r.URL)
 			}
+
 			body := `{"Descriptor":{"digest":"` + refreshedImageID + `"}}`
+
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})}
 		docker := &fakeDocker{}
+
 		id, err := resolveRegistryImage(t.Context(), client, dockerHost{docker}, tc.ref)
 		if err != nil || id.config != fixtureImageID || len(docker.calls) != 1 || !slices.Equal(docker.calls[0], []string{"image", "inspect", "--format", "{{.Id}}", tc.repository + "@" + refreshedImageID}) {
 			t.Fatal("compared manifest digest directly with image ID or mutated Docker", id, err, docker.calls)
@@ -219,10 +264,12 @@ func TestDockerRegistryCheckUsesImmutableLocalReference(t *testing.T) {
 func TestRegistryIndexChangesOnlyOnNativePlatform(t *testing.T) {
 	native := `{"Descriptor":{"digest":"` + fixtureImageID + `","platform":{"os":"` + runtime.GOOS + `","architecture":"` + runtime.GOARCH + `"}},"OCIManifest":{"config":{"digest":"` + refreshedImageID + `"}}}`
 	other := `{"Descriptor":{"digest":"` + refreshedImageID + `","platform":{"os":"other","architecture":"other"}}}`
+
 	remote, err := platformManifest([]byte("["+other+","+native+"]"), refreshedImageID)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		local   RegistryImage
 		changed bool
@@ -237,6 +284,7 @@ func TestRegistryIndexChangesOnlyOnNativePlatform(t *testing.T) {
 			t.Errorf("wrong platform comparison for %+v and %+v", tc.local, remote)
 		}
 	}
+
 	missingDigest := strings.Replace(native, fixtureImageID, "", 1)
 	for _, input := range []string{"[" + other + "]", "[" + native + "," + native + "]", "[" + missingDigest + "," + native + "]", `{}`, native[:len(native)-1]} {
 		if _, err := platformManifest([]byte(input), fixtureImageID); err == nil {
@@ -250,6 +298,7 @@ func TestDockerRegistryCheckRejectsUnknownMetadata(t *testing.T) {
 		client := &http.Client{Transport: metricRoundTripper(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(`{"Descriptor":{"digest":"invalid"}}`))}, nil
 		})}
+
 		docker := &fakeDocker{}
 		if _, err := resolveRegistryImage(t.Context(), client, dockerHost{docker}, "game:latest"); err == nil || len(docker.calls) != 0 {
 			t.Fatal("unverified image considered available", code)

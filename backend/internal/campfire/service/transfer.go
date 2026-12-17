@@ -189,6 +189,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 		if err != nil {
 			return false, err
 		}
+
 		if receipt.ServerID != t.ServerID || receipt.Revision != model.DeploymentHash(deployments[1]) {
 			return false, validation.Detail(ErrDeploymentUnavailable, "deployment.invalid_receipt")
 		}

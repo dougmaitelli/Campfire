@@ -141,10 +141,12 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 			if status.Busy {
 				return model.RuntimeStatus{}, ErrServerActive
 			}
+
 			retry := status.State == model.RuntimeStateNotInstalled && (status.UpdateIncomplete || status.FailedMaintenance())
 			if !retry && (status.State == model.RuntimeStateNotInstalled || status.State == model.RuntimeStateDeleted) {
 				return model.RuntimeStatus{}, validation.Detail(ErrInvalidServer, "lifecycle.install_required")
 			}
+
 			liveUpdate := action == model.ServerActionUpdate && status.SteamCMD && status.State == model.RuntimeStateRunning
 			if !retry && !liveUpdate && status.State != model.RuntimeStateStopped {
 				return model.RuntimeStatus{}, ErrServerActive
@@ -378,6 +380,7 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 	}
 
 	var needsSync bool
+
 	switch action {
 	case model.ServerActionInstall:
 		needsSync = true

@@ -53,6 +53,7 @@ func (r *Runtime) Action(ctx context.Context, spark string, q model.RuntimeReque
 		if loadErr != nil {
 			return status, loadErr
 		}
+
 		err = n.manager.RefreshDevelopmentImage(ctx, d.Configuration.Image)
 	}
 

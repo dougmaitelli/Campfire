@@ -183,6 +183,7 @@ func (s *DeploymentService) reconcileReservation(ctx context.Context, server mod
 	}
 
 	var next *model.ReservationSnapshot
+
 	if !remaining.Equal(model.ResourceReservation{}) {
 		remaining.AllocationSynced = true
 		next = &remaining

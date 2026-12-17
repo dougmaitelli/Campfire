@@ -144,14 +144,17 @@ func TestInstallationAndDeletionUseDedicatedGrants(t *testing.T) {
 	handler := bearerAPI(f.panel, installer)
 
 	expectAccess(t, f.admin, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
+
 	for _, action := range []string{`{"action":"update"}`, `{"action":"reinstall","mode":"keep"}`, `{"action":"reinstall","mode":"clean"}`} {
 		expectAccess(t, handler, "POST", endpoint+"/actions", action, http.StatusAccepted)
 	}
 
 	expectAccess(t, handler, "POST", endpoint+"/actions", `{"action":"update_runtime"}`, http.StatusBadRequest)
+
 	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
 		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}, nil
 	}
+
 	expectAccess(t, handler, "POST", endpoint+"/actions", `{"action":"update_runtime"}`, http.StatusAccepted)
 
 	expectAccess(t, handler, "PUT", endpoint, configJSON(t, input), http.StatusForbidden)

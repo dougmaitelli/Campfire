@@ -364,6 +364,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 			if m.unresolvedImage(q.ServerID) != "" {
 				err = errImageMigration
 			}
+
 			return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateUnknown, Busy: true, FileSystemBusy: true, Error: err.Error(), ErrorCode: runtimeErrorCode(err)}, nil
 		}
 
@@ -387,6 +388,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	defer func() {
 		result.UpdateIncomplete = e.UpdateIncomplete
 		result.RuntimeRecoveryPending = e.PendingRuntimeUpdate != nil && !e.Status.Busy
+
 		result.CanUpdateRuntime = e.Installed && !e.UpdateIncomplete && !result.RuntimeRecoveryPending
 		if resultErr == nil && q.Action == model.ServerActionStatus {
 			result.RuntimeUpdateAvailable = m.runtimeUpdateAvailable(d, e, result)
@@ -428,8 +430,10 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 			if e.PendingRuntimeUpdate != nil {
 				status = e.Status
 				status.State, status.Ready = model.RuntimeStateUnknown, false
+
 				return status, nil
 			}
+
 			return model.RuntimeStatus{}, err
 		}
 
@@ -602,6 +606,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	if q.Action == model.ServerActionDelete {
 		e.PendingRuntimeUpdate = nil
 	}
+
 	e.Status = model.RuntimeStatus{ServerID: q.ServerID, State: phase, OperationID: q.OperationID, Operation: q.Action, OperationState: model.OperationQueued, Progress: "Queued", Busy: true, FileSystemBusy: q.Action.LocksFileSystem()}
 	if err := m.persist(q.ServerID, e); err != nil {
 		if errors.Is(err, agentidentity.ErrUnsyncedReplacement) {
@@ -612,12 +617,14 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		} else {
 			e.Status, e.PendingRuntimeUpdate = previousStatus, journal
 		}
+
 		return model.RuntimeStatus{}, err
 	}
 
 	if err := m.launchOperation(d, q, e); err != nil {
 		return model.RuntimeStatus{}, err
 	}
+
 	release = false
 
 	return e.Status, nil
@@ -660,6 +667,7 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 	defer cancel()
 
 	var err error
+
 	var update runtimeOutcome
 
 	switch q.Action {
@@ -755,6 +763,7 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 	// observe may persist quota observations. Publish a successful selection
 	// and its result only after observation, in the same atomic state write.
 	var persistErr error
+
 	if e.cancelingRuntimeUpdate() {
 		if observeErr == nil && status.State == model.RuntimeStateStopped {
 			persistErr = m.persistImageState(d.ServerID, e, e.RuntimeImageRef, e.RuntimeImageID, nil)
@@ -763,6 +772,7 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 				e.Status.Error, e.Status.ErrorCode = errRuntimeUnconfirmed.Error(), model.RuntimeOperationFailed
 				e.Status.OperationState, e.Status.Progress = model.OperationFailed, "Failed"
 			}
+
 			persistErr = m.persist(d.ServerID, e)
 		}
 	} else if q.Action == model.ServerActionUpdateRuntime && !errors.Is(err, errRuntimeUnconfirmed) && (update.result != "" || m.ctx.Err() == nil) {
@@ -770,13 +780,16 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 			e.Status.RuntimeUpdateResult = update.result
 			e.Status.Progress = runtimeUpdateProgress(update.result)
 		}
+
 		if update.id == "" {
 			update.ref, update.id = e.RuntimeImageRef, e.RuntimeImageID
 		}
+
 		persistErr = m.persistImageState(d.ServerID, e, update.ref, update.id, nil)
 	} else {
 		persistErr = m.persist(d.ServerID, e)
 	}
+
 	if persistErr != nil {
 		e.Status.RuntimeUpdateResult = ""
 		e.Status.Error = "could not persist runtime state"
@@ -1282,6 +1295,7 @@ func (m *Manager) startImage(ctx context.Context, d model.Deployment, e *entry, 
 		if e.PendingRuntimeUpdate == nil {
 			e.selectImage(d.Configuration.Image, imageID)
 		}
+
 		e.Revision = model.ContainerRevision(d)
 		e.RunningResources = d.Configuration.RunningResources()
 

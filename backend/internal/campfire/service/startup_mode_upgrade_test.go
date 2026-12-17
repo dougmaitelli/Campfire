@@ -74,6 +74,7 @@ func TestConfigurationUpgradePreservesLocalLifecycle(t *testing.T) {
 	}
 
 	var unsupported *protocol.CommandError
+
 	if status, err := d.Action(ctx, f.server.ID, model.ServerActionStatus); err != nil || status.CanUpdateRuntime {
 		t.Fatal("old Spark offered a runtime image update", status, err)
 	}

@@ -94,10 +94,12 @@ func (h *containerHost) LegacyContainerImage(ctx context.Context, name, configur
 
 			next := *c
 			next.ImageTag = base
+
 			err := h.save(&next)
 			if err == nil || errors.Is(err, agentidentity.ErrUnsyncedReplacement) {
 				c.ImageTag = base
 			}
+
 			if err != nil {
 				return "", "", err
 			}
@@ -202,6 +204,7 @@ func (h *containerHost) resolveTag(base, ref string) (imageTag, error) {
 		}
 
 		tag.ID = id
+
 		return tag, h.saveTag(base, tag)
 	}
 
@@ -226,6 +229,7 @@ func (h *containerHost) stageRuntimeUpdate(c *hostContainer) error {
 	if tag.ID == "" {
 		tag.ID = base
 	}
+
 	tag.Outdated = true
 
 	return h.saveTag(base, tag)
@@ -235,6 +239,7 @@ func (h *containerHost) RegistryImage(ctx context.Context, ref string) (spark.Re
 	if err := ctx.Err(); err != nil {
 		return spark.RegistryImage{}, err
 	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -242,14 +247,17 @@ func (h *containerHost) RegistryImage(ctx context.Context, ref string) (spark.Re
 	if err != nil {
 		return spark.RegistryImage{}, err
 	}
+
 	if tag.Outdated {
 		tag.ID = imageHash(tag.ID + "/next")
 	}
+
 	return spark.RegistryImage{ID: tag.ID}, nil
 }
 
 func (h *containerHost) cacheImage(ref string) (string, error) {
 	base := imageID(ref)
+
 	tag, err := h.resolveTag(base, ref)
 	if err != nil {
 		return "", err
