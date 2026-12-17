@@ -64,7 +64,6 @@ export function PluginDrawer({
   const [review, setReview] = useState<"update" | "rollback">();
   const [action, setAction] = useState<"enable" | "disable" | "delete">();
   const enabled = state === "enabled";
-  const scoped = !!plugin.server_ids?.length;
   const configured = !manifest.settings?.some(
     ({ key, type, required }) =>
       required &&
@@ -167,19 +166,15 @@ export function PluginDrawer({
                     variant="primary"
                     disabled={blocked}
                     onClick={() =>
-                      setTab(scoped && configured ? "permissions" : "settings")
+                      setTab(configured ? "permissions" : "settings")
                     }
                   >
-                    {t(
-                      scoped && configured
-                        ? "plugins.review"
-                        : "plugins.configure",
-                    )}
+                    {t(configured ? "plugins.review" : "plugins.configure")}
                   </Button>
                 )}
               </>
             )}
-            {tab === "settings" && !enabled && (
+            {tab === "settings" && (
               <Button
                 variant="primary"
                 type="submit"
@@ -197,7 +192,7 @@ export function PluginDrawer({
                 </Button>
                 <Button
                   variant="primary"
-                  disabled={blocked || !scoped || !configured}
+                  disabled={blocked || !configured}
                   onClick={() => setAction("enable")}
                 >
                   {t("plugins.enable")}
@@ -319,7 +314,7 @@ export function PluginDrawer({
                           );
                           setDirty(false);
                           onSaved(result);
-                          setTab("permissions");
+                          setTab(enabled ? "overview" : "permissions");
                         })
                       }
                     />

@@ -171,7 +171,8 @@ func (s *PluginService) save(ctx context.Context, item plugins.Installation, pre
 	item.UpdatedAt = time.Now().Unix()
 	item.Failures, item.Error = 0, ""
 
-	if err := s.store.Save(ctx, item, generation); err != nil {
+	revoked, err := s.store.Save(ctx, &item, generation)
+	if err != nil {
 		if errors.Is(err, repository.ErrPluginCommitUnknown) {
 			// Either revision may be live. Keep both sets of encrypted files.
 			slog.Error("could not confirm plugin commit; retained credentials", "plugin", item.Manifest.ID)
@@ -183,11 +184,13 @@ func (s *PluginService) save(ctx context.Context, item plugins.Installation, pre
 		return plugins.View{}, err
 	}
 
-	s.mu.Lock()
-	if cancel := s.active[generation]; cancel != nil {
-		cancel()
+	if revoked != "" {
+		s.mu.Lock()
+		if cancel := s.active[revoked]; cancel != nil {
+			cancel()
+		}
+		s.mu.Unlock()
 	}
-	s.mu.Unlock()
 
 	s.retireSecrets(previous, item.Secrets)
 
@@ -275,7 +278,7 @@ func (s *PluginService) replace(ctx context.Context, item plugins.Installation, 
 // Configure replaces ordinary settings. Only an explicit empty secret clears
 // an existing credential. Never persist a credential as a public setting.
 func (s *PluginService) Configure(ctx context.Context, id, revision string, c plugins.Config) (plugins.View, error) {
-	item, err := s.editable(ctx, id, revision)
+	item, err := s.reviewed(ctx, id, revision)
 	if err != nil {
 		return plugins.View{}, err
 	}
@@ -302,6 +305,10 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 
 	for _, field := range item.Manifest.Settings {
 		value, ok := c.Settings[field.Key]
+		if item.State == "enabled" && field.Required && value == "" && (ok || previous[field.Key] == "") {
+			return plugins.View{}, plugins.ErrInvalid
+		}
+
 		if !ok {
 			if ref := previous[field.Key]; ref != "" {
 				item.Secrets[field.Key] = ref
@@ -360,7 +367,7 @@ func sameGrant(expected, approved []string) bool {
 	return true
 }
 
-// Enable requires approval of the exact package, destinations and server scope.
+// Enable requires approval of the exact package, permissions and destinations.
 func (s *PluginService) Enable(ctx context.Context, id, revision string, a plugins.Approval) (plugins.View, error) {
 	item, err := s.editable(ctx, id, revision)
 	if err != nil {
@@ -368,11 +375,11 @@ func (s *PluginService) Enable(ctx context.Context, id, revision string, a plugi
 	}
 
 	m := item.Manifest
-	if a.Digest != item.Digest || !sameGrant(m.Permissions, a.Permissions) || !sameGrant(m.Network.Hosts, a.Hosts) || !sameGrant(item.ServerIDs, a.ServerIDs) {
+	if a.Digest != item.Digest || !sameGrant(m.Permissions, a.Permissions) || !sameGrant(m.Network.Hosts, a.Hosts) {
 		return plugins.View{}, plugins.ErrConflict
 	}
 
-	if !m.Valid() || len(item.ServerIDs) == 0 {
+	if !m.Valid() {
 		return plugins.View{}, plugins.ErrInvalid
 	}
 

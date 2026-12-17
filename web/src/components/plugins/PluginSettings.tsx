@@ -31,7 +31,6 @@ function SettingField({
     !secret && plugin.settings && Object.hasOwn(plugin.settings, key)
       ? plugin.settings[key]
       : "";
-  const readOnly = plugin.state === "enabled";
 
   // Password inputs silently strip line breaks before the change event.
   function rejectMultiline(event: { preventDefault(): void }, text: string) {
@@ -48,8 +47,7 @@ function SettingField({
         description={[
           description,
           required && t("plugins.required"),
-          configured &&
-            t(readOnly ? "plugins.configured" : "plugins.keepSecret"),
+          configured && t("plugins.keepSecret"),
         ]
           .filter(Boolean)
           .join(" ")}
@@ -100,7 +98,7 @@ function SettingField({
           />
         )}
       </FormField>
-      {configured && !readOnly && (
+      {configured && !(required && plugin.state === "enabled") && (
         <CheckboxField
           name={`clear.${key}`}
           tone="danger"
@@ -136,7 +134,6 @@ export function PluginSettings({
   onSave: (settings: Record<string, string>, ids: string[]) => void;
 }) {
   const { t } = useTranslation();
-  const readOnly = plugin.state === "enabled";
   const edited = useRef(new Set<string>());
   const missing = plugin.server_ids?.filter(
     (id) => !servers.some((server) => server.id === id),
@@ -176,13 +173,13 @@ export function PluginSettings({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!readOnly && !busy && !conflict) save(event.currentTarget);
+        if (!busy && !conflict) save(event.currentTarget);
       }}
     >
-      {readOnly && (
-        <InlineMessage tone="info">{t("plugins.disableFirst")}</InlineMessage>
+      {plugin.state === "enabled" && (
+        <InlineMessage tone="info">{t("plugins.liveSettings")}</InlineMessage>
       )}
-      <Fieldset className="form-stack" disabled={readOnly || busy}>
+      <Fieldset className="form-stack" disabled={busy}>
         {plugin.manifest.settings?.map((setting) => (
           <SettingField
             key={setting.key}

@@ -215,7 +215,7 @@ func (a *API) enablePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if input.Digest == "" || input.Permissions == nil || input.Hosts == nil || input.ServerIDs == nil {
+	if input.Digest == "" || input.Permissions == nil || input.Hosts == nil {
 		writeError(w, plugins.ErrInvalid)
 		return
 	}

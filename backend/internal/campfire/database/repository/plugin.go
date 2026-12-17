@@ -142,12 +142,15 @@ func (r *PluginRepository) Create(ctx context.Context, item plugins.Installation
 // references even though the caller did not receive an acknowledgement.
 var ErrPluginCommitUnknown = errors.New("plugin commit outcome unknown")
 
-// Save rotates package references atomically and fences previous workers.
-func (r *PluginRepository) Save(ctx context.Context, item plugins.Installation, expectedGeneration string) error {
+// Save returns the revoked lease, if any, so a local worker can be interrupted
+// without cancelling work claimed after the commit.
+func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation, expectedGeneration string) (string, error) {
+	var revoked string
+
 	readyToCommit := false
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		row := pluginRow(item)
+		row := pluginRow(*item)
 
 		current, err := readPlugin(withPluginScope(tx), row.ID)
 		if err != nil {
@@ -158,8 +161,9 @@ func (r *PluginRepository) Save(ctx context.Context, item plugins.Installation, 
 			return plugins.ErrConflict
 		}
 
+		live := current.State == "enabled" && row.State == "enabled"
 		if row.Digest == current.Digest {
-			if current.State == "enabled" && row.State != "disabled" {
+			if current.State == "enabled" && row.State != "enabled" && row.State != "disabled" {
 				return plugins.ErrConflict
 			}
 
@@ -179,7 +183,14 @@ func (r *PluginRepository) Save(ctx context.Context, item plugins.Installation, 
 			row.PreviousManifest, row.PreviousDigest, row.PreviousModuleDigest = current.Manifest, current.Digest, current.ModuleDigest
 		}
 
-		if err := savePluginScope(tx, current, item); err != nil {
+		if live {
+			// Deliveries can finish between review and save. A live edit must
+			// neither reset the suspension counter nor overwrite a newer result.
+			row.Failures, row.Error = current.Failures, current.Error
+			item.Failures, item.Error = current.Failures, current.Error
+		}
+
+		if err := savePluginScope(tx, current, *item); err != nil {
 			return err
 		}
 
@@ -187,8 +198,11 @@ func (r *PluginRepository) Save(ctx context.Context, item plugins.Installation, 
 			return err
 		}
 
-		if err := revokePlugin(tx, row.ID, time.Now().Unix()); err != nil {
-			return err
+		if current.State == "enabled" {
+			revoked, err = revokePlugin(tx, row.ID, time.Now().Unix(), live)
+			if err != nil {
+				return err
+			}
 		}
 
 		readyToCommit = true
@@ -196,17 +210,17 @@ func (r *PluginRepository) Save(ctx context.Context, item plugins.Installation, 
 		return nil
 	})
 	if err != nil && readyToCommit {
-		return errors.Join(ErrPluginCommitUnknown, err)
+		return "", errors.Join(ErrPluginCommitUnknown, err)
 	}
 
-	return err
+	return revoked, err
 }
 
 func savePluginScope(tx *gorm.DB, current database.Plugin, item plugins.Installation) error {
 	changed := !slices.EqualFunc(current.Grants, item.ServerIDs, func(grant database.PluginGrant, id string) bool {
 		return grant.ServerID == id
 	})
-	if changed && (current.State == "enabled" || item.State == "enabled") {
+	if changed && (current.State == "enabled") != (item.State == "enabled") {
 		return plugins.ErrConflict
 	}
 
@@ -219,7 +233,7 @@ func savePluginScope(tx *gorm.DB, current database.Plugin, item plugins.Installa
 		return err
 	}
 
-	if count != int64(len(item.ServerIDs)) || count == 0 && item.State == "enabled" {
+	if count != int64(len(item.ServerIDs)) {
 		return plugins.ErrInvalid
 	}
 
@@ -249,14 +263,27 @@ func savePluginScope(tx *gorm.DB, current database.Plugin, item plugins.Installa
 	return tx.Create(&grants).Error
 }
 
-func revokePlugin(tx *gorm.DB, id string, now int64) error {
-	if err := tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state IN ?", id, []string{"pending", "running"}).
-		Updates(map[string]any{"state": "cancelled", "lease": "", "next_attempt_at": 0, "payload": nil, "updated_at": now}).Error; err != nil {
-		return err
+// Keep work under uninterrupted grants, even if the server list was reordered.
+// Once sending has started, cancellation cannot prove non-delivery.
+func revokePlugin(tx *gorm.DB, id string, now int64, keepGranted bool) (string, error) {
+	runs := tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state IN ?", id, []string{"pending", "running", "sending"})
+	if keepGranted {
+		runs = runs.Where(`NOT EXISTS (SELECT 1 FROM plugin_grants g WHERE g.plugin_id = plugin_runs.plugin_id
+			AND g.server_id = plugin_runs.server_id AND g.token = plugin_runs.grant_token)`)
 	}
 
-	return tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state = ?", id, "sending").
-		Updates(map[string]any{"state": "uncertain", "lease": "", "next_attempt_at": 0, "updated_at": now}).Error
+	var active database.PluginRun
+	if err := runs.Session(&gorm.Session{}).Select("lease").Where("lease <> ''").Limit(1).Find(&active).Error; err != nil {
+		return "", err
+	}
+
+	err := runs.Updates(map[string]any{
+		"state":   gorm.Expr("CASE WHEN state = 'sending' THEN 'uncertain' ELSE 'cancelled' END"),
+		"payload": gorm.Expr("CASE WHEN state = 'sending' THEN payload ELSE NULL END"),
+		"lease":   "", "next_attempt_at": 0, "updated_at": now,
+	}).Error
+
+	return active.Lease, err
 }
 
 // Remove cascades to versions, grants, work and private storage.

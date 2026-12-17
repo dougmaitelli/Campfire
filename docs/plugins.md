@@ -21,16 +21,25 @@ from the account menu.
    does not grant access to it. Secret fields are write-only. The panel accepts
    single-line secrets; use the [administration API](/Campfire/api/administration/#plugins)
    for credentials containing line breaks.
-4. Review the package and server selection before enabling it. To change settings
-   or access, disable it first and approve the new configuration afterward.
+4. Review and approve the package's permissions and network hosts to enable it.
+
+You can change server assignments, settings and credentials while the plugin is
+enabled. Saving grants access to the selected servers immediately. Removing a
+server cancels its queued events without interrupting other servers. Requests
+already sent may still arrive. With no servers selected, the plugin stays
+enabled but receives no events.
+
+Settings and credentials are shared across all assigned servers. Queued events
+use the settings in effect when execution starts, so changing a destination can
+redirect pending messages. Disable the plugin first to discard queued events.
 
 ### Telegram example
 
 [Build the reference package](/Campfire/plugin-development/) and install it.
 Create a bot with Telegram's **BotFather** and enter its token without a `bot`
 prefix. Set the chat ID to a numeric ID or `@channelusername`. Start a conversation
-with the bot or grant it permission to post in the destination. Approve the
-selected servers, power and backup events, and `api.telegram.org`.
+with the bot or grant it permission to post in the destination. Select the
+servers and approve power and backup events and `api.telegram.org`.
 
 After the next server state change or backup, compare the plugin's activity with
 the Telegram chat. A server operation and its subsequent state change can produce

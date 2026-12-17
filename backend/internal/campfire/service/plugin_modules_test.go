@@ -41,7 +41,7 @@ func TestPluginModuleIntegrityAcrossApprovalExecutionAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	approval := plugins.Approval{Digest: first.Digest, Permissions: m.Permissions, ServerIDs: config.ServerIDs}
+	approval := plugins.Approval{Digest: first.Digest, Permissions: m.Permissions}
 
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)

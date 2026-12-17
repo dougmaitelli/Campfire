@@ -15,9 +15,11 @@ import (
 	"campfire/internal/campfire/plugins"
 )
 
-// make test-plugin-sdk supplies the same fresh archive to Node and the panel.
-func TestTelegramPackage(t *testing.T) {
-	archive, err := os.ReadFile(os.Getenv("CAMPFIRE_TELEGRAM_PACKAGE"))
+// make test-plugin-sdk builds the examples independently of the panel.
+func examplePackage(t *testing.T, variable string) plugins.Package {
+	t.Helper()
+
+	archive, err := os.ReadFile(os.Getenv(variable))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,12 +29,47 @@ func TestTelegramPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	return pkg
+}
+
+func TestBackupPackage(t *testing.T) {
+	pkg := examplePackage(t, "CAMPFIRE_BACKUP_PACKAGE")
+	trigger := &plugins.EventTrigger{Event: integrations.Event{
+		ID: "operation:42", ServerID: "oak", Category: integrations.BackupEvents, Type: "backup.succeeded",
+	}}
+
+	var key, value string
+
+	in := Invocation{
+		Manifest: pkg.Manifest, Trigger: trigger,
+		Put: func(k string, data []byte) error {
+			key, value = k, string(data)
+			return nil
+		},
+	}
+	if err := Execute(t.Context(), pkg.Module, in); err != nil || key != "last_backup" || value != trigger.Event.ID {
+		t.Fatalf("backup record: %q=%q, execution error: %v", key, value, err)
+	}
+
+	trigger.Event.Type = "backup.failed"
+	if trigger.Matches(pkg.Manifest) {
+		t.Fatal("failed backups would overwrite the last success")
+	}
+}
+
+func TestTelegramPackage(t *testing.T) {
+	pkg := examplePackage(t, "CAMPFIRE_TELEGRAM_PACKAGE")
 	if !slices.Equal(pkg.Manifest.Network.Hosts, []string{"api.telegram.org"}) {
 		t.Fatalf("unexpected Telegram hosts: %v", pkg.Manifest.Network.Hosts)
 	}
 
 	settings := map[string]string{"bot_token": "123:offline-ONLY", "chat_id": "@updates"}
 	types := map[string]string{"bot_token": "secret", "chat_id": "string"}
+
+	if len(pkg.Manifest.Settings) != len(types) {
+		t.Fatalf("unexpected Telegram settings: %+v", pkg.Manifest.Settings)
+	}
+
 	for _, field := range pkg.Manifest.Settings {
 		if !field.Required || field.Type != types[field.Key] || !field.Accepts(settings[field.Key]) {
 			t.Errorf("unexpected Telegram setting: %+v", field)
@@ -63,6 +100,7 @@ func TestTelegramPackage(t *testing.T) {
 	sends := 0
 	s.network.send = func(req *http.Request, _ []netip.Addr) (*http.Response, error) {
 		sends++
+
 		if req.Method != http.MethodPost || req.URL.String() != "https://api.telegram.org/bot123:offline-ONLY/sendMessage" {
 			t.Errorf("unexpected request: %s %s", req.Method, req.URL)
 		}

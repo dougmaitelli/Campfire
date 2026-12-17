@@ -24,7 +24,7 @@ const (
 	maxHeaders     = 32
 )
 
-// Method IDs are part of the plugin ABI (plugins/sdk/campfire.h).
+// Method IDs are part of WebAssembly API v1.
 const (
 	httpGet  = 1
 	httpPost = 2

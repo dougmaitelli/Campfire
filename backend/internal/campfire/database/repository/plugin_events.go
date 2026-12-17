@@ -116,7 +116,7 @@ func routePluginEvent(tx *gorm.DB, event integrations.Event, at time.Time) error
 
 // recoverPluginTrigger is also used for explicit operator retries. A retry can
 // use a fresh approval only for the same package, scope and matching trigger.
-func recoverPluginTrigger(tx *gorm.DB, row database.PluginRun, retry bool) (plugins.Trigger, string, error) {
+func recoverPluginTrigger(tx *gorm.DB, row database.PluginRun) (plugins.Trigger, string, error) {
 	var trigger plugins.EventTrigger
 
 	event := &trigger.Event
@@ -126,13 +126,10 @@ func recoverPluginTrigger(tx *gorm.DB, row database.PluginRun, retry bool) (plug
 
 	var target database.Plugin
 
-	query := pluginGrants(tx, row.ServerID).Select("plugins.generation, plugins.manifest").
-		Where("plugins.id = ? AND plugins.digest = ? AND g.token = ?", row.PluginID, row.Digest, row.GrantToken)
-	if !retry {
-		query = query.Where("plugins.generation = ?", row.Generation)
-	}
-
-	if err := query.Limit(1).Find(&target).Error; err != nil {
+	err := pluginGrants(tx, row.ServerID).Select("plugins.generation, plugins.manifest").
+		Where("plugins.id = ? AND plugins.digest = ? AND g.token = ?", row.PluginID, row.Digest, row.GrantToken).
+		Limit(1).Find(&target).Error
+	if err != nil {
 		return nil, "", err
 	}
 

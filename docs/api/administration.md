@@ -106,9 +106,9 @@ Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a mult
 | `POST /plugins/{id}/activity/{run}/retry`   | `{}`                                          | `204`. Queue a failed run for retry while enabled.                          |
 | `POST /plugins/{id}/activity/{run}/resolve` | `{"delivered":true}` or `{"delivered":false}` | `204`. Record the verified outcome of an uncertain delivery.                |
 
-A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_version`, `previous_permissions`, `previous_hosts` and `previous_settings` (definitions only) describe the rollback package. Disable an enabled plugin before changing configuration, replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
+A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_version`, `previous_permissions`, `previous_hosts` and `previous_settings` (definitions only) describe the rollback package. Disable an enabled plugin before replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
 
-**Configuration** requires `digest` from the current view, a `settings` object and an explicit `server_ids` array. Use strings for all setting values, including booleans and integers. Omit a secret key to keep its value, send a new string to replace it, or send `""` to delete it. Select servers from `GET /servers`; new servers are never added automatically.
+**Configuration** requires `digest` from the current view, a `settings` object and an explicit `server_ids` array. Use strings for all setting values, including booleans and integers. Omit a secret key to keep its value, send a new string to replace it, or send `""` to delete it. Select servers from `GET /servers`; new servers are never added automatically. Saving while enabled applies the configuration immediately without another approval. Required values must remain set. Removed servers lose access and their pending runs are cancelled. Other servers retain their queued work, which uses the settings in effect when execution starts. Send `server_ids: []` to stop receiving events without disabling the plugin.
 
 ```json
 {
@@ -118,14 +118,13 @@ A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `
 }
 ```
 
-**Approval** must match the active digest, all requested permissions and hosts, and the saved server selection. Send `hosts: []` for no network destinations. At least one server is required. Review and approve again after each update or rollback.
+**Approval** must match the active digest and all requested permissions and hosts. Send `hosts: []` for no network destinations. Server assignments belong to configuration, not approval. Review and approve again after each update or rollback.
 
 ```json
 {
   "digest": "<current digest>",
   "permissions": ["events.power", "events.backups", "http"],
-  "hosts": ["api.telegram.org"],
-  "server_ids": ["example-survival"]
+  "hosts": ["api.telegram.org"]
 }
 ```
 
