@@ -44,8 +44,9 @@ build-ui:
 
 test: test-backend test-frontend
 
+# API tests exercise real password hashing under the race detector.
 test-backend: test-mcp-integration
-	go -C backend test -race ./...
+	go -C backend test -race -timeout 20m ./...
 	go -C backend test -race -tags=e2e ./e2e
 
 # The stdio integration test builds the CLI as a subprocess, outside Go's test cache.

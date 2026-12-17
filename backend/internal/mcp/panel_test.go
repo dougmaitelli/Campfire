@@ -126,6 +126,10 @@ func TestPanelAmbiguousPowerIsNeverReplayed(t *testing.T) {
 			ctx, cancel := context.WithCancelCause(t.Context())
 			defer cancel(nil)
 
+			// Keep the handler from sending an implicit 200 before the client observes cancellation.
+			requestDone := make(chan struct{})
+			defer close(requestDone)
+
 			p, _ := trustedTestPanel(t, func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 
@@ -140,10 +144,10 @@ func TestPanelAmbiguousPowerIsNeverReplayed(t *testing.T) {
 				case "timeout":
 					// Expire only after dispatch; TCP/TLS setup is not under test.
 					cancel(context.DeadlineExceeded)
-					<-r.Context().Done()
+					<-requestDone
 				case "canceled":
 					cancel(context.Canceled)
-					<-r.Context().Done()
+					<-requestDone
 				default:
 					w.WriteHeader(tc.status)
 					_, _ = io.WriteString(w, tc.body)
