@@ -3,7 +3,15 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 cd "$root"
 playwright_version=$(node --input-type=commonjs -e 'const v = require("./e2e/package.json").devDependencies["@playwright/test"]; if (!/^\d+\.\d+\.\d+$/.test(v)) throw new Error("Pin an exact Playwright version"); process.stdout.write(v)')
-docker build --platform linux/amd64 --build-arg "PLAYWRIGHT_VERSION=$playwright_version" -f e2e/Dockerfile -t campfire-e2e e2e
+if [ "${1:-}" = "--prebuilt" ]; then
+  shift
+  exec docker run --platform linux/amd64 --rm --ipc=host \
+    -v "$root:/work" -w /work/e2e \
+    -e CI=true -e CAMPFIRE_E2E_RENDERER=docker -e CAMPFIRE_E2E_PREBUILT=1 \
+    "mcr.microsoft.com/playwright:v${playwright_version}-noble" \
+    node node_modules/@playwright/test/cli.js test "$@"
+fi
+docker build --platform linux/amd64 --target local --build-arg "PLAYWRIGHT_VERSION=$playwright_version" -f e2e/Dockerfile -t campfire-e2e e2e
 exec docker run --platform linux/amd64 --rm --ipc=host \
   -v "$root:/work" \
   -v /work/e2e/node_modules \

@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "vite",
     "dev:mock": "node ../scripts/dev.mjs --mock",
-    "build": "pnpm run typecheck && vite build",
+    "bundle": "vite build",
+    "build": "pnpm run typecheck && pnpm run bundle",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
@@ -19,7 +20,7 @@
     "lint": "cd .. && node web/node_modules/eslint/bin/eslint.js --config eslint.config.mjs web/src web/tests e2e web/vite.config.ts web/vitest.config.ts scripts demo backend/internal/devfixture/integrations/discord-viewer eslint.config.mjs web/eslint.config.mjs --max-warnings 0",
     "format": "node node_modules/prettier/bin/prettier.cjs --write src tests ../scripts ../demo ../backend/internal/campfire/service/testdata/eggs ../backend/internal/devfixture/integrations/discord-viewer ../backend/internal/spark/runtime/seccomp/default.json ../eslint.config.mjs eslint.config.mjs package.json tsconfig.json tsconfig.tests.json vite.config.ts vitest.config.ts index.html \"../e2e/*.{ts,json,md}\" ../e2e/scripts",
     "format:check": "node node_modules/prettier/bin/prettier.cjs --check src tests ../scripts ../demo ../backend/internal/campfire/service/testdata/eggs ../backend/internal/devfixture/integrations/discord-viewer ../backend/internal/spark/runtime/seccomp/default.json ../eslint.config.mjs eslint.config.mjs package.json tsconfig.json tsconfig.tests.json vite.config.ts vitest.config.ts index.html \"../e2e/*.{ts,json,md}\" ../e2e/scripts",
-    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run typecheck:tests && pnpm run test && pnpm --dir ../e2e run typecheck:e2e && pnpm run build"
+    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run typecheck:tests && pnpm run test && pnpm --dir ../e2e run typecheck:e2e && pnpm run bundle"
   },
   "dependencies": {
     "@radix-ui/react-select": "2.4.4",

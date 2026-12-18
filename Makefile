@@ -9,7 +9,8 @@ BUILD_DATE ?= unknown
 BUILD_LDFLAGS := -X campfire/internal/shared/buildinfo.Version=$(VERSION) -X campfire/internal/shared/buildinfo.Commit=$(COMMIT) -X campfire/internal/shared/buildinfo.Date=$(BUILD_DATE)
 
 .PHONY: dependencies dependencies-backend dependencies-frontend \
-	build build-ui build-campfire build-campfire-mcp build-spark test test-backend test-mcp-integration test-frontend test-postgres \
+	build build-ui typecheck-ui build-campfire build-campfire-mcp build-spark \
+	test test-backend test-go test-harness test-mcp-integration test-frontend test-postgres \
 	format format-backend format-frontend format-check format-check-backend format-check-frontend \
 	lint lint-backend lint-frontend vet check tools hooks dev dev-mock dev-ui preview
 
@@ -39,14 +40,21 @@ build-spark:
 build-spark-bundles:
 	VERSION='$(VERSION)' COMMIT='$(COMMIT)' BUILD_DATE='$(BUILD_DATE)' bash scripts/build-spark-bundles.sh
 
-build-ui:
-	pnpm --dir web run build
+typecheck-ui:
+	pnpm --dir web run typecheck
+
+build-ui: typecheck-ui
+	pnpm --dir web run bundle
 
 test: test-backend test-frontend
 
+test-backend: test-mcp-integration test-go test-harness
+
 # API tests exercise real password hashing under the race detector.
-test-backend: test-mcp-integration
+test-go:
 	go -C backend test -race -timeout 20m ./...
+
+test-harness:
 	go -C backend test -race -tags=e2e ./e2e
 
 # The stdio integration test builds the CLI as a subprocess, outside Go's test cache.
@@ -59,8 +67,7 @@ test-postgres:
 	go -C backend test -race -count=1 ./internal/campfire/database/repository
 
 # Check frontend types, unit tests, and functional behavior.
-test-frontend:
-	pnpm --dir web run typecheck
+test-frontend: typecheck-ui
 	pnpm --dir web run typecheck:tests
 	pnpm --dir e2e run typecheck:e2e
 	pnpm --dir web run test

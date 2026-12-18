@@ -38,7 +38,9 @@ export default defineConfig({
   },
   projects: [{ name: "desktop", use: { colorScheme: "dark" } }],
   webServer: {
-    command: "node scripts/start.mjs",
+    command: process.env.CAMPFIRE_E2E_PREBUILT
+      ? "cd .. && exec .cache/e2e/server"
+      : "node scripts/start.mjs",
     wait: { stdout: /Campfire E2E listening on 127\.0\.0\.1:8099/ },
     timeout: 600_000,
     gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },

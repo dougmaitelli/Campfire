@@ -77,7 +77,7 @@ Visual baselines live under the root `screenshots/` directory. Comparison runs
 do not create missing baselines. To update snapshots for an intentional change:
 
 ```sh
-sh e2e/scripts/docker.sh --update-snapshots backup-progress.spec.ts
+sh e2e/scripts/docker.sh backup-progress.spec.ts --update-snapshots=changed
 ```
 
 Review the changed images and rerun the same spec without `--update-snapshots`.
@@ -95,8 +95,11 @@ not contain varying login audit timestamps. Tests run serially because they shar
 one disposable backend. No developer configuration or infrastructure credentials
 are read by the harness.
 
-CI publishes the HTML report, failure screenshots, traces, and videos as the
-`browser-test-results` artifact. Use `pnpm --dir e2e exec playwright show-report`
+CI splits the suite across three isolated runners. Each shard runs serially
+against its own copy of the same server and UI. To reproduce one shard locally,
+run `sh e2e/scripts/docker.sh --shard=1/3`, replacing `1` with the shard number.
+Each `browser-test-results-<shard>` artifact contains the HTML report, failure
+screenshots, traces, and videos. Use `pnpm --dir e2e exec playwright show-report`
 to inspect a local report. For native interaction debugging, install Go and Node,
 run `pnpm install --frozen-lockfile` in `web/` and `e2e/`, then run
 `pnpm --dir e2e exec playwright install chromium` and `pnpm --dir e2e run test:e2e:ui`.

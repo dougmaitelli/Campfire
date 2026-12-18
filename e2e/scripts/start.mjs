@@ -24,7 +24,9 @@ async function run(command, args, cwd) {
   if (code !== 0) process.exit(stopping ? 0 : code);
 }
 
-await run("pnpm", ["run", "build"], path.join(root, "web"));
+const buildServerOnly = process.argv.includes("--build-server");
+if (!buildServerOnly)
+  await run("pnpm", ["run", "build"], path.join(root, "web"));
 await run(
   "go",
   [
@@ -38,4 +40,4 @@ await run(
   ],
   path.join(root, "backend"),
 );
-await run(path.join(root, ".cache/e2e/server"), [], root);
+if (!buildServerOnly) await run(path.join(root, ".cache/e2e/server"), [], root);

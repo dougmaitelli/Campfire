@@ -29,7 +29,7 @@ jobs:
       pull-requests: read
     outputs:
       app: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.app == 'true' }}
-      browser: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.app == 'true' || steps.filter.outputs.browser == 'true' }}
+      browser: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || (github.event_name != 'push' && (steps.filter.outputs.app == 'true' || steps.filter.outputs.browser == 'true')) }}
       docs: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.docs == 'true' }}
       demo: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.demo == 'true' }}
       publish: ${{ github.ref_type == 'tag' || steps.filter.outputs.app == 'true' }}
@@ -69,10 +69,46 @@ jobs:
             exit 1
           fi
 
-  validate:
+  backend-analysis:
+    name: Backend analysis
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    name: Validate application
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        id: go
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.sum
+            .golangci.yml
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .bin/golangci-lint
+            .cache/golangci-lint
+          key: golangci-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('Makefile', '.golangci.yml', 'backend/go.sum') }}
+      - run: make dependencies-backend format-check-backend vet lint-backend
+
+  backend-tests:
+    name: Go race tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - &setup-go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: make test-go
+
+  integration-tests:
+    name: MCP, harness and PostgreSQL
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -90,16 +126,22 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7
+      - *setup-go
+      - run: make test-mcp-integration test-harness
+      - run: make test-postgres
+        env:
+          CAMPFIRE_TEST_POSTGRES: postgresql://campfire:campfire@127.0.0.1:5432/campfire?sslmode=disable
 
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-
+  frontend:
+    name: Frontend
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -107,32 +149,105 @@ jobs:
           cache-dependency-path: |
             e2e/pnpm-lock.yaml
             web/pnpm-lock.yaml
+      - run: make dependencies-frontend
+      - if: needs.changes.outputs.app == 'true'
+        run: make format-check-frontend lint-frontend test-frontend build-ui
+      - if: needs.changes.outputs.app != 'true'
+        run: |
+          pnpm --dir e2e run typecheck:e2e
+          make build-ui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      # Tar preserves pnpm's relative links between packages.
+      - if: needs.changes.outputs.browser == 'true'
+        run: tar -cf playwright.tar e2e/node_modules
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.browser == 'true'
+        with:
+          name: playwright-dependencies
+          path: playwright.tar
+          retention-days: 7
+          overwrite: true
 
-      - run: make dependencies
-      - run: make tools
-      - run: make check
-      - run: make test-postgres
-        env:
-          CAMPFIRE_TEST_POSTGRES: postgresql://campfire:campfire@127.0.0.1:5432/campfire?sslmode=disable
-
-  browser-tests:
-    name: Browser tests
-    timeout-minutes: 35
-    needs: changes
-    if: >-
-      needs.changes.outputs.browser == 'true' &&
-      (github.event_name != 'push' || github.ref_type == 'tag')
+  build:
+    name: Production build
+    needs: [changes, frontend]
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-go@v7
         with:
-          node-version: 26
-      - run: make test-e2e
+          go-version-file: backend/go.mod
+          cache-dependency-path: |
+            backend/go.mod
+            backend/go.sum
+      - &download-ui
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: web/dist
+      # Embed the exact bundle already checked by the frontend job.
+      - run: make --assume-old=build-ui build
+
+  browser-server:
+    name: Build browser test server
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: e2e/Dockerfile
+          target: server
+          outputs: type=local,dest=.cache/e2e
+          cache-from: type=gha,scope=campfire-e2e
+          cache-to: type=gha,scope=campfire-e2e,mode=max
+      - uses: actions/upload-artifact@v7
+        with:
+          name: browser-server
+          path: .cache/e2e/server
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  browser-tests:
+    name: Browser tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: [changes, frontend, browser-server]
+    if: needs.changes.outputs.browser == 'true'
+    timeout-minutes: 35
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - *download-ui
+      - uses: actions/download-artifact@v8
+        with:
+          name: browser-server
+          path: .cache/e2e
+      - uses: actions/download-artifact@v8
+        with:
+          name: playwright-dependencies
+      - run: |
+          tar -xf playwright.tar
+          chmod +x .cache/e2e/server
+          sh e2e/scripts/docker.sh --prebuilt --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: browser-test-results
+          name: browser-test-results-${{ matrix.shard }}
+          overwrite: true
           path: |
             e2e/playwright-report/
             e2e/test-results/
@@ -178,7 +293,7 @@ jobs:
 
   publish:
     name: Publish images and tagged releases
-    needs: [changes, validate, browser-tests, demo]
+    needs: [changes, backend-analysis, backend-tests, integration-tests, frontend, build, browser-server, browser-tests, demo]
     if: >-
       always() &&
       (github.event_name == 'push' ||
@@ -195,7 +310,7 @@ jobs:
   ci-result:
     name: CI result
     if: always()
-    needs: [changes, validate, browser-tests, docs, demo]
+    needs: [changes, backend-analysis, backend-tests, integration-tests, frontend, build, browser-server, browser-tests, docs, demo]
     runs-on: ubuntu-latest
     steps:
       - name: Require selected checks to pass

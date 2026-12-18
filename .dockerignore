@@ -4,6 +4,9 @@
 .cache
 .pnpm-store
 node_modules
+e2e/node_modules
+e2e/playwright-report
+e2e/test-results
 web/node_modules
 web/dist
 backend/internal/campfire/webui/dist
