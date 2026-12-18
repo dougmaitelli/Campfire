@@ -44,7 +44,7 @@ if (
   });
 }
 
-const dir = path.resolve(root, "../dist/demo");
+const dir = path.join(root, storyboard.output);
 const basename = `campfire-${track ? cut : "launch"}`;
 const pending = path.join(dir, `.${basename}-${process.pid}.mp4`);
 try {

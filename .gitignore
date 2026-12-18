@@ -4,6 +4,7 @@
 /spark-data/
 /node_modules/
 /demo/node_modules/
+/demo/out/
 /demo/*.mp3
 /demo/*.mp4
 /demo/*.webm

@@ -2,7 +2,7 @@
 
 The [TrailerKit](https://github.com/tayyab-ilyas/trailerkit) film follows one Minecraft server from the official Ember catalog to a public status page. The recorder uses the disposable E2E panel, including its simulated Spark and Discord integration. No Discord account is needed.
 
-Only the scripts and artwork are versioned. Recordings, catalog metadata, and finished videos stay in the Git-ignored `dist/demo/` directory. Keep the original music outside the repository.
+Only the scripts and artwork are versioned. Recordings, catalog metadata, and finished videos stay in the Git-ignored `demo/out/` directory. Keep the original music outside the repository.
 
 ## First render
 
@@ -25,7 +25,7 @@ export FFMPEG_PATH="$(command -v ffmpeg)"
 npm --prefix demo run render -- "/path/to/Ember Crackle.mp3"
 ```
 
-This records the ten interactions and renders the 60-second `dist/demo/campfire-ember-crackle.mp4` from the start of the supplied song. For the 68-second `dist/demo/campfire-launch.mp4` with a generated score, omit the MP3:
+This records the ten interactions and renders the 60-second `demo/out/campfire-ember-crackle.mp4` from the start of the supplied song. For the 68-second `demo/out/campfire-launch.mp4` with a generated score, omit the MP3:
 
 ```sh
 npm --prefix demo run render
@@ -33,6 +33,6 @@ npm --prefix demo run render
 
 ## Subsequent renders
 
-Both cuts reuse `dist/demo/footage/` when all clips are present, so timing and caption edits in `storyboard.cjs` don't require a running panel. If a clip is missing, `render` records the whole sequence again. To refresh after UI or interaction changes, start the panel and run `npm --prefix demo run capture` before rendering. A successful recording replaces the clips together and includes the catalog revision in `catalog.json`.
+Both cuts reuse `demo/out/footage/` when all clips are present, so timing and caption edits in `storyboard.cjs` don't require a running panel. If a clip is missing, `render` records the whole sequence again. To refresh after UI or interaction changes, start the panel and run `npm --prefix demo run capture` before rendering. A successful recording replaces the clips together and includes the catalog revision in `catalog.json`.
 
 `npm --prefix demo run check` tests both timelines in Chromium without resetting the panel. It uses local clips if available, otherwise a temporary FFmpeg test pattern. It never writes a trailer.

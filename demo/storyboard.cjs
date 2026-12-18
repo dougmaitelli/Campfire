@@ -1,10 +1,12 @@
 // A classic script in the file:// trailer and a CommonJS import in the Node tools.
-const footage = "../dist/demo/footage";
+const output = "out";
+const footage = `${output}/footage`;
 function shot(id, bar, caption) {
   return { id, bar, caption, clip: `${footage}/${id}.webm` };
 }
 
 const storyboard = {
+  output,
   footage,
   width: 1920,
   height: 1080,
