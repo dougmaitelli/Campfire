@@ -34,7 +34,8 @@ func Seed(ctx context.Context, tx *gorm.DB, now time.Time) ([]Server, error) {
 	return seed(ctx, tx, now, false)
 }
 
-// SeedEmpty provides accounts, Sparks and an Ember without any servers or dependent data.
+// SeedEmpty provides accounts, Sparks and an importable Minecraft Ember, but
+// no servers or dependent data. The first server is created through the panel.
 func SeedEmpty(ctx context.Context, tx *gorm.DB, now time.Time) ([]Server, error) {
 	return seed(ctx, tx, now, true)
 }

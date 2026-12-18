@@ -50,6 +50,7 @@ export default tseslint.config(
     basePath,
     files: [
       "scripts/**/*.mjs",
+      "demo/*.{cjs,mjs}",
       "e2e/scripts/**/*.mjs",
       "eslint.config.mjs",
       "web/eslint.config.mjs",

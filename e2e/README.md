@@ -21,8 +21,12 @@ uninstalled server can receive a portable backup, but backups are busy during
 installation. Successful installs, updates, and reinstalls leave the server
 `stopped`; wait for that state before sending `start`.
 Only a clean reinstall clears existing game files. The seeded servers are already installed.
-Use `POST /__test/reset?profile=empty` with the usual reset header for tests
-that need to create their first server from an empty inventory.
+`POST /__test/reset` with `X-Campfire-E2E: reset` restores the normal seeded
+inventory by default (`profile=normal`). Use `profile=empty` for the same fixed
+clock, accounts, Sparks, and Minecraft Ember but no servers. The launch recorder
+uses `profile=launch`: the same empty inventory and install/start lifecycle,
+but with wall-clock timestamps, slower installer output, and a sample Minecraft
+session. An unknown profile returns 400 without changing the world or its sessions.
 
 Browser specs, shared screen helpers, fixtures, Playwright configs,
 package dependencies, runner scripts, and reports are self-contained in `e2e/`.

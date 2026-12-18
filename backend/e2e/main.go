@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -119,7 +120,15 @@ type browserRunner struct {
 	current *generation
 }
 
-func (r *browserRunner) open(empty bool, sessions []retainedSession) (_ *generation, err error) {
+type resetProfile string
+
+const (
+	normalProfile resetProfile = "normal"
+	emptyProfile  resetProfile = "empty"
+	launchDemo    resetProfile = "launch"
+)
+
+func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (_ *generation, err error) {
 	ctx, cancel := context.WithCancel(r.ctx)
 
 	dir, err := os.MkdirTemp(r.root, "world-")
@@ -144,16 +153,29 @@ func (r *browserRunner) open(empty bool, sessions []retainedSession) (_ *generat
 		}
 	}()
 
-	// Keep visible log times reproducible without tying event cursors.
-	var ticks atomic.Int64
-	opts := devspark.Options{
-		Directory: filepath.Join(dir, "sparks"), FileTime: fixed,
-		Now: func() time.Time { return fixed.Add(time.Duration(ticks.Add(1)) * time.Microsecond) },
-	}
+	now := func() time.Time { return fixed }
 	seed := devfixture.Seed
-	if empty {
+	if profile != normalProfile {
 		seed = devfixture.SeedEmpty
 	}
+
+	opts := devspark.Options{Directory: filepath.Join(dir, "sparks")}
+	var game *launchProfile
+
+	if profile == launchDemo {
+		now = time.Now
+		opts.Now = now
+		game = &launchProfile{announced: make(map[string]bool)}
+		game.configure(&opts)
+	} else {
+		// Keep visible log times reproducible without tying event cursors.
+		var ticks atomic.Int64
+
+		opts.Now = func() time.Time { return fixed.Add(time.Duration(ticks.Add(1)) * time.Microsecond) }
+	}
+
+	seedTime := now()
+	opts.FileTime = seedTime
 
 	g.remote, err = devspark.Open(ctx, db.ORM(), opts)
 	if err != nil {
@@ -171,12 +193,12 @@ func (r *browserRunner) open(empty bool, sessions []retainedSession) (_ *generat
 		return nil, err
 	}
 
-	fixtures, err := seed(ctx, db.ORM(), fixed)
+	fixtures, err := seed(ctx, db.ORM(), seedTime)
 	if err != nil {
 		return nil, fmt.Errorf("seed panel: %w", err)
 	}
 
-	if err := g.remote.SeedInventory(ctx, fixtures, fixed); err != nil {
+	if err := g.remote.SeedInventory(ctx, fixtures, seedTime); err != nil {
 		return nil, fmt.Errorf("seed Spark inventory: %w", err)
 	}
 
@@ -221,12 +243,23 @@ func (r *browserRunner) open(empty bool, sessions []retainedSession) (_ *generat
 	})
 
 	g.panel = panel
+	if game != nil {
+		game.remote = g.remote
+		game.games = panel.Games
+		panel.Deployment.History.Interval = time.Second
+	}
 
 	panel.Deployment.Sparks.Updates.WithFetcher(g.remote.LatestSparkVersion).Start(ctx)
 	panel.Jobs.Start(ctx)
 
 	if err := panel.Statuses.Collect(ctx); err != nil {
 		return nil, err
+	}
+
+	if game != nil {
+		if err := panel.Deployment.History.Start(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	panel.Statuses.Start(ctx)
@@ -252,15 +285,15 @@ func (r *browserRunner) open(empty bool, sessions []retainedSession) (_ *generat
 		g.remote.HoldNextInstall(id)
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.Handle("/__test/integrations/", integrationfixture.DeliveryHandler(db.ORM(), fixed))
-	mux.Handle("/api/", panel.API(origin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(func() time.Time { return fixed }).Handler())
+	mux.Handle("/__test/integrations/", integrationfixture.DeliveryHandler(db.ORM(), seedTime))
+	mux.Handle("/api/", panel.API(origin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(now).Handler())
 	mux.Handle("/", r.files)
 	g.handler = mux
 
 	return g, nil
 }
 
-func (r *browserRunner) reset(empty, keepSession bool) error {
+func (r *browserRunner) reset(profile resetProfile, keepSession bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -278,7 +311,7 @@ func (r *browserRunner) reset(empty, keepSession bool) error {
 	}
 
 	r.discord.Reset()
-	r.current, err = r.open(empty, sessions)
+	r.current, err = r.open(profile, sessions)
 
 	return err
 }
@@ -296,8 +329,21 @@ func (r *browserRunner) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 
-		query := req.URL.Query()
-		if err := r.reset(query.Get("profile") == "empty", query.Get("keep_session") == "true"); err != nil {
+		query, err := url.ParseQuery(req.URL.RawQuery)
+		if err != nil {
+			http.Error(w, "invalid reset query", http.StatusBadRequest)
+			return
+		}
+
+		profile := normalProfile
+		if query.Has("profile") {
+			profile = resetProfile(query.Get("profile"))
+			if len(query["profile"]) != 1 || (profile != normalProfile && profile != emptyProfile && profile != launchDemo) {
+				http.Error(w, "unknown reset profile", http.StatusBadRequest)
+				return
+			}
+		}
+		if err := r.reset(profile, query.Get("keep_session") == "true"); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -371,7 +417,7 @@ func main() {
 		files: webui.HandlerFromFS(http.NotFoundHandler(), os.DirFS("web/dist")),
 	}
 
-	must(runner.reset(false, false))
+	must(runner.reset(normalProfile, false))
 	defer func() {
 		if runner.current != nil {
 			_, err := runner.current.retire(ctx, false)

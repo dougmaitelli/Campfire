@@ -1,0 +1,14 @@
+{
+  "name": "campfire-launch-trailer",
+  "private": true,
+  "scripts": {
+    "capture": "node capture.mjs",
+    "check": "node --test && node check.mjs",
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "@txyyxb/trailerkit": "0.3.0",
+    "gsap": "3.12.5",
+    "puppeteer-core": "24.43.1"
+  }
+}

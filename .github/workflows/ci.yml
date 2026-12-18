@@ -31,6 +31,7 @@ jobs:
       app: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.app == 'true' }}
       browser: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.app == 'true' || steps.filter.outputs.browser == 'true' }}
       docs: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.docs == 'true' }}
+      demo: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.demo == 'true' }}
       publish: ${{ github.ref_type == 'tag' || steps.filter.outputs.app == 'true' }}
     steps:
       - uses: actions/checkout@v7
@@ -45,6 +46,7 @@ jobs:
             app:
               - '**'
               - '!docs/**'
+              - '!demo/**'
               - '!screenshots/**'
               - '!*.md'
               - '!LICENSE'
@@ -54,6 +56,8 @@ jobs:
               - '{e2e/**,screenshots/**}'
             docs:
               - '{docs/**,screenshots/**,README.md,backend/internal/campfire/api/routes.go,config/**,compose*.yaml,web/public/brand/**,web/public/favicon.png,Makefile,scripts/package-release.mjs,.github/workflows/pages.yml,.github/workflows/ci.yml}'
+            demo:
+              - '{demo/**,backend/e2e/**,e2e/scripts/**,web/public/brand/campfire.svg,.github/workflows/ci.yml}'
 
       - name: Verify requested release revision
         if: github.event_name == 'workflow_dispatch' && inputs.release_sha != ''
@@ -134,6 +138,32 @@ jobs:
             e2e/test-results/
           retention-days: 14
 
+  demo:
+    name: Validate trailer
+    needs: changes
+    if: needs.changes.outputs.demo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: demo
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: demo/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: |
+          if ! command -v ffmpeg > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          export FFMPEG_PATH="$(command -v ffmpeg)"
+          export BROWSER_PATH="$(command -v google-chrome)"
+          npm run check
+
   docs:
     name: Documentation
     needs: changes
@@ -148,7 +178,7 @@ jobs:
 
   publish:
     name: Publish images and tagged releases
-    needs: [changes, validate, browser-tests]
+    needs: [changes, validate, browser-tests, demo]
     if: >-
       always() &&
       (github.event_name == 'push' ||
@@ -165,7 +195,7 @@ jobs:
   ci-result:
     name: CI result
     if: always()
-    needs: [changes, validate, browser-tests, docs]
+    needs: [changes, validate, browser-tests, docs, demo]
     runs-on: ubuntu-latest
     steps:
       - name: Require selected checks to pass

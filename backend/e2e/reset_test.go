@@ -24,15 +24,15 @@ import (
 	integrationfixture "campfire/internal/devfixture/integrations"
 )
 
-func newResetRunner(t *testing.T, empty bool) (*browserRunner, *httptest.Server) {
+func newResetRunner(t *testing.T, profile resetProfile) (*browserRunner, *httptest.Server) {
 	t.Helper()
 
 	d := integrationfixture.NewDiscord()
 
-	return newResetRunnerWithDiscord(t, empty, d, d.Handler())
+	return newResetRunnerWithDiscord(t, profile, d, d.Handler())
 }
 
-func newResetRunnerWithDiscord(t *testing.T, empty bool, d *integrationfixture.Discord, handler http.Handler) (*browserRunner, *httptest.Server) {
+func newResetRunnerWithDiscord(t *testing.T, profile resetProfile, d *integrationfixture.Discord, handler http.Handler) (*browserRunner, *httptest.Server) {
 	t.Helper()
 
 	provider := httptest.NewServer(handler)
@@ -41,7 +41,7 @@ func newResetRunnerWithDiscord(t *testing.T, empty bool, d *integrationfixture.D
 	runner := &browserRunner{
 		ctx: t.Context(), root: t.TempDir(), discord: d, discordAPI: provider, files: http.NotFoundHandler(),
 	}
-	if err := runner.reset(empty, false); err != nil {
+	if err := runner.reset(profile, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,7 +79,7 @@ func TestResetClearsDiscordSendCooldown(t *testing.T) {
 
 		api.ServeHTTP(w, req)
 	})
-	runner, _ := newResetRunnerWithDiscord(t, false, d, provider)
+	runner, _ := newResetRunnerWithDiscord(t, normalProfile, d, provider)
 	send := func() error {
 		t.Helper()
 
@@ -98,7 +98,7 @@ func TestResetClearsDiscordSendCooldown(t *testing.T) {
 	if err := send(); !errors.As(err, &limit) || limit.RetryAfter < time.Hour {
 		t.Fatalf("first send did not receive the provider cooldown: %v", err)
 	}
-	if err := runner.reset(false, false); err != nil {
+	if err := runner.reset(normalProfile, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := send(); err != nil {
@@ -156,8 +156,85 @@ func expectPanelStatus(t *testing.T, client *http.Client, url string, status int
 	}
 }
 
+func requestReset(t *testing.T, runner *browserRunner, query string, status int) {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/__test/reset"+query, nil)
+	req.Header.Set("X-Campfire-E2E", "reset")
+	response := httptest.NewRecorder()
+	runner.ServeHTTP(response, req)
+	if response.Code != status {
+		t.Fatalf("reset%s: got %d, want %d: %s", query, response.Code, status, response.Body)
+	}
+}
+
+func TestResetRejectsInvalidProfileWithoutRetiring(t *testing.T) {
+	runner, host := newResetRunner(t, normalProfile)
+	client := loginClient(t, host, "admin")
+	world := runner.current
+
+	for _, query := range []string{"?profile=typo", "?profile=normal&profile=typo", "?profile=%ZZ"} {
+		requestReset(t, runner, query, http.StatusBadRequest)
+		if runner.current != world || world.retiring.Err() != nil {
+			t.Fatalf("reset%s retired the active generation", query)
+		}
+
+		expectPanelStatus(t, client, host.URL+"/api/v1/users", http.StatusOK)
+	}
+}
+
+func TestResetProfileInventoryAndClocks(t *testing.T) {
+	runner, host := newResetRunner(t, emptyProfile)
+	for _, tc := range []struct {
+		name      string
+		query     string
+		populated bool
+		wallClock bool
+	}{
+		{name: "default", populated: true},
+		{name: "empty", query: "?profile=empty"},
+		{name: "normal", query: "?profile=normal", populated: true},
+		{name: "launch", query: "?profile=launch", wallClock: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := time.Now().Unix()
+			requestReset(t, runner, tc.query, http.StatusNoContent)
+			loginClient(t, host, "admin")
+
+			db := runner.current.db.ORM().WithContext(t.Context())
+			var servers int64
+			if err := db.Model(&database.Server{}).Count(&servers).Error; err != nil {
+				t.Fatal(err)
+			}
+			if (servers != 0) != tc.populated {
+				t.Fatalf("unexpected inventory: %d servers", servers)
+			}
+
+			var account database.User
+			if err := db.Where("username = ?", "alex").Take(&account).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			var login database.AuditEvent
+			if err := db.Where("action = ?", "auth.login").Take(&login).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			earliest, latest := fixed.Unix(), fixed.Unix()
+			if tc.wallClock {
+				earliest, latest = before, time.Now().Unix()
+			}
+			for _, stamp := range []int64{account.CreatedAt, login.CreatedAt} {
+				if stamp < earliest || stamp > latest {
+					t.Fatalf("seed=%d, login=%d; want timestamps in [%d, %d]", account.CreatedAt, login.CreatedAt, earliest, latest)
+				}
+			}
+		})
+	}
+}
+
 func TestResetDrainsLiveConsoleAndKeepsSession(t *testing.T) {
-	runner, host := newResetRunner(t, false)
+	runner, host := newResetRunner(t, normalProfile)
 
 	oldDir := runner.current.dir
 	if info, err := os.Stat(oldDir); err != nil || !info.IsDir() {
@@ -199,7 +276,7 @@ func TestResetDrainsLiveConsoleAndKeepsSession(t *testing.T) {
 	resetCtx, cancelReset := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelReset()
 
-	req, err := http.NewRequestWithContext(resetCtx, http.MethodPost, host.URL+"/__test/reset?profile=empty&keep_session=true", nil)
+	req, err := http.NewRequestWithContext(resetCtx, http.MethodPost, host.URL+"/__test/reset?profile=launch&keep_session=true", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,12 +321,12 @@ func TestResetDrainsLiveConsoleAndKeepsSession(t *testing.T) {
 
 	var servers []json.RawMessage
 	if inventory.StatusCode != http.StatusOK || json.NewDecoder(inventory.Body).Decode(&servers) != nil || len(servers) != 0 {
-		t.Fatalf("expected newly authenticated empty inventory; got %s: %s", inventory.Status, servers)
+		t.Fatalf("expected newly authenticated empty launch inventory; got %s: %s", inventory.Status, servers)
 	}
 }
 
 func TestResetDrainsAdmittedFileList(t *testing.T) {
-	runner, host := newResetRunner(t, false)
+	runner, host := newResetRunner(t, normalProfile)
 	client := loginClient(t, host, "admin")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -321,7 +398,7 @@ func TestResetDrainsAdmittedFileList(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 
-	if err := runner.reset(false, false); err != nil {
+	if err := runner.reset(normalProfile, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -346,7 +423,7 @@ func (w *downloadResponse) Write(p []byte) (int, error) {
 }
 
 func TestResetInterruptsStalledBackupDownload(t *testing.T) {
-	runner, host := newResetRunner(t, false)
+	runner, host := newResetRunner(t, normalProfile)
 	client := loginClient(t, host, "admin")
 
 	conn, peer := net.Pipe()
@@ -383,7 +460,7 @@ func TestResetInterruptsStalledBackupDownload(t *testing.T) {
 	watchdog := time.AfterFunc(10*time.Second, func() { _ = peer.Close() })
 	defer watchdog.Stop()
 
-	if err := runner.reset(false, false); err != nil {
+	if err := runner.reset(normalProfile, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -401,7 +478,7 @@ func TestResetInterruptsStalledBackupDownload(t *testing.T) {
 }
 
 func TestResetDoesNotRebindRenamedOrUnseededAccounts(t *testing.T) {
-	runner, host := newResetRunner(t, true)
+	runner, host := newResetRunner(t, emptyProfile)
 	db := runner.current.db.ORM().WithContext(t.Context())
 
 	var alex database.User
@@ -426,7 +503,7 @@ func TestResetDoesNotRebindRenamedOrUnseededAccounts(t *testing.T) {
 	expectPanelStatus(t, renamed, endpoint, http.StatusOK)
 	expectPanelStatus(t, unseeded, endpoint, http.StatusOK)
 
-	if err := runner.reset(false, true); err != nil {
+	if err := runner.reset(normalProfile, true); err != nil {
 		t.Fatal(err)
 	}
 
