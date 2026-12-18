@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@txyyxb/trailerkit": "0.7.0",
-    "gsap": "3.12.5",
+    "gsap": "3.15.1",
     "puppeteer-core": "26.3.0"
   }
 }
