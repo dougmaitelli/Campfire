@@ -26,7 +26,10 @@ export function IntegrationCardEmbeds({
           <strong>{embed.title}</strong>
           <dl>
             {embed.fields.map((field, fieldIndex) => (
-              <div key={fieldIndex} data-inline={field.inline || undefined}>
+              <div
+                key={fieldIndex}
+                data-inline={field.inline ? true : undefined}
+              >
                 <dt>{field.name}</dt>
                 <dd>{field.value}</dd>
               </div>

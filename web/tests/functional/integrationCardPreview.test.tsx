@@ -110,6 +110,7 @@ test("preview preserves Discord color, field order, inline layout and literal te
   const response = structuredClone(card);
   const embed = response.preview.embeds[0]!;
   embed.color = 0x012345;
+  embed.fields[1]!.inline = false;
   embed.fields[1]!.value = "one.example.test:25565\ntwo.example.test:25565";
   embed.fields.push({
     name: "Server.status…",
