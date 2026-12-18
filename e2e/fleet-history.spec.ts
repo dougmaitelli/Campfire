@@ -28,6 +28,7 @@ test("account can read and refresh its own retained actions", async ({
 test("Spark diagnostics streams logs and refreshes host readings only on its tab", async ({
   page,
 }) => {
+  await page.clock.install();
   await login(page);
   await page.route("**/api/v1/sparks/mock-europe", async (route) => {
     const response = await route.fetch();
@@ -150,7 +151,8 @@ test("Spark diagnostics streams logs and refreshes host readings only on its tab
   await expect(
     drawer.getByRole("button", { name: "Refresh", exact: true }),
   ).toHaveCount(0);
-  await expect(drawer.getByRole("alert")).toBeVisible({ timeout: 10000 });
+  await page.clock.fastForward(5000);
+  await expect(drawer.getByRole("alert")).toBeVisible();
   await expect(drawer.getByText("-3 ms")).toHaveCount(0);
   const search = drawer.getByRole("textbox", { name: "Search Spark logs" });
   await expect(search).toHaveValue("Spark connected");
@@ -163,6 +165,7 @@ test("Spark diagnostics streams logs and refreshes host readings only on its tab
   await search.fill("Spark connected");
   await expect(matches).toContainText("No matches");
   revoked = true;
+  await page.clock.fastForward(5000);
   await expect(
     drawer.getByRole("region", { name: /recent spark logs/i }),
   ).toHaveCount(0, { timeout: 10000 });

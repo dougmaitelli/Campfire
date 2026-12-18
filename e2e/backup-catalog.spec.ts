@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi } from "./auth";
 import type {
   CatalogBackupResponse,
   BackupListing,
@@ -10,22 +10,14 @@ import { BuiltinRole } from "../web/src/config/policies";
 test("overview and backup catalog show only backups from assigned servers", async ({
   page,
 }) => {
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await loginWithApi(page.request);
   const grant = await page.request.post("/api/v1/servers/modded/members", {
     headers: { "X-CSRF-Token": session.csrf_token },
     data: { username: "jordan", role_id: BuiltinRole.Operator },
   });
   expect(grant.ok()).toBeTruthy();
   await page.context().clearCookies();
-  await page.goto("/");
-  await page.getByLabel("Username", { exact: true }).fill("jordan");
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("Campfire-E2E-Password1!");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await login(page, "jordan");
   const recent = page.getByRole("table", {
     name: "Recent backups",
     exact: true,
@@ -53,10 +45,7 @@ test("overview and backup catalog show only backups from assigned servers", asyn
 test("independent archives can be found by current storage Spark or archive ID", async ({
   page,
 }) => {
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await loginWithApi(page.request);
   const listingResponse = await page.request.get(
     "/api/v1/servers/survival/backups",
   );

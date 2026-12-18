@@ -9,6 +9,7 @@ import { beforeAll, afterAll, beforeEach, expect, test, vi } from "vitest";
 import {
   act,
   fireEvent,
+  isInaccessible,
   render,
   screen,
   waitFor,
@@ -899,25 +900,71 @@ test("late archive failure retains partial results and reports the failure", asy
     "Extraction results: 1 completed, 0 skipped, 1 failed, 0 not extracted.",
   );
 });
-test("expired conflict waits report stopped work rather than successful extraction", async () => {
-  configureExtraction();
-  extractionState.state = ExtractionState.Expired;
-  extractionState.pending_conflicts = 0;
-  extractionState.remaining_entries = 0;
-  delete extractionState.conflict;
-  extractionState.outcomes = extractionState.outcomes.map((item) => ({
-    ...item,
-    status:
-      item.status === ExtractionOutcomeStatus.Pending
-        ? ExtractionOutcomeStatus.Cancelled
-        : item.status,
-  }));
-  extractionState.message = "Extraction expired while waiting for a response.";
-  await startExtraction();
-  await screen.findByText(
-    "Extraction results: 1 completed, 0 skipped, 1 failed, 1 not extracted.",
+
+async function expectVisibleMessage(message: string) {
+  const element = await screen.findByText(message);
+  expect(isInaccessible(element)).toBe(false);
+}
+
+function expectExtractionRequests(
+  destination: string,
+  ...operations: FileOperation[]
+) {
+  const requests = calls.filter((call) =>
+    call.operation.startsWith("extract."),
   );
-});
+  expect(
+    requests
+      .filter((call) => call.operation !== FileOperation.ExtractStatus)
+      .map((call) => call.operation),
+  ).toEqual(operations);
+  const id = requests[0]?.extraction?.id;
+  expect(id).toBeTruthy();
+  for (const request of requests) {
+    expect(request).toMatchObject({
+      path: "/bundle.zip",
+      destination,
+      extraction: { id },
+    });
+  }
+}
+
+test.each([
+  [
+    ExtractionState.Failed,
+    'Archive contains duplicate path "save.dat". Earlier entries were kept.',
+  ],
+  [ExtractionState.Expired, "Extraction expired while waiting for a response."],
+] as const)(
+  "partial extraction (%s) keeps completed entries and reports stopped work",
+  async (state, message) => {
+    configureExtraction();
+    extractionState.state = state;
+    extractionState.pending_conflicts = 0;
+    extractionState.remaining_entries = 0;
+    delete extractionState.conflict;
+    extractionState.outcomes = extractionState.outcomes.map((item) => ({
+      ...item,
+      status:
+        item.status === ExtractionOutcomeStatus.Pending
+          ? ExtractionOutcomeStatus.Cancelled
+          : item.status,
+    }));
+    extractionState.message = message;
+    await startExtraction();
+    await expectVisibleMessage(
+      "Extraction results: 1 completed, 0 skipped, 1 failed, 1 not extracted.",
+    );
+    await expectVisibleMessage(
+      "Some entries could not be extracted. Check the entry results; completed entries are kept.",
+    );
+    expect(
+      screen.queryByText("Extraction finished. Check the entry results below."),
+    ).toBeNull();
+    expectExtractionRequests("/bundle", FileOperation.ExtractStart);
+  },
+);
+
 test.each([false, true])(
   "confirmed scanner cancellation preserves encountered results (completed=%s) without a finished banner",
   async (completed) => {
@@ -926,15 +973,16 @@ test.each([false, true])(
     const { user } = await startExtraction();
     const dialog = screen.getByRole("dialog", { name: "Extract archive" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() =>
-      expect(
-        calls.some((call) => call.operation === FileOperation.ExtractCancel),
-      ).toBe(true),
+    await expectVisibleMessage(
+      `Extraction results: ${completed ? 1 : 0} completed, 0 skipped, 0 failed, 0 not extracted.`,
     );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Extract archive" }),
-      ).toBeNull(),
+    expect(
+      screen.queryByRole("dialog", { name: "Extract archive" }),
+    ).toBeNull();
+    expectExtractionRequests(
+      "/bundle",
+      FileOperation.ExtractStart,
+      FileOperation.ExtractCancel,
     );
     expect(
       screen.queryByText("Extraction finished. Check the entry results below."),
@@ -944,11 +992,6 @@ test.each([false, true])(
         "Extraction completion could not be confirmed. Check the destination before retrying.",
       ),
     ).toBeNull();
-    expect(
-      screen.getByText(
-        `Extraction results: ${completed ? 1 : 0} completed, 0 skipped, 0 failed, 0 not extracted.`,
-      ),
-    ).toBeDefined();
   },
 );
 
@@ -968,17 +1011,23 @@ test.each([false, true])(
     const { user } = await startExtraction();
     const dialog = screen.getByRole("dialog", { name: "Extract archive" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await screen.findByText(
+    await expectVisibleMessage(
       "Extraction completion could not be confirmed. Check the destination before retrying.",
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Extract archive" }),
+    ).toBeNull();
+    expectExtractionRequests(
+      "/bundle",
+      FileOperation.ExtractStart,
+      FileOperation.ExtractCancel,
     );
     expect(
       screen.queryByText("Extraction finished. Check the entry results below."),
     ).toBeNull();
-    expect(
-      screen.getByText(
-        `Extraction results: ${completed ? 1 : 0} completed, 0 skipped, 0 failed, 0 not extracted, 1 unconfirmed.`,
-      ),
-    ).toBeDefined();
+    await expectVisibleMessage(
+      `Extraction results: ${completed ? 1 : 0} completed, 0 skipped, 0 failed, 0 not extracted, 1 unconfirmed.`,
+    );
   },
 );
 
@@ -1121,13 +1170,16 @@ test.each([".", "./"])(
   async (destination) => {
     configureExtraction([]);
     await startExtraction(destination);
-    await screen.findByText(
+    await expectVisibleMessage(
       "Extraction results: 1 completed, 0 skipped, 0 failed, 0 not extracted.",
     );
+    expectExtractionRequests("/", FileOperation.ExtractStart);
     expect(
-      calls.find((call) => call.operation === FileOperation.ExtractStart)
-        ?.destination,
-    ).toBe("/");
+      screen.queryByRole("dialog", { name: "Resolve extraction conflict" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("dialog", { name: "Review extraction" }),
+    ).toBeNull();
     expect(screen.queryByText(/Choose what to do with \//)).toBeNull();
   },
 );

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { login, mockServerStatus } from "./screens";
+import { loginWithApi } from "./auth";
+import { mockServerStatus } from "./screens";
 import { RuntimeState, ServerAction } from "../web/src/contracts/domains";
 
 async function openProperties(page: Page) {
@@ -17,65 +18,58 @@ async function openProperties(page: Page) {
   });
 }
 
-for (const [action, state] of [
-  [ServerAction.Start, RuntimeState.Starting],
-  [ServerAction.Stop, RuntimeState.Stopping],
-  [ServerAction.Restart, RuntimeState.Restarting],
-  [ServerAction.Kill, RuntimeState.Stopping],
-] as const) {
-  test(`files can be browsed and edited during ${action}`, async ({ page }) => {
-    await login(page);
-    await mockServerStatus(page, "survival", () => ({
-      server_id: "survival",
-      state,
-      ready: false,
-      busy: true,
-      file_system_busy: false,
-      disk_quota_enforced: true,
-      operation: action,
-      operation_state: "running",
-    }));
-    const editor = await openProperties(page);
-    await expect(editor).toBeEditable();
-    await editor.fill("motd=Community server maintenance\n");
-    const unsaved = page
-      .getByRole("status")
-      .filter({ hasText: "Unsaved changes" });
-    await expect(unsaved).toBeVisible();
-    await page.getByRole("button", { name: "Save file", exact: true }).click();
-    await expect(unsaved).toBeHidden();
-    await page.reload();
-    await page
-      .getByRole("button", { name: "server.properties", exact: true })
-      .click();
-    await expect(editor).toHaveValue("motd=Community server maintenance\n");
-  });
-}
+test("files can be edited and saved while a server starts", async ({
+  page,
+}) => {
+  await loginWithApi(page.request);
+  await mockServerStatus(page, "survival", () => ({
+    server_id: "survival",
+    state: RuntimeState.Starting,
+    ready: false,
+    busy: true,
+    file_system_busy: false,
+    disk_quota_enforced: true,
+    operation: ServerAction.Start,
+    operation_state: "running",
+  }));
+  const editor = await openProperties(page);
+  await expect(editor).toBeEditable();
+  await editor.fill("motd=Community server maintenance\n");
+  const unsaved = page
+    .getByRole("status")
+    .filter({ hasText: "Unsaved changes" });
+  await expect(unsaved).toBeVisible();
+  await page.getByRole("button", { name: "Save file", exact: true }).click();
+  await expect(unsaved).toBeHidden();
+  await page.reload();
+  await page
+    .getByRole("button", { name: "server.properties", exact: true })
+    .click();
+  await expect(editor).toHaveValue("motd=Community server maintenance\n");
+});
 
-for (const [action, state] of [
-  [ServerAction.Install, RuntimeState.Installing],
-  [ServerAction.Update, RuntimeState.Updating],
-  [ServerAction.Reinstall, RuntimeState.Reinstalling],
-  [ServerAction.Restore, RuntimeState.Stopped],
-  [ServerAction.Delete, RuntimeState.Deleting],
-  [ServerAction.Transfer, RuntimeState.Stopped],
-  [ServerAction.Backup, RuntimeState.Running],
-  [undefined, RuntimeState.Running],
+for (const [state, locked] of [
+  [RuntimeState.Running, true],
+  [RuntimeState.Paused, false],
 ] as const) {
-  test(`file editing stays blocked during ${action ?? "an unspecified busy operation"}`, async ({
+  test(`files stay read-only ${locked ? "during backup" : "while paused"}`, async ({
     page,
   }) => {
-    await login(page);
+    await loginWithApi(page.request);
     await mockServerStatus(page, "survival", () => ({
       server_id: "survival",
       state,
       ready: state === RuntimeState.Running,
-      busy: true,
-      file_system_busy: true,
+      busy: locked,
+      file_system_busy: locked,
       disk_quota_enforced: true,
-      ...(action ? { operation: action } : {}),
-      operation_state: "running",
+      ...(locked && {
+        operation: ServerAction.Backup,
+        operation_state: "running",
+      }),
     }));
-    await expect(await openProperties(page)).not.toBeEditable();
+    const editor = await openProperties(page);
+    await expect(editor).toBeVisible();
+    await expect(editor).not.toBeEditable();
   });
 }

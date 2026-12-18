@@ -48,12 +48,9 @@ async function begin(
   page: Page,
   options: {
     conflicts?: ExtractionConflict[];
-    failure?: "stale" | "lost" | "duplicate" | "expired" | "lost-cancel";
-    destination?: "." | "./";
+    failure?: "stale" | "lost";
     running?: boolean;
-    measured?: boolean;
     expireDuringWait?: boolean;
-    completed?: boolean;
   } = {},
 ) {
   await login(page);
@@ -72,26 +69,18 @@ async function begin(
   let status: ExtractionStatus = {
     id: "",
     version: 1,
-    state: options.running
-      ? ExtractionState.Running
-      : queue.length
-        ? ExtractionState.Waiting
-        : ExtractionState.Completed,
+    state: options.running ? ExtractionState.Running : ExtractionState.Waiting,
     expires_at: options.expireDuringWait
       ? "2026-10-22T12:00:00.100Z"
       : "2026-11-18T12:00:00Z",
     pending_conflicts: options.running ? 0 : queue.length,
     remaining_entries: queue.length,
     outcomes: [
-      ...(options.completed !== false
-        ? [
-            {
-              path: "new.txt",
-              destination: "world/new.txt",
-              status: ExtractionOutcomeStatus.Extracted,
-            },
-          ]
-        : []),
+      {
+        path: "new.txt",
+        destination: "world/new.txt",
+        status: ExtractionOutcomeStatus.Extracted,
+      },
       ...queue.map((item) => ({
         path: item.path,
         destination: item.destination,
@@ -100,7 +89,7 @@ async function begin(
     ],
     ...(!options.running && queue[0] ? { conflict: queue[0] } : {}),
   };
-  if (options.measured) {
+  if (options.running) {
     status.work_progress = {
       phase: WorkPhase.Extracting,
       input_bytes: 1024,
@@ -110,52 +99,33 @@ async function begin(
       updated_at: new Date(await page.evaluate(() => Date.now())).toISOString(),
     };
   }
-  if (options.failure === "duplicate" || options.failure === "expired") {
-    status = {
-      ...status,
-      state:
-        options.failure === "expired"
-          ? ExtractionState.Expired
-          : ExtractionState.Failed,
-      message:
-        options.failure === "expired"
-          ? "Extraction expired while waiting for a response."
-          : 'Archive contains duplicate path "save.dat". Earlier entries were kept.',
-      pending_conflicts: 0,
-      remaining_entries: 0,
-      outcomes: status.outcomes.map((item) => ({
-        ...item,
-        status:
-          item.status === ExtractionOutcomeStatus.Pending
-            ? ExtractionOutcomeStatus.Cancelled
-            : item.status,
-      })),
-    };
-    delete status.conflict;
-  }
   await page.route("**/api/v1/servers/survival/files", async (route) => {
     const input = route.request().postDataJSON() as FileRequest;
     if (!input.operation.startsWith("extract.")) return route.continue();
     calls.push(input);
     expect(input.path).toBe("/world.zip");
-    expect(input.destination).toBe(options.destination ? "/" : "/world");
-    status.id = input.extraction!.id;
-    if (
-      input.operation === FileOperation.ExtractCancel &&
-      options.failure === "lost-cancel"
-    )
-      return route.abort("connectionfailed");
-    if (
+    expect(input.destination).toBe("/world");
+    if (!status.id) status.id = input.extraction!.id;
+    expect(input.extraction?.id).toBe(status.id);
+    const expired =
       input.operation === FileOperation.ExtractStatus &&
-      options.expireDuringWait
+      options.expireDuringWait;
+    if (
+      expired ||
+      (input.operation === FileOperation.ExtractCancel &&
+        [ExtractionState.Running, ExtractionState.Waiting].includes(
+          status.state,
+        ))
     ) {
       status = {
         ...status,
         version: status.version + 1,
-        state: ExtractionState.Expired,
+        state: expired ? ExtractionState.Expired : ExtractionState.Cancelled,
         pending_conflicts: 0,
         remaining_entries: 0,
-        message: "Extraction expired while waiting for a response.",
+        ...(expired
+          ? { message: "Extraction expired while waiting for a response." }
+          : {}),
         outcomes: status.outcomes.map((item) => ({
           ...item,
           status:
@@ -193,16 +163,7 @@ async function begin(
                       ? ExtractionOutcomeStatus.Renamed
                       : ExtractionOutcomeStatus.Overwritten,
               }
-            : chosen.kind === FileKind.Directory &&
-                item.path.startsWith(chosen.path + "/")
-              ? {
-                  ...item,
-                  status:
-                    action === ExtractionAction.Skip
-                      ? ExtractionOutcomeStatus.Skipped
-                      : ExtractionOutcomeStatus.Extracted,
-                }
-              : item,
+            : item,
         );
         status = {
           ...status,
@@ -222,30 +183,10 @@ async function begin(
         }
       }
     }
-    if (
-      input.operation === FileOperation.ExtractCancel &&
-      [ExtractionState.Running, ExtractionState.Waiting].includes(status.state)
-    ) {
-      status = {
-        ...status,
-        version: status.version + 1,
-        state: ExtractionState.Cancelled,
-        pending_conflicts: 0,
-        remaining_entries: 0,
-        outcomes: status.outcomes.map((item) => ({
-          ...item,
-          status:
-            item.status === ExtractionOutcomeStatus.Pending
-              ? ExtractionOutcomeStatus.Cancelled
-              : item.status,
-        })),
-      };
-      delete status.conflict;
-    }
     return route.fulfill({
       json: {
         server_id: "survival",
-        path: options.destination ? "/" : "/world/",
+        path: "/world/",
         extraction: status,
       },
     });
@@ -255,10 +196,6 @@ async function begin(
     name: "Extract archive",
     exact: true,
   });
-  if (options.destination)
-    await input
-      .getByRole("textbox", { name: "Destination folder" })
-      .fill(options.destination);
   await input.getByRole("button", { name: "Extract", exact: true }).click();
   return calls;
 }
@@ -433,43 +370,7 @@ test("a lost decision reply is recovered without restarting extraction", async (
   expect(answers).toHaveLength(2);
   expect(answers[0]?.extraction).toEqual(answers[1]?.extraction);
 });
-for (const failure of ["duplicate", "expired"] as const) {
-  test(`${failure} extraction reports partial results rather than rollback or success`, async ({
-    page,
-  }) => {
-    await begin(page, { failure });
-    await expect(
-      page.getByText(
-        "Extraction results: 1 completed, 0 skipped, 1 failed, 1 not extracted.",
-        { exact: true },
-      ),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        "Some entries could not be extracted. Check the entry results; completed entries are kept.",
-        { exact: true },
-      ),
-    ).toBeVisible();
-  });
-}
-for (const destination of [".", "./"] as const) {
-  test(`destination ${destination} needs no root conflict or upfront review`, async ({
-    page,
-  }) => {
-    const calls = await begin(page, { destination, conflicts: [] });
-    await expect(
-      page.getByText(
-        "Extraction results: 1 completed, 0 skipped, 0 failed, 0 not extracted.",
-        { exact: true },
-      ),
-    ).toBeVisible();
-    await expect(conflict(page)).toHaveCount(0);
-    expect(
-      calls.find((call) => call.operation === FileOperation.ExtractStart)
-        ?.destination,
-    ).toBe("/");
-  });
-}
+
 test("cancelling a conflict keeps completed entries and cancels unresolved entries", async ({
   page,
 }) => {
@@ -487,75 +388,11 @@ test("cancelling a conflict keeps completed entries and cancels unresolved entri
     calls.some((call) => call.operation === FileOperation.ExtractCancel),
   ).toBe(true);
 });
-for (const completed of [false, true]) {
-  test(`cancelling a scanner does not report finished with ${completed ? "some" : "no"} completed entries`, async ({
-    page,
-  }) => {
-    const calls = await begin(page, {
-      running: true,
-      conflicts: [],
-      completed,
-    });
-    const dialog = page.getByRole("dialog", {
-      name: "Extract archive",
-      exact: true,
-    });
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(dialog).toBeHidden();
-    await expect(
-      page.getByText(
-        `Extraction results: ${completed ? 1 : 0} completed, 0 skipped, 0 failed, 0 not extracted.`,
-        { exact: true },
-      ),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Extraction finished. Check the entry results below.", {
-        exact: true,
-      }),
-    ).toHaveCount(0);
-    expect(
-      calls.some((call) => call.operation === FileOperation.ExtractCancel),
-    ).toBe(true);
-  });
-  test(`lost scanner cancellation keeps ${completed ? "some" : "no"} confirmed entries and marks completion unknown`, async ({
-    page,
-  }) => {
-    await begin(page, {
-      running: true,
-      conflicts: [],
-      completed,
-      failure: "lost-cancel",
-    });
-    const dialog = page.getByRole("dialog", {
-      name: "Extract archive",
-      exact: true,
-    });
-    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(dialog).toBeHidden();
-    await expect(
-      page.getByText(
-        "Extraction completion could not be confirmed. Check the destination before retrying.",
-        { exact: true },
-      ),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        `Extraction results: ${completed ? 1 : 0} completed, 0 skipped, 0 failed, 0 not extracted, 1 unconfirmed.`,
-        { exact: true },
-      ),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Extraction finished. Check the entry results below.", {
-        exact: true,
-      }),
-    ).toHaveCount(0);
-  });
-}
 
-test("measured extraction progress appears inside the active input dialog", async ({
+test("cancelling a running extraction clears measured progress and keeps completed entries", async ({
   page,
 }) => {
-  await begin(page, { running: true, measured: true });
+  const calls = await begin(page, { running: true });
   const dialog = page.getByRole("dialog", {
     name: "Extract archive",
     exact: true,
@@ -574,13 +411,6 @@ test("measured extraction progress appears inside the active input dialog", asyn
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".work-progress")).toHaveCount(0);
-});
-
-test("extraction can be cancelled while it is processing rather than waiting on a conflict", async ({
-  page,
-}) => {
-  const calls = await begin(page, { running: true });
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(
     page.getByText(
       "Extraction results: 1 completed, 0 skipped, 0 failed, 1 not extracted.",

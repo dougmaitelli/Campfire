@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect, screenshot } from "./fixtures";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi } from "./auth";
 import type { Role } from "../web/src/api/access";
 import type { PermissionDefinition } from "../web/src/api/permissions";
 import {
@@ -233,11 +233,7 @@ async function setupFileReader(
   baseURL: string | undefined,
 ) {
   await login(page, "viewer");
-  const auth = await request.post("/api/v1/auth/login", {
-    data: { username: "admin", password: "Campfire-E2E-Password1!" },
-  });
-  expect(auth.ok()).toBeTruthy();
-  const { csrf_token } = await readAuthenticatedSession(auth);
+  const { csrf_token } = await loginWithApi(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const response = await request.post("/api/v1/roles", {
     headers,

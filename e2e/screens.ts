@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import { expect } from "./fixtures";
+import { loginWithApi } from "./auth";
 
 // Root directory measurements arrive together, after the listing is visible.
 export async function waitForRootFolderSizes(page: Page) {
@@ -59,29 +60,12 @@ export async function mockServerStatus(
 }
 
 export async function login(page: Page, username = "admin") {
-  await page.goto("/");
-  await page.getByLabel("Username", { exact: true }).fill(username);
-  await page
-    .getByLabel("Password", { exact: true })
-    .fill("Campfire-E2E-Password1!");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(
-    page.getByRole("navigation", { name: "Main navigation" }),
-  ).toBeVisible();
-  // Retire the logged-in document before replacing its database; it must
-  // not continue polling the old dashboard while the new world opens.
-  await page.goto("about:blank");
-  expect(
-    (
-      await page.request.post("/__test/reset?keep_session=true", {
-        headers: { "X-Campfire-E2E": "reset" },
-      })
-    ).ok(),
-  ).toBeTruthy();
+  const session = await loginWithApi(page.request, username);
   await page.goto("/");
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
   ).toBeVisible();
+  return session;
 }
 
 export const screens = [

@@ -1,5 +1,4 @@
 import { test, expect } from "./fixtures";
-import { readAuthenticatedSession } from "./auth";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { GameEvent } from "../web/src/api/gameEvents";
 import type { ServerIntegrationSettings } from "../web/src/api/integrations";
@@ -9,10 +8,7 @@ test("mock Discord renders delivered game images and playable videos", async ({
   page,
   baseURL,
 }) => {
-  await login(page);
-  const { csrf_token } = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const { csrf_token } = await login(page);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   expect(
     (
@@ -124,10 +120,7 @@ test("mock Discord shows real deliveries, edits one card, and recreates a delete
   baseURL,
 }) => {
   test.setTimeout(60_000);
-  await login(page);
-  const { csrf_token } = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const { csrf_token } = await login(page);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   expect(
     (

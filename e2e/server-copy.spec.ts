@@ -23,7 +23,7 @@ import type { CopyTemplate } from "../web/src/api/copies";
 import type { FileResult } from "../web/src/api/files";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { ServerJob } from "../web/src/api/jobs";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi, readAuthenticatedSession } from "./auth";
 
 async function openCopy(
   page: Page,
@@ -658,11 +658,7 @@ test("configuration access can read copy history without platform transfer or Sp
   baseURL,
 }) => {
   await login(page, "viewer");
-  const auth = await request.post("/api/v1/auth/login", {
-    data: { username: "admin", password: "Campfire-E2E-Password1!" },
-  });
-  expect(auth.ok()).toBeTruthy();
-  const { csrf_token } = await readAuthenticatedSession(auth);
+  const { csrf_token } = await loginWithApi(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const roleResponse = await request.post("/api/v1/roles", {
     headers,

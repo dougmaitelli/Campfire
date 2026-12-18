@@ -1,9 +1,9 @@
 import { test, expect, prepareScreenshot } from "./fixtures";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi } from "./auth";
 import type { Server } from "../web/src/api/servers";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Notification } from "../web/src/api/notifications";
-import { login, openScreen } from "./screens";
+import { openScreen } from "./screens";
 import type { Ember } from "../web/src/contracts/ember";
 import type { DetectedLogAlert } from "../web/src/contracts/logAlerts";
 
@@ -12,11 +12,7 @@ test("actionable errors can be authored, detected without an open console, acted
   baseURL,
 }) => {
   test.setTimeout(60_000);
-  await login(page);
-  const auth = await page.request.post("/api/v1/auth/login", {
-    data: { username: "admin", password: "Campfire-E2E-Password1!" },
-  });
-  const { csrf_token } = await readAuthenticatedSession(auth);
+  const { csrf_token } = await loginWithApi(page.request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const imported = await page.request.post("/api/v1/embers", {
     headers,
@@ -35,7 +31,7 @@ test("actionable errors can be authored, detected without an open console, acted
   });
   expect(imported.ok()).toBeTruthy();
   const ember = (await imported.json()) as Ember;
-  await page.reload();
+  await page.goto("/");
   await openScreen(page, "embers", "Embers");
   await page
     .getByRole("button", {

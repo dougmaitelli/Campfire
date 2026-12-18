@@ -1,6 +1,5 @@
 import { test, expect, screenshot } from "./fixtures";
 import { inspectServer, login } from "./screens";
-import { readAuthenticatedSession } from "./auth";
 import type { Server } from "../web/src/api/servers";
 import type { Ember } from "../web/src/api/embers";
 import type { StatusPage, PublicStatusPage } from "../web/src/api/statusPages";
@@ -9,10 +8,7 @@ test("publish and remove a Discord card from the status-page drawer", async ({
   page,
   baseURL,
 }) => {
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await login(page);
   const connected = await page.request.put("/api/v1/integrations/discord", {
     headers: { "X-CSRF-Token": session.csrf_token, Origin: baseURL! },
     data: {
@@ -98,10 +94,7 @@ test("retry a deleted page's Discord message removal from Integrations", async (
   baseURL,
 }) => {
   test.setTimeout(45000);
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await login(page);
   const headers = { "X-CSRF-Token": session.csrf_token, Origin: baseURL! };
   const connected = await page.request.put("/api/v1/integrations/discord", {
     headers,
@@ -178,10 +171,7 @@ test("server connection overrides and inherited Spark hosts agree with public pa
   baseURL,
 }) => {
   if (!baseURL) throw new Error("Browser tests require a base URL");
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await login(page);
   const headers = { "X-CSRF-Token": session.csrf_token };
   async function setHost(host: string) {
     const response = await page.request.patch("/api/v1/sparks/mock-europe", {
@@ -622,10 +612,7 @@ test("public artwork cannot normalize into a private API request for a signed-in
   baseURL,
 }) => {
   if (!baseURL) throw new Error("Browser tests require a base URL");
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await login(page);
   const headers = { "X-CSRF-Token": session.csrf_token };
   // Keep the setup tab from rendering the deliberately unsafe artwork in
   // private server cards; this regression exercises the public projection.

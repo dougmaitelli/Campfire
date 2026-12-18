@@ -163,6 +163,34 @@ describe("UI permission policy", () => {
     expect(canRunSchedule(subject, ServerAction.UpdateRuntime)).toBe(false);
   });
 
+  it.each([
+    { grants: [], readable: false, runnable: false },
+    {
+      grants: [Permission.ServerSchedulesRead],
+      readable: true,
+      runnable: false,
+    },
+    {
+      grants: [Permission.ServerSchedulesRead, Permission.ServerSchedulesRun],
+      readable: true,
+      runnable: true,
+    },
+    {
+      grants: [Permission.ServerSchedulesRead, Permission.ServerConfigure],
+      readable: true,
+      runnable: false,
+    },
+  ])(
+    "keeps restart schedules protected with power plus $grants",
+    ({ grants, readable, runnable }) => {
+      const subject = server(Permission.ServerOperate, ...grants);
+      expect(canPerformServer(subject, "readSchedules")).toBe(readable);
+      expect(canPerformServer(subject, "manageSchedules")).toBe(false);
+      expect(canManageSchedule(subject, ServerAction.Restart)).toBe(false);
+      expect(canRunSchedule(subject, ServerAction.Restart)).toBe(runnable);
+    },
+  );
+
   it("requires schedule authority and authority for the actual scheduled action", () => {
     const creator = server(
       Permission.ServerSchedulesManage,

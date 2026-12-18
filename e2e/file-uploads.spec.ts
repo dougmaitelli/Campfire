@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { loginWithApi } from "./auth";
 import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
 import type { FileRequest } from "../web/src/api/files";
 import { login, openServerTab, waitForRootFolderSizes } from "./screens";
@@ -301,13 +302,7 @@ test.describe("touch file controls", () => {
   test("mobile file picker and icon actions remain usable", async ({
     page,
   }) => {
-    expect(
-      (
-        await page.request.post("/api/v1/auth/login", {
-          data: { username: "admin", password: "Campfire-E2E-Password1!" },
-        })
-      ).ok(),
-    ).toBeTruthy();
+    await loginWithApi(page.request);
     await page.goto("/#servers/survival/files");
     const browser = page.getByRole("region", {
       name: "File browser",

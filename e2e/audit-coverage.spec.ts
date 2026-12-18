@@ -1,6 +1,5 @@
 import { test, expect } from "./fixtures";
-import { login } from "./screens";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi } from "./auth";
 import type { AuditEvent } from "../web/src/api/activity";
 import type { CatalogBackupResponse } from "../web/src/api/backups";
 import type { Page as Paginated } from "../web/src/api/pagination";
@@ -9,10 +8,7 @@ import { AuditOutcome, FileOperation } from "../web/src/contracts/domains";
 test("backup downloads appear in Audit without routine request noise", async ({
   page,
 }) => {
-  await login(page);
-  const { csrf_token } = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const { csrf_token } = await loginWithApi(page.request);
   const catalogResponse = await page.request.get("/api/v1/backups");
   expect(catalogResponse.ok()).toBeTruthy();
   const catalog = (await catalogResponse.json()) as CatalogBackupResponse[];

@@ -5,6 +5,24 @@ import {
 } from "../../contracts/domains";
 import type { RuntimeStatus } from "../../api/runtime";
 
+const editableFileStates: RuntimeState[] = [
+  RuntimeState.Running,
+  RuntimeState.Stopped,
+  RuntimeState.Exited,
+  RuntimeState.NotInstalled,
+  RuntimeState.Starting,
+  RuntimeState.Stopping,
+  RuntimeState.Restarting,
+];
+
+export function canEditServerFiles(status: RuntimeStatus | undefined) {
+  return (
+    !!status &&
+    !status.file_system_busy &&
+    editableFileStates.includes(status.state)
+  );
+}
+
 export interface LifecycleControlState {
   showPower: boolean;
   canRestart: boolean;

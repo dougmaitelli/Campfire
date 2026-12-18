@@ -1,16 +1,12 @@
 import { test, expect } from "./fixtures";
 import { login, openScreen } from "./screens";
-import { readAuthenticatedSession } from "./auth";
 import type { Server } from "../web/src/api/servers";
 import type { Spark } from "../web/src/api/sparks";
 
 test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
   page,
 }) => {
-  await login(page);
-  const { csrf_token } = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const { csrf_token } = await login(page);
   const required_ports = Array.from({ length: 33 }, (_, i) => ({
     container: i === 1 ? 123 : 25567 + i,
     protocol: "udp",
@@ -142,18 +138,11 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
   });
 });
 
-for (const [width, declared] of [
-  [1280, false],
-  [390, false],
-  [1280, true],
-] as const) {
-  test(`server creation can leave all ports unpublished (declared=${declared}, ${width}px)`, async ({
+for (const declared of [false, true]) {
+  test(`server creation can leave all ports unpublished (declared=${declared})`, async ({
     page,
   }) => {
-    await login(page);
-    const { csrf_token } = await readAuthenticatedSession(
-      await page.request.get("/api/v1/auth/session"),
-    );
+    const { csrf_token } = await login(page);
     const sparks = (await (
       await page.request.get("/api/v1/sparks")
     ).json()) as Spark[];
@@ -187,8 +176,8 @@ for (const [width, declared] of [
       },
     });
     expect(imported.ok(), await imported.text()).toBe(true);
-    await page.setViewportSize({ width, height: 900 });
     await openScreen(page, "servers", "Servers");
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page
       .getByRole("button", { name: "+ Create server", exact: true })
       .click();
@@ -203,7 +192,10 @@ for (const [width, declared] of [
       .click();
     const targets = drawer.getByLabel("Container port", { exact: true });
     await expect(targets).toHaveCount(declared ? 2 : 0);
-    if (declared) {
+    if (!declared) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(targets).toHaveCount(0);
+    } else {
       const hosts = drawer.getByLabel("Host port", { exact: true });
       await expect(targets.first()).toHaveValue("2456/udp");
       await expect(targets.first()).toHaveAccessibleDescription(

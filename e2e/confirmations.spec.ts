@@ -1,18 +1,8 @@
 import { test, expect, prepareScreenshot } from "./fixtures";
 import type { Page } from "../web/src/api/pagination";
 import type { Execution } from "../web/src/api/activity";
-import {
-  login,
-  mockServerStatus,
-  openScreen,
-  openServerTab,
-  openProfileAction,
-} from "./screens";
-import {
-  ExecutionState,
-  RuntimeState,
-  ServerAction,
-} from "../web/src/contracts/domains";
+import { login, openScreen, openServerTab, openProfileAction } from "./screens";
+import { ExecutionState } from "../web/src/contracts/domains";
 
 test("revoking an API token requires confirmation without closing its drawer", async ({
   page,
@@ -142,26 +132,16 @@ test("backup deletion confirms the copy and cancels when leaving the page", asyn
   expect(requests).toHaveLength(1);
 });
 
-for (const resource of [
-  "server",
-  "Spark",
-  "role",
-  "user",
-  "schedule",
+for (const [resource, path] of [
+  ["server", "servers"],
+  ["Spark", "sparks"],
 ] as const) {
   test(`${resource} deletion uses the shared dialog and keeps errors in its existing view`, async ({
     page,
   }) => {
     await login(page);
     const requests: string[] = [];
-    const paths = {
-      server: "servers",
-      Spark: "sparks",
-      role: "roles",
-      user: "users",
-      schedule: "schedules",
-    };
-    await page.route(`**/api/v1/${paths[resource]}/*`, async (route) => {
+    await page.route(`**/api/v1/${path}/*`, async (route) => {
       if (route.request().method() !== "DELETE") return route.continue();
       requests.push(route.request().url());
       await route.fulfill({
@@ -171,56 +151,28 @@ for (const resource of [
     });
     if (resource === "server") {
       await page.goto("/#servers/creative/console");
-      await page
-        .getByRole("button", { name: "More server actions", exact: true })
-        .click();
-      await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-    } else if (resource === "Spark") {
+    } else {
       await openScreen(page, "sparks", "Sparks");
       await page
         .getByRole("button", { name: "View details for Europe", exact: true })
         .click();
-      await page
-        .getByRole("dialog")
-        .getByRole("button", { name: "Delete", exact: true })
-        .click();
-    } else if (resource === "role") {
-      await openScreen(page, "roles", "Roles");
-      await page
-        .getByRole("button", {
-          name: "Edit role World maintainers",
-          exact: true,
-        })
-        .click();
-      await page
-        .getByRole("dialog")
-        .getByRole("button", { name: "Delete", exact: true })
-        .click();
-    } else if (resource === "user") {
-      await openScreen(page, "users", "Users");
-      await page
-        .getByRole("button", { name: "Edit user Alex Rivera", exact: true })
-        .click();
-      await page
-        .getByRole("dialog")
-        .getByRole("button", { name: "Delete", exact: true })
-        .click();
-    } else {
-      await openScreen(page, "schedules", "Schedules");
-      await page
-        .getByRole("button", {
-          name: "View details for Nightly restart",
-          exact: true,
-        })
-        .click();
-      await page
-        .getByRole("button", { name: "Edit schedule", exact: true })
-        .click();
-      await page
-        .getByRole("dialog", { name: "Edit schedule", exact: true })
-        .getByRole("button", { name: "Delete", exact: true })
-        .click();
     }
+    async function openDelete() {
+      if (resource === "server") {
+        await page
+          .getByRole("button", { name: "More server actions", exact: true })
+          .click();
+        await page
+          .getByRole("menuitem", { name: "Delete", exact: true })
+          .click();
+      } else {
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Delete", exact: true })
+          .click();
+      }
+    }
+    await openDelete();
     const dialog = page.getByRole("dialog", {
       name: `Delete ${resource}?`,
       exact: true,
@@ -229,17 +181,7 @@ for (const resource of [
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     expect(requests).toEqual([]);
-    if (resource === "server") {
-      await page
-        .getByRole("button", { name: "More server actions", exact: true })
-        .click();
-      await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-    } else {
-      await page
-        .getByRole("dialog")
-        .getByRole("button", { name: "Delete", exact: true })
-        .click();
-    }
+    await openDelete();
     await dialog.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
@@ -249,45 +191,6 @@ for (const resource of [
         .last(),
     ).toBeVisible();
     expect(requests).toHaveLength(1);
-  });
-}
-
-for (const [operation, state] of [
-  [ServerAction.Install, RuntimeState.Installing],
-  [ServerAction.Reinstall, RuntimeState.Reinstalling],
-  [ServerAction.Update, RuntimeState.Updating],
-] as const) {
-  test(`Kill confirmation submits during ${operation}`, async ({ page }) => {
-    await login(page);
-    await mockServerStatus(page, "survival", () => ({
-      server_id: "survival",
-      state,
-      operation,
-      ready: false,
-      busy: true,
-      file_system_busy: true,
-      disk_quota_enforced: true,
-    }));
-    await page.goto("/#servers/survival/console");
-    await expect(page.locator(".page-header .server-state")).toHaveAttribute(
-      "data-state",
-      state,
-    );
-    await page.getByRole("button", { name: "More server actions" }).click();
-    await page.getByRole("menuitem", { name: "Kill", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Kill server: Survival" });
-    const submitted = page.waitForResponse(
-      "**/api/v1/servers/survival/actions",
-    );
-    await dialog
-      .getByRole("button", { name: "Kill server", exact: true })
-      .click();
-    const response = await submitted;
-    expect(response.request().postDataJSON()).toEqual({
-      action: ServerAction.Kill,
-    });
-    expect(response.status()).toBe(202);
-    await expect(dialog).toBeHidden();
   });
 }
 

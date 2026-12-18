@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { test, expect, screenshot } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import { expandServerUpdates, login, openServerTab } from "./screens";
@@ -179,7 +180,7 @@ test("reviewing an Ember can publish one or both newly declared UDP ports", asyn
 test("an older metadata poll cannot overwrite a newly saved server", async ({
   page,
 }) => {
-  test.setTimeout(45_000);
+  await page.clock.install();
   await login(page);
   await openServerTab(page, "console", "Console");
   let captured!: () => void;
@@ -198,6 +199,7 @@ test("an older metadata poll cannot overwrite a newly saved server", async ({
     await route.fulfill({ response });
   });
   try {
+    await page.clock.fastForward(10_000);
     await capture;
     await page
       .getByRole("button", { name: "More server actions", exact: true })
@@ -298,208 +300,207 @@ test("pending deployment sync is distinct from Ember value review", async ({
   expect(actions).toEqual([]);
 });
 
-for (const mobile of [false, true]) {
-  test(`running Ember updates and pending restarts (${mobile ? "mobile" : "desktop"})`, async ({
-    page,
-  }) => {
-    test.setTimeout(60_000);
-    await login(page);
-    await openServerTab(page, "console", "Console");
-    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
-    const session = await readAuthenticatedSession(
-      await page.request.get("/api/v1/auth/session"),
-    );
-    const headers = {
-      "X-CSRF-Token": session.csrf_token,
-      Origin: "http://127.0.0.1:8099",
-    };
-    const server = (await (
-      await page.request.get("/api/v1/servers/survival")
-    ).json()) as Server;
-    const ember = (await (
-      await page.request.get(`/api/v1/embers/${server.ember_id}`)
-    ).json()) as Ember;
-    const update = await page.request.put(`/api/v1/embers/${ember.id}`, {
-      headers,
-      data: {
-        ...ember,
-        startup: `${ember.startup} # updated`,
-        images: { "Java 25": "ghcr.io/ptero-eggs/yolks:java_25" },
-        variables: [
-          ...(ember.variables ?? []).map((variable) =>
-            variable.name === "INSTALL_CHANNEL"
-              ? { ...variable, default: "preview" }
-              : variable.name === "MC_VERSION"
-                ? { ...variable, default: "1.21.4" }
-                : variable,
-          ),
-          {
-            name: "ENABLE_CROSSPLAY",
-            default: "1",
-            required: false,
-            editable: true,
-            validation: { type: "boolean" },
-          },
-        ],
-        savedata_paths: [{ path: "new-save-directory", required: false }],
-      },
-    });
-    expect(update.ok(), await update.text()).toBeTruthy();
-    // The open page discovers a manual definition edit through metadata polling.
-    await expandServerUpdates(page);
-    const notice = page
-      .getByRole("listitem")
-      .filter({ hasText: "Ember update available" });
-    await expect(notice).toBeVisible({ timeout: 15_000 });
-    const suffix = mobile ? "-mobile" : "";
-    await screenshot(page, `server-ember-update${suffix}.png`, notice);
-    await page.getByRole("button", { name: "More server actions" }).click();
-    await page.getByRole("menuitem", { name: "Update runtime image" }).click();
-    const runtimeDialog = page.getByRole("dialog");
-    await expect(runtimeDialog).toContainText("last deployed configuration");
-    await expect(
-      runtimeDialog.getByRole("button", {
-        name: "Update runtime image",
-        exact: true,
-      }),
-    ).toBeEnabled();
-    await runtimeDialog.getByRole("button", { name: "Cancel" }).click();
-    await page
-      .getByRole("button", { name: "More server actions", exact: true })
-      .click();
-    await expect(
-      page.getByRole("menuitem", { name: "Update Ember", exact: true }),
-    ).toBeEnabled();
-    await page.keyboard.press("Escape");
-    const actions: string[] = [];
-    page.on("request", (request) => {
-      if (
-        request.method() === "POST" &&
-        request.url().endsWith("/servers/survival/actions")
-      )
-        actions.push(request.postData() ?? "");
-    });
-    await notice
-      .getByRole("button", { name: "Review Ember update", exact: true })
-      .click();
-    const editor = page.getByRole("dialog", {
-      name: "Update Ember",
-      exact: true,
-    });
-    await expect(
-      editor.getByText("Changes are saved without stopping the server.", {
-        exact: false,
-      }),
-    ).toBeVisible();
-    await expect(
-      editor.getByRole("combobox", { name: "Image", exact: true }),
-    ).toHaveAccessibleDescription("Changed");
-    // The inherited startup changed in the Ember, but there is no saved override change.
-    await expect(
-      editor.getByLabel("Startup command text", { exact: true }),
-    ).not.toHaveAccessibleDescription(/Changed/);
-    await expect(
-      editor.getByRole("button", { name: "General", exact: true }),
-    ).toHaveAccessibleDescription("Contains changes");
-    await expect(
-      editor.getByRole("button", { name: "Variables", exact: true }),
-    ).toHaveAccessibleDescription("Contains changes");
-    await expect(
-      editor.getByRole("button", { name: "Resources & ports", exact: true }),
-    ).not.toHaveAccessibleDescription("Contains changes");
-    await screenshot(page, `server-ember-revision${suffix}.png`, editor);
-    await editor
-      .getByRole("button", { name: "Variables", exact: true })
-      .click();
-    await expect(
-      editor.getByLabel("INSTALL_CHANNEL", { exact: true }),
-    ).toHaveAccessibleDescription(/Changed/);
-    await expect(
-      editor.getByLabel("INSTALL_CHANNEL", { exact: true }),
-    ).toHaveValue("preview");
-    await expect(
-      editor.getByRole("switch", { name: "ENABLE_CROSSPLAY", exact: true }),
-    ).toHaveAccessibleDescription("Added");
-    await expect(
-      editor.getByLabel("MC_VERSION", { exact: true }),
-    ).not.toHaveAccessibleDescription(/Changed/);
-    await expect(editor.getByLabel("MC_VERSION", { exact: true })).toHaveValue(
-      "latest",
-    );
-    await editor.getByRole("button", { name: "General", exact: true }).click();
-    await editor
-      .getByLabel("Startup command text", { exact: true })
-      .fill("java -jar custom.jar");
-    await expect(
-      editor.getByLabel("Startup command text", { exact: true }),
-    ).toHaveAccessibleDescription(/Changed/);
-    await editor
-      .getByRole("button", { name: "Use Ember default", exact: true })
-      .click();
-    await expect(
-      editor.getByLabel("Startup command text", { exact: true }),
-    ).not.toHaveAccessibleDescription(/Changed/);
-    await editor
-      .getByLabel("Server name", { exact: true })
-      .fill("Temporary name");
-    await expect(
-      editor.getByLabel("Server name", { exact: true }),
-    ).toHaveAccessibleDescription("Changed");
-    await editor.getByLabel("Server name", { exact: true }).fill("Survival");
-    await expect(
-      editor.getByLabel("Server name", { exact: true }),
-    ).not.toHaveAccessibleDescription("Changed");
-    await editor
-      .getByRole("button", { name: "Resources & ports", exact: true })
-      .click();
-    const cpu = editor.getByRole("spinbutton", {
-      name: "CPU cores",
-      exact: true,
-    });
-    await cpu.fill("1");
-    await cpu.press("ArrowUp");
-    await expect(cpu).toHaveValue("2");
-    await cpu.press("ArrowDown");
-    await expect(cpu).toHaveValue("1");
-    await cpu.fill("3");
-    await expect(cpu).toHaveAccessibleDescription("Changed");
-    await editor.getByRole("button", { name: "Review", exact: true }).click();
-    await expect(editor.getByText("Changed", { exact: true })).toHaveCount(3);
-    await expect(editor.getByText("Added", { exact: true })).toHaveCount(1);
-    if (!mobile)
-      await screenshot(page, "server-ember-revision-review.png", editor);
-    await editor
-      .getByRole("button", { name: "Update Ember", exact: true })
-      .click();
-    await expect(editor).toHaveCount(0);
-    await expect(notice).toHaveCount(0);
-    const pending = page
-      .getByRole("listitem")
-      .filter({ hasText: "Restart required" });
-    await expect(pending).toBeVisible();
-    await screenshot(page, `server-restart-required${suffix}.png`, pending);
-    expect(actions).toEqual([]);
-    const running = (await (
-      await page.request.get("/api/v1/servers/survival/status")
-    ).json()) as RuntimeStatus;
-    expect(running.state).toBe("running");
-    await page.reload();
-    await expandServerUpdates(page);
-    await expect(pending).toBeVisible();
-    await pending
-      .getByRole("button", { name: "Restart server", exact: true })
-      .click();
-    await expect(pending).toHaveCount(0, { timeout: 20_000 });
-    const saved = (await (
-      await page.request.get("/api/v1/servers/survival")
-    ).json()) as Server;
-    const applied = (await (
-      await page.request.get("/api/v1/servers/survival/status")
-    ).json()) as RuntimeStatus;
-    expect(applied.restart_required).toBe(false);
-    expect(saved.ember_update_available).toBe(false);
+test("running Ember updates and pending restarts", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.clock.install({ time: new Date("2026-10-22T12:00:00Z") });
+  const session = await login(page);
+  await openServerTab(page, "console", "Console");
+  const desktop = page.viewportSize()!;
+  const mobile = { width: 390, height: 844 };
+  async function captureBoth(name: string, target: Locator) {
+    await screenshot(page, `${name}.png`, target);
+    await page.setViewportSize(mobile);
+    await screenshot(page, `${name}-mobile.png`, target);
+    await page.setViewportSize(desktop);
+  }
+  const headers = {
+    "X-CSRF-Token": session.csrf_token,
+    Origin: "http://127.0.0.1:8099",
+  };
+  const server = (await (
+    await page.request.get("/api/v1/servers/survival")
+  ).json()) as Server;
+  const ember = (await (
+    await page.request.get(`/api/v1/embers/${server.ember_id}`)
+  ).json()) as Ember;
+  const update = await page.request.put(`/api/v1/embers/${ember.id}`, {
+    headers,
+    data: {
+      ...ember,
+      startup: `${ember.startup} # updated`,
+      images: { "Java 25": "ghcr.io/ptero-eggs/yolks:java_25" },
+      variables: [
+        ...(ember.variables ?? []).map((variable) =>
+          variable.name === "INSTALL_CHANNEL"
+            ? { ...variable, default: "preview" }
+            : variable.name === "MC_VERSION"
+              ? { ...variable, default: "1.21.4" }
+              : variable,
+        ),
+        {
+          name: "ENABLE_CROSSPLAY",
+          default: "1",
+          required: false,
+          editable: true,
+          validation: { type: "boolean" },
+        },
+      ],
+      savedata_paths: [{ path: "new-save-directory", required: false }],
+    },
   });
-}
+  expect(update.ok(), await update.text()).toBeTruthy();
+  // The open page discovers a manual definition edit through metadata polling.
+  await page.clock.fastForward(10_000);
+  await expandServerUpdates(page);
+  const notice = page
+    .getByRole("listitem")
+    .filter({ hasText: "Ember update available" });
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await captureBoth("server-ember-update", notice);
+  await page.getByRole("button", { name: "More server actions" }).click();
+  await page.getByRole("menuitem", { name: "Update runtime image" }).click();
+  const runtimeDialog = page.getByRole("dialog");
+  await expect(runtimeDialog).toContainText("last deployed configuration");
+  await expect(
+    runtimeDialog.getByRole("button", {
+      name: "Update runtime image",
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await runtimeDialog.getByRole("button", { name: "Cancel" }).click();
+  await page
+    .getByRole("button", { name: "More server actions", exact: true })
+    .click();
+  await expect(
+    page.getByRole("menuitem", { name: "Update Ember", exact: true }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  const actions: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      request.url().endsWith("/servers/survival/actions")
+    )
+      actions.push(request.postData() ?? "");
+  });
+  await notice
+    .getByRole("button", { name: "Review Ember update", exact: true })
+    .click();
+  const editor = page.getByRole("dialog", {
+    name: "Update Ember",
+    exact: true,
+  });
+  await expect(
+    editor.getByText("Changes are saved without stopping the server.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(
+    editor.getByRole("combobox", { name: "Image", exact: true }),
+  ).toHaveAccessibleDescription("Changed");
+  // The inherited startup changed in the Ember, but there is no saved override change.
+  await expect(
+    editor.getByLabel("Startup command text", { exact: true }),
+  ).not.toHaveAccessibleDescription(/Changed/);
+  await expect(
+    editor.getByRole("button", { name: "General", exact: true }),
+  ).toHaveAccessibleDescription("Contains changes");
+  await expect(
+    editor.getByRole("button", { name: "Variables", exact: true }),
+  ).toHaveAccessibleDescription("Contains changes");
+  await expect(
+    editor.getByRole("button", { name: "Resources & ports", exact: true }),
+  ).not.toHaveAccessibleDescription("Contains changes");
+  await captureBoth("server-ember-revision", editor);
+  await editor.getByRole("button", { name: "Variables", exact: true }).click();
+  await expect(
+    editor.getByLabel("INSTALL_CHANNEL", { exact: true }),
+  ).toHaveAccessibleDescription(/Changed/);
+  await expect(
+    editor.getByLabel("INSTALL_CHANNEL", { exact: true }),
+  ).toHaveValue("preview");
+  await expect(
+    editor.getByRole("switch", { name: "ENABLE_CROSSPLAY", exact: true }),
+  ).toHaveAccessibleDescription("Added");
+  await expect(
+    editor.getByLabel("MC_VERSION", { exact: true }),
+  ).not.toHaveAccessibleDescription(/Changed/);
+  await expect(editor.getByLabel("MC_VERSION", { exact: true })).toHaveValue(
+    "latest",
+  );
+  await editor.getByRole("button", { name: "General", exact: true }).click();
+  await editor
+    .getByLabel("Startup command text", { exact: true })
+    .fill("java -jar custom.jar");
+  await expect(
+    editor.getByLabel("Startup command text", { exact: true }),
+  ).toHaveAccessibleDescription(/Changed/);
+  await editor
+    .getByRole("button", { name: "Use Ember default", exact: true })
+    .click();
+  await expect(
+    editor.getByLabel("Startup command text", { exact: true }),
+  ).not.toHaveAccessibleDescription(/Changed/);
+  await editor
+    .getByLabel("Server name", { exact: true })
+    .fill("Temporary name");
+  await expect(
+    editor.getByLabel("Server name", { exact: true }),
+  ).toHaveAccessibleDescription("Changed");
+  await editor.getByLabel("Server name", { exact: true }).fill("Survival");
+  await expect(
+    editor.getByLabel("Server name", { exact: true }),
+  ).not.toHaveAccessibleDescription("Changed");
+  await editor
+    .getByRole("button", { name: "Resources & ports", exact: true })
+    .click();
+  const cpu = editor.getByRole("spinbutton", {
+    name: "CPU cores",
+    exact: true,
+  });
+  await cpu.fill("1");
+  await cpu.press("ArrowUp");
+  await expect(cpu).toHaveValue("2");
+  await cpu.press("ArrowDown");
+  await expect(cpu).toHaveValue("1");
+  await cpu.fill("3");
+  await expect(cpu).toHaveAccessibleDescription("Changed");
+  await editor.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(editor.getByText("Changed", { exact: true })).toHaveCount(3);
+  await expect(editor.getByText("Added", { exact: true })).toHaveCount(1);
+  await screenshot(page, "server-ember-revision-review.png", editor);
+  await editor
+    .getByRole("button", { name: "Update Ember", exact: true })
+    .click();
+  await expect(editor).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  const pending = page
+    .getByRole("listitem")
+    .filter({ hasText: "Restart required" });
+  await expect(pending).toBeVisible();
+  await captureBoth("server-restart-required", pending);
+  expect(actions).toEqual([]);
+  const running = (await (
+    await page.request.get("/api/v1/servers/survival/status")
+  ).json()) as RuntimeStatus;
+  expect(running.state).toBe("running");
+  await page.setViewportSize(mobile);
+  await page.reload();
+  await expandServerUpdates(page);
+  await expect(pending).toBeVisible();
+  await pending
+    .getByRole("button", { name: "Restart server", exact: true })
+    .click();
+  await expect(pending).toHaveCount(0, { timeout: 20_000 });
+  const saved = (await (
+    await page.request.get("/api/v1/servers/survival")
+  ).json()) as Server;
+  const applied = (await (
+    await page.request.get("/api/v1/servers/survival/status")
+  ).json()) as RuntimeStatus;
+  expect(applied.restart_required).toBe(false);
+  expect(saved.ember_update_available).toBe(false);
+});
 
 test("renaming a legacy server sends both unchanged target aliases", async ({
   page,

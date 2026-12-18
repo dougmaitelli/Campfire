@@ -117,6 +117,54 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 	expectAccess(t, f.admin, "GET", endpoint+"/access", "", http.StatusOK)
 }
 
+func TestScheduleReadersCannotToggleRestarts(t *testing.T) {
+	f := newAccessFixtureWithAudit(t, true)
+	_, _, input := serverFixture(t, f.admin)
+	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var server model.Server
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &server) != nil {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	body := fmt.Sprintf(`{"server_id":%q,"name":"Nightly","action":"restart","cron_expression":"0 3 * * *","time_zone":"UTC","enabled":true}`, server.ID)
+	response = request(f.admin, "POST", "/api/v1/schedules", body)
+
+	var schedule database.Schedule
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &schedule) != nil {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	for _, tc := range []struct {
+		name        string
+		permissions string
+	}{
+		{"reader", `["server.schedules.read"]`},
+		{"runner", `["server.schedules.run"]`},
+		{"configurer", `["server.configure","server.schedules.read"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user, handler := f.user(tc.name, database.UserRole)
+			response := request(f.admin, "POST", "/api/v1/roles", fmt.Sprintf(`{"name":%q,"scope":"server","permissions":%s}`, "Schedule "+tc.name, tc.permissions))
+
+			var role service.RoleView
+			if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &role) != nil {
+				t.Fatal(response.Code, response.Body)
+			}
+
+			expectAccess(t, f.admin, "POST", "/api/v1/servers/"+server.ID+"/members", fmt.Sprintf(`{"username":%q,"role_id":%d}`, user.Username, role.ID), http.StatusOK)
+			response = request(handler, "GET", "/api/v1/schedules", "")
+
+			var visible []database.Schedule
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &visible) != nil || len(visible) != 1 || visible[0].ID != schedule.ID {
+				t.Fatal(response.Code, response.Body)
+			}
+
+			expectAccess(t, handler, "PATCH", "/api/v1/schedules/"+schedule.ID, `{"enabled":false}`, http.StatusForbidden)
+		})
+	}
+}
+
 func TestInstallationAndDeletionUseDedicatedGrants(t *testing.T) {
 	f := newAccessFixture(t)
 	_, _, input := serverFixture(t, f.admin)

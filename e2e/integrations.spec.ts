@@ -14,17 +14,14 @@ import type {
   DiscordStatus,
 } from "../web/src/api/integrations";
 import type { Role } from "../web/src/api/access";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi } from "./auth";
 
 test("alert settings discovers game-card fields and limits selection before saving", async ({
   page,
   baseURL,
 }) => {
   test.setTimeout(60_000);
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await loginWithApi(page.request);
   expect(
     (
       await page.request.put("/api/v1/integrations/discord", {
@@ -127,10 +124,7 @@ test("server integrations require a saved connection when several are available"
   page,
   baseURL,
 }) => {
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await loginWithApi(page.request);
   expect(
     (
       await page.request.put("/api/v1/integrations/discord", {
@@ -243,10 +237,7 @@ test("per-server Discord settings persist, enforce channel access, and keep card
   baseURL,
 }) => {
   test.setTimeout(90_000);
-  await login(page);
-  const { csrf_token } = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const { csrf_token } = await loginWithApi(page.request);
   expect(
     (
       await page.request.put("/api/v1/integrations/discord", {
@@ -574,10 +565,8 @@ for (const scenario of [
     baseURL,
   }) => {
     test.setTimeout(60_000);
-    await login(page);
-    const { csrf_token } = await readAuthenticatedSession(
-      await page.request.get("/api/v1/auth/session"),
-    );
+    await page.clock.install();
+    const { csrf_token } = await loginWithApi(page.request);
     const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
     expect(
       (
@@ -619,26 +608,42 @@ for (const scenario of [
       name: "Card publishing",
       exact: true,
     });
-    await expect(
-      publishing.getByText(scenario.state, { exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
     const action = publishing.getByRole("button", {
       name: scenario.action,
       exact: true,
     });
-    await expect(action).toBeVisible({ timeout: 20_000 });
+    // Only advance the browser refresh. The real delivery worker owns retry timing.
+    async function waitForCard(state: string, retryable: boolean) {
+      await expect
+        .poll(
+          async () => {
+            await page.clock.fastForward(5000);
+            return {
+              visible: await publishing
+                .getByText(state, { exact: true })
+                .isVisible(),
+              retryable: await action.isVisible(),
+            };
+          },
+          { timeout: 20_000, intervals: [250, 500, 1000] },
+        )
+        .toEqual({ visible: true, retryable });
+    }
+    await waitForCard(scenario.state, true);
     const response = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
         /\/integrations\/discord\/[^/]+\/card\/retry$/.test(response.url()),
     );
+    const refreshed = response.then((retry) =>
+      page.waitForResponse(retry.url().replace(/\/card\/retry$/, "")),
+    );
     await action.click();
     expect((await response).status()).toBe(204);
-    await expect(
-      publishing.getByText(scenario.result, { exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
+    // Unconfirmed can have the same label before and after the check.
+    expect((await refreshed).ok()).toBeTruthy();
+    await waitForCard(scenario.result, scenario.result === "Unconfirmed");
     if (scenario.result === "Unconfirmed") {
-      await expect(action).toBeVisible({ timeout: 15_000 });
       await expect(publishing).toContainText(
         "Automatic creation is paused to avoid duplicates.",
       );
@@ -651,10 +656,7 @@ for (const access of ["viewer", "editor"] as const) {
     page,
     baseURL,
   }) => {
-    await login(page);
-    const { csrf_token } = await readAuthenticatedSession(
-      await page.request.get("/api/v1/auth/session"),
-    );
+    const { csrf_token } = await loginWithApi(page.request);
     const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
     if (access === "editor") {
       expect(
@@ -705,12 +707,8 @@ for (const access of ["viewer", "editor"] as const) {
         })
       ).ok(),
     ).toBeTruthy();
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await page.getByLabel("Username", { exact: true }).fill("viewer");
-    await page
-      .getByLabel("Password", { exact: true })
-      .fill("Campfire-E2E-Password1!");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.context().clearCookies();
+    await loginWithApi(page.request, "viewer");
     await page.goto("/#servers/survival/console");
     await expect(
       page.getByRole("heading", { name: "Survival", exact: true, level: 1 }),

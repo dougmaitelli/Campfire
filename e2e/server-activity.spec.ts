@@ -1,5 +1,5 @@
 import { test, expect, screenshot, pageFixture } from "./fixtures";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi } from "./auth";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Notification } from "../web/src/api/notifications";
 import type { ActivityPage } from "../web/src/api/serverActivity";
@@ -10,10 +10,7 @@ test("Activity groups a game event with its destination notifications and links 
   page,
   baseURL,
 }) => {
-  await login(page);
-  const { csrf_token } = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const { csrf_token } = await loginWithApi(page.request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   expect(
     (
@@ -157,10 +154,7 @@ test("an authorized user can retry one failed notification from Activity", async
   page,
   baseURL,
 }) => {
-  await login(page);
-  const { csrf_token } = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const { csrf_token } = await loginWithApi(page.request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   expect(
     (

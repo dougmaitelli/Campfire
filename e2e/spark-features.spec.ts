@@ -111,6 +111,7 @@ test("Spark features report negotiated, outdated and missing capabilities separa
 test("Spark drawer follows detail connectivity and clears actions when access is revoked", async ({
   page,
 }) => {
+  await page.clock.install();
   await login(page);
   const response = await page.request.get("/api/v1/sparks/mock-europe");
   const spark = await response.json();
@@ -160,17 +161,14 @@ test("Spark drawer follows detail connectivity and clears actions when access is
   await expect(prune).toBeEnabled();
   await page.keyboard.press("Escape");
   state = "offline";
-  await expect(drawer.getByText("Disconnected", { exact: true })).toBeVisible({
-    timeout: 12000,
-  });
+  await page.clock.fastForward(5000);
+  await expect(drawer.getByText("Disconnected", { exact: true })).toBeVisible();
   await expect(drawer.getByTitle(Capability.Prune)).toContainText("Unknown");
   await actions.click();
   await expect(prune).toBeDisabled();
   state = "denied";
-  await expect(drawer.getByRole("alert")).toContainText(
-    "Spark access revoked",
-    { timeout: 12000 },
-  );
+  await page.clock.fastForward(5000);
+  await expect(drawer.getByRole("alert")).toContainText("Spark access revoked");
   await expect(actions).toHaveCount(0);
   await expect(drawer.getByTitle(Capability.Prune)).toHaveCount(0);
   await expect(

@@ -5,6 +5,7 @@ import {
   prepareScreenshot,
   runtimeStatus,
 } from "./fixtures";
+import { loginWithApi } from "./auth";
 import { Capability } from "../web/src/contracts/capabilities";
 import type { Spark } from "../web/src/api/sparks";
 import type { Page as Paginated } from "../web/src/api/pagination";
@@ -35,7 +36,13 @@ test("login validation, persistent session, and logout", async ({ page }) => {
   await page.getByLabel("Password", { exact: true }).fill("incorrect-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  await login(page);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("Campfire-E2E-Password1!");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(
+    page.getByRole("navigation", { name: "Main navigation" }),
+  ).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
@@ -83,7 +90,18 @@ for (const remembered of [false, true]) {
 
 for (const [id, heading] of screens) {
   test(`${heading} page`, async ({ page }) => {
-    await login(page);
+    if (id === "audit") {
+      // Omit the login's wall-clock audit record from both snapshots.
+      await loginWithApi(page.request);
+      await expect(
+        await page.request.post("/__test/reset?keep_session=true", {
+          headers: { "X-Campfire-E2E": "reset" },
+        }),
+      ).toBeOK();
+      await page.goto("/");
+    } else {
+      await login(page);
+    }
     await openScreen(page, id, heading);
     await screenshot(page, `${id}.png`);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -95,6 +113,7 @@ for (const screen of ["overview", "server"] as const) {
   test(`${screen} start action shows progress until the server is ready`, async ({
     page,
   }) => {
+    await page.clock.install({ time: new Date("2026-10-22T12:00:00Z") });
     await login(page);
     if (screen === "server") await page.goto("/#servers/creative/console");
     let state = "stopped";
@@ -135,6 +154,7 @@ for (const screen of ["overview", "server"] as const) {
       await expect(page).toHaveScreenshot(["pages", "server-starting.png"]);
     }
     state = "running";
+    await page.clock.fastForward(3000);
     await expect(stateLabel).toContainText("Running");
     await expect(
       page.getByRole("button", {

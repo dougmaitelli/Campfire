@@ -1,5 +1,4 @@
 import { test, expect, screenshot } from "./fixtures";
-import { readAuthenticatedSession } from "./auth";
 import type {
   ServerIntegrationList,
   ServerIntegrationSettings,
@@ -15,10 +14,7 @@ test("integration drafts swap channels and recover a committed save with a lost 
   baseURL,
 }) => {
   test.setTimeout(90_000);
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await login(page);
   const headers = { "X-CSRF-Token": session.csrf_token, Origin: baseURL! };
   expect(
     (
@@ -142,10 +138,7 @@ test("independent destinations separate backups, public cards, and scoped game r
   baseURL,
 }) => {
   test.setTimeout(90_000);
-  await login(page);
-  const session = await readAuthenticatedSession(
-    await page.request.get("/api/v1/auth/session"),
-  );
+  const session = await login(page);
   const headers = { "X-CSRF-Token": session.csrf_token, Origin: baseURL! };
   expect(
     (

@@ -15,6 +15,13 @@ is not completion: wait for its operation or job before inspecting the result.
 Tests can hold an installer to exercise cancellation without racing its exit.
 Never point browser tests at a development or production instance.
 
+Prefer Go tests for business rules and permission matrices, frontend unit tests
+for state combinations, and component tests for mocked API outcomes. Use
+Playwright for real journeys, browser interactions, integration boundaries, and
+screenshots. Resize at visual checkpoints instead of repeating a whole workflow.
+Advance browser-owned polling with `page.clock` where possible; wait for real
+server operations to finish.
+
 New servers start uninstalled. The game file API reports no volume until
 installation starts and reports busy while the installer owns it. An idle,
 uninstalled server can receive a portable backup, but backups are busy during
@@ -90,9 +97,11 @@ style comparisons, and assertions about styling classes or decorative markup.
 
 Fixtures fix browser time, locale, timezone, and viewport; use stable IDs and seed
 data; block unexpected external requests; and fail on browser exceptions and server
-errors. Real session cookies survive a post-login fixture reset so screenshots do
-not contain varying login audit timestamps. Tests run serially because they share
-one disposable backend. No developer configuration or infrastructure credentials
+errors. Each test starts with a fresh backend. Use `login(page)` to open the
+dashboard or `loginWithApi(page.request)` before navigating directly to a page.
+Both use real session cookies. Exercise the sign-in form in authentication tests.
+Only the Audit screenshot resets again to remove the login timestamp while
+retaining the session. No developer configuration or infrastructure credentials
 are read by the harness.
 
 CI splits the suite across three isolated runners. Each shard runs serially

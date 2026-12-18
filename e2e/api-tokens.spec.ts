@@ -1,16 +1,12 @@
 import { test, expect } from "./fixtures";
 import { login, openProfileAction } from "./screens";
-import { readAuthenticatedSession } from "./auth";
 
 for (const width of [1400, 390]) {
   test(`new token secrets receive focus and remain in view above a populated list at ${width}px`, async ({
     page,
     baseURL,
   }) => {
-    await login(page);
-    const session = await readAuthenticatedSession(
-      await page.request.get("/api/v1/auth/session"),
-    );
+    const session = await login(page);
     for (let index = 0; index < 30; index++) {
       const response = await page.request.post("/api/v1/tokens", {
         headers: { "X-CSRF-Token": session.csrf_token, Origin: baseURL! },

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, prepareScreenshot } from "./fixtures";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi } from "./auth";
 import type { Ember } from "../web/src/contracts/ember";
 import { login, openScreen } from "./screens";
 import { completeEmber } from "../web/tests/fixtures/ember";
@@ -345,11 +345,7 @@ test("editing advanced fields and pasting JSON preserves the entire definition",
   page,
   baseURL,
 }) => {
-  await login(page);
-  const auth = await page.request.post("/api/v1/auth/login", {
-    data: { username: "admin", password: "Campfire-E2E-Password1!" },
-  });
-  const { csrf_token } = await readAuthenticatedSession(auth);
+  const { csrf_token } = await loginWithApi(page.request);
   const original = { ...completeEmber(), artUrl: "" };
   const created = await page.request.post("/api/v1/embers", {
     headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },
@@ -357,7 +353,7 @@ test("editing advanced fields and pasting JSON preserves the entire definition",
   });
   expect(created.ok()).toBeTruthy();
   const stored = (await created.json()) as Ember;
-  await page.reload();
+  await page.goto("/");
   await openScreen(page, "embers", "Embers");
   await page
     .getByRole("button", { name: "Edit Ember Authoring fixture", exact: true })

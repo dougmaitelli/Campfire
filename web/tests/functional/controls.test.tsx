@@ -136,17 +136,23 @@ test.each([
   },
 );
 
-test.each([ServerAction.Install, ServerAction.Reinstall, ServerAction.Update])(
+test.each([
+  [ServerAction.Install, RuntimeState.Installing],
+  [ServerAction.Reinstall, RuntimeState.Reinstalling],
+  [ServerAction.Update, RuntimeState.Updating],
+] as const)(
   "%s allows stop and kill while blocking other mutations",
-  async (operation) => {
+  async (operation, state) => {
     const action = vi.fn();
     const user = userEvent.setup();
     render(
       <ServerLifecycleControls
         status={runtimeStatus({
-          state: RuntimeState.Installing,
+          state,
           operation,
           busy: true,
+          ready: false,
+          file_system_busy: true,
         })}
         disabled={false}
         canReinstall

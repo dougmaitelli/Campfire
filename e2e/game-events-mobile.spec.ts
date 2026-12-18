@@ -1,4 +1,5 @@
 import { test, expect, prepareScreenshot } from "./fixtures";
+import { loginWithApi } from "./auth";
 
 // Android uses picker-only date controls instead of segmented desktop fields.
 test.use({
@@ -15,13 +16,7 @@ test.use({
 test("native activity date fields filter events on mobile", async ({
   page,
 }) => {
-  expect(
-    (
-      await page.request.post("/api/v1/auth/login", {
-        data: { username: "admin", password: "Campfire-E2E-Password1!" },
-      })
-    ).ok(),
-  ).toBeTruthy();
+  await loginWithApi(page.request);
   await page.goto("/#servers/survival/activity");
   const feed = page.getByRole("region", { name: "Activity", exact: true });
   await expect(

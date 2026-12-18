@@ -30,7 +30,10 @@ import {
 } from "../components/servers/ServerLifecycleControls";
 import { ServerInstallationCard } from "../components/servers/ServerInstallationCard";
 import { ServerUpdatesPanel } from "../components/servers/ServerUpdatesPanel";
-import { lifecycleControlState } from "../components/servers/lifecycleControlState";
+import {
+  canEditServerFiles,
+  lifecycleControlState,
+} from "../components/servers/lifecycleControlState";
 import { Button } from "../components/forms/Button";
 import { ResourceTiles } from "../components/metrics/ResourceTiles";
 import { GameStateReadings } from "../components/servers/GameStateReadings";
@@ -507,18 +510,7 @@ export function ServerOperationsPage({
                     key={`${server.id}:${filePath ?? ""}`}
                     initialFile={filePath}
                     server={server}
-                    canWrite={
-                      [
-                        RuntimeState.Running,
-                        RuntimeState.Stopped,
-                        RuntimeState.Exited,
-                        RuntimeState.NotInstalled,
-                        RuntimeState.Starting,
-                        RuntimeState.Stopping,
-                        RuntimeState.Restarting,
-                      ].some((value) => value === status?.state) &&
-                      status?.file_system_busy !== true
-                    }
+                    canWrite={canEditServerFiles(status)}
                   />
                 )}
                 {activeTab === "backups" && (

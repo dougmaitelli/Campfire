@@ -1,5 +1,5 @@
 import { test, expect, screenshot } from "./fixtures";
-import { readAuthenticatedSession } from "./auth";
+import { loginWithApi, readAuthenticatedSession } from "./auth";
 import type { Role } from "../web/src/api/access";
 import type { Server } from "../web/src/api/servers";
 import type { MonitoringSnapshot } from "../web/src/api/monitoring";
@@ -248,16 +248,16 @@ for (const [screen, heading] of [
   ["dashboard", "Overview"],
   ["servers", "Servers"],
 ] as const) {
-  for (const width of [1400, 1000, 390]) {
-    test(`${heading} rows open the console with desktop-only quick power controls at ${width}px`, async ({
-      page,
-    }) => {
-      await login(page);
-      await openScreen(page, screen, heading);
+  test(`${heading} rows open the console with desktop-only quick power controls`, async ({
+    page,
+  }) => {
+    await login(page);
+    await openScreen(page, screen, heading);
+    const row = page.getByRole("row").filter({
+      has: page.getByRole("button", { name: "Open Survival", exact: true }),
+    });
+    for (const width of [1400, 1000, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      const row = page.getByRole("row").filter({
-        has: page.getByRole("button", { name: "Open Survival", exact: true }),
-      });
       for (const action of ["Start", "Stop", "Restart"]) {
         const control = row.getByRole("button", {
           name: `${action} Survival`,
@@ -277,20 +277,23 @@ for (const [screen, heading] of [
           exact: true,
         }),
       ).toHaveCount(0);
-      await row
-        .getByRole("button", { name: "Open Survival", exact: true })
-        .press("Enter");
-      await expect(page).toHaveURL(/#servers\/survival\/console$/);
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(
-        page.getByRole("region", { name: "Console output", exact: true }),
-      ).toBeVisible();
+    }
+    await row
+      .getByRole("button", { name: "Open Survival", exact: true })
+      .press("Enter");
+    await expect(page).toHaveURL(/#servers\/survival\/console$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "Console output", exact: true }),
+    ).toBeVisible();
+    for (const width of [390, 1000, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
       for (const action of ["Start", "Stop", "Restart"])
         await expect(
           page.getByRole("button", { name: action, exact: true }),
         ).toBeVisible();
-    });
-  }
+    }
+  });
 }
 
 test("server page actions edit configuration directly and keep the console open", async ({
@@ -380,11 +383,7 @@ test("view-only server rows hide power actions and fall back to an allowed tab",
   baseURL,
 }) => {
   await login(page, "viewer");
-  const auth = await request.post("/api/v1/auth/login", {
-    data: { username: "admin", password: "Campfire-E2E-Password1!" },
-  });
-  expect(auth.ok()).toBeTruthy();
-  const { csrf_token } = await readAuthenticatedSession(auth);
+  const { csrf_token } = await loginWithApi(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const roleResponse = await request.post("/api/v1/roles", {
     headers,

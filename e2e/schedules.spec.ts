@@ -1,6 +1,5 @@
 import { test, expect, screenshot, pageFixture } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
-import type { Role } from "../web/src/api/access";
 import type { Schedule } from "../web/src/api/activity";
 import { login, openScreen } from "./screens";
 
@@ -132,169 +131,133 @@ test("schedules open an overview before editing and saved changes persist", asyn
   ).toBeVisible();
 });
 
-for (const value of [true, false]) {
-  test(`backup schedule booleans display read-only controls when ${value}`, async ({
-    page,
-    baseURL,
-  }) => {
-    await login(page);
-    const session = await page.request.get("/api/v1/auth/session");
-    const { csrf_token } = await readAuthenticatedSession(session);
-    const response = await page.request.post("/api/v1/schedules", {
-      headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },
-      data: {
-        server_id: "survival",
-        name: "Scheduled backup",
-        action: "backup",
-        command: "",
-        backup_mode: "full",
-        backup_stop_server: value,
-        cron_expression: value ? "0 3 * * *" : "",
-        time_zone: "UTC",
-        next_run_at: value ? undefined : 1792765800,
-        enabled: value,
-        only_when_running: value,
-      },
-    });
-    expect(response.ok()).toBeTruthy();
-    const schedule = (await response.json()) as Schedule;
-    await page.goto(`/#schedules/${schedule.id}`);
-    const overview = page.getByRole("dialog", {
+test("one-off backup schedule details on desktop and mobile", async ({
+  page,
+  baseURL,
+}) => {
+  await login(page);
+  const session = await page.request.get("/api/v1/auth/session");
+  const { csrf_token } = await readAuthenticatedSession(session);
+  const response = await page.request.post("/api/v1/schedules", {
+    headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },
+    data: {
+      server_id: "survival",
       name: "Scheduled backup",
-      exact: true,
-    });
-    for (const name of [
-      "Enabled",
-      "Recurring",
-      "Only run when the server is running",
-      "Stop server during backup",
-    ]) {
-      const toggle = overview.getByRole(
-        name === "Enabled" ? "switch" : "checkbox",
-        { name, exact: true },
-      );
-      await expect(toggle).toBeChecked({ checked: value });
-      await expect(toggle).toBeDisabled();
-    }
-    await expect(overview.getByText("Run at", { exact: true })).toHaveCount(
-      value ? 0 : 1,
-    );
-    if (!value) {
-      await screenshot(page, "schedule-backup-details.png", overview);
-      await page.setViewportSize({ width: 390, height: 844 });
-      await screenshot(page, "schedule-backup-details-mobile.png", overview);
-    }
+      action: "backup",
+      command: "",
+      backup_mode: "full",
+      backup_stop_server: false,
+      cron_expression: "",
+      time_zone: "UTC",
+      next_run_at: 1792765800,
+      enabled: false,
+      only_when_running: false,
+    },
   });
-}
+  expect(response.ok()).toBeTruthy();
+  const schedule = (await response.json()) as Schedule;
+  await page.goto(`/#schedules/${schedule.id}`);
+  const overview = page.getByRole("dialog", {
+    name: "Scheduled backup",
+    exact: true,
+  });
+  await expect(overview.getByText("Run at", { exact: true })).toBeVisible();
+  await screenshot(page, "schedule-backup-details.png", overview);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "schedule-backup-details-mobile.png", overview);
+});
 
-for (const permissions of [
-  ["server.view"],
-  ["server.view", "server.operate"],
-  ["server.view", "server.configure"],
-]) {
-  test(`schedule overview stays read-only with ${permissions.join(", ")}`, async ({
-    page,
-    request,
-    baseURL,
-  }) => {
-    await login(page, "viewer");
-    const admin = await request.post("/api/v1/auth/login", {
-      data: { username: "admin", password: "Campfire-E2E-Password1!" },
-    });
-    expect(admin.ok()).toBeTruthy();
-    const { csrf_token } = await readAuthenticatedSession(admin);
-    const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
-    const roleResponse = await request.post("/api/v1/roles", {
-      headers,
-      data: {
-        name: "Schedule reader",
-        scope: "server",
-        permissions: [...permissions, "server.schedules.read"],
-      },
-    });
-    expect(roleResponse.ok()).toBeTruthy();
-    const role = (await roleResponse.json()) as Role;
-    expect(
-      (
-        await request.post("/api/v1/servers/survival/members", {
-          headers,
-          data: { username: "viewer", role_id: role.id },
-        })
-      ).ok(),
-    ).toBeTruthy();
-    await page.reload();
-    await expect(
-      page.getByRole("switch", {
-        name: "Enable schedule Nightly restart",
-        exact: true,
-      }),
-    ).toBeDisabled();
-    await page
-      .getByRole("button", {
-        name: "View details for Nightly restart",
-        exact: true,
-      })
-      .press("Enter");
-    const overview = page.getByRole("dialog", {
-      name: "Nightly restart",
+test("the seeded observer can inspect schedules but cannot edit or toggle them", async ({
+  page,
+  baseURL,
+}) => {
+  await login(page, "observer");
+  const row = page
+    .getByRole("table", { name: "Upcoming schedules", exact: true })
+    .getByRole("row")
+    .filter({ hasText: "Nightly restart" });
+  await expect(
+    row.getByRole("switch", {
+      name: "Enable schedule Nightly restart",
       exact: true,
-    });
-    await expect(overview).toBeVisible();
-    await expect(
-      overview.getByRole("button", { name: "Edit schedule", exact: true }),
-    ).toHaveCount(0);
-    await expect(overview.getByRole("textbox")).toHaveCount(0);
-    await overview.getByRole("link", { name: "Survival", exact: true }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(2);
-    await page
-      .getByRole("dialog")
-      .last()
-      .getByRole("button", { name: "Close", exact: true })
-      .last()
-      .click();
-    await overview
-      .getByRole("button", { name: "Close", exact: true })
-      .last()
-      .click();
-    await openScreen(page, "schedules", "Schedules");
-    await expect(
-      page.getByRole("switch", {
-        name: "Enable schedule Nightly restart",
-        exact: true,
-      }),
-    ).toBeDisabled();
-    await page
-      .getByRole("button", {
-        name: "View details for Nightly restart",
-        exact: true,
-      })
-      .click();
-    await expect(overview).toBeVisible();
-    await expect(
-      overview.getByRole("button", { name: "Edit schedule", exact: true }),
-    ).toHaveCount(0);
-    await page.goto("/#schedules/nightly-restart");
-    await expect(overview).toBeVisible();
-    await expect(
-      overview.getByRole("button", { name: "Edit schedule", exact: true }),
-    ).toHaveCount(0);
-    const session = await page.request.get("/api/v1/auth/session");
-    const viewer = await readAuthenticatedSession(session);
-    expect(
-      (
-        await page.request.patch("/api/v1/schedules/nightly-restart", {
-          headers: { "X-CSRF-Token": viewer.csrf_token },
-          data: { enabled: false },
-        })
-      ).status(),
-    ).toBe(403);
+    }),
+  ).toBeDisabled();
+  await row
+    .getByRole("button", {
+      name: "View details for Nightly restart",
+      exact: true,
+    })
+    .press("Enter");
+  const overview = page.getByRole("dialog", {
+    name: "Nightly restart",
+    exact: true,
   });
-}
+  await expect(overview).toBeVisible();
+  await expect(
+    overview.getByRole("button", { name: "Edit schedule", exact: true }),
+  ).toHaveCount(0);
+  await expect(overview.getByRole("textbox")).toHaveCount(0);
+  await expect(
+    overview
+      .getByRole("region", { name: "Execution history", exact: true })
+      .getByRole("row"),
+  ).toHaveCount(2);
+  await overview.getByRole("link", { name: "Survival", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(2);
+  await page
+    .getByRole("dialog")
+    .last()
+    .getByRole("button", { name: "Close", exact: true })
+    .last()
+    .click();
+  await overview
+    .getByRole("button", { name: "Close", exact: true })
+    .last()
+    .click();
+  await openScreen(page, "schedules", "Schedules");
+  await expect(
+    page.getByRole("switch", {
+      name: "Enable schedule Nightly restart",
+      exact: true,
+    }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", {
+      name: "View details for Nightly restart",
+      exact: true,
+    })
+    .click();
+  await expect(overview).toBeVisible();
+  await expect(
+    overview.getByRole("button", { name: "Edit schedule", exact: true }),
+  ).toHaveCount(0);
+  await overview
+    .getByRole("button", { name: "Close", exact: true })
+    .last()
+    .click();
+  await expect(overview).toHaveCount(0);
+  await page.goto("/#schedules/nightly-restart");
+  await expect(overview).toBeVisible();
+  await expect(
+    overview.getByRole("button", { name: "Edit schedule", exact: true }),
+  ).toHaveCount(0);
+  const session = await page.request.get("/api/v1/auth/session");
+  const { csrf_token } = await readAuthenticatedSession(session);
+  expect(
+    (
+      await page.request.patch("/api/v1/schedules/nightly-restart", {
+        headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },
+        data: { enabled: false },
+      })
+    ).status(),
+  ).toBe(403);
+});
 
 for (const entry of ["deep link", "inspection drawer"] as const) {
   test(`schedule ${entry} survives a failed first read and opens on recovery`, async ({
     page,
   }) => {
+    await page.clock.install();
     await login(page);
     await openScreen(page, "dashboard", "Overview");
     const row = page
@@ -317,9 +280,10 @@ for (const entry of ["deep link", "inspection drawer"] as const) {
     else await expect(page.getByRole("dialog")).toBeVisible();
 
     offline = false;
+    await page.clock.fastForward(entry === "deep link" ? 10_000 : 3_000);
     await expect(
       page.getByRole("dialog", { name: "Nightly restart", exact: true }),
-    ).toBeVisible({ timeout: 15_000 });
+    ).toBeVisible();
   });
 }
 
@@ -330,67 +294,6 @@ test("a schedule without server access cannot be opened through a direct link", 
   await page.goto("/#schedules/nightly-restart");
   await expect(page).toHaveURL(/#schedules$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-
-test("the seeded observer can view schedules but cannot toggle them", async ({
-  page,
-}) => {
-  await login(page, "observer");
-  const upcoming = page.getByRole("table", {
-    name: "Upcoming schedules",
-    exact: true,
-  });
-  const row = upcoming.getByRole("row").filter({ hasText: "Nightly restart" });
-  await expect(
-    row.getByRole("switch", {
-      name: "Enable schedule Nightly restart",
-      exact: true,
-    }),
-  ).toBeDisabled();
-  await row.getByRole("cell").nth(2).click();
-  const overview = page.getByRole("dialog", {
-    name: "Nightly restart",
-    exact: true,
-  });
-  await expect(
-    overview.getByRole("button", { name: "Edit schedule", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    overview
-      .getByRole("region", { name: "Execution history", exact: true })
-      .getByRole("row"),
-  ).toHaveCount(2);
-  await overview
-    .getByRole("button", { name: "Close", exact: true })
-    .last()
-    .click();
-  await openScreen(page, "schedules", "Schedules");
-  await expect(
-    page.getByRole("switch", {
-      name: "Enable schedule Nightly restart",
-      exact: true,
-    }),
-  ).toBeDisabled();
-  await page
-    .getByRole("button", {
-      name: "View details for Nightly restart",
-      exact: true,
-    })
-    .click();
-  await expect(overview).toBeVisible();
-  await expect(
-    overview.getByRole("button", { name: "Edit schedule", exact: true }),
-  ).toHaveCount(0);
-  const session = await page.request.get("/api/v1/auth/session");
-  const { csrf_token } = await readAuthenticatedSession(session);
-  expect(
-    (
-      await page.request.patch("/api/v1/schedules/nightly-restart", {
-        headers: { "X-CSRF-Token": csrf_token },
-        data: { enabled: false },
-      })
-    ).status(),
-  ).toBe(403);
 });
 
 test("schedule history navigates numbered pages without appending or including other schedules", async ({

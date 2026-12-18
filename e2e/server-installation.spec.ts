@@ -90,6 +90,7 @@ test("a fresh server can cancel and retry installation and remains stopped until
   page,
   baseURL,
 }) => {
+  await page.clock.install();
   const { id, endpoint, action, headers } = await freshServer(page, baseURL!);
   const route = `/#servers/${id}`;
   const status = () => runtimeStatus(page, id);
@@ -142,6 +143,7 @@ test("a fresh server can cancel and retry installation and remains stopped until
     busy: false,
     file_system_busy: false,
   });
+  await page.clock.fastForward(3000);
   await expect(consoleStatus).toHaveText("Stopped");
 
   await page.goto(`${route}/activity`);
@@ -163,6 +165,7 @@ test("a fresh server can cancel and retry installation and remains stopped until
     busy: false,
     file_system_busy: false,
   });
+  await page.clock.fastForward(3000);
   await expect(consoleStatus).toHaveText("Stopped");
   await page.goto(`${route}/activity`);
   await expect(installs.filter({ hasText: "Interrupted" })).toHaveCount(1);
@@ -194,8 +197,25 @@ test("a fresh server transfers to another Spark after its installer is killed", 
   expect((await action(ServerAction.Install)).status()).toBe(202);
   await page.goto(`/#servers/${id}/console`);
   await expectInstallerPaused(page);
-  const killed = await action(ServerAction.Kill);
+  await expect(page.locator(".page-header .server-state")).toHaveAttribute(
+    "data-state",
+    RuntimeState.Installing,
+  );
+  await page.getByRole("button", { name: "More server actions" }).click();
+  await page.getByRole("menuitem", { name: "Kill", exact: true }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Kill server: Fresh installation",
+  });
+  const submitted = page.waitForResponse(`**${endpoint}/actions`);
+  await dialog
+    .getByRole("button", { name: "Kill server", exact: true })
+    .click();
+  const killed = await submitted;
+  expect(killed.request().postDataJSON()).toEqual({
+    action: ServerAction.Kill,
+  });
   expect(killed.status()).toBe(202);
+  await expect(dialog).toBeHidden();
   await expect
     .poll(() => runtimeStatus(page, id))
     .toMatchObject({
@@ -333,100 +353,103 @@ test("first installation starts from an empty state and keeps failed installer o
   expect(attempts).toBe(2);
 });
 
-for (const state of [RuntimeState.Running, RuntimeState.Stopped]) {
-  test(`runtime image updates preserve the ${state} state and report unchanged pulls`, async ({
-    page,
-    baseURL,
-  }) => {
-    const { id, endpoint, action } = await freshServer(page, baseURL!);
-    const status = () => runtimeStatus(page, id);
-    expect((await action(ServerAction.Install)).status()).toBe(202);
-    await expect.poll(status).toMatchObject({
-      state: RuntimeState.Stopped,
-      busy: false,
-      can_update_runtime: true,
-    });
-    expect((await action(ServerAction.Start)).status()).toBe(202);
-    await expect.poll(status).toMatchObject({
-      state: RuntimeState.Running,
-      busy: false,
-    });
-    await page.goto(`/#servers/${id}/console`);
-    await page
-      .getByRole("combobox", { name: "Command", exact: true })
-      .fill("mock-runtime outdated");
-    await page.getByRole("button", { name: "Send command" }).click();
-    await expect(
-      page.getByRole("region", { name: "Console output" }),
-    ).toContainText("Runtime image update available.");
-    const notice = page.getByText("Runtime image update available", {
-      exact: true,
-    });
-    await expandServerUpdates(page);
-    await expect(notice).toBeVisible();
-    if (state === RuntimeState.Stopped) {
-      await page.getByRole("button", { name: "Stop", exact: true }).click();
-      await expect(
-        page.getByRole("button", { name: "Start", exact: true }),
-      ).toBeEnabled();
-    }
-    await expect(notice).toBeVisible();
-    if (state === RuntimeState.Running) {
-      for (const route of ["servers", "dashboard"]) {
-        await page.goto(`/#${route}`);
-        const row = page
-          .getByRole("row")
-          .filter({ hasText: "Fresh installation" });
-        await expect(
-          row.getByText("Runtime image update available", { exact: true }),
-        ).toBeVisible();
-      }
-      await page.goto(`/#servers/${id}/console`);
-      await expandServerUpdates(page);
-      await expect(notice).toBeVisible();
-    }
-    const name = "Update runtime image";
-    const dialog = page.getByRole("dialog");
-    for (const result of [
-      RuntimeUpdateResult.Updated,
-      RuntimeUpdateResult.Unchanged,
-    ]) {
-      await page.getByRole("button", { name: "More server actions" }).click();
-      await page.getByRole("menuitem", { name }).click();
-      await expect(dialog).toContainText("alpine:3.22");
-      await expect(dialog).toContainText("Game files will not be reinstalled");
-      await expect(dialog).toContainText(
-        state === RuntimeState.Running
-          ? "restart only if the image changes"
-          : "server will remain stopped",
-      );
-      const accepted = page.waitForResponse(`**${endpoint}/actions`);
-      await dialog.getByRole("button", { name, exact: true }).click();
-      const response = await accepted;
-      expect(response.request().postDataJSON()).toEqual({
-        action: "update_runtime",
-      });
-      expect(response.status()).toBe(202);
-      await expect(dialog).toBeHidden();
-      await expect(
-        page.getByText(
-          result === RuntimeUpdateResult.Updated
-            ? "Runtime image updated."
-            : "Already up to date.",
-          { exact: true },
-        ),
-      ).toBeVisible();
-      expect(await status()).toMatchObject({
-        state,
-        busy: false,
-        operation: ServerAction.UpdateRuntime,
-        operation_state: OperationState.Succeeded,
-        runtime_update_result: result,
-      });
-      await expect(notice).toBeHidden();
-    }
+test("a runtime image update keeps the server running and a repeat pull leaves it stopped", async ({
+  page,
+  baseURL,
+}) => {
+  await page.clock.install();
+  const { id, endpoint, action } = await freshServer(page, baseURL!);
+  const status = () => runtimeStatus(page, id);
+  expect((await action(ServerAction.Install)).status()).toBe(202);
+  await expect.poll(status).toMatchObject({
+    state: RuntimeState.Stopped,
+    busy: false,
+    can_update_runtime: true,
   });
-}
+  expect((await action(ServerAction.Start)).status()).toBe(202);
+  await expect.poll(status).toMatchObject({
+    state: RuntimeState.Running,
+    busy: false,
+  });
+  const consoleURL = `/#servers/${id}/console`;
+  await page.goto(consoleURL);
+  await page
+    .getByRole("combobox", { name: "Command", exact: true })
+    .fill("mock-runtime outdated");
+  await page.getByRole("button", { name: "Send command" }).click();
+  await expect(
+    page.getByRole("region", { name: "Console output" }),
+  ).toContainText("Runtime image update available.");
+  await page.clock.fastForward(3000);
+  const notice = page.getByText("Runtime image update available", {
+    exact: true,
+  });
+  await expandServerUpdates(page);
+  await expect(notice).toBeVisible();
+  for (const route of ["servers", "dashboard"]) {
+    await page.goto(`/#${route}`);
+    const row = page.getByRole("row").filter({ hasText: "Fresh installation" });
+    await expect(
+      row.getByText("Runtime image update available", { exact: true }),
+    ).toBeVisible();
+  }
+  await page.goto(consoleURL);
+  await expandServerUpdates(page);
+  await expect(notice).toBeVisible();
+
+  const name = "Update runtime image";
+  const dialog = page.getByRole("dialog");
+  async function updateRuntime(
+    state: RuntimeState,
+    result: RuntimeUpdateResult,
+  ) {
+    await page.getByRole("button", { name: "More server actions" }).click();
+    await page.getByRole("menuitem", { name }).click();
+    await expect(dialog).toContainText("alpine:3.22");
+    await expect(dialog).toContainText("Game files will not be reinstalled");
+    await expect(dialog).toContainText(
+      state === RuntimeState.Running
+        ? "restart only if the image changes"
+        : "server will remain stopped",
+    );
+    const accepted = page.waitForResponse(`**${endpoint}/actions`);
+    await dialog.getByRole("button", { name, exact: true }).click();
+    const response = await accepted;
+    expect(response.request().postDataJSON()).toEqual({
+      action: ServerAction.UpdateRuntime,
+    });
+    expect(response.status()).toBe(202);
+    await expect(dialog).toBeHidden();
+    await expect.poll(status).toMatchObject({
+      state,
+      busy: false,
+      operation: ServerAction.UpdateRuntime,
+      operation_state: OperationState.Succeeded,
+      runtime_update_result: result,
+    });
+    await page.clock.fastForward(3000);
+  }
+
+  await updateRuntime(RuntimeState.Running, RuntimeUpdateResult.Updated);
+  await expect(
+    page.getByText("Runtime image updated.", { exact: true }),
+  ).toBeVisible();
+  await expect(notice).toBeHidden();
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect
+    .poll(status)
+    .toMatchObject({ state: RuntimeState.Stopped, busy: false });
+  await page.clock.fastForward(3000);
+  await expect(
+    page.getByRole("button", { name: "Start", exact: true }),
+  ).toBeEnabled();
+  await updateRuntime(RuntimeState.Stopped, RuntimeUpdateResult.Unchanged);
+  await expect(
+    page.getByText("Already up to date.", { exact: true }),
+  ).toBeVisible();
+  await expect(notice).toBeHidden();
+});
 
 test("combined server updates keep distinct confirmations and respect server grants", async ({
   page,
@@ -519,6 +542,7 @@ test("an interrupted clean reinstall can retry safely during Ember review", asyn
   page,
   baseURL,
 }) => {
+  await page.clock.install();
   const { id, endpoint, headers, action, emberID } = await freshServer(
     page,
     baseURL!,
@@ -552,6 +576,7 @@ test("an interrupted clean reinstall can retry safely during Ember review", asyn
     operation: ServerAction.Reinstall,
     operation_state: OperationState.Interrupted,
   });
+  await page.clock.fastForward(3000);
   await page.getByRole("button", { name: "Retry reinstall" }).click();
   await expect(dialog).toContainText("last deployed configuration");
   await expect(
@@ -635,6 +660,7 @@ test("Ember review leaves deployed game updates available during confirmation", 
 test("a rejected retry only hides the failure it supersedes", async ({
   page,
 }) => {
+  await page.clock.install();
   await login(page);
   let status: RuntimeStatus = {
     server_id: "survival",
@@ -668,6 +694,7 @@ test("a rejected retry only hides the failure it supersedes", async ({
     operation_id: "scheduled-restart",
     error: "Scheduled restart failed",
   };
+  await page.clock.fastForward(3000);
   const scheduled = page
     .getByRole("alert")
     .filter({ hasText: "Scheduled restart failed" });
@@ -682,6 +709,7 @@ test("a rejected retry only hides the failure it supersedes", async ({
 test("panel actions report rejected restarts and asynchronous game failures across tabs", async ({
   page,
 }) => {
+  await page.clock.install();
   await login(page);
   let status: RuntimeStatus = {
     server_id: "survival",
@@ -753,6 +781,7 @@ test("panel actions report rejected restarts and asynchronous game failures acro
     operation_state: OperationState.Failed,
     error: "Steam download failed",
   };
+  await page.clock.fastForward(3000);
   const failure = page
     .getByRole("alert")
     .filter({ hasText: "Game file update failed." });
@@ -768,11 +797,13 @@ test("panel actions report rejected restarts and asynchronous game failures acro
   await expect(
     page.getByRole("table", { name: "Server backups" }),
   ).toBeVisible();
+  await page.clock.fastForward(3000);
   await poll;
   await expect(page.getByText(/Steam download failed/)).toHaveCount(0);
   await tabs.getByRole("link", { name: "Console" }).click();
   await expect(failure).toBeHidden();
   status = { ...status, operation_id: "another-update" };
+  await page.clock.fastForward(3000);
   await expect(failure).toBeVisible();
   await tabs.getByRole("link", { name: "Activity" }).click();
   await expect(failure).toBeVisible();
@@ -781,6 +812,7 @@ test("panel actions report rejected restarts and asynchronous game failures acro
 test("runtime confirmation warns about pending changes and rechecks eligibility", async ({
   page,
 }) => {
+  await page.clock.install();
   await login(page);
   let eligible = true;
   await mockServerStatus(page, "survival", () => ({
@@ -804,12 +836,13 @@ test("runtime confirmation warns about pending changes and rechecks eligibility"
   const confirm = dialog.getByRole("button", { name, exact: true });
   await expect(confirm).toBeEnabled();
   eligible = false;
+  await page.clock.fastForward(3000);
   await expect(confirm).toBeDisabled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
 });
 
-test("runtime recovery pending allows a manual stop but not a restart", async ({
+test("pending runtime recovery allows manual stops and keeps instructions across tabs after a failed stop", async ({
   page,
 }) => {
   await login(page);
@@ -820,7 +853,7 @@ test("runtime recovery pending allows a manual stop but not a restart", async ({
     busy: false,
     file_system_busy: false,
     disk_quota_enforced: false,
-    operation: ServerAction.UpdateRuntime,
+    operation: ServerAction.Stop,
     operation_state: OperationState.Failed,
     runtime_recovery_pending: true,
   }));
@@ -838,51 +871,20 @@ test("runtime recovery pending allows a manual stop but not a restart", async ({
   ).toBeEnabled();
   await page.getByRole("button", { name: "More server actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Kill" })).toBeEnabled();
-});
-
-for (const operation of [ServerAction.Stop, ServerAction.Kill]) {
-  test(`runtime recovery instructions remain on all tabs after a failed ${operation}`, async ({
-    page,
-  }) => {
-    await login(page);
-    let state: RuntimeState = RuntimeState.Paused;
-    await mockServerStatus(page, "survival", () => ({
-      server_id: "survival",
-      state,
-      ready: false,
-      busy: false,
-      file_system_busy: false,
-      disk_quota_enforced: false,
-      operation,
-      operation_state: OperationState.Failed,
-      runtime_recovery_pending: state === RuntimeState.Paused,
-    }));
-    await page.goto("/#servers/survival/console");
-    const tabs = page.getByRole("navigation", { name: "Server operations" });
-    for (const name of ["Console", "Files", "Backups", "Activity"]) {
-      const tab = tabs.getByRole("link", { name, exact: true });
-      await tab.click();
-      await expect(tab).toHaveAttribute("aria-current", "page");
-      await expect(
-        page.getByText(/restart Spark to retry recovery/),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Dismiss operation message" }),
-      ).toHaveCount(0);
-    }
-    state = RuntimeState.Unknown;
-    const badge = page.locator(".page-header .server-state");
-    await expect(badge).toContainText("Unavailable");
+  await page.keyboard.press("Escape");
+  const tabs = page.getByRole("navigation", { name: "Server operations" });
+  for (const name of ["Files", "Backups", "Activity"]) {
+    const tab = tabs.getByRole("link", { name, exact: true });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-current", "page");
     await expect(
       page.getByText(/restart Spark to retry recovery/),
     ).toBeVisible();
-    state = RuntimeState.Stopped;
-    await expect(badge).toContainText("Stopped");
     await expect(
-      page.getByText(/restart Spark to retry recovery/),
-    ).toBeHidden();
-  });
-}
+      page.getByRole("button", { name: "Dismiss operation message" }),
+    ).toHaveCount(0);
+  }
+});
 
 test("SteamCMD updates require confirmation and can retry a failed download", async ({
   page,
