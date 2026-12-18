@@ -7,8 +7,8 @@
     "render": "node render.mjs"
   },
   "dependencies": {
-    "@txyyxb/trailerkit": "0.3.0",
+    "@txyyxb/trailerkit": "0.7.0",
     "gsap": "3.12.5",
-    "puppeteer-core": "26.1.0"
+    "puppeteer-core": "26.3.0"
   }
 }
