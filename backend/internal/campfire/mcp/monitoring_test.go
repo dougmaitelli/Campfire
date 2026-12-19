@@ -148,7 +148,7 @@ func TestMonitoringFleetPagesRedactSparkAndGamePayloads(t *testing.T) {
 }
 
 func TestDetectedAlertsNeverExposeEvidence(t *testing.T) {
-	client := toolsClientWithOptions(t, Options{Console: true}, func(w http.ResponseWriter, r *http.Request) {
+	client := toolsClientWithOptions(t, toolOptions{Console: true}, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/v1/servers/game/log-alerts" {
 			t.Errorf("unwanted log alert request: %s %s", r.Method, r.URL)
 			w.WriteHeader(http.StatusBadRequest)
@@ -172,7 +172,7 @@ func TestConsoleReturnsOnlyBoundedRecentTail(t *testing.T) {
 	unicodeTail := strings.Repeat("界", maxConsoleBytes/3) // 8190 bytes
 	logs := map[string]string{"complete": complete, "empty": "", "lines": "PRIVATE_SENTINEL\n" + lines, "bytes": "PRIVATE_SENTINEL" + "界" + unicodeTail}
 
-	client := toolsClientWithOptions(t, Options{Console: true}, func(w http.ResponseWriter, r *http.Request) {
+	client := toolsClientWithOptions(t, toolOptions{Console: true}, func(w http.ResponseWriter, r *http.Request) {
 		for id, text := range logs {
 			if r.Method == http.MethodGet && r.URL.RequestURI() == "/api/v1/servers/"+id+"/console" {
 				_ = json.NewEncoder(w).Encode(map[string]any{"server_id": id, "logs": text, "progress": "PRIVATE_SENTINEL", "error": "PRIVATE_SENTINEL"})

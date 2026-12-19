@@ -22,6 +22,8 @@ Configure an HTTPS reverse proxy for your panel hostname, forwarding to
 `http://127.0.0.1:8080`. The supplied Compose file binds the browser port to
 loopback and separately publishes the Spark TLS listener on port `8443`.
 Configure the HTTP proxy to stream console responses without buffering.
+For [MCP clients](/Campfire/mcp/), forward `POST /mcp` to the same panel port
+and preserve the `Authorization` and `Campfire-MCP-Capabilities` headers.
 
 The panel generates and persists its Spark TLS certificates automatically. By
 default, agents connect to the panel hostname on port `8443`; set

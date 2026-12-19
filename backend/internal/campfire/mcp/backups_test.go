@@ -69,7 +69,7 @@ func TestBackupDispatchReceipts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requests := 0
-			client := toolsClientWithOptions(t, Options{CreateBackup: true}, func(w http.ResponseWriter, r *http.Request) {
+			client := toolsClientWithOptions(t, toolOptions{CreateBackup: true}, func(w http.ResponseWriter, r *http.Request) {
 				requests++
 
 				var body map[string]string

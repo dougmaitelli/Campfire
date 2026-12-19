@@ -117,13 +117,13 @@ type auditSummary struct {
 	CreatedAt  int64       `json:"created_at"`
 }
 
-func (p *Panel) registerActivity(s *sdk.Server, _ Options) {
+func (p *panelAPI) registerActivity(s *sdk.Server) {
 	addTool(s, "list_server_activity", "Read a numbered page of visible activity for one server, newest first. Use an entry key with get_server_activity for details.", true, p.listActivity)
 	addTool(s, "get_server_activity", "Read one visible activity entry, including safe operation outcomes and job progress when available.", true, p.getActivity)
 	addTool(s, "list_audit", "Read a numbered page of panel audit metadata, newest first. Requires audit.view.", true, p.listAudit)
 }
 
-func (p *Panel) listActivity(ctx context.Context, _ *sdk.CallToolRequest, in activityInput) (*sdk.CallToolResult, pageResult[activitySummary], error) {
+func (p *panelAPI) listActivity(ctx context.Context, _ *sdk.CallToolRequest, in activityInput) (*sdk.CallToolResult, pageResult[activitySummary], error) {
 	q := url.Values{}
 
 	if len(in.Data) > limits.GameFields || len(in.Search) > limits.GameFieldStringLength || len(in.Kind) > 32 || len(in.State) > 32 || in.Type != "" && !model.ValidGameEventType(in.Type) {
@@ -155,7 +155,7 @@ func (p *Panel) listActivity(ctx context.Context, _ *sdk.CallToolRequest, in act
 	return readPage[activitySummary](ctx, p, in.path("/activity"), in.pageInput, q)
 }
 
-func (p *Panel) getActivity(ctx context.Context, _ *sdk.CallToolRequest, in activityDetailInput) (*sdk.CallToolResult, activityDetail, error) {
+func (p *panelAPI) getActivity(ctx context.Context, _ *sdk.CallToolRequest, in activityDetailInput) (*sdk.CallToolResult, activityDetail, error) {
 	var out activityDetail
 	if !in.Key.valid() {
 		return nil, out, errors.New("invalid activity entry key")
@@ -172,7 +172,7 @@ func (p *Panel) getActivity(ctx context.Context, _ *sdk.CallToolRequest, in acti
 	return nil, out, nil
 }
 
-func (p *Panel) listAudit(ctx context.Context, _ *sdk.CallToolRequest, in auditInput) (*sdk.CallToolResult, pageResult[auditSummary], error) {
+func (p *panelAPI) listAudit(ctx context.Context, _ *sdk.CallToolRequest, in auditInput) (*sdk.CallToolResult, pageResult[auditSummary], error) {
 	if len(in.Action) > 256 || len(in.Target) > 512 {
 		return nil, pageResult[auditSummary]{}, errors.New("audit filter too long")
 	}

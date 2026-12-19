@@ -14,7 +14,7 @@ make dependencies
 make dev-mock
 ```
 
-For a VM without automatic localhost forwarding, run `ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 -L 127.0.0.1:8080:127.0.0.1:8080 user@vm` on the host, replacing `user@vm` with the VM’s SSH login. Port 8081 serves the web panel and proxies `/api`; port 8080 serves the [mock Discord viewer](http://127.0.0.1:8080/mock/discord).
+For a VM without automatic localhost forwarding, run `ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 -L 127.0.0.1:8080:127.0.0.1:8080 user@vm` on the host, replacing `user@vm` with the VM’s SSH login. Port 8081 serves the web panel and proxies `/api` and `/mcp`; port 8080 serves the [mock Discord viewer](http://127.0.0.1:8080/mock/discord).
 
 Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!`. Each mock Spark has its own directory under `data/mock`. Uploads, archive extraction and conflict resolution, backups, restores, and transfers use Spark’s normal file operations on real local files. The panel talks to these nodes in-process. No Docker daemon, Spark TLS credentials, game download, or elevated privileges are required.
 
@@ -75,7 +75,7 @@ Sign in as `mfa-demo` with the shared mock password. Use the development-only TO
 
 - **Translations:** Catalogs live in `web/src/i18n/locales/` and `backend/internal/shared/locales/`. Run `make test` to check keys and placeholders.
 - **Spark file operations:** Classify new requests in `backend/internal/shared/model/file_execution.go` and check authorization and negotiated capabilities. Test cancellation and conflicts for long operations, and verify whether a failed operation should leave partial files or publish nothing.
-- **MCP:** `make test-mcp-integration` builds the CLI and exercises it over stdio against an authenticated panel. `make test-backend` includes this uncached check.
+- **MCP:** The integration test exercises the panel’s `/mcp` endpoint over Streamable HTTP. It runs with the regular Go tests in `make test-backend`; no build tags are needed.
 - **Crash diagnostics:** To exercise real Docker restart and OOM behavior, have `node:26-bookworm-slim` available locally and run `CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go -C backend test -race ./internal/spark/runtime -run TestLiveDockerCrashEvidenceAcrossAutomaticRestarts -count=1`. This opt-in test does not pull the image.
 
 ## Releases
@@ -84,7 +84,7 @@ See the [monthly dependency release guide](https://github.com/dougmaitelli/gh-ac
 
 ## Build
 
-`make build` produces `bin/campfire`, `bin/spark`, and `bin/campfire-mcp`. Campfire embeds the panel UI and Spark installer bundles. Use `make build-campfire-mcp` to build only the local MCP server. Production hosts do not need Node.js or pnpm.
+`make build` produces `bin/campfire` and `bin/spark`. Campfire embeds the panel UI and Spark installer bundles and serves MCP directly. Production hosts do not need Node.js or pnpm.
 
 Linux/amd64 Sparks use `ghcr.io/dougmaitelli/campfire-images/steamcmd:latest` for managed SteamCMD installations. Reinstall/update operations pull the current image; ordinary game starts do not run the installer. There is no installer build argument or digest-resolution step in Campfire release CI. The GHCR package must be published with public visibility before using SteamCMD installations, but is not needed to build Campfire.
 

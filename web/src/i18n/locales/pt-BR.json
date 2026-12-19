@@ -351,6 +351,23 @@
     "unexpectedActivityResponse": "Resposta de atividade inesperada.",
     "unexpectedSchedulePreviewResponse": "Resposta de prévia do agendamento inesperada."
   },
+  "mcpSetup": {
+    "title": "Conectar um agente de IA (MCP)",
+    "client": "Cliente MCP",
+    "other": "Outro",
+    "connection": "Selecione Streamable HTTP e cole esta URL. Salve o token da API como token Bearer nas configurações de segredos do agente, não na URL.",
+    "copyEndpoint": "Copiar URL do MCP",
+    "https": "Esta página usa HTTP. Abra o painel via HTTPS antes de criar ou enviar um token.",
+    "token": "Crie um token restrito",
+    "scopes": "Comece com <strong>{{view}}</strong> para consultar o estado e as métricas dos servidores. Adicione <strong>{{notifications}}</strong> apenas se o agente precisar acessar sua caixa de entrada.",
+    "create": "Configurar token somente leitura",
+    "configure": "Conecte seu agente",
+    "instructions": "Defina <code>CAMPFIRE_TOKEN</code> com o valor do token da API no ambiente em que o agente é iniciado. Execute este comando uma única vez no terminal, sem alterá-lo:",
+    "copyCommand": "Copiar comando do {{client}}",
+    "copyFailed": "Não foi possível copiar. Selecione o texto e copie manualmente.",
+    "verify": "Reinicie o agente e peça para listar seus servidores do Campfire.",
+    "guide": "Guia completo de configuração do MCP"
+  },
   "apiTokensDrawer": {
     "allowedIPs": "IPs permitidos (opcional)",
     "allowedIPsHelp": "Uma lista vazia permite qualquer IP. Adicione até 64 endereços IPv4 ou IPv6 ou intervalos CIDR. Se houver um proxy, o Campfire verá o IP do proxy.",

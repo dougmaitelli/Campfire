@@ -12,7 +12,7 @@ import (
 
 func TestAutomationHistoryPages(t *testing.T) {
 	client := toolsClient(t, false, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer test-user-token" {
+		if r.Method != http.MethodGet {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 		}
 
@@ -72,11 +72,11 @@ func TestAutomationHistoryPages(t *testing.T) {
 func TestCreateScheduleTriggersAndOptions(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		opts Options
+		opts toolOptions
 		args map[string]any
 	}{
-		{"recurring backup", Options{CreateSchedule: true, CreateBackup: true, Power: true}, map[string]any{"server_id": "game", "name": "Nightly", "action": "backup", "cron_expression": "0 2 * * *", "time_zone": "Europe/London", "enabled": false, "only_when_running": true, "backup_mode": "savedata", "backup_stop_server": true}},
-		{"one-time restart", Options{CreateSchedule: true, Power: true}, map[string]any{"server_id": "game", "name": "Restart", "action": "restart", "next_run_at": float64(2000000000), "enabled": true}},
+		{"recurring backup", toolOptions{CreateSchedule: true, CreateBackup: true, Power: true}, map[string]any{"server_id": "game", "name": "Nightly", "action": "backup", "cron_expression": "0 2 * * *", "time_zone": "Europe/London", "enabled": false, "only_when_running": true, "backup_mode": "savedata", "backup_stop_server": true}},
+		{"one-time restart", toolOptions{CreateSchedule: true, Power: true}, map[string]any{"server_id": "game", "name": "Restart", "action": "restart", "next_run_at": float64(2000000000), "enabled": true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := toolsClientWithOptions(t, tc.opts, func(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +115,7 @@ func TestCreateScheduleRejectsUnsafeOrAmbiguousRequests(t *testing.T) {
 		{"backup", false, true, map[string]any{"cron_expression": "0 4 * * *"}},
 		{"backup", false, true, map[string]any{"next_run_at": 0}},
 	} {
-		opts := Options{CreateSchedule: true, Power: tc.power, Console: true, CreateBackup: tc.backup}
+		opts := toolOptions{CreateSchedule: true, Power: tc.power, Console: true, CreateBackup: tc.backup}
 		client := toolsClientWithOptions(t, opts, func(w http.ResponseWriter, r *http.Request) {
 			t.Errorf("disallowed %s schedule reached panel: %s", tc.action, r.URL)
 			w.WriteHeader(http.StatusBadRequest)
@@ -138,7 +138,7 @@ func TestCreateScheduleDeniedOrUnconfirmed(t *testing.T) {
 		{http.StatusForbidden, "PRIVATE_SENTINEL", "forbidden"},
 		{http.StatusCreated, `{"server_id":"game","action":"start"}`, "outcome unknown"},
 	} {
-		client := toolsClientWithOptions(t, Options{CreateSchedule: true, Power: true}, func(w http.ResponseWriter, _ *http.Request) {
+		client := toolsClientWithOptions(t, toolOptions{CreateSchedule: true, Power: true}, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(tc.status)
 			_, _ = io.WriteString(w, tc.body)
 		})

@@ -54,19 +54,24 @@ func browserToken(r *http.Request) string {
 	return cookie.Value
 }
 
+func (a *API) tokenPrincipal(r *http.Request) (service.Principal, error) {
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 {
+		return service.Principal{}, service.ErrAuthentication
+	}
+
+	parts := strings.Fields(values[0])
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return service.Principal{}, service.ErrAuthentication
+	}
+
+	return a.auth.AuthenticateAPIToken(r.Context(), parts[1], r.RemoteAddr)
+}
+
 // requestPrincipal is also used by long-running responses to recheck revocation.
 func (a *API) requestPrincipal(r *http.Request) (service.Principal, error) {
-	if values, exists := r.Header["Authorization"]; exists {
-		if len(values) != 1 {
-			return service.Principal{}, service.ErrAuthentication
-		}
-
-		parts := strings.Fields(values[0])
-		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-			return service.Principal{}, service.ErrAuthentication
-		}
-
-		return a.auth.AuthenticateAPIToken(r.Context(), parts[1], r.RemoteAddr)
+	if _, exists := r.Header["Authorization"]; exists {
+		return a.tokenPrincipal(r)
 	}
 
 	session, _, err := a.auth.Session(r.Context(), browserToken(r))
@@ -89,7 +94,37 @@ func (a *API) setSessionCookie(w http.ResponseWriter, r *http.Request, token str
 	http.SetCookie(w, cookie)
 }
 
-func (a *API) authenticate(next http.Handler) http.Handler {
+type authPolicy int
+
+const (
+	browserOrToken authPolicy = iota
+	tokenOnly
+)
+
+func withPrincipal(r *http.Request, principal service.Principal) *http.Request {
+	ctx := service.WithActor(r.Context(), principal)
+	return r.WithContext(context.WithValue(ctx, principalKey{}, principal))
+}
+
+// Apply token restrictions to the actual API operation, including operations
+// dispatched in-process after authentication by another transport.
+func restrictTokenRoutes(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal := currentUser(r)
+		if principal.APITokenID != 0 {
+			auditActor(r, principal)
+
+			if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") || r.URL.Path == "/api/v1/tokens" || strings.HasPrefix(r.URL.Path, "/api/v1/tokens/") {
+				writeError(w, repository.ErrAccessDenied)
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *API) authenticate(policy authPolicy, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -113,29 +148,27 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 				expected = scheme + "://" + r.Host
 			}
 
-			if origin := r.Header.Get("Origin"); origin != "" && origin != expected || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			origin := r.Header.Get("Origin")
+			if len(r.Header.Values("Origin")) > 1 || origin != "" && origin != expected || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 				writeMessage(w, http.StatusForbidden, crossOrigin, nil)
 				return
 			}
 		}
 
-		if _, exists := r.Header["Authorization"]; exists {
-			principal, err := a.requestPrincipal(r)
+		if _, exists := r.Header["Authorization"]; exists || policy == tokenOnly {
+			principal, err := a.tokenPrincipal(r)
 			if err != nil {
+				if errors.Is(err, service.ErrAuthentication) {
+					w.Header().Set("WWW-Authenticate", "Bearer")
+				}
+
 				writeAuthError(w, err)
+
 				return
 			}
 
 			accountLanguage(w, principal.Language)
-			auditActor(r, principal)
-
-			if strings.HasPrefix(r.URL.Path, "/api/v1/auth/") || r.URL.Path == "/api/v1/tokens" || strings.HasPrefix(r.URL.Path, "/api/v1/tokens/") {
-				writeError(w, repository.ErrAccessDenied)
-				return
-			}
-
-			ctx := service.WithActor(r.Context(), principal)
-			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, principalKey{}, principal)))
+			next.ServeHTTP(w, withPrincipal(r, principal))
 
 			return
 		}
@@ -185,8 +218,7 @@ func (a *API) authenticate(next http.Handler) http.Handler {
 			return
 		}
 
-		ctx := service.WithActor(r.Context(), principal)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, principalKey{}, principal)))
+		next.ServeHTTP(w, withPrincipal(r, principal))
 	})
 }
 

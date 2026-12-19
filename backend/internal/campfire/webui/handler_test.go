@@ -53,6 +53,7 @@ func TestFrontendRoutingAndCacheBoundaries(t *testing.T) {
 		{"GET", "/.env", 404, "", ""},
 		{"GET", "/api/v1/servers", 503, "authentication", "no-store"},
 		{"GET", "/api/unknown", 503, "authentication", "no-store"},
+		{"POST", "/mcp", 503, "authentication", "no-store"},
 		{"GET", "/spark/enroll", 404, "", ""},
 		{"GET", "/healthz", 204, "", "no-store"},
 		{"POST", "/", 405, "", ""},

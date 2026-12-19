@@ -14,7 +14,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (p *Panel) registerMonitoring(s *sdk.Server, opts Options) {
+func (p *panelAPI) registerMonitoring(s *sdk.Server, opts toolOptions) {
 	addTool(s, "get_server_metrics", "Read the latest stored measurements for one server, not a live poll. Check sample timestamps, ages and error indicators; null means unavailable, not zero. CPU percent uses one logical CPU as 100%.", true, p.serverMetrics)
 	addTool(s, "get_server_metric_history", "Get completed CPU and memory buckets for one server and a bounded time window. The returned from/to are the panel's aligned half-open interval. Missing values are null; disk is only available in latest metrics.", true, p.serverMetricHistory)
 	addTool(s, "get_server_availability_history", "Read observed online/offline coverage for the last 24 hours in five-minute buckets. Seconds not covered by either measurement are unknown, not downtime.", true, p.serverAvailabilityHistory)
@@ -26,7 +26,7 @@ func (p *Panel) registerMonitoring(s *sdk.Server, opts Options) {
 	}
 }
 
-func (p *Panel) serverMetrics(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, model.ResourceUsageSummary, error) {
+func (p *panelAPI) serverMetrics(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, model.ResourceUsageSummary, error) {
 	var usage model.ResourceUsage
 	if err := p.request(ctx, http.MethodGet, in.path("/metrics"), nil, nil, &usage, http.StatusOK); err != nil {
 		return nil, model.ResourceUsageSummary{}, err
@@ -46,7 +46,7 @@ type metricHistoryInput struct {
 	Limit *int  `json:"limit,omitempty" jsonschema:"Maximum number of buckets, 1–1000 (default 240)."`
 }
 
-func (p *Panel) serverMetricHistory(ctx context.Context, _ *sdk.CallToolRequest, in metricHistoryInput) (*sdk.CallToolResult, model.ResourceHistory, error) {
+func (p *panelAPI) serverMetricHistory(ctx context.Context, _ *sdk.CallToolRequest, in metricHistoryInput) (*sdk.CallToolResult, model.ResourceHistory, error) {
 	var out model.ResourceHistory
 
 	query := url.Values{}
@@ -84,7 +84,7 @@ func (p *Panel) serverMetricHistory(ctx context.Context, _ *sdk.CallToolRequest,
 	return nil, out, nil
 }
 
-func (p *Panel) serverAvailabilityHistory(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, model.AvailabilityHistory, error) {
+func (p *panelAPI) serverAvailabilityHistory(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, model.AvailabilityHistory, error) {
 	var out model.AvailabilityHistory
 	if err := p.request(ctx, http.MethodGet, in.path("/availability/history"), nil, nil, &out, http.StatusOK); err != nil {
 		return nil, out, err
@@ -149,7 +149,7 @@ type fleetResult struct {
 	Sparks  *pageResult[monitoringSpark] `json:"sparks,omitempty"`
 }
 
-func (p *Panel) fleetMonitoring(ctx context.Context, _ *sdk.CallToolRequest, in pageInput) (*sdk.CallToolResult, fleetResult, error) {
+func (p *panelAPI) fleetMonitoring(ctx context.Context, _ *sdk.CallToolRequest, in pageInput) (*sdk.CallToolResult, fleetResult, error) {
 	query, err := in.query(nil)
 	if err != nil {
 		return nil, fleetResult{}, err
@@ -182,7 +182,7 @@ type detectedAlert struct {
 	DetectedAt int64       `json:"detected_at"`
 }
 
-func (p *Panel) serverLogAlerts(ctx context.Context, _ *sdk.CallToolRequest, in serverPageInput) (*sdk.CallToolResult, pageResult[detectedAlert], error) {
+func (p *panelAPI) serverLogAlerts(ctx context.Context, _ *sdk.CallToolRequest, in serverPageInput) (*sdk.CallToolResult, pageResult[detectedAlert], error) {
 	if _, err := in.offset(); err != nil {
 		return nil, pageResult[detectedAlert]{}, err
 	}
@@ -206,7 +206,7 @@ type consoleTailResult struct {
 const maxConsoleBytes = 8192
 const maxConsoleLines = 50
 
-func (p *Panel) serverConsoleTail(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, consoleTailResult, error) {
+func (p *panelAPI) serverConsoleTail(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, consoleTailResult, error) {
 	var snapshot struct {
 		ServerID opaqueID `json:"server_id"`
 		Logs     string   `json:"logs"`

@@ -24,6 +24,7 @@ func HandlerFromFS(api http.Handler, files fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api", api)
 	mux.Handle("/api/", api)
+	mux.Handle("/mcp", api)
 	mux.Handle("/downloads/spark/", http.StripPrefix("/downloads/spark/", sparkbundle.Handler()))
 	mux.HandleFunc("/spark", http.NotFound)
 	mux.HandleFunc("/spark/", http.NotFound)

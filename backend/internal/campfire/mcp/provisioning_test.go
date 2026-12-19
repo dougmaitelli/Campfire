@@ -101,7 +101,7 @@ func serverCreationArgs() map[string]any {
 
 func TestCreateServerPayloadAndReceipt(t *testing.T) {
 	args := serverCreationArgs()
-	client := toolsClientWithOptions(t, Options{CreateServer: true}, func(w http.ResponseWriter, r *http.Request) {
+	client := toolsClientWithOptions(t, toolOptions{CreateServer: true}, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.RequestURI() != serversPath {
 			t.Errorf("unexpected create request: %s %s", r.Method, r.URL)
 		}
@@ -132,7 +132,7 @@ func TestCreateServerPayloadAndReceipt(t *testing.T) {
 }
 
 func TestCreateServerRejectsOutOfScopeFields(t *testing.T) {
-	client := toolsClientWithOptions(t, Options{CreateServer: true}, func(w http.ResponseWriter, _ *http.Request) {
+	client := toolsClientWithOptions(t, toolOptions{CreateServer: true}, func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("unexpected panel request")
 		w.WriteHeader(http.StatusBadRequest)
 	})
@@ -149,7 +149,7 @@ func TestCreateServerRejectsOutOfScopeFields(t *testing.T) {
 
 func TestCreateServerUnusableReceipt(t *testing.T) {
 	for _, location := range []string{"", "/api/v1/servers/", "/api/v1/sparks/abc", "https://other.example/api/v1/servers/abc", serversPath + "/a/b", serversPath + "/..", serversPath + "/a%2Fb", serversPath + "/a?x", serversPath + "/a#x"} {
-		client := toolsClientWithOptions(t, Options{CreateServer: true}, func(w http.ResponseWriter, _ *http.Request) {
+		client := toolsClientWithOptions(t, toolOptions{CreateServer: true}, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Location", location)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"id":"PRIVATE_SENTINEL"}`)

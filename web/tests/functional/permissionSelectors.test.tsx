@@ -112,6 +112,79 @@ test("unrestricted tokens stay wildcard-only and permission selection is explici
   );
 });
 
+test("MCP setup grants only server viewing and copies one-line commands or the URL without the token", async () => {
+  vi.stubGlobal("location", new URL("https://panel.example.com:8444/servers"));
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  render(<APITokensDrawer onClose={vi.fn()} />);
+  await screen.findByText("No active API tokens.");
+  fireEvent.click(screen.getByText("Connect an AI agent (MCP)"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Set up a read-only token" }),
+  );
+  expect(checkbox("View server").checked).toBe(true);
+  await create();
+  expect(tokens.createToken).toHaveBeenCalledWith(
+    "Campfire MCP",
+    90,
+    [Permission.ServerView],
+    [],
+  );
+  await screen.findByRole("region", { name: "New token secret" });
+  const endpoint = "https://panel.example.com:8444/mcp";
+  async function copy(label: string) {
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    await screen.findByRole("button", { name: "Copied" });
+  }
+  await copy("Copy Codex command");
+  fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
+  await copy("Copy Claude Code command");
+  fireEvent.click(screen.getByRole("button", { name: "Other" }));
+  await copy("Copy MCP URL");
+  expect(writeText.mock.calls).toEqual([
+    [
+      `codex mcp add campfire --url '${endpoint}' --bearer-token-env-var CAMPFIRE_TOKEN`,
+    ],
+    [
+      `claude mcp add --transport http --scope user campfire '${endpoint}' --header 'Authorization: Bearer \${CAMPFIRE_TOKEN}'`,
+    ],
+    [endpoint],
+  ]);
+});
+
+test.each([
+  "http://localhost:8081",
+  "http://127.0.0.1:8080",
+  "http://[::1]:8080",
+])("MCP setup preserves the loopback origin %s", async (origin) => {
+  vi.stubGlobal("location", new URL(`${origin}/servers`));
+  render(<APITokensDrawer onClose={vi.fn()} />);
+  await screen.findByText("No active API tokens.");
+  fireEvent.click(screen.getByText("Connect an AI agent (MCP)"));
+  expect(screen.getByText(/^codex mcp add/).textContent).toContain(
+    `--url '${origin}/mcp'`,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Other" }));
+  expect(screen.getByText(`${origin}/mcp`)).toBeTruthy();
+});
+
+test.each(["http://panel.example.com", "http://127.0.0.1.example.com"])(
+  "MCP setup refuses to offer credentials or commands on %s",
+  async (origin) => {
+    vi.stubGlobal("location", new URL(origin));
+    render(<APITokensDrawer onClose={vi.fn()} />);
+    await screen.findByText("No active API tokens.");
+    fireEvent.click(screen.getByText("Connect an AI agent (MCP)"));
+    expect(screen.getByText(/Open the panel over HTTPS/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "MCP client" })).toBeNull();
+    expect(screen.queryByText(/mcp add/)).toBeNull();
+    expect(screen.queryByText("Set up a read-only token")).toBeNull();
+  },
+);
+
 test("generated token is selectable text in a warning banner with an inline copy icon", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {

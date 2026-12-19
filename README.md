@@ -26,7 +26,7 @@ for an example.
 
 - [Documentation website](https://dougmaitelli.github.io/Campfire/)
 - [Panel API reference and integration guide](https://dougmaitelli.github.io/Campfire/api/)
-- [Connect a local MCP client](https://dougmaitelli.github.io/Campfire/mcp/) to diagnose server issues and, with explicit opt-in, control power or create servers, schedules, and backups.
+- [Connect an MCP client](https://dougmaitelli.github.io/Campfire/mcp/) directly to the panel’s `/mcp` endpoint over Streamable HTTP. Diagnose server issues or opt in to power controls and server, schedule, or backup creation.
 
 ## Features
 

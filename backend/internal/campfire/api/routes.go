@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"campfire/internal/campfire/audit"
+	"campfire/internal/campfire/mcp"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
 )
@@ -209,10 +210,16 @@ func (a *API) Handler() http.Handler {
 	server("PATCH /api/v1/servers/{id}/backups/{name}", accessperm.ServerBackupsCreate, "server.backup.update", a.updateBackup)
 	server("GET /api/v1/servers/{id}/backups/{name}", accessperm.ServerBackupsDownload, "server.backup.download", a.downloadBackup, auditDownload)
 
+	// MCP authenticates once per POST. Give each tool's internal API operation
+	// its normal permission checks and audit record, not a second login.
+	operations := restrictTokenRoutes(mux)
+	tools := a.auditRequests(mux, operations)
+
 	root := http.NewServeMux()
+	root.Handle("/mcp", a.authenticate(tokenOnly, mcp.Handler(tools, a.origin)))
 	root.HandleFunc("GET /api/v1/public/themes", a.themeCatalogHandler())
 	root.HandleFunc("GET /api/v1/public/status-pages/{slug}", a.publicStatusHandler())
-	root.Handle("/", a.auditRequests(mux, a.authenticate(mux)))
+	root.Handle("/", a.auditRequests(mux, a.authenticate(browserOrToken, operations)))
 
 	return negotiateLanguage(root)
 }

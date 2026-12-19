@@ -82,7 +82,7 @@ type createScheduleInput struct {
 	TimeZone         string             `json:"time_zone,omitempty" jsonschema:"Named time zone for the schedule (defaults to UTC)."`
 }
 
-func (p *Panel) registerAutomation(s *sdk.Server, opts Options) {
+func (p *panelAPI) registerAutomation(s *sdk.Server, opts toolOptions) {
 	addTool(s, "list_schedules", "List one page of visible schedule definitions for an explicit server, with timing, time zone and enabled state. Times are Unix seconds. Console command text is excluded.", true, p.listSchedules)
 	addTool(s, "list_schedule_executions", "List a panel page of execution history for one server, optionally filtered by schedule ID. Times are Unix seconds; zero means not started or finished.", true, p.listExecutions)
 	addTool(s, "list_server_jobs", "List a panel page of visible copy and transfer jobs for one server, with status, step and byte progress. Times are Unix seconds; unfinished jobs have a null finish time.", true, p.listServerJobs)
@@ -92,7 +92,7 @@ func (p *Panel) registerAutomation(s *sdk.Server, opts Options) {
 	}
 }
 
-func (p *Panel) listSchedules(ctx context.Context, _ *sdk.CallToolRequest, in serverPageInput) (*sdk.CallToolResult, pageResult[scheduleSummary], error) {
+func (p *panelAPI) listSchedules(ctx context.Context, _ *sdk.CallToolRequest, in serverPageInput) (*sdk.CallToolResult, pageResult[scheduleSummary], error) {
 	var items []scheduleSummary
 	if err := p.request(ctx, http.MethodGet, schedulesPath, url.Values{"server_id": {string(in.ServerID)}}, nil, &items, http.StatusOK); err != nil {
 		return nil, pageResult[scheduleSummary]{}, err
@@ -103,7 +103,7 @@ func (p *Panel) listSchedules(ctx context.Context, _ *sdk.CallToolRequest, in se
 	return nil, page, err
 }
 
-func (p *Panel) listExecutions(ctx context.Context, _ *sdk.CallToolRequest, in executionInput) (*sdk.CallToolResult, pageResult[executionSummary], error) {
+func (p *panelAPI) listExecutions(ctx context.Context, _ *sdk.CallToolRequest, in executionInput) (*sdk.CallToolResult, pageResult[executionSummary], error) {
 	query := url.Values{"server_id": {string(in.ServerID)}}
 	if in.ScheduleID != "" {
 		query.Set("schedule_id", string(in.ScheduleID))
@@ -112,18 +112,18 @@ func (p *Panel) listExecutions(ctx context.Context, _ *sdk.CallToolRequest, in e
 	return readPage[executionSummary](ctx, p, schedulesPath+"/executions", in.pageInput, query)
 }
 
-func (p *Panel) listServerJobs(ctx context.Context, _ *sdk.CallToolRequest, in serverPageInput) (*sdk.CallToolResult, pageResult[jobSummary], error) {
+func (p *panelAPI) listServerJobs(ctx context.Context, _ *sdk.CallToolRequest, in serverPageInput) (*sdk.CallToolResult, pageResult[jobSummary], error) {
 	return readPage[jobSummary](ctx, p, in.path("/jobs"), in.pageInput, nil)
 }
 
-func (p *Panel) createSchedule(opts Options) sdk.ToolHandlerFor[createScheduleInput, scheduleSummary] {
+func (p *panelAPI) createSchedule(opts toolOptions) sdk.ToolHandlerFor[createScheduleInput, scheduleSummary] {
 	return func(ctx context.Context, _ *sdk.CallToolRequest, in createScheduleInput) (*sdk.CallToolResult, scheduleSummary, error) {
 		var out scheduleSummary
 
 		switch in.Action {
 		case model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart:
 			if !opts.Power {
-				return nil, out, errors.New("power schedules require --allow-power")
+				return nil, out, errors.New("power schedules require the power capability")
 			}
 
 			if in.BackupMode != "" || in.BackupStopServer {
@@ -131,11 +131,11 @@ func (p *Panel) createSchedule(opts Options) sdk.ToolHandlerFor[createScheduleIn
 			}
 		case model.ServerActionBackup:
 			if in.BackupStopServer && !opts.Power {
-				return nil, out, errors.New("stopping the server during a scheduled backup requires --allow-power")
+				return nil, out, errors.New("stopping the server during a scheduled backup requires the power capability")
 			}
 
 			if !opts.CreateBackup {
-				return nil, out, errors.New("backup schedules require --allow-create-backup")
+				return nil, out, errors.New("backup schedules require the create-backup capability")
 			}
 		default:
 			return nil, out, errors.New("schedule action must be start, stop, restart or backup")

@@ -286,7 +286,9 @@ func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.Handle("/__test/integrations/", integrationfixture.DeliveryHandler(db.ORM(), seedTime))
-	mux.Handle("/api/", panel.API(origin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(now).Handler())
+	panelAPI := panel.API(origin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(now).Handler()
+	mux.Handle("/api/", panelAPI)
+	mux.Handle("/mcp", panelAPI)
 	mux.Handle("/", r.files)
 	g.handler = mux
 

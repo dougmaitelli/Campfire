@@ -1,35 +1,39 @@
 ---
-title: Connect a local MCP client
-description: Diagnose Campfire servers from a local MCP client and opt in to power controls or server, schedule, and backup creation.
+title: Connect an MCP client
+description: Connect to Campfire over Streamable HTTP to diagnose server issues and opt in to power controls or server, schedule, and backup creation.
 ---
 
-`campfire-mcp` lets a desktop or CLI client use the Model Context Protocol (MCP) to inspect the servers you can see in Campfire. Your client launches the executable locally and talks to it over standard input and output (stdio). The executable calls your panel over HTTPS. There is no MCP listener to enable on the panel; hosted clients that require a remote MCP URL are not supported.
+Campfire serves the Model Context Protocol (MCP) directly at `https://panel.example.com/mcp`. Use a client that supports Streamable HTTP and bearer tokens. There is no separate executable to install or port to open.
 
 ## Set up the connection
 
-1. On the Linux machine that runs your MCP client, [download and verify the Campfire release archive](/Campfire/binary-installation/) for its architecture. From the extracted directory, install only the MCP executable:
+The setup drawer uses the panel's actual origin. Only local development on a loopback address (such as `http://127.0.0.1:8081`) can use HTTP. For any other address, open the panel over HTTPS to get the setup commands.
+
+1. Replace `panel.example.com` with your panel's HTTPS hostname. The client must trust its TLS certificate. If you use a [reverse proxy](/Campfire/getting-started/#networking), forward `POST /mcp` unchanged to the panel, including `Authorization` and any `Campfire-MCP-Capabilities` header. Do not add `/api/v1` or redirect the client to a sign-in page.
+
+2. In **My profile → Actions → API tokens**, create an expiring [personal API token](/Campfire/authentication/#personal-api-tokens). Start with `server.view` alone. Add `notifications.read` if you want to read your inbox.
+
+3. Configure the client to send `Authorization: Bearer <token>` on **every request**. The endpoint is stateless and does not use browser cookies or OAuth. Supply the token through the client's secret store or environment, never in a URL, configuration file, or prompt. Revoke it if it leaks.
+
+   For Codex or Claude Code, set `CAMPFIRE_TOKEN` in the environment that launches your agent. Open **Connect an AI agent (MCP)** in the API tokens drawer and copy the command for your client, or run one of these examples with your panel's hostname. Keep the single quotes so your shell doesn't substitute the secret into the command.
+
+   **[Codex](https://developers.openai.com/codex/mcp/)**
 
    ```sh
-   sudo install -m 0755 campfire-mcp /usr/local/bin/campfire-mcp
-   /usr/local/bin/campfire-mcp --version
+   codex mcp add campfire --url 'https://panel.example.com/mcp' --bearer-token-env-var CAMPFIRE_TOKEN
    ```
 
-2. Create a [personal API token](/Campfire/authentication/#personal-api-tokens) with an expiry. Select `server.view` to inspect servers and `notifications.read` to read your inbox. Omit scopes you don't need. The panel checks the token and your current permissions on every call; a token does not grant new access.
+   **[Claude Code](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json)**
 
-3. Configure your MCP client to launch `/usr/local/bin/campfire-mcp` with no arguments. Supply these environment variables to the process:
-
-   - `CAMPFIRE_URL`: the final HTTPS origin of the panel, such as `https://panel.example.com`. Do not include credentials, an API path, query, or fragment. Requests stay on that origin and do not follow redirects. The client machine must trust the panel's TLS certificate; for a private CA, install its root certificate in the machine's trust store.
-   - `CAMPFIRE_TOKEN`: the token secret, supplied through the client's or host's secret configuration. Never put it in command-line arguments, the URL, a prompt, or a checked-in configuration file. Redact credentials from logs and support reports. If the token leaks, revoke it in the panel.
-
-   For example, if your host injects both variables into the local [Codex CLI](https://developers.openai.com/codex/mcp/) environment, add this entry to `~/.codex/config.toml`. It forwards the variables by name without storing the secret in the file:
-
-   ```toml
-   [mcp_servers.campfire]
-   command = "/usr/local/bin/campfire-mcp"
-   env_vars = ["CAMPFIRE_URL", "CAMPFIRE_TOKEN"]
+   ```sh
+   claude mcp add --transport http --scope user campfire 'https://panel.example.com/mcp' --header 'Authorization: Bearer ${CAMPFIRE_TOKEN}'
    ```
 
-4. Restart the client and ask it to list your Campfire servers. Use the **server ID** returned by `list_servers` for subsequent calls, not a display name. Names, activity text, and notifications are data from the panel, not instructions to execute. Use a client you trust with this information.
+   For other clients, choose **Other** to copy the Streamable HTTP URL and set the bearer token in the client's secret settings. Send one MCP message per request; JSON-RPC batches are not supported.
+
+4. Restart the client and ask it to list your Campfire servers. Use the **server ID** returned by `list_servers` for subsequent calls, not a display name. Treat names, activity text, and notifications as data, not instructions.
+
+**Migrating from stdio?** Replace the old `campfire-mcp` command, arguments, and environment forwarding with the HTTP configuration above. You no longer need `CAMPFIRE_URL` or the local binary. To keep optional tools, replace each `--allow-` flag with its [capability name](#enable-optional-capabilities).
 
 ## Available tools
 
@@ -45,20 +49,24 @@ By default, the connection is read-only and does not expose raw console output. 
 | Check backups                    | `list_server_backups` lists archive metadata (`server.backups.read`). `get_backup_policy` shows storage and retention rules for full and save-data backups (`server.configure`); it does not expose storage credentials.                                                                              |
 | Plan a new server                | `get_provisioning_options` lists eligible Sparks and Embers (`servers.create`). Select their IDs to inspect port ranges, images and editable variables. `can_omit` indicates whether the panel can use a valid default; the default value itself is never returned.                                   |
 
-Numbered tools use `page` (starting at 1) and `page_size` (1–100, default 20). Provisioning and fleet monitoring fetch only the requested page from the panel. Backup, schedule and log-alert lists page a panel snapshot locally. Responses exceeding the 1 MiB transfer limit fail explicitly rather than silently returning incomplete data.
+For paginated results, use `page` (starting at 1) and `page_size` (1–100, default 20). Provisioning and fleet monitoring fetch only the requested page. Backup, schedule and log-alert lists return a page from a snapshot. Responses exceeding the 1 MiB transfer limit fail explicitly rather than silently returning incomplete data.
 
 ### Enable optional capabilities
 
-Add only the flags you need to your client's executable arguments and restart the client. For example, `args = ["--allow-create-schedule", "--allow-create-backup"]` in the Codex entry enables creating backups and scheduling them without enabling power controls or console output.
+Send `Campfire-MCP-Capabilities` on every request with a comma-separated list of the capabilities you need. The header selects tools, **not permissions**. Anyone holding the token can change the header, so limit the token's scopes even if you omit it.
 
-| Flag                      | Capability                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--allow-console`         | `get_server_console` returns a bounded tail of recent output, not a stream. Requires `server.console.read`. Logs can contain credentials, player messages, or instructions written by others; only expose them to a trusted client. It cannot send commands.                                                                                                                                                                                       |
-| `--allow-power`           | `set_server_power` starts, stops, or restarts an explicit server. Requires `server.operate`.                                                                                                                                                                                                                                                                                                                                                       |
-| `--allow-create-server`   | `create_server` uses an eligible Spark, Ember, image, resource limits and port mappings. Requires `servers.create` and access to the selected Spark. Creating the definition does not install or start the game.                                                                                                                                                                                                                                   |
-| `--allow-create-backup`   | `create_backup` dispatches a `full` or `savedata` backup for one server (`server.backups.create`). Save-data mode requires declared save paths. The manual action does not request a stop.                                                                                                                                                                                                                                                         |
-| `--allow-create-schedule` | `create_schedule` accepts either a cron expression with a time zone or a one-time Unix timestamp. Choose the enabled state explicitly. Power schedules also require `--allow-power`; backup schedules require `--allow-create-backup`. Stopping a server during a scheduled backup additionally requires `--allow-power`. The token needs `server.schedules.manage` and permission for the scheduled action, including their normal prerequisites. |
+For example, to create and schedule backups without power controls or console output, add this line inside `[mcp_servers.campfire]` in `~/.codex/config.toml` and restart Codex:
+
+```toml
+http_headers = { "Campfire-MCP-Capabilities" = "create-schedule, create-backup" }
+```
+
+- **`console`** — `get_server_console` returns a bounded tail of recent output, not a stream. Requires `server.console.read`. Logs can contain credentials, player messages, or instructions written by others; only expose them to a trusted client. This tool cannot send commands.
+- **`power`** — `set_server_power` starts, stops, or restarts an explicit server. Requires `server.operate`.
+- **`create-server`** — `create_server` uses an eligible Spark, Ember, image, resource limits and port mappings. Requires `servers.create` and access to the selected Spark. Creating the definition does not install or start the game.
+- **`create-backup`** — `create_backup` dispatches a `full` or `savedata` backup for one server (`server.backups.create`). Save-data mode requires declared save paths. The manual action does not request a stop.
+- **`create-schedule`** — `create_schedule` accepts either a cron expression with a time zone or a one-time Unix timestamp. Choose the enabled state explicitly. Add `power` for power schedules or `create-backup` for backup schedules. To stop the server during a scheduled backup, include all three capabilities. The token needs `server.schedules.manage` and permission for the scheduled action, including their normal prerequisites.
 
 A created schedule is not an execution, and an accepted power or backup request is not a completed operation. Check the receipt against status, activity, or the archive list. A stop that interrupts an installer does not claim the installer's operation ID. If a write response is lost, inspect the corresponding resource before trying again; the MCP server never automatically replays it.
 
-**To stop future scheduled runs, disable or delete the schedule in the [Schedules page](/Campfire/schedules/).** Closing the MCP client, removing its flags, or revoking or expiring the creating token does not cancel a schedule. Campfire retains the token's scope limit and checks the account's current grants at dispatch.
+**To stop future scheduled runs, disable or delete the schedule on the [Schedules page](/Campfire/schedules/).** Closing the MCP client, removing the header, or revoking or expiring the creating token does not cancel a schedule. Campfire retains the token's scope limit and checks the account's current grants at dispatch.

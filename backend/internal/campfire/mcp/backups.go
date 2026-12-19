@@ -89,7 +89,7 @@ type backupReceipt struct {
 	OperationState displayText      `json:"operation_state,omitempty"`
 }
 
-func (p *Panel) registerBackups(s *sdk.Server, opts Options) {
+func (p *panelAPI) registerBackups(s *sdk.Server, opts toolOptions) {
 	addTool(s, "list_server_backups", "List a numbered page of backups for one server, with archive sizes, modification times and available catalog metadata.", true, p.listServerBackups)
 	addTool(s, "get_backup_policy", "Read backup storage and local/remote retention for full and savedata archives. Stopping for capture is a per-schedule option, not a retention policy; manual backup dispatch does not request a stop.", true, p.getBackupPolicy)
 
@@ -98,7 +98,7 @@ func (p *Panel) registerBackups(s *sdk.Server, opts Options) {
 	}
 }
 
-func (p *Panel) listServerBackups(ctx context.Context, _ *sdk.CallToolRequest, in serverPageInput) (*sdk.CallToolResult, pageResult[backupSummary], error) {
+func (p *panelAPI) listServerBackups(ctx context.Context, _ *sdk.CallToolRequest, in serverPageInput) (*sdk.CallToolResult, pageResult[backupSummary], error) {
 	var response struct {
 		ServerID serverID        `json:"server_id"`
 		Entries  []backupSummary `json:"entries"`
@@ -116,7 +116,7 @@ func (p *Panel) listServerBackups(ctx context.Context, _ *sdk.CallToolRequest, i
 	return nil, page, err
 }
 
-func (p *Panel) getBackupPolicy(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, backupPolicyResult, error) {
+func (p *panelAPI) getBackupPolicy(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, backupPolicyResult, error) {
 	var out backupPolicyResult
 	if err := p.request(ctx, http.MethodGet, in.path("/backup-policy"), nil, nil, &out, http.StatusOK); err != nil {
 		return nil, backupPolicyResult{}, err
@@ -129,7 +129,7 @@ func (p *Panel) getBackupPolicy(ctx context.Context, _ *sdk.CallToolRequest, in 
 	return nil, out, nil
 }
 
-func (p *Panel) createBackup(ctx context.Context, _ *sdk.CallToolRequest, in createBackupInput) (*sdk.CallToolResult, backupReceipt, error) {
+func (p *panelAPI) createBackup(ctx context.Context, _ *sdk.CallToolRequest, in createBackupInput) (*sdk.CallToolResult, backupReceipt, error) {
 	var status statusFields
 
 	body := struct {

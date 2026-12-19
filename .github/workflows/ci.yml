@@ -106,7 +106,7 @@ jobs:
       - run: make test-go
 
   integration-tests:
-    name: MCP, harness and PostgreSQL
+    name: Harness and PostgreSQL
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
@@ -127,7 +127,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - *setup-go
-      - run: make test-mcp-integration test-harness
+      - run: make test-harness
       - run: make test-postgres
         env:
           CAMPFIRE_TEST_POSTGRES: postgresql://campfire:campfire@127.0.0.1:5432/campfire?sslmode=disable

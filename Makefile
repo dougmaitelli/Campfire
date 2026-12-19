@@ -9,8 +9,8 @@ BUILD_DATE ?= unknown
 BUILD_LDFLAGS := -X campfire/internal/shared/buildinfo.Version=$(VERSION) -X campfire/internal/shared/buildinfo.Commit=$(COMMIT) -X campfire/internal/shared/buildinfo.Date=$(BUILD_DATE)
 
 .PHONY: dependencies dependencies-backend dependencies-frontend \
-	build build-ui typecheck-ui build-campfire build-campfire-mcp build-spark \
-	test test-backend test-go test-harness test-mcp-integration test-frontend test-postgres \
+	build build-ui typecheck-ui build-campfire build-spark \
+	test test-backend test-go test-harness test-frontend test-postgres \
 	format format-backend format-frontend format-check format-check-backend format-check-frontend \
 	lint lint-backend lint-frontend vet check tools hooks pre-push dev dev-mock dev-ui preview
 
@@ -23,15 +23,12 @@ dependencies-frontend:
 	pnpm --dir web install --frozen-lockfile
 	pnpm --dir e2e install --frozen-lockfile
 
-build: build-campfire build-campfire-mcp build-spark
+build: build-campfire build-spark
 
 build-campfire: build-ui build-spark-bundles
 	node scripts/prepare-ui.mjs
 	go -C backend build -tags production -buildvcs=false -trimpath -ldflags '$(BUILD_LDFLAGS)' -o ../bin/campfire ./cmd/campfire
 	go -C backend test -tags production -ldflags '$(BUILD_LDFLAGS)' ./internal/campfire/webui ./internal/campfire/sparkbundle
-
-build-campfire-mcp:
-	go -C backend build -buildvcs=false -trimpath -ldflags '$(BUILD_LDFLAGS)' -o ../bin/campfire-mcp ./cmd/campfire-mcp
 
 build-spark:
 	go -C backend build -buildvcs=false -trimpath -ldflags '$(BUILD_LDFLAGS)' -o ../bin/spark ./cmd/spark
@@ -48,7 +45,7 @@ build-ui: typecheck-ui
 
 test: test-backend test-frontend
 
-test-backend: test-mcp-integration test-go test-harness
+test-backend: test-go test-harness
 
 # API tests exercise real password hashing under the race detector.
 test-go:
@@ -56,10 +53,6 @@ test-go:
 
 test-harness:
 	go -C backend test -race -tags=e2e ./e2e
-
-# The stdio integration test builds the CLI as a subprocess, outside Go's test cache.
-test-mcp-integration:
-	go -C backend test -race -tags=mcpintegration -count=1 -run '^TestMCPStdioPanelAccess$$' ./internal/campfire/api
 
 # Requires an existing disposable PostgreSQL database with CREATE SCHEMA access.
 test-postgres:

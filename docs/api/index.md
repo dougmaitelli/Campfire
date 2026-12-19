@@ -5,6 +5,8 @@ description: Authenticate an external tool and make HTTP requests to your Campfi
 
 Use the panel's HTTP API to build a server dashboard, run scheduled work, or integrate Campfire with another service. The base URL is **your panel's origin followed by `/api/v1`**. The endpoint tables below use paths relative to that base. For mods that publish game state or events from inside a game container, see [Game integrations](/Campfire/game-integrations/).
 
+[Connect an MCP client](/Campfire/mcp/) at `/mcp` on the same HTTPS origin, outside `/api/v1`.
+
 ## Make your first request
 
 1. Sign in to your panel and open **My profile → Actions → API tokens**.

@@ -14,6 +14,7 @@ import {
   type APIToken,
 } from "../api/tokens";
 import { Drawer } from "../components/layout/Drawer";
+import { MCPSetup } from "../components/navigation/MCPSetup";
 import { useConfirmation } from "../hooks/useConfirmation";
 import { CopyableText } from "../components/forms/CopyableText";
 import { CheckboxField } from "../components/forms/CheckboxField";
@@ -79,6 +80,17 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
       });
     return () => controller.abort();
   }, []);
+
+  function startCreating(preset: "standard" | "mcp") {
+    const viewOnly = preset === "mcp";
+    setName(viewOnly ? "Campfire MCP" : "");
+    setDays(90);
+    setAllowedIPs([]);
+    setAllAccess(!viewOnly);
+    setScopes(viewOnly ? [Permission.ServerView] : []);
+    setError(null);
+    setCreating(true);
+  }
 
   async function perform(action: () => Promise<void>) {
     if (pending.current) return;
@@ -171,15 +183,7 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
           <Button
             variant="primary"
             disabled={busy || loading || !choices.length}
-            onClick={() => {
-              setName("");
-              setDays(90);
-              setAllowedIPs([]);
-              setAllAccess(true);
-              setScopes([]);
-              setError(null);
-              setCreating(true);
-            }}
+            onClick={() => startCreating("standard")}
           >
             {t("apiTokensDrawer.createToken")}
           </Button>
@@ -213,6 +217,13 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
             </InlineMessage>
           </section>
         )}
+        <MCPSetup
+          hidden={creating}
+          canCreate={
+            !busy && !loading && choices.includes(Permission.ServerView)
+          }
+          onCreate={() => startCreating("mcp")}
+        />
         {creating ? (
           <>
             <h3 className="page-inset">{t("apiTokensDrawer.createAToken")}</h3>

@@ -13,7 +13,7 @@ import (
 
 const provisioningPath = "/api/v1/provisioning"
 
-func (p *Panel) registerProvisioning(s *sdk.Server, opts Options) {
+func (p *panelAPI) registerProvisioning(s *sdk.Server, opts toolOptions) {
 	addTool(s, "get_server_details", "Read one server's placement, resource limits, image, port mappings and restart policy; does not query Spark or return runtime commands or environment values.", true, p.serverDetails)
 	addTool(s, "get_provisioning_options", "List pages of eligible Spark and Ember IDs. Supply a spark_id and/or ember_id from the catalog to inspect free port ranges and declared template choices. Availability is checked again on creation.", true, p.provisioningOptions)
 
@@ -49,7 +49,7 @@ type serverDetailsResult struct {
 	RestartPolicy   displayText   `json:"restart_policy"`
 }
 
-func (p *Panel) serverDetails(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, serverDetailsResult, error) {
+func (p *panelAPI) serverDetails(ctx context.Context, _ *sdk.CallToolRequest, in targetInput) (*sdk.CallToolResult, serverDetailsResult, error) {
 	var out serverDetailsResult
 	if err := p.request(ctx, http.MethodGet, in.path(""), nil, nil, &out, http.StatusOK); err != nil {
 		return nil, serverDetailsResult{}, err
@@ -88,7 +88,7 @@ type provisioningResult struct {
 	Ember  *model.EmberChoices        `json:"ember,omitempty"`
 }
 
-func (p *Panel) provisioningOptions(ctx context.Context, _ *sdk.CallToolRequest, in provisioningInput) (*sdk.CallToolResult, provisioningResult, error) {
+func (p *panelAPI) provisioningOptions(ctx context.Context, _ *sdk.CallToolRequest, in provisioningInput) (*sdk.CallToolResult, provisioningResult, error) {
 	var out provisioningResult
 
 	q, err := in.query(nil)
@@ -163,21 +163,20 @@ type serverCreated struct {
 	ServerID serverID `json:"server_id" jsonschema:"ID of the newly created server, not a dispatch or install receipt."`
 }
 
-func (p *Panel) createServer(ctx context.Context, _ *sdk.CallToolRequest, in serverCreateInput) (*sdk.CallToolResult, serverCreated, error) {
+func (p *panelAPI) createServer(ctx context.Context, _ *sdk.CallToolRequest, in serverCreateInput) (*sdk.CallToolResult, serverCreated, error) {
 	body := struct {
 		serverCreateFields
 		StartupChoice string `json:"startup_command,omitempty"`
 	}{in.serverCreateFields, in.StartupChoice}
 
-	resp, err := p.send(ctx, http.MethodPost, serversPath, nil, body, http.StatusCreated)
+	header, err := p.send(ctx, http.MethodPost, serversPath, nil, body, nil, http.StatusCreated)
 	if err != nil {
 		return nil, serverCreated{}, err
 	}
-	defer func() { _ = resp.Body.Close() }()
 
 	// The panel sets this origin-relative Location after creating the server.
 	// Its full configuration body can be large and contains variable values.
-	id, ok := strings.CutPrefix(resp.Header.Get("Location"), serversPath+"/")
+	id, ok := strings.CutPrefix(header.Get("Location"), serversPath+"/")
 	if !ok || !serverIdentifier.MatchString(id) {
 		return nil, serverCreated{}, &panelError{status: http.StatusCreated, message: "invalid server creation location", unknown: true}
 	}

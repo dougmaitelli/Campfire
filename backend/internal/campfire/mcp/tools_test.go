@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,24 +16,16 @@ import (
 
 func toolsClient(t *testing.T, allowPower bool, handler http.HandlerFunc) *sdk.ClientSession {
 	t.Helper()
-	return toolsClientWithOptions(t, Options{Power: allowPower}, handler)
+	return toolsClientWithOptions(t, toolOptions{Power: allowPower}, handler)
 }
 
-func toolsClientWithOptions(t *testing.T, opts Options, handler http.HandlerFunc) *sdk.ClientSession {
+func toolsClientWithOptions(t *testing.T, opts toolOptions, handler http.HandlerFunc) *sdk.ClientSession {
 	t.Helper()
 
-	panelServer := httptest.NewTLSServer(handler)
-	t.Cleanup(panelServer.Close)
-
-	panel, err := NewPanel(panelServer.URL, "test-user-token")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	panel.client.Transport = panelServer.Client().Transport
+	panel := &panelAPI{routes: handler}
 	serverTransport, clientTransport := sdk.NewInMemoryTransports()
 
-	server, err := NewServer(panel, opts).Connect(t.Context(), serverTransport, nil)
+	server, err := newServer(panel, opts).Connect(t.Context(), serverTransport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,16 +84,22 @@ func resultObject[T any](t *testing.T, result *sdk.CallToolResult) T {
 func TestToolDiscovery(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		opts Options
+		opts toolOptions
 	}{
-		{"default", Options{}}, {"power", Options{Power: true}},
-		{"console", Options{Console: true}}, {"server", Options{CreateServer: true}},
-		{"backup", Options{CreateBackup: true}}, {"schedule-power", Options{CreateSchedule: true, Power: true}},
-		{"schedule-backup", Options{CreateSchedule: true, CreateBackup: true}},
-		{"schedule-without-action", Options{CreateSchedule: true}},
+		{"default", toolOptions{}}, {"power", toolOptions{Power: true}},
+		{"console", toolOptions{Console: true}}, {"server", toolOptions{CreateServer: true}},
+		{"backup", toolOptions{CreateBackup: true}}, {"schedule-power", toolOptions{CreateSchedule: true, Power: true}},
+		{"schedule-backup", toolOptions{CreateSchedule: true, CreateBackup: true}},
+		{"schedule-without-action", toolOptions{CreateSchedule: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := toolsClientWithOptions(t, tc.opts, nil)
+
+			caps := client.InitializeResult().Capabilities
+			if caps == nil || caps.Tools == nil || caps.Tools.ListChanged {
+				t.Fatalf("expected a static tool catalog, got %+v", caps)
+			}
+
 			gated := map[string]bool{
 				"set_server_power": tc.opts.Power, "get_server_console": tc.opts.Console,
 				"create_server": tc.opts.CreateServer, "create_backup": tc.opts.CreateBackup,
