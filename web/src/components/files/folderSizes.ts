@@ -4,7 +4,6 @@ import { FileKind } from "../../contracts/domains";
 type Measurement = Pick<FileEntry, "folder_bytes" | "size_partial">;
 export interface FolderSizes {
   root: string;
-  partial: boolean;
   folders: Map<string, Measurement>;
 }
 export function indexFolderSizes(result: FileResult): FolderSizes {
@@ -17,7 +16,7 @@ export function indexFolderSizes(result: FileResult): FolderSizes {
         }),
         ...(entry.size_partial && { size_partial: true }),
       });
-  return { root: result.path, partial: !!result.incomplete, folders };
+  return { root: result.path, folders };
 }
 export function sizedListing(
   listed: FileEntry[],

@@ -1177,11 +1177,6 @@ export function ServerFileBrowser({
             {staleSizes && (
               <InlineMessage tone="info">{t("fileUsage.stale")}</InlineMessage>
             )}
-            {activeSizes?.partial && (
-              <InlineMessage tone="info">
-                {t("fileUsage.partial")}
-              </InlineMessage>
-            )}
             {partialFolder && (
               <InlineMessage tone="info">
                 {t("fileSearch.partialFolder")}
