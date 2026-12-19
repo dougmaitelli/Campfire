@@ -15,7 +15,9 @@ The setup drawer uses the panel's actual origin. Only local development on a loo
 
 3. Configure the client to send `Authorization: Bearer <token>` on **every request**. The endpoint is stateless and does not use browser cookies or OAuth. Supply the token through the client's secret store or environment, never in a URL, configuration file, or prompt. Revoke it if it leaks.
 
-   For Codex or Claude Code, set `CAMPFIRE_TOKEN` in the environment that launches your agent. Open **Connect an AI agent (MCP)** in the API tokens drawer and copy the command for your client, or run one of these examples with your panel's hostname. Keep the single quotes so your shell doesn't substitute the secret into the command.
+   For Codex or Claude Code, open **Connect an AI agent (MCP)** in the API tokens drawer. While **Save your token** is visible, the one-line command includes the new secret and exports `CAMPFIRE_TOKEN` for the current shell. Run it in Bash or Zsh and start the agent from that terminal. **Your clipboard and shell history may retain the secret.**
+
+   To keep the secret out of shell history, set `CAMPFIRE_TOKEN` through your secret manager and use the examples below with your panel's hostname. These are also the commands shown after reopening the drawer. Keep the single quotes so the client resolves the variable at startup. New terminals need `CAMPFIRE_TOKEN` set again.
 
    **[Codex](https://developers.openai.com/codex/mcp/)**
 
@@ -29,7 +31,7 @@ The setup drawer uses the panel's actual origin. Only local development on a loo
    claude mcp add --transport http --scope user campfire 'https://panel.example.com/mcp' --header 'Authorization: Bearer ${CAMPFIRE_TOKEN}'
    ```
 
-   For other clients, choose **Other** to copy the Streamable HTTP URL and set the bearer token in the client's secret settings. Send one MCP message per request; JSON-RPC batches are not supported.
+   For other clients, choose Streamable HTTP, use your panel's URL followed by `/mcp`, and set the bearer token in the client's secret settings. Send one MCP message per request; JSON-RPC batches are not supported.
 
 4. Restart the client and ask it to list your Campfire servers. Use the **server ID** returned by `list_servers` for subsequent calls, not a display name. Treat names, activity text, and notifications as data, not instructions.
 

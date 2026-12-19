@@ -162,4 +162,36 @@ test("API tokens open as a list, create through a separate form, and return with
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(table).toBeVisible();
   await expect(banner).toBeVisible();
+
+  const setup = drawer.getByText("Connect an AI agent (MCP)", { exact: true });
+  const copyCommand = drawer.getByRole("button", {
+    name: "Copy Codex command",
+  });
+  await setup.click();
+  const latestSecret = await banner.locator("code").innerText();
+  await copyCommand.click();
+  await expect
+    .poll(async () => {
+      const command = await page.evaluate(() => navigator.clipboard.readText());
+      return command.includes(latestSecret) && !command.includes(secret!);
+    })
+    .toBe(true);
+
+  await drawer
+    .getByRole("button", { name: "Close", exact: true })
+    .last()
+    .click();
+  const profile = page.getByRole("dialog", { name: "My profile", exact: true });
+  await profile.getByRole("button", { name: "Actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "API tokens", exact: true }).click();
+  await setup.click();
+  await copyCommand.click();
+  await expect
+    .poll(async () => {
+      const command = await page.evaluate(() => navigator.clipboard.readText());
+      return (
+        command.startsWith("codex mcp add ") && !command.includes(latestSecret)
+      );
+    })
+    .toBe(true);
 });

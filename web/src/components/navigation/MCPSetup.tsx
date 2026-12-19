@@ -5,16 +5,23 @@ import { Button } from "../forms/Button";
 import { CopyableText } from "../forms/CopyableText";
 import "./mcp-setup.css";
 
-const clients = ["Codex", "Claude Code", "other"] as const;
+const clients = ["Codex", "Claude Code"] as const;
 type Client = (typeof clients)[number];
 
-function setupCommand(client: Exclude<Client, "other">, endpoint: string) {
-  const url = `'${endpoint.replaceAll("'", "'\\''")}'`;
+function shellQuote(value: string) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function setupCommand(client: Client, endpoint: string, secret: string | null) {
+  const url = shellQuote(endpoint);
+  const prefix = secret
+    ? `export CAMPFIRE_TOKEN=${shellQuote(secret)} && `
+    : "";
   if (client === "Codex") {
-    return `codex mcp add campfire --url ${url} --bearer-token-env-var CAMPFIRE_TOKEN`;
+    return `${prefix}codex mcp add campfire --url ${url} --bearer-token-env-var CAMPFIRE_TOKEN`;
   }
   // Keep the reference literal so Claude resolves it at startup, not the shell.
-  return `claude mcp add --transport http --scope user campfire ${url} --header 'Authorization: Bearer \${CAMPFIRE_TOKEN}'`;
+  return `${prefix}claude mcp add --transport http --scope user campfire ${url} --header 'Authorization: Bearer \${CAMPFIRE_TOKEN}'`;
 }
 
 function panelEndpoint() {
@@ -28,33 +35,21 @@ function panelEndpoint() {
     : null;
 }
 
-function Snippet({ value, label }: { value: string; label: string }) {
-  const { t } = useTranslation();
-  return (
-    <CopyableText
-      className="mcp-snippet"
-      value={value}
-      copyLabel={label}
-      copiedLabel={t("apiTokensDrawer.copied")}
-      failedLabel={t("mcpSetup.copyFailed")}
-    >
-      <code>{value}</code>
-    </CopyableText>
-  );
-}
-
 export function MCPSetup({
   hidden,
+  secret,
   canCreate,
   onCreate,
 }: {
   hidden: boolean;
+  secret: string | null;
   canCreate: boolean;
   onCreate: () => void;
 }) {
   const { t } = useTranslation();
   const [client, setClient] = useState<Client>("Codex");
   const endpoint = panelEndpoint();
+  const command = endpoint && setupCommand(client, endpoint, secret);
   return (
     <details className="mcp-setup page-inset" hidden={hidden}>
       <summary>
@@ -62,7 +57,7 @@ export function MCPSetup({
         {t("mcpSetup.title")}
         <ChevronDown size={18} aria-hidden="true" />
       </summary>
-      {endpoint === null ? (
+      {command === null ? (
         <p className="mcp-https">{t("mcpSetup.https")}</p>
       ) : (
         <ol className="form-stack">
@@ -96,30 +91,33 @@ export function MCPSetup({
                   aria-pressed={client === name}
                   onClick={() => setClient(name)}
                 >
-                  {name === "other" ? t("mcpSetup.other") : name}
+                  {name}
                 </Button>
               ))}
             </div>
-            {client === "other" ? (
-              <>
-                <p>{t("mcpSetup.connection")}</p>
-                <Snippet value={endpoint} label={t("mcpSetup.copyEndpoint")} />
-              </>
-            ) : (
-              <>
-                <p>
-                  <Trans
-                    i18nKey="mcpSetup.instructions"
-                    components={{ code: <code /> }}
-                  />
-                </p>
-                <Snippet
-                  value={setupCommand(client, endpoint)}
-                  label={t("mcpSetup.copyCommand", { client })}
-                />
-              </>
-            )}
-            <p>{t("mcpSetup.verify")}</p>
+            <p>
+              <Trans
+                i18nKey={
+                  secret
+                    ? "mcpSetup.instructionsWithToken"
+                    : "mcpSetup.instructions"
+                }
+                components={{ code: <code /> }}
+              />
+            </p>
+            <CopyableText
+              key={secret ? "with-token" : "without-token"}
+              className="mcp-snippet"
+              value={command}
+              copyLabel={t("mcpSetup.copyCommand", { client })}
+              copiedLabel={t("apiTokensDrawer.copied")}
+              failedLabel={t("mcpSetup.copyFailed")}
+            >
+              <code>{command}</code>
+            </CopyableText>
+            <p>
+              {secret ? t("mcpSetup.verifyWithToken") : t("mcpSetup.verify")}
+            </p>
             <a
               href="https://dougmaitelli.github.io/Campfire/mcp/"
               target="_blank"

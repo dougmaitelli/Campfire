@@ -112,7 +112,7 @@ test("unrestricted tokens stay wildcard-only and permission selection is explici
   );
 });
 
-test("MCP setup grants only server viewing and copies one-line commands or the URL without the token", async () => {
+test("MCP commands include the new read-only token only while its banner is visible, never in the URL", async () => {
   vi.stubGlobal("location", new URL("https://panel.example.com:8444/servers"));
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
@@ -139,20 +139,33 @@ test("MCP setup grants only server viewing and copies one-line commands or the U
     fireEvent.click(screen.getByRole("button", { name: label }));
     await screen.findByRole("button", { name: "Copied" });
   }
+  expect(screen.getByText(/may be saved in shell history/)).toBeTruthy();
   await copy("Copy Codex command");
   fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
   await copy("Copy Claude Code command");
-  fireEvent.click(screen.getByRole("button", { name: "Other" }));
-  await copy("Copy MCP URL");
+  const codex = `codex mcp add campfire --url '${endpoint}' --bearer-token-env-var CAMPFIRE_TOKEN`;
+  const claude = `claude mcp add --transport http --scope user campfire '${endpoint}' --header 'Authorization: Bearer \${CAMPFIRE_TOKEN}'`;
   expect(writeText.mock.calls).toEqual([
-    [
-      `codex mcp add campfire --url '${endpoint}' --bearer-token-env-var CAMPFIRE_TOKEN`,
-    ],
-    [
-      `claude mcp add --transport http --scope user campfire '${endpoint}' --header 'Authorization: Bearer \${CAMPFIRE_TOKEN}'`,
-    ],
-    [endpoint],
+    [`export CAMPFIRE_TOKEN='cf_test_secret' && ${codex}`],
+    [`export CAMPFIRE_TOKEN='cf_test_secret' && ${claude}`],
   ]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Codex" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create token" }));
+  expect(screen.queryByText(/cf_test_secret/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  vi.spyOn(tokens, "revokeToken").mockResolvedValue(undefined);
+  fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Revoke API token?",
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+  await screen.findByText("No active API tokens.");
+  expect(screen.queryByText(/cf_test_secret/)).toBeNull();
+  await copy("Copy Codex command");
+  fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
+  await copy("Copy Claude Code command");
+  expect(writeText.mock.calls.slice(-2)).toEqual([[codex], [claude]]);
 });
 
 test.each([
@@ -167,8 +180,10 @@ test.each([
   expect(screen.getByText(/^codex mcp add/).textContent).toContain(
     `--url '${origin}/mcp'`,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Other" }));
-  expect(screen.getByText(`${origin}/mcp`)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Claude Code" }));
+  expect(screen.getByText(/^claude mcp add/).textContent).toContain(
+    `campfire '${origin}/mcp'`,
+  );
 });
 
 test.each(["http://panel.example.com", "http://127.0.0.1.example.com"])(

@@ -46,6 +46,7 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
     token: APIToken;
     secret: string;
   } | null>(null);
+  const visibleSecret = !creating && created ? created.secret : null;
   const formID = useId();
   const secretBanner = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -193,7 +194,7 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
       {confirmation.dialog}
       <div className="panel-content form-stack">
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
-        {!creating && created && (
+        {visibleSecret && (
           <section
             ref={secretBanner}
             tabIndex={-1}
@@ -207,18 +208,19 @@ export function APITokensDrawer({ onClose }: { onClose: () => void }) {
                 )}
               </span>
               <CopyableText
-                value={created.secret}
+                value={visibleSecret}
                 copyLabel={t("apiTokensDrawer.copyToken")}
                 copiedLabel={t("apiTokensDrawer.copied")}
                 failedLabel={t("apiTokensDrawer.copyFailed")}
               >
-                <code>{created.secret}</code>
+                <code>{visibleSecret}</code>
               </CopyableText>
             </InlineMessage>
           </section>
         )}
         <MCPSetup
           hidden={creating}
+          secret={visibleSecret}
           canCreate={
             !busy && !loading && choices.includes(Permission.ServerView)
           }

@@ -354,18 +354,17 @@
   "mcpSetup": {
     "title": "Connect an AI agent (MCP)",
     "client": "MCP client",
-    "other": "Other",
-    "connection": "Choose Streamable HTTP and paste this URL. Save your API token as a bearer token in the agent’s secret settings, not in the URL.",
-    "copyEndpoint": "Copy MCP URL",
     "https": "This page uses HTTP. Open the panel over HTTPS before creating or sending a token.",
     "token": "Create a restricted token",
     "scopes": "Start with <strong>{{view}}</strong> for server status and metrics. Add <strong>{{notifications}}</strong> only if your agent needs your inbox.",
     "create": "Set up a read-only token",
     "configure": "Connect your agent",
     "instructions": "Set <code>CAMPFIRE_TOKEN</code> to your API token in the environment that starts your agent. Run this command once in your terminal, exactly as shown:",
+    "instructionsWithToken": "This command includes your new token and may be saved in shell history. It sets <code>CAMPFIRE_TOKEN</code> for this terminal only.",
     "copyCommand": "Copy {{client}} command",
     "copyFailed": "Could not copy. Select the text and copy it manually.",
     "verify": "Restart the agent and ask it to list your Campfire servers.",
+    "verifyWithToken": "Start the agent from this terminal and ask it to list your Campfire servers.",
     "guide": "Full MCP setup guide"
   },
   "apiTokensDrawer": {
