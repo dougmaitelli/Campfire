@@ -12,6 +12,7 @@ import {
   BrowserPublicationStatus,
 } from "../../contracts/domains";
 import i18n from "../../i18n";
+import { randomUUID } from "../../utils/randomUUID";
 import type { FileOutcome } from "./fileOutcomes";
 import { reservedFileNames, statDestination } from "./fileDestinations";
 import {
@@ -89,7 +90,7 @@ export async function extractArchive({
     destination = `${directory.replace(/\/$/, "")}/${choice.name}`;
     fresh = true;
   }
-  const operationID = crypto.randomUUID();
+  const operationID = randomUUID();
   const input = {
     path: source,
     destination,

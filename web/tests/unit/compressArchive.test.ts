@@ -20,6 +20,31 @@ const args = () => ({
   onProgress: vi.fn(),
 });
 
+test("archive requests use fresh UUIDv4 IDs on HTTP without randomUUID", async () => {
+  let byte = 0;
+  vi.stubGlobal("crypto", {
+    getRandomValues: (bytes: Uint8Array) => bytes.fill(byte),
+  });
+  vi.mocked(manageFiles).mockImplementation(async (id, input) => ({
+    server_id: id,
+    path: input.destination!,
+    compression: {
+      id: input.compression!.id,
+      state: CompressionState.Completed,
+    },
+  }));
+
+  await compressArchive(args());
+  byte = 0xff;
+  await compressArchive(args());
+  expect(
+    vi.mocked(manageFiles).mock.calls.map(([, input]) => input.compression!.id),
+  ).toEqual([
+    "00000000-0000-4000-8000-000000000000",
+    "ffffffff-ffff-4fff-bfff-ffffffffffff",
+  ]);
+});
+
 test("deadline failure is surfaced instead of resolving as normal cancellation", async () => {
   const message =
     "Compression exceeded its time limit. Try compressing fewer files.";

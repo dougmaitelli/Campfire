@@ -6,6 +6,7 @@ import {
 import type { WorkProgress } from "../../api/workProgress";
 import { CompressionState, FileOperation } from "../../contracts/domains";
 import i18n from "../../i18n";
+import { randomUUID } from "../../utils/randomUUID";
 import { operationDelay } from "./operationDelay";
 import {
   archiveAcknowledgementLost,
@@ -37,7 +38,7 @@ export async function compressArchive({
     path,
     ...(paths ? { paths } : {}),
     destination,
-    compression: { id: crypto.randomUUID() },
+    compression: { id: randomUUID() },
   };
   let latest: CompressionStatus | undefined;
   async function request(

@@ -6,6 +6,7 @@ import {
 export type { AuthState } from "../contracts/auth";
 import { StorageKey } from "../config/browser";
 import i18n from "../i18n";
+import { randomUUID } from "../utils/randomUUID";
 import { unsubscribeOnLogout } from "./devicePush";
 import {
   APIError,
@@ -89,7 +90,7 @@ async function changeViewAs(userID?: number): Promise<void> {
   if (userID === undefined) await apiDelete(endpoint);
   else await expectStatus(await apiJSON(endpoint, { user_id: userID }), 204);
   try {
-    localStorage.setItem(StorageKey.ViewAsChanged, crypto.randomUUID());
+    localStorage.setItem(StorageKey.ViewAsChanged, randomUUID());
   } catch {
     // The session-bound cookie also applies when browser storage is unavailable.
   }

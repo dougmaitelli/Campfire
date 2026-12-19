@@ -18,6 +18,7 @@ import {
 import { IntegrationLimits } from "../config/policies";
 import type { GameEventRuleDraft } from "../components/servers/GameEventSubscriptionEditor";
 import { needsIntegrationPublishingCheck } from "../utils/integrationSettings";
+import { randomUUID } from "../utils/randomUUID";
 import { useMonitoring } from "./useMonitoring";
 
 export interface ServerIntegrationDraft {
@@ -275,7 +276,7 @@ export function useServerIntegrations(server: Server | null, active: boolean) {
       setAttempt((value) => value + 1);
     },
     add: () => {
-      const key = crypto.randomUUID();
+      const key = randomUUID();
       const value: ServerIntegrationInput = {
         integration_id:
           overview?.connections.length === 1 ? overview.connections[0]!.id : "",

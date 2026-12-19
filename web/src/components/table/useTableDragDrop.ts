@@ -6,6 +6,7 @@ import {
   type DragEvent,
   type HTMLAttributes,
 } from "react";
+import { randomUUID } from "../../utils/randomUUID";
 import { hasExternalFiles } from "../dragDrop/dataTransfer";
 import { isInteractionTarget } from "./interactionTargets";
 import "./table-interactions.css";
@@ -111,7 +112,7 @@ export function useTableDragDrop({
           return;
         }
         event.stopPropagation();
-        const token = crypto.randomUUID();
+        const token = randomUUID();
         session.current = { scope, token, ids };
         event.dataTransfer.clearData();
         event.dataTransfer.setData(itemType, token);
