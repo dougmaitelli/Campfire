@@ -28,7 +28,7 @@ func testSteamCMDManualUpdate(t *testing.T, platform string) {
 	defer func() { steamCMDImage = prior }()
 
 	steamCMDImage = "ghcr.io/dougmaitelli/campfire-images/steamcmd:latest"
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 896660, Platform: platform}
 
 	m := newTestManager(context.Background(), t.TempDir())

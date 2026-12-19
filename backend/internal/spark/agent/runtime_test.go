@@ -381,6 +381,12 @@ func testWireRuntime(t *testing.T, hub *agents.Hub, id string) {
 				t.Fatal("runtime without a log monitor reported readiness")
 			}
 
+			// This wire fixture has no log monitor. Use immediate readiness for the update.
+			deployment.Ember.Readiness = nil
+			if _, err := hub.Deploy(ctx, id, deployment); err != nil {
+				t.Fatal(err)
+			}
+
 			_, err := hub.Files(ctx, id, model.FileRequest{ServerID: deployment.ServerID, Operation: "write", Path: "running.txt", Data: []byte("live"), Revision: "absent"})
 			if err != nil {
 				t.Fatalf("remote running file mutation: %v", err)

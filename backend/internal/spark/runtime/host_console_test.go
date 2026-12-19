@@ -148,7 +148,7 @@ func TestConsoleFollowsLiveSteamUpdate(t *testing.T) {
 		{"failed preflight", errors.New("pull failed"), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := runtimeFixture()
+			d := readyRuntimeFixture()
 			d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 90}
 			game := container(d.ServerID)
 			host := &preflightConsoleHost{

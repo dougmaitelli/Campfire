@@ -17,6 +17,7 @@ export type ServerCopyMode = "copy" | "quick";
 export function ServerCopyFlow({
   source,
   mode,
+  canCopyFiles,
   template,
   options,
   servers,
@@ -26,6 +27,7 @@ export function ServerCopyFlow({
 }: {
   source: Server;
   mode: ServerCopyMode;
+  canCopyFiles: boolean;
   template: CopyTemplate;
   options: ServerOptions;
   servers: Server[];
@@ -52,6 +54,7 @@ export function ServerCopyFlow({
     return (
       <ServerDrawer
         copy={template}
+        canCopyFiles={canCopyFiles}
         server={null}
         s3Configured={options.s3_available}
         sparks={options.sparks}
@@ -68,9 +71,10 @@ export function ServerCopyFlow({
       />
     );
 
+  const needsUpdate = serverNeedsEmberReview(template.server);
+  const canSubmit = canCopyFiles && !!spark && !needsUpdate;
   async function submit() {
-    if (pending.current || !spark || serverNeedsEmberReview(template.server))
-      return;
+    if (pending.current || !canSubmit) return;
     pending.current = true;
     setBusy(true);
     setError(null);
@@ -103,7 +107,7 @@ export function ServerCopyFlow({
       footerRight={
         <Button
           variant="primary"
-          disabled={busy || !spark || serverNeedsEmberReview(template.server)}
+          disabled={busy || !canSubmit}
           onClick={() => void submit()}
         >
           {t("serverCopy.quickCopy")}
@@ -112,7 +116,12 @@ export function ServerCopyFlow({
     >
       <div className="panel-content form-stack page-inset">
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
-        {serverNeedsEmberReview(template.server) && (
+        {!canCopyFiles && (
+          <InlineMessage tone="info">
+            {t("serverCopy.filesUnavailable")}
+          </InlineMessage>
+        )}
+        {needsUpdate && (
           <InlineMessage tone="info">
             {t("serverCopy.updateRequired")}
           </InlineMessage>

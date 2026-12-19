@@ -30,9 +30,11 @@ requests immediately, without deployment sync or restart.
 
 ## Create a backup
 
-Backups can run while the server is running. Live backups copy files as they are
-read; they do not flush in-memory game saves or provide an atomic snapshot across
-files. Save the game first when possible, or stop it for a consistent backup.
+Wait for **Running** or stop the server before creating or restoring a backup.
+You can still download existing backups during startup. Live backups copy files
+as they are read; they do not flush in-memory game saves or provide an atomic
+snapshot across files. Save the game first when possible, or stop it for a
+consistent backup.
 Missing required save paths fail backup creation; missing optional paths are
 recorded in the archive.
 

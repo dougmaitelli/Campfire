@@ -201,7 +201,7 @@ func TestInstallationAndDeletionUseDedicatedGrants(t *testing.T) {
 	expectAccess(t, handler, "POST", endpoint+"/actions", `{"action":"update_runtime"}`, http.StatusBadRequest)
 
 	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
-		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}, nil
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, Ready: true, CanUpdateRuntime: true}, nil
 	}
 
 	expectAccess(t, handler, "POST", endpoint+"/actions", `{"action":"update_runtime"}`, http.StatusAccepted)

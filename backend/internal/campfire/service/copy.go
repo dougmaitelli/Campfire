@@ -130,7 +130,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 			return model.Server{}, err
 		}
 
-		if status.Busy || status.RuntimeRecoveryPending || (status.State != model.RuntimeStateRunning && status.State != model.RuntimeStateStopped) {
+		if status.Busy || status.RuntimeRecoveryPending || !status.StoppedOrReady() {
 			return model.Server{}, validation.Detail(repository.ErrJobState, "server.copy.source_busy")
 		}
 

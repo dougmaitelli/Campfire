@@ -56,6 +56,7 @@ func (d backupLifecycleDocker) Run(ctx context.Context, input io.Reader, args ..
 
 func TestStoppedBackupRemainsOneExclusiveOperation(t *testing.T) {
 	m, d := fileTestManager(t)
+	d.Ember.Ready = ""
 	m.Ownership = func(string, string) error { return nil }
 	awaitOperation(t, m, d, "install", "install")
 	awaitOperation(t, m, d, "start", "start")
@@ -135,6 +136,7 @@ func TestLiveBackupAndTemporaryStop(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			m, d := fileTestManager(t)
+			d.Ember.Ready = ""
 
 			m.Ownership = func(string, string) error { return nil }
 			if status := awaitOperation(t, m, d, "install", "install"); status.Error != "" {

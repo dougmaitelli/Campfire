@@ -36,7 +36,7 @@ func TestLiveDockerRuntimeUpdate(t *testing.T) {
 		t.Fatal("cache the previous image first", err)
 	}
 
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	d.ServerID, d.Configuration.Image = "refresh-"+rand.Text(), ref
 	d.Configuration.Ports, d.Ember.Installer = nil, nil
 	d.Ember.Startup, d.Ember.Stop = "exec sleep 120", "^SIGTERM"
@@ -159,6 +159,10 @@ func TestLiveDockerLifecycle(t *testing.T) {
 		_, _ = docker.Run(cleanup, nil, "rm", "--force", container(d.ServerID)+"-install")
 	})
 
+	if err := m.WatchLogs(d); err != nil {
+		t.Fatal(err)
+	}
+
 	backupID := "backup-" + rand.Text()
 
 	var project uint32
@@ -174,7 +178,7 @@ func TestLiveDockerLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for status.Busy {
+		for status.Busy || (action == "start" && status.State == model.RuntimeStateRunning && !status.Ready) {
 			select {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())

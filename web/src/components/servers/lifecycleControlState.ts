@@ -23,6 +23,13 @@ export function canEditServerFiles(status: RuntimeStatus | undefined) {
   );
 }
 
+export function stoppedOrReady(status: RuntimeStatus | undefined): boolean {
+  return (
+    status?.state === RuntimeState.Stopped ||
+    (status?.state === RuntimeState.Running && status.ready)
+  );
+}
+
 export interface LifecycleControlState {
   showPower: boolean;
   canRestart: boolean;
@@ -84,25 +91,24 @@ export function lifecycleControlState(
       maintenanceRetry === ServerAction.Update ||
       status.update_incomplete === true);
   const showRuntimeUpdate = canReinstall && status?.can_update_runtime === true;
+  const stable = stoppedOrReady(status);
   return {
     showPower: canOperate,
-    canRestart: canOperate && !blocked && running,
+    canRestart: canOperate && !blocked && running && stable,
     maintenanceRetry,
     canRunReinstall:
       canReinstall &&
       !blocked &&
       (status.state === RuntimeState.Stopped || !!maintenanceRetry),
     showGameUpdate,
-    canUpdateGame:
-      showGameUpdate && !blocked && status.state !== RuntimeState.Restarting,
+    canUpdateGame: showGameUpdate && !blocked && (stable || install),
     showRuntimeUpdate,
     canUpdateRuntime:
       showRuntimeUpdate &&
       !blocked &&
       !status.file_system_busy &&
       !status.update_incomplete &&
-      (status.state === RuntimeState.Running ||
-        status.state === RuntimeState.Stopped),
+      stable,
     running,
     install,
     canStop:

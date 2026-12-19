@@ -83,7 +83,7 @@ func TestRuntimeUpdateTransientVerification(t *testing.T) {
 	m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: h})
 	defer m.Close()
 
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	runtimeAction(t, m, d, "install", "install")
 	runtimeAction(t, m, d, "start", "start")
 
@@ -100,7 +100,7 @@ func TestRuntimeUpdateExitDuringPreflight(t *testing.T) {
 	h := &runtimeFaultHost{runtimeImageHost: newRuntimeImageHost()}
 	root := t.TempDir()
 	m := NewWithHost(t.Context(), root, Host{Containers: h})
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	runtimeAction(t, m, d, "install", "install")
 	runtimeAction(t, m, d, "start", "start")
 
@@ -291,7 +291,7 @@ func TestRuntimeUpdatePreparedExitSurvivesRestart(t *testing.T) {
 	h := newRuntimeImageHost()
 	root := t.TempDir()
 	m := runtimeImageManager(t, root, h)
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	runtimeAction(t, m, d, "install", "install")
 	runtimeAction(t, m, d, "start", "start")
 
@@ -324,7 +324,7 @@ func TestRuntimeUpdateVerifiedBeforeObservationFailure(t *testing.T) {
 	m := NewWithHost(t.Context(), root, Host{Containers: h})
 	defer m.Close()
 
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	runtimeAction(t, m, d, "install", "install")
 	runtimeAction(t, m, d, "start", "start")
 
@@ -407,7 +407,7 @@ func TestRuntimeUpdateCommitFailure(t *testing.T) {
 			m := NewWithHost(t.Context(), root, Host{Containers: h})
 			defer m.Close()
 
-			d := runtimeFixture()
+			d := readyRuntimeFixture()
 			runtimeAction(t, m, d, "install", "install")
 			path := filepath.Join(m.root(d.ServerID), "state.json")
 			// Force the final atomic rename to fail, even when running as root.

@@ -36,10 +36,8 @@ export function ServerQuickControls({
     action === ServerAction.Start ||
     status?.state === RuntimeState.Starting ||
     status?.state === RuntimeState.Restarting;
-  const { blocked, running, install, canStop } = lifecycleControlState(
-    status,
-    disabled || !canOperate || action !== null,
-  );
+  const { blocked, running, install, canStop, canRestart } =
+    lifecycleControlState(status, disabled || !canOperate || action !== null);
   async function act(next: QuickAction) {
     if (pending.current) return;
     pending.current = true;
@@ -98,7 +96,7 @@ export function ServerQuickControls({
           <Button
             iconOnly
             variant="secondary"
-            disabled={blocked || !running}
+            disabled={!canRestart}
             aria-label={t("serverQuickControls.restart", { name })}
             title={t("common.restart")}
             loading={action === ServerAction.Restart}

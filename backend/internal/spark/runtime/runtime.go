@@ -557,15 +557,16 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		return model.RuntimeStatus{}, errors.New("wait for extraction to finish or cancel it before starting this server operation")
 	}
 
-	if q.Action == model.ServerActionRestore || q.Action == model.ServerActionInstall || q.Action == model.ServerActionUpdate || q.Action == model.ServerActionReinstall {
-		if q.Action == model.ServerActionRestore && !backupName(q.Content) {
-			return model.RuntimeStatus{}, errors.New("select a valid backup")
-		}
+	if q.Action == model.ServerActionRestore && !backupName(q.Content) {
+		return model.RuntimeStatus{}, errors.New("select a valid backup")
+	}
 
-		if q.Action != model.ServerActionUpdate || !d.Ember.Installer.IsSteamCMD() {
-			if err := m.backupStopped(ctx, d.ServerID); err != nil {
-				return model.RuntimeStatus{}, err
-			}
+	// A failed maintenance retry may have no installed game or container.
+	// Only an installed SteamCMD game can be updated while running.
+	liveUpdate := q.Action == model.ServerActionUpdate && e.Installed && d.Ember.Installer.IsSteamCMD()
+	if q.Action == model.ServerActionRestore || q.Action == model.ServerActionInstall || q.Action == model.ServerActionReinstall || (q.Action == model.ServerActionUpdate && !liveUpdate) {
+		if err := m.backupStopped(ctx, d.ServerID); err != nil {
+			return model.RuntimeStatus{}, err
 		}
 	}
 
@@ -581,18 +582,25 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	}
 
 	phase := map[model.ServerAction]model.RuntimeState{model.ServerActionInstall: model.RuntimeStateInstalling, model.ServerActionUpdate: model.RuntimeStateUpdating, model.ServerActionReinstall: model.RuntimeStateReinstalling, model.ServerActionStart: model.RuntimeStateStarting, model.ServerActionStop: model.RuntimeStateStopping, model.ServerActionRestart: model.RuntimeStateRestarting, model.ServerActionKill: model.RuntimeStateStopping, model.ServerActionDelete: model.RuntimeStateDeleting}[q.Action]
-	switch q.Action {
-	case model.ServerActionBackup, model.ServerActionUpdateRuntime:
+	switch {
+	case liveUpdate, q.Action == model.ServerActionRestart, q.Action == model.ServerActionBackup, q.Action == model.ServerActionUpdateRuntime:
 		status, err := m.observe(ctx, d, e)
 		if err != nil {
 			return model.RuntimeStatus{}, err
 		}
 
-		phase = status.State
-		if q.Action == model.ServerActionUpdateRuntime && phase != model.RuntimeStateRunning && phase != model.RuntimeStateStopped {
-			return model.RuntimeStatus{}, errors.New("wait for the server to finish changing power state")
+		if !status.StoppedOrReady() {
+			if q.Action == model.ServerActionUpdateRuntime {
+				return model.RuntimeStatus{}, errors.New("wait for the server to finish starting or stop it before updating the runtime image")
+			}
+
+			return model.RuntimeStatus{}, errors.New("wait for the server to finish starting or stop it before this operation")
 		}
-	case model.ServerActionRestore:
+
+		if q.Action == model.ServerActionBackup || q.Action == model.ServerActionUpdateRuntime {
+			phase = status.State
+		}
+	case q.Action == model.ServerActionRestore:
 		phase = model.RuntimeStateStopped
 	}
 

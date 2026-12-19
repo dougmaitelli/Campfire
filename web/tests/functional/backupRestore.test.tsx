@@ -28,7 +28,7 @@ const running = runtimeStatus({
   state: RuntimeState.Running,
 });
 
-async function openRestore({ canOperate = true } = {}) {
+async function openBackups(status = running, canOperate = true) {
   vi.useFakeTimers();
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -55,12 +55,14 @@ async function openRestore({ canOperate = true } = {}) {
       Permission.ServerView,
       ...(canOperate ? [Permission.ServerOperate] : []),
       Permission.ServerBackupsRead,
+      Permission.ServerBackupsCreate,
+      Permission.ServerBackupsDownload,
       Permission.ServerBackupsRestore,
     ],
     spark_name: "Node",
     ember_name: "Game",
     game_address: "",
-    status: RuntimeState.Running,
+    status: status.state,
     created_at: "2026-10-25",
   });
   vi.spyOn(logAlerts, "listLogAlerts").mockResolvedValue([]);
@@ -89,10 +91,14 @@ async function openRestore({ canOperate = true } = {}) {
     },
     s3_available: false,
   });
-  vi.spyOn(runtime, "serverStatus").mockResolvedValue(running);
-  vi.spyOn(runtime, "listServerStatuses").mockResolvedValue([running]);
+  vi.spyOn(runtime, "serverStatus").mockResolvedValue(status);
+  vi.spyOn(runtime, "listServerStatuses").mockResolvedValue([status]);
   render(<ServerOperationsPage serverID="game" tab="backups" />);
   await act(() => vi.advanceTimersByTimeAsync(0));
+}
+
+async function openRestore({ canOperate = true } = {}) {
+  await openBackups(running, canOperate);
   fireEvent.click(screen.getByRole("button", { name: "Restore" }));
 }
 
@@ -106,6 +112,29 @@ async function confirmRestore() {
   );
   await act(() => vi.advanceTimersByTimeAsync(1000));
 }
+
+test.each([
+  [RuntimeState.Running, false, false, false],
+  [RuntimeState.Starting, false, false, false],
+  [RuntimeState.Restarting, false, false, false],
+  [RuntimeState.Running, true, true, true],
+  [RuntimeState.Stopped, false, true, true],
+  [RuntimeState.NotInstalled, false, false, true],
+] as const)(
+  "backup actions for %s (ready: %s) preserve archive downloads",
+  async (state, ready, canCreate, canRestore) => {
+    await openBackups({ ...running, state, ready });
+    const enabled = (name: string) =>
+      !screen.getByRole<HTMLButtonElement>("button", { name }).disabled;
+    expect(enabled("Create backup")).toBe(canCreate);
+    expect(enabled("Restore")).toBe(canRestore);
+    expect(
+      screen
+        .getByRole("link", { name: "Download Saved world" })
+        .getAttribute("href"),
+    ).toBe("/api/v1/servers/game/backups/snapshot.tar.gz");
+  },
+);
 
 test("an incomplete permission response cannot authorize stopping a running server", async () => {
   await openRestore({ canOperate: false });
@@ -121,23 +150,27 @@ test("an incomplete permission response cannot authorize stopping a running serv
   expect(dialog.queryByRole("checkbox")).toBeNull();
 });
 
-test("a busy preflight reports the rejection only inside the dialog and issues no command", async () => {
-  await openRestore();
-  vi.spyOn(runtime, "serverAction");
-  vi.mocked(runtime.serverStatus).mockResolvedValueOnce({
-    ...running,
-    busy: true,
-  });
-  await confirmRestore();
-  const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByRole("alert").textContent).toContain(
-    "Wait until the server is running or stopped",
-  );
-  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(runtime.serverAction).not.toHaveBeenCalled();
-});
+test.each([
+  { ...running, busy: true },
+  { ...running, ready: false },
+  { ...running, state: RuntimeState.Restarting, ready: false },
+])(
+  "restore preflight rejects $state (busy: $busy, ready: $ready) before stopping",
+  async (status) => {
+    await openRestore();
+    vi.spyOn(runtime, "serverAction");
+    vi.mocked(runtime.serverStatus).mockResolvedValueOnce(status);
+    await confirmRestore();
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("alert").textContent).toContain(
+      "Wait until the server is ready or stopped",
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(runtime.serverAction).not.toHaveBeenCalled();
+  },
+);
 
 for (const { phase, actions, failed, unconfirmed } of [
   {

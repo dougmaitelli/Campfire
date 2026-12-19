@@ -71,7 +71,7 @@ test("disabled radio fields cannot change selection", async () => {
 test.each([
   [RuntimeState.Running, false, undefined, true, true, false, false],
   [RuntimeState.Stopped, false, undefined, true, false, true, true],
-  [RuntimeState.Restarting, false, undefined, true, true, false, false],
+  [RuntimeState.Restarting, false, undefined, true, true, false, true],
   [RuntimeState.Running, true, ServerAction.Restart, true, true, true, true],
   [
     RuntimeState.Installing,
@@ -186,20 +186,23 @@ test.each([
 );
 
 test.each([
-  [RuntimeState.Running, false, false],
-  [RuntimeState.Stopped, false, false],
-  [RuntimeState.Starting, false, true],
-  [RuntimeState.Restarting, false, true],
-  [RuntimeState.NotInstalled, false, true],
-  [RuntimeState.Running, true, true],
+  [RuntimeState.Running, true, false, false],
+  [RuntimeState.Running, false, false, true],
+  [RuntimeState.Stopped, false, false, false],
+  [RuntimeState.Starting, false, false, true],
+  [RuntimeState.Restarting, false, false, true],
+  [RuntimeState.NotInstalled, false, false, true],
+  [RuntimeState.Running, true, true, true],
 ] as const)(
-  "runtime update respects power state %s and busy=%s without installer cancellation",
-  (state, busy, disabled) => {
+  "maintenance respects power state %s, ready=%s and busy=%s",
+  (state, ready, busy, disabled) => {
     render(
       <ServerLifecycleControls
         status={runtimeStatus({
           state,
+          ready,
           busy,
+          steamcmd: true,
           can_update_runtime: true,
           ...(busy ? { operation: ServerAction.UpdateRuntime } : {}),
         })}
@@ -214,17 +217,29 @@ test.each([
         hidden: true,
       }).disabled,
     ).toBe(disabled);
-    if (busy) {
+    if (state !== RuntimeState.NotInstalled) {
+      expect(
+        screen.getByRole<HTMLButtonElement>("menuitem", {
+          name: "Update game files",
+          hidden: true,
+        }).disabled,
+      ).toBe(disabled);
+    }
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Restart" })
+        .disabled,
+    ).toBe(disabled || state !== RuntimeState.Running);
+    if (state === RuntimeState.Running || state === RuntimeState.Restarting) {
       expect(
         screen.getByRole<HTMLButtonElement>("button", { name: "Stop" })
           .disabled,
-      ).toBe(true);
+      ).toBe(busy);
       expect(
         screen.getByRole<HTMLButtonElement>("menuitem", {
           name: "Kill",
           hidden: true,
         }).disabled,
-      ).toBe(true);
+      ).toBe(busy);
     }
   },
 );

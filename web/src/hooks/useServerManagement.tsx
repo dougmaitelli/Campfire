@@ -22,6 +22,7 @@ import {
   type Server,
 } from "../api/servers";
 import type { ActionMenuItem } from "../components/forms/ActionMenu";
+import { stoppedOrReady } from "../components/servers/lifecycleControlState";
 import { serverActivityURL } from "../api/serverActivity";
 import { useAuthentication } from "./useAuthentication";
 import { useConfirmation } from "./useConfirmation";
@@ -48,6 +49,7 @@ export function useServerManagement(
   const canApplyRevision = canPerformServer(server, "updateEmber", session);
   const canSyncConfiguration = canPerformServer(server, "syncConfiguration");
   const canTransfer = canPerformServer(server, "transfer", session);
+  const canCopyFiles = !status?.busy && stoppedOrReady(status);
   const canConfigure = canPerformServer(server, "configure");
   const canEdit = canPerformServer(server, "edit");
   const [editor, setEditor] = useState<{
@@ -219,7 +221,7 @@ export function useServerManagement(
           {
             label: t("serverCopy.quickCopy"),
             icon: "servers",
-            disabled: busy,
+            disabled: busy || !canCopyFiles,
             onSelect: () => void prepare("quick"),
           } satisfies ActionMenuItem,
         ]
@@ -301,6 +303,7 @@ export function useServerManagement(
           <ServerCopyFlow
             source={server}
             mode={copy.mode}
+            canCopyFiles={canCopyFiles}
             template={copy.template}
             options={copy.options}
             servers={copy.servers}

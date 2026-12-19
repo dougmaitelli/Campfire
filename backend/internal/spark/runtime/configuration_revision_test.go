@@ -23,7 +23,7 @@ func (d *failingRestartDocker) Run(ctx context.Context, input io.Reader, args ..
 }
 
 func TestPendingContainerSettingsSurviveSparkRestartAndFailedRestart(t *testing.T) {
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	directory := t.TempDir()
 	docker := &failingRestartDocker{fakeDocker: &fakeDocker{states: make(map[string]string)}}
 	m := newTestManager(t.Context(), directory)

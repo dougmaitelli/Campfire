@@ -13,7 +13,7 @@ import (
 func TestLifecycleImagePullPolicy(t *testing.T) {
 	for _, kind := range []string{"script", "shared", "none", "steamcmd"} {
 		t.Run(kind, func(t *testing.T) {
-			d := runtimeFixture()
+			d := readyRuntimeFixture()
 			m := newTestManager(t.Context(), t.TempDir())
 			t.Cleanup(m.Close)
 
@@ -190,7 +190,7 @@ func TestCleanReinstallDeletesGameFilesAndKeepsBackups(t *testing.T) {
 }
 
 func TestSteamUpdateRefusesNativeShrinkBeforeStoppingGame(t *testing.T) {
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 896660}
 	d.Configuration.DiskMB = 16
 	m := newTestManager(t.Context(), t.TempDir())

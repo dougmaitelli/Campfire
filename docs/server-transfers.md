@@ -31,8 +31,9 @@ The destination follows the same restart-policy rules as a new server: a connect
 Spark must support a non-default policy; an offline Spark is checked when it
 receives the configuration.
 
-For a file copy, the source must be installed and online when submitted, but may
-be running or stopped. A running source stays running. The destination remains
+For **Quick copy** or a copy with files, the source Spark must be online and the
+game must be **Running** or **Stopped**. During startup you can still copy settings
+without files. A running source stays running. The destination remains
 unavailable until copying finishes, then stays stopped without running the
 installer. Container ports are preserved; review the assigned host ports.
 

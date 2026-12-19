@@ -130,6 +130,16 @@ type RuntimeEvidence struct {
 // ForPanel removes all transport-only evidence, including future fields in RuntimeEvidence.
 func (s RuntimeStatus) ForPanel() RuntimeStatus { s.RuntimeEvidence = RuntimeEvidence{}; return s }
 
+// RunningAndReady distinguishes a ready game from a running container.
+func (s *RuntimeStatus) RunningAndReady() bool {
+	return s.State == RuntimeStateRunning && s.Ready
+}
+
+// StoppedOrReady excludes running containers still waiting for game readiness.
+func (s *RuntimeStatus) StoppedOrReady() bool {
+	return s.State == RuntimeStateStopped || s.RunningAndReady()
+}
+
 // FailedMaintenance distinguishes a retry from a first install when the
 // installer has already cleared the installed flag.
 func (s *RuntimeStatus) FailedMaintenance() bool {

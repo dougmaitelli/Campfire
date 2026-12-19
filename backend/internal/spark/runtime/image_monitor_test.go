@@ -159,7 +159,7 @@ func TestRunningRuntimeUpdateRequiresPlatformChange(t *testing.T) {
 			m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: h})
 			t.Cleanup(m.Close)
 
-			d := runtimeFixture()
+			d := readyRuntimeFixture()
 			d.Ember.Installer = nil
 			runtimeAction(t, m, d, "install", "install")
 			runtimeAction(t, m, d, "start", "start")

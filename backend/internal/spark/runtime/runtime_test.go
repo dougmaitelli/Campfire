@@ -143,6 +143,72 @@ func runtimeFixture() model.Deployment {
 	return model.Deployment{ServerID: "test-server", Configuration: model.RuntimeConfiguration{SparkID: "node", EmberID: "ember", Image: "alpine:3.22", CPULimit: 0.5, MemoryMB: 128, DiskMB: 1024, Variables: map[string]string{"SECONDS": "3600"}, Ports: []model.ServerPort{{BindIP: "127.0.0.1", HostPort: 25565, ContainerPort: 25565, Protocol: "tcp"}}}, Ember: model.RuntimeDefinition{Startup: "sleep {{SECONDS}}", WorkDir: "/home/container", User: "1000:1000", Ready: "Ready", Installer: &model.Installer{Image: "alpine:3.22", Entrypoint: "sh", Script: "echo install"}}}
 }
 
+func readyRuntimeFixture() model.Deployment {
+	d := runtimeFixture()
+	d.Ember.Ready = "" // No log monitor is needed for this game.
+
+	return d
+}
+
+func TestStartingGameRejectsMaintenanceButAllowsRecovery(t *testing.T) {
+	for _, state := range []string{"running", "restarting"} {
+		t.Run(state, func(t *testing.T) {
+			docker := &fakeDocker{states: make(map[string]string)}
+			host := steamTestHost{dockerHost{docker}, true}
+			m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: host})
+			t.Cleanup(m.Close)
+
+			d := runtimeFixture()
+			if state == "restarting" {
+				d.Ember.Ready = ""
+			}
+
+			d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 90}
+			runtimeAction(t, m, d, "install", "install")
+
+			// Restart is valid from stopped. A subsequent Docker crash loop
+			// must invalidate even the last observed ready status.
+			started := runtimeAction(t, m, d, "restart", "from-stopped")
+			if started.State != model.RuntimeStateRunning || started.Ready != (state == "restarting") {
+				t.Fatal(started)
+			}
+
+			docker.mu.Lock()
+			docker.states[container(d.ServerID)] = state
+			docker.mu.Unlock()
+
+			for _, request := range []model.RuntimeRequest{
+				{Action: model.ServerActionRestart, OperationID: "restart"},
+				{Action: model.ServerActionUpdate, OperationID: "steam-update"},
+				{Action: model.ServerActionBackup, OperationID: "live"},
+				{Action: model.ServerActionBackup, OperationID: "temporary-stop", BackupOptions: model.BackupOptions{StopServer: true}},
+				{Action: model.ServerActionBackup, OperationID: "copy-source", ArchiveID: "copy-job"},
+			} {
+				request.ServerID = d.ServerID
+				if _, err := m.Execute(t.Context(), d, request); err == nil {
+					t.Fatalf("accepted %s before game readiness", request.OperationID)
+				}
+			}
+
+			status := awaitOperation(t, m, d, "status", "")
+			if status.OperationID != started.OperationID || status.State != model.RuntimeState(state) || status.Ready {
+				t.Fatal("rejected operation replaced the previous result or disturbed the game", status)
+			}
+
+			recovery := "stop"
+			if state == "restarting" {
+				recovery = "kill"
+			}
+
+			if stopped := runtimeAction(t, m, d, recovery, "recover"); stopped.State != model.RuntimeStateStopped {
+				t.Fatal(stopped)
+			}
+
+			runtimeAction(t, m, d, "update", "steam-update")
+		})
+	}
+}
+
 func awaitOperation(t *testing.T, m *Manager, d model.Deployment, action, id string) model.RuntimeStatus {
 	t.Helper()
 	return awaitRequest(t, m, d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerAction(action), OperationID: id})
@@ -276,6 +342,7 @@ func TestRuntimeLifecyclePersistenceAndDockerArguments(t *testing.T) {
 		}
 	}
 
+	d.Ember.Ready = "" // The second start has no readiness marker.
 	for index, action := range []string{"stop", "start", "restart", "kill"} {
 		status := awaitOperation(t, m, d, action, action+strings.Repeat("x", index))
 		if status.Error != "" {

@@ -52,6 +52,7 @@ import {
   type RestorePhase,
 } from "./restoreBackup";
 import { useConfirmation } from "../../hooks/useConfirmation";
+import { stoppedOrReady } from "./lifecycleControlState";
 
 const restoreProgressKeys = {
   stop: "serverBackups.stoppingForRestore",
@@ -165,15 +166,9 @@ export function ServerBackups({
     };
   }, [server.id, refresh]);
   const canChange = !status?.busy && !busy && loadError === null;
-  const canCreateNow =
-    canChange &&
-    (status?.state === RuntimeState.Running ||
-      status?.state === RuntimeState.Stopped);
+  const canCreateNow = canChange && stoppedOrReady(status);
   const canRestoreNow =
-    canChange &&
-    (status?.state === RuntimeState.Running ||
-      status?.state === RuntimeState.Stopped ||
-      status?.state === RuntimeState.NotInstalled);
+    canCreateNow || (canChange && status?.state === RuntimeState.NotInstalled);
   async function remove(entry: Backup, location: BackupStorage) {
     if (
       pending.current ||
@@ -542,7 +537,7 @@ export function ServerBackups({
                         title={t("serverBackups.restore")}
                         disabled={
                           !canRestoreNow ||
-                          (status.state === RuntimeState.NotInstalled &&
+                          (status?.state === RuntimeState.NotInstalled &&
                             !entry.portable) ||
                           entry.state === BackupStatus.Deleting ||
                           (!entry.local && !entry.remote)

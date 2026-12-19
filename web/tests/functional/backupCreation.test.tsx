@@ -14,7 +14,13 @@ import {
   type BackupImport,
 } from "../../src/api/backupImports";
 import { BackupMode, getBackupPolicy } from "../../src/api/backups";
-import { saveServer, type Server } from "../../src/api/servers";
+import { listServers, saveServer, type Server } from "../../src/api/servers";
+import { serverOptions } from "../../src/api/access";
+import * as copies from "../../src/api/copies";
+import { Permission } from "../../src/contracts/permissions";
+import { useServerManagement } from "../../src/hooks/useServerManagement";
+import { ActionMenu } from "../../src/components/forms/ActionMenu";
+import { runtimeStatus } from "../fixtures";
 import { previewSchedule, saveSchedule } from "../../src/api/activity";
 import { serverAction } from "../../src/api/runtime";
 import { BackupStorage, RuntimeState } from "../../src/contracts/domains";
@@ -41,6 +47,7 @@ vi.mock("../../src/api/activity", async () => ({
 
 vi.mock("../../src/api/servers", async () => ({
   ...(await vi.importActual("../../src/api/servers")),
+  listServers: vi.fn(),
   saveServer: vi.fn(),
 }));
 vi.mock("../../src/api/runtime", async () => ({
@@ -50,7 +57,11 @@ vi.mock("../../src/api/runtime", async () => ({
 
 vi.mock("../../src/hooks/useAuthentication", () => ({
   useAuthentication: () => ({
-    session: { admin: false, user_id: 1, permissions: [] },
+    session: {
+      admin: false,
+      user_id: 1,
+      permissions: [Permission.ServersCreate],
+    },
   }),
 }));
 vi.mock("../../src/api/backupImports", async () => ({
@@ -62,6 +73,7 @@ vi.mock("../../src/api/backupImports", async () => ({
 }));
 vi.mock("../../src/api/access", async () => ({
   ...(await vi.importActual("../../src/api/access")),
+  serverOptions: vi.fn(),
   serverAccessOptions: vi.fn(async () => ({
     owner: null,
     subject_users: [],
@@ -117,22 +129,144 @@ const backup: BackupImport = {
   },
 };
 
+const original: Server = {
+  ...backup.configuration,
+  id: "existing",
+  spark_id: "spark",
+  ember_name: backup.ember.name,
+  ember_hash: "hash",
+  ember_update_available: false,
+  owner_user_id: 1,
+  permissions: [],
+  spark_name: "Spark",
+  game_address: "localhost",
+  status: RuntimeState.Running,
+  created_at: "2026-11-01T00:00:00Z",
+};
+const spark = {
+  id: "spark",
+  name: "Spark",
+  description: "",
+  game_address: "localhost",
+  cpu_limit: 8,
+  memory_mb: 16384,
+  disk_mb: 0,
+  port_allocations: [],
+  disabled: false,
+  connected: true,
+  created_at: original.created_at,
+};
+
+function copyActions() {
+  const source = {
+    ...original,
+    permissions: [
+      Permission.ServerView,
+      Permission.ServerConfigure,
+      Permission.ServerFilesRead,
+    ],
+  };
+  vi.mocked(listServers).mockResolvedValue([source]);
+  vi.mocked(serverOptions).mockResolvedValue({
+    sparks: [spark],
+    embers: [backup.ember],
+    s3_available: false,
+  });
+  vi.spyOn(copies, "getCopyTemplate").mockResolvedValue({
+    server: source,
+    ember: backup.ember,
+    policy: {
+      storage: BackupStorage.Local,
+      local_keep_last: 0,
+      local_max_age_days: 0,
+      remote_keep_last: 0,
+      remote_max_age_days: 0,
+    },
+  });
+  function Management({
+    state,
+    ready = false,
+  }: {
+    state: RuntimeState;
+    ready?: boolean;
+  }) {
+    const { actions, dialogs } = useServerManagement(
+      source,
+      runtimeStatus({ server_id: source.id, state, ready }),
+      vi.fn(),
+    );
+    return (
+      <>
+        <ActionMenu label="Server actions" items={actions} />
+        {dialogs}
+      </>
+    );
+  }
+  const view = render(<Management state={RuntimeState.Running} />);
+  const menu = screen.getByRole("menu", { hidden: true });
+  menu.removeAttribute("popover");
+  Object.assign(menu, { hidePopover: vi.fn() });
+  return (state: RuntimeState, ready = false) =>
+    view.rerender(<Management state={state} ready={ready} />);
+}
+
+test("quick copy requires a ready or stopped source even after opening", async () => {
+  const user = userEvent.setup();
+  const setStatus = copyActions();
+  const item = screen.getByRole<HTMLButtonElement>("menuitem", {
+    name: "Quick copy",
+  });
+  expect(item.disabled).toBe(true);
+  setStatus(RuntimeState.Stopped);
+  await user.click(item);
+  const submit = await screen.findByRole<HTMLButtonElement>("button", {
+    name: "Quick copy",
+  });
+  expect(submit.disabled).toBe(false);
+  setStatus(RuntimeState.Restarting);
+  expect(submit.disabled).toBe(true);
+  setStatus(RuntimeState.Running, true);
+  expect(submit.disabled).toBe(false);
+});
+
+test("a file copy cannot submit during startup but can switch to settings only offline", async () => {
+  const user = userEvent.setup();
+  const setStatus = copyActions();
+  await user.click(screen.getByRole("menuitem", { name: "Copy" }));
+  const files = await screen.findByRole<HTMLInputElement>("checkbox", {
+    name: "Copy game files",
+  });
+  expect(files.disabled).toBe(true);
+  setStatus(RuntimeState.Running, true);
+  await user.click(files);
+  const review = async () => {
+    for (const name of [
+      "Next: Resources & ports",
+      "Next: Backups",
+      "Next: Access",
+      "Next: Review",
+    ]) {
+      await user.click(screen.getByRole("button", { name }));
+    }
+    return screen.getByRole<HTMLButtonElement>("button", { name: "Copy" });
+  };
+  const submit = await review();
+  expect(submit.disabled).toBe(false);
+  setStatus(RuntimeState.Running);
+  expect(submit.disabled).toBe(true);
+  setStatus(RuntimeState.Offline);
+  await user.click(screen.getByRole("button", { name: /General/ }));
+  const selected = screen.getByRole<HTMLInputElement>("checkbox", {
+    name: "Copy game files",
+  });
+  expect(selected.checked).toBe(true);
+  await user.click(selected);
+  expect(selected.disabled).toBe(true);
+  expect((await review()).disabled).toBe(false);
+});
+
 test("metadata refreshes preserve an open editor's backup policy draft", async () => {
   const user = userEvent.setup();
-  const original: Server = {
-    ...backup.configuration,
-    id: "existing",
-    spark_id: "spark",
-    ember_name: backup.ember.name,
-    ember_hash: "hash",
-    ember_update_available: false,
-    owner_user_id: 1,
-    permissions: [],
-    spark_name: "Spark",
-    game_address: "localhost",
-    status: RuntimeState.Running,
-    created_at: "2026-11-01T00:00:00Z",
-  };
   vi.mocked(getBackupPolicy).mockResolvedValue({
     s3_available: true,
     policy: {
@@ -151,21 +285,7 @@ test("metadata refreshes preserve an open editor's backup policy draft", async (
   });
   const props = {
     server: original,
-    sparks: [
-      {
-        id: "spark",
-        name: "Spark",
-        description: "",
-        game_address: "localhost",
-        cpu_limit: 8,
-        memory_mb: 16384,
-        disk_mb: 0,
-        port_allocations: [],
-        disabled: false,
-        connected: true,
-        created_at: original.created_at,
-      },
-    ],
+    sparks: [spark],
     embers: [backup.ember],
     servers: [original],
     s3Configured: false,

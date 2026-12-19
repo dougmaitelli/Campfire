@@ -21,6 +21,10 @@ The schedule runs with its owner's current access. Keep the account enabled and
 the required server permissions in place. The panel must be running to dispatch
 scheduled work, and the Spark must be available to execute it.
 
+**Only run when the server is running** skips the execution if the game is
+still starting, even if its container is running. The skipped run is recorded
+in history and does not run later when the game becomes ready.
+
 Console-command schedules also require the Ember to support
 [console commands](/Campfire/ember-schema/#interactive-console-commands). Unsupported
 command schedules cannot be saved or enabled. If support is disabled after a

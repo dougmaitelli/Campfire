@@ -117,11 +117,37 @@ func runtimeAction(t *testing.T, m *Manager, d model.Deployment, action, op stri
 	return s
 }
 
+func TestRuntimeUpdateRejectsStartingGameBeforePull(t *testing.T) {
+	h := newRuntimeImageHost()
+	m := runtimeImageManager(t, t.TempDir(), h)
+	d := runtimeFixture()
+	runtimeAction(t, m, d, "install", "install")
+
+	started := runtimeAction(t, m, d, "start", "start")
+	if started.State != model.RuntimeStateRunning || started.Ready {
+		t.Fatal("expected a running container waiting for readiness", started)
+	}
+
+	h.pulled = nil
+	h.remote = refreshedImageID
+
+	_, err := m.Execute(t.Context(), d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionUpdateRuntime, OperationID: "early"})
+	if err == nil || len(h.pulled) != 0 || h.stops != 0 {
+		t.Fatal("runtime update admitted while starting", err, h.pulled, h.stops)
+	}
+
+	runtimeAction(t, m, d, "stop", "stop")
+
+	if s := runtimeAction(t, m, d, "update_runtime", "retry"); s.State != model.RuntimeStateStopped || s.RuntimeUpdateResult != model.RuntimeUpdateUpdated {
+		t.Fatal("could not update after stopping the starting game", s)
+	}
+}
+
 func TestRuntimeUpdateSharedTagAndPowerState(t *testing.T) {
 	root := t.TempDir()
 	h := newRuntimeImageHost()
 	m := runtimeImageManager(t, root, h)
-	a := runtimeFixture()
+	a := readyRuntimeFixture()
 	a.Ember.Installer = nil
 	b := a
 	b.ServerID = "second"
@@ -185,7 +211,7 @@ func TestRuntimeUpdatePreflightAndRollback(t *testing.T) {
 			h := newRuntimeImageHost()
 			m := runtimeImageManager(t, t.TempDir(), h)
 
-			d := runtimeFixture()
+			d := readyRuntimeFixture()
 			if tc == "digest" {
 				d.Configuration.Image = "alpine@" + fixtureImageID
 			}
@@ -252,7 +278,7 @@ func TestRuntimeImageMigrationBeforePeerPull(t *testing.T) {
 		h := newRuntimeImageHost()
 		m := runtimeImageManager(t, t.TempDir(), h)
 
-		d := runtimeFixture()
+		d := readyRuntimeFixture()
 		if err := m.persist(d.ServerID, &entry{Installed: true}); err != nil {
 			t.Fatal(err)
 		}
@@ -286,7 +312,7 @@ func TestRuntimeImageMigrationPreservesPendingReference(t *testing.T) {
 	for _, desired := range []string{"java:21", "java@" + refreshedImageID} {
 		h := newRuntimeImageHost()
 		m := runtimeImageManager(t, t.TempDir(), h)
-		d := runtimeFixture()
+		d := readyRuntimeFixture()
 		d.Configuration.Image = desired
 		h.legacyRef = "java:17"
 		h.local = refreshedImageID

@@ -19,7 +19,7 @@ func TestExecutionRejectionsAreClassifiedInOnePlace(t *testing.T) {
 		message string
 	}{
 		{"unsupported commands", errConsoleCommandsUnsupported, execution.Failed, "This game does not support console commands."},
-		{"not running", errServerNotRunning, execution.Skipped, "Server is not running; this schedule only runs while the server is running."},
+		{"not running", errServerNotRunning, execution.Skipped, "This schedule only runs when the game is running and ready."},
 		{"offline", errSparkOffline, execution.Failed, "Spark became unavailable before dispatch."},
 		{"disabled", errSparkDisabled, execution.Failed, "Hosting Spark is disabled; execution was skipped."},
 		{"busy", ErrServerActive, execution.Failed, "Server already has an active operation; this execution was skipped."},

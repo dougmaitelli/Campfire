@@ -88,6 +88,7 @@ import { ChangeIndicator } from "../components/status/ChangeIndicator";
 
 interface ServerDrawerProps {
   copy?: CopyTemplate | undefined;
+  canCopyFiles?: boolean;
   backup?: StagedServerBackup | undefined;
   s3Configured: boolean;
   runtimeRestricted?: boolean;
@@ -105,6 +106,7 @@ interface ServerDrawerProps {
 
 export function ServerDrawer({
   copy,
+  canCopyFiles = false,
   backup: stagedBackup,
   s3Configured,
   runtimeRestricted = false,
@@ -266,6 +268,7 @@ export function ServerDrawer({
   }
   const [error, setError] = useState<string | null>(null);
   const [copyFiles, setCopyFiles] = useState(false);
+  const copyFilesBlocked = copyFiles && !canCopyFiles && !createdServer;
   const [backupPolicy, setBackupPolicy] = useState<BackupPolicy | null>(() =>
     copy
       ? copy.policy
@@ -551,6 +554,7 @@ export function ServerDrawer({
         {
           id: "basics",
           title: t("serverDrawer.general"),
+          canAdvance: !copyFilesBlocked,
           changed: (
             [
               "name",
@@ -775,13 +779,19 @@ export function ServerDrawer({
                   <CheckboxField
                     aria-describedby="copy-files-help"
                     checked={copyFiles}
-                    disabled={createdServer !== null}
+                    disabled={
+                      createdServer !== null || (!copyFiles && !canCopyFiles)
+                    }
                     onChange={(event) => setCopyFiles(event.target.checked)}
                   >
                     {t("serverCopy.copyFiles")}
                   </CheckboxField>
                   <p className="field-help" id="copy-files-help">
-                    {t("serverCopy.liveBackup")}
+                    {t(
+                      canCopyFiles
+                        ? "serverCopy.liveBackup"
+                        : "serverCopy.filesUnavailable",
+                    )}
                   </p>
                 </div>
               )}
@@ -1462,7 +1472,10 @@ export function ServerDrawer({
           id: "review",
           title: t("common.review"),
           changed: anyChanges,
-          validate: () => portError ?? integrations.validate(),
+          validate: () =>
+            copyFilesBlocked
+              ? t("serverCopy.filesUnavailable")
+              : (portError ?? integrations.validate()),
           content: (
             <div className="form-stack page-inset">
               {applyRevision && (

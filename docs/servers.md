@@ -32,6 +32,9 @@ Dismissing a failure does not resolve it or change the server's state.
 Power controls require `server.operate`. Updating or reinstalling game files
 requires `server.reinstall`, not `server.configure`. A running process does not
 necessarily mean the game is ready for players; check its output during startup.
+While the game is **Starting**, wait for **Running** before restarting or updating
+game files. If startup stalls, use **Stop** (or **Kill** if needed), correct the
+problem, then start the server again.
 
 Install and reinstall always pull the configured runtime image and, if present,
 its installer image, even when cached. Tags resolve to their current registry
@@ -50,7 +53,8 @@ The check does not pull images or restart servers. Digest-pinned images are skip
 If Docker cannot verify the platform image, no notice is shown and Spark retries
 after five minutes. You can still request an update manually.
 
-Choose **More server actions → Update runtime image** on an installed server.
+Choose **More server actions → Update runtime image** when the installed server
+is **Stopped** or **Running**. If it stays in **Starting**, stop it before updating.
 This requires `server.reinstall` and a Spark that supports runtime updates. Spark
 pulls the image configured on that Spark without running the game installer.
 Watch the pull in the console. If the pull fails or the image is unchanged,

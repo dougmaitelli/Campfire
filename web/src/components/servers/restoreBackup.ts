@@ -10,6 +10,7 @@ import {
   RuntimeState,
   ServerAction,
 } from "../../contracts/domains";
+import { stoppedOrReady } from "./lifecycleControlState";
 
 export type RestorePhase =
   | typeof ServerAction.Stop
@@ -100,16 +101,16 @@ export async function restoreBackup(
     AbortSignal.any([signal, AbortSignal.timeout(12000)]),
   );
   signal.throwIfAborted();
-  if (initial.busy) throw new Error(i18n.t("serverBackups.restoreServerBusy"));
+  if (
+    initial.busy ||
+    (initial.state !== RuntimeState.NotInstalled && !stoppedOrReady(initial))
+  ) {
+    onStatus(initial);
+    throw new Error(i18n.t("serverBackups.restoreServerBusy"));
+  }
   const running = initial.state === RuntimeState.Running;
   if (running && !options.stop)
     throw new Error(i18n.t("serverBackups.restoreStopNotConfirmed"));
-  if (
-    !running &&
-    initial.state !== RuntimeState.Stopped &&
-    initial.state !== RuntimeState.NotInstalled
-  )
-    throw new Error(i18n.t("serverBackups.restoreServerBusy"));
   if (running) await run(ServerAction.Stop, RuntimeState.Stopped);
   const restored = await run(ServerAction.Restore, RuntimeState.Stopped);
   return running && options.restart

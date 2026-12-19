@@ -19,7 +19,7 @@ func (q *pendingQuota) Verify(_ context.Context, _ string, mb int64) error {
 }
 
 func TestPendingDiskSurvivesBackup(t *testing.T) {
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	d.Configuration.DiskMB = 16
 	m := newTestManager(t.Context(), t.TempDir())
 	t.Cleanup(m.Close)

@@ -100,10 +100,14 @@ func TestRuntimeImageUpdateUsesDeployedImageUntilSync(t *testing.T) {
 
 	base := "/api/v1/servers/" + server.ID
 	expectAccess(t, f.admin, "POST", base+"/configuration", `{}`, http.StatusOK)
-	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
-		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}, nil
-	}
 
+	ready := false
+	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, Ready: ready, CanUpdateRuntime: true}, nil
+	}
+	expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"update_runtime"}`, http.StatusBadRequest)
+
+	ready = true
 	input.Image = "alpine:3.23"
 	expectAccess(t, f.admin, "PUT", base, configJSON(t, input), http.StatusOK)
 	f.runtime.configure = func(model.Deployment) { t.Fatal("runtime action re-sent configuration") }
@@ -123,6 +127,35 @@ func TestRuntimeImageUpdateUsesDeployedImageUntilSync(t *testing.T) {
 	expectAccess(t, f.admin, "POST", base+"/configuration", `{}`, http.StatusOK)
 	f.runtime.configure = func(model.Deployment) { t.Fatal("runtime action re-sent configuration") }
 	expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"update_runtime"}`, http.StatusAccepted)
+}
+
+func TestStartupBlocksMaintenanceButAllowsRecovery(t *testing.T) {
+	f := newAccessFixture(t)
+	_, _, input := serverFixture(t, f.admin)
+	created := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var server model.Server
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &server) != nil {
+		t.Fatal(created.Code, created.Body)
+	}
+
+	base := "/api/v1/servers/" + server.ID
+	status := model.RuntimeStatus{ServerID: server.ID, State: model.RuntimeStateRunning, SteamCMD: true}
+	f.runtime.status = func(model.RuntimeRequest) (model.RuntimeStatus, error) { return status, nil }
+	expectAccess(t, f.admin, "POST", base+"/configuration", `{}`, http.StatusOK)
+
+	for _, action := range []string{`{"action":"restart"}`, `{"action":"update"}`, `{"action":"backup"}`, `{"action":"restore","backup":"world.tar.gz"}`} {
+		expectAccess(t, f.admin, "POST", base+"/actions", action, http.StatusConflict)
+	}
+
+	expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"stop"}`, http.StatusAccepted)
+	expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"kill"}`, http.StatusAccepted)
+
+	status.Ready = true
+
+	for _, action := range []string{`{"action":"restart"}`, `{"action":"update"}`, `{"action":"backup"}`} {
+		expectAccess(t, f.admin, "POST", base+"/actions", action, http.StatusAccepted)
+	}
 }
 
 func TestRuntimeImageUpdateRequiresAnEligibleInstalledServer(t *testing.T) {
@@ -154,7 +187,7 @@ func TestRuntimeImageUpdateRequiresAnEligibleInstalledServer(t *testing.T) {
 		{model.RuntimeStatus{State: model.RuntimeStateStopped, UpdateIncomplete: true}, http.StatusBadRequest},
 		{model.RuntimeStatus{State: model.RuntimeStateRunning, Busy: true, Operation: model.ServerActionBackup}, http.StatusConflict},
 		{model.RuntimeStatus{State: model.RuntimeStateStopped, RuntimeRecoveryPending: true}, http.StatusConflict},
-		{model.RuntimeStatus{State: model.RuntimeStateRunning, CanUpdateRuntime: true}, http.StatusConflict}, // no deployment
+		{model.RuntimeStatus{State: model.RuntimeStateRunning, Ready: true, CanUpdateRuntime: true}, http.StatusConflict}, // no deployment
 	} {
 		f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
 			tc.status.ServerID = q.ServerID
@@ -181,7 +214,7 @@ func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
 	}
 
 	base := "/api/v1/servers/" + server.ID
-	status := model.RuntimeStatus{ServerID: server.ID, State: model.RuntimeStateRunning, CanUpdateRuntime: true}
+	status := model.RuntimeStatus{ServerID: server.ID, State: model.RuntimeStateRunning, Ready: true, CanUpdateRuntime: true}
 
 	expectAccess(t, f.admin, "POST", base+"/configuration", `{}`, http.StatusOK)
 	f.runtime.configure = func(model.Deployment) { t.Fatal("runtime action re-sent configuration") }
@@ -220,7 +253,7 @@ func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
 
 		expectAccess(t, f.admin, "POST", base+"/actions", `{"action":"stop"}`, http.StatusConflict)
 
-		status.Busy, status.CanUpdateRuntime = false, true
+		status.Busy, status.Ready, status.CanUpdateRuntime = false, true, true
 
 		status.RuntimeUpdateResult, status.OperationState = tc.result, tc.reported
 		if tc.reported == model.OperationFailed {

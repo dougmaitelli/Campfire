@@ -34,7 +34,7 @@ func TestSteamInstallerPreflightPreservesRunningServer(t *testing.T) {
 	steamCMDImage = "test@sha256:" + strings.Repeat("a", 64)
 	defer func() { steamCMDImage = prior }()
 
-	d := runtimeFixture()
+	d := readyRuntimeFixture()
 	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 7}
 
 	docker := &unavailableInstaller{&fakeDocker{states: map[string]string{}}, ""}

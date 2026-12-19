@@ -529,6 +529,23 @@ func TestSettingsOnlyCopyChecksDestinationRestartPolicy(t *testing.T) {
 	}
 }
 
+func TestCopyStartingSourceAllowsOnlySettings(t *testing.T) {
+	f, s, _ := newCopyFixture(t)
+	s.Deployment.Remote = &interruptedCopyOperation{transferRouter: f.router, status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning}}
+	configuration := f.server.ServerConfiguration
+	configuration.Name, configuration.SparkID, configuration.Ports = "Settings copy", "target", f.ports
+
+	for _, quick := range []bool{true, false} {
+		if _, err := s.Create(t.Context(), f.server.ID, configuration, 2, quick, !quick, nil); !errors.Is(err, repository.ErrJobState) {
+			t.Fatal("accepted file copy during startup", quick, err)
+		}
+	}
+
+	if _, err := s.Create(t.Context(), f.server.ID, configuration, 2, false, false, nil); err != nil {
+		t.Fatal("startup prevented settings copy", err)
+	}
+}
+
 func TestCopySettingsOfflineAndReservations(t *testing.T) {
 	f, s, _ := newCopyFixture(t)
 	f.router.targetOffline = true

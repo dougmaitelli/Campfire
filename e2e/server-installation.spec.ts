@@ -815,20 +815,36 @@ test("runtime confirmation warns about pending changes and rechecks eligibility"
   await page.clock.install();
   await login(page);
   let eligible = true;
+  let ready = false;
   await mockServerStatus(page, "survival", () => ({
     server_id: "survival",
     state: RuntimeState.Running,
-    ready: true,
+    ready,
     busy: false,
     file_system_busy: false,
+    steamcmd: true,
     can_update_runtime: eligible,
     restart_required: true,
     disk_quota_enforced: false,
   }));
   await page.goto("/#servers/survival/console");
+  const restart = page.getByRole("button", { name: "Restart", exact: true });
+  await expect(restart).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Stop", exact: true }),
+  ).toBeEnabled();
   const name = "Update runtime image";
   await page.getByRole("button", { name: "More server actions" }).click();
-  await page.getByRole("menuitem", { name }).click();
+  const update = page.getByRole("menuitem", { name });
+  const gameUpdate = page.getByRole("menuitem", { name: "Update game files" });
+  await expect(update).toBeDisabled();
+  await expect(gameUpdate).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Kill" })).toBeEnabled();
+  ready = true;
+  await page.clock.fastForward(3000);
+  await expect(restart).toBeEnabled();
+  await expect(gameUpdate).toBeEnabled();
+  await update.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText(
     "container settings already deployed to Spark",

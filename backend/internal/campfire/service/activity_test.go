@@ -223,11 +223,15 @@ func TestScheduleRunningCondition(t *testing.T) {
 		state model.RuntimeState
 		want  execution.State
 		only  bool
+		ready bool
 		calls int
 	}{
-		{"stopped skips", "stopped", "skipped", true, 0},
-		{"running dispatches", "running", "succeeded", true, 1},
-		{"unchecked dispatches while stopped", "stopped", "succeeded", false, 1},
+		{"stopped skips", "stopped", "skipped", true, false, 0},
+		{"starting skips", "starting", "skipped", true, false, 0},
+		{"waiting for readiness skips", "running", "skipped", true, false, 0},
+		{"ready dispatches", "running", "succeeded", true, true, 1},
+		{"unchecked dispatches while stopped", "stopped", "succeeded", false, false, 1},
+		{"unchecked dispatches during startup", "running", "succeeded", false, false, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s, db, runtime, owner := activityFixture(t)
@@ -239,6 +243,7 @@ func TestScheduleRunningCondition(t *testing.T) {
 			}
 
 			runtime.status.State = test.state
+			runtime.status.Ready = test.ready
 
 			run, err := s.RunNow(t.Context(), owner, item.ID)
 			if err != nil {
@@ -263,6 +268,55 @@ func TestScheduleRunningCondition(t *testing.T) {
 				if err := db.ORM().Where("target = ?", "server:game").Take(&audit).Error; err != nil || audit.Outcome != "skipped" {
 					t.Fatal("skip was not audited", audit, err)
 				}
+			}
+		})
+	}
+}
+
+func TestScheduleRetryKeepsRunningCondition(t *testing.T) {
+	s, _, runtime, owner := activityFixture(t)
+	item := savedSchedule(t, s, owner, model.ServerActionRestart)
+	item.OnlyWhenRunning = true
+
+	if err := s.Store.SaveSchedule(t.Context(), &item, false); err != nil {
+		t.Fatal(err)
+	}
+
+	runtime.status.State = model.RuntimeStateRunning
+	runtime.status.Ready = true
+	runtime.status.Busy = true
+
+	run, err := s.RunNow(t.Context(), owner, item.ID)
+	if err != nil || run.State != execution.Failed {
+		t.Fatal(run, err)
+	}
+
+	runtime.status.Busy = false
+	runtime.status.Ready = false
+
+	retry, err := s.Retry(t.Context(), owner, run.ID)
+	if err != nil || retry.State != execution.Skipped || runtime.calls != 0 {
+		t.Fatal("retry ignored readiness", retry, runtime.calls, err)
+	}
+}
+
+func TestScheduledMaintenanceWaitsForReadiness(t *testing.T) {
+	for _, action := range []model.ServerAction{model.ServerActionRestart, model.ServerActionBackup} {
+		t.Run(string(action), func(t *testing.T) {
+			s, _, runtime, owner := activityFixture(t)
+			item := savedSchedule(t, s, owner, action)
+			runtime.status.State = model.RuntimeStateRunning
+
+			run, err := s.RunNow(t.Context(), owner, item.ID)
+			if err != nil || run.State != execution.Failed || run.Message != errServerNotReady.Error() || runtime.calls != 0 {
+				t.Fatal("unexpected startup dispatch", run, runtime.calls, err)
+			}
+
+			runtime.status.Ready = true
+
+			retry, err := s.Retry(t.Context(), owner, run.ID)
+			if err != nil || retry.State != execution.Running || runtime.calls != 1 || runtime.lastRequest.Action != action {
+				t.Fatal("ready server rejected retry", retry, runtime.lastRequest, err)
 			}
 		})
 	}

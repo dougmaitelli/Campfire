@@ -107,6 +107,27 @@ test.each([false, true])(
   },
 );
 
+test("a portable restore on a not-installed server does not issue power commands", async () => {
+  vi.mocked(serverStatus).mockResolvedValueOnce({
+    ...status(ServerAction.Stop),
+    state: RuntimeState.NotInstalled,
+    ready: false,
+  });
+  vi.mocked(serverAction).mockResolvedValueOnce(status(ServerAction.Restore));
+  await restoreBackup(
+    "game",
+    "portable.tar.gz",
+    { stop: true, restart: true },
+    new AbortController().signal,
+    vi.fn(),
+    vi.fn(),
+  );
+  expect(serverAction).toHaveBeenCalledExactlyOnceWith("game", {
+    action: ServerAction.Restore,
+    backup: "portable.tar.gz",
+  });
+});
+
 test("restart can be declined for a running server", async () => {
   const controller = fixture();
   await restoreBackup(

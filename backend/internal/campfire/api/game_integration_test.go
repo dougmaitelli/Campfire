@@ -97,6 +97,9 @@ func TestMonitoringGameStateAuthorizationAndInvalidation(t *testing.T) {
 	}
 
 	expectAccess(t, f.admin, "POST", endpoint+"/configuration", `{}`, http.StatusOK)
+	f.runtime.status = func(q model.RuntimeRequest) (model.RuntimeStatus, error) {
+		return model.RuntimeStatus{ServerID: q.ServerID, State: model.RuntimeStateRunning, Ready: true}, nil
+	}
 	expectAccess(t, f.admin, "POST", endpoint+"/actions", `{"action":"restart"}`, http.StatusAccepted)
 
 	view := read(f.admin).Servers[0].Game

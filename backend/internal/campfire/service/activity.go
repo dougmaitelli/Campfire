@@ -405,6 +405,8 @@ func (s *ActivityService) attempt(ctx context.Context, principal Principal, old 
 	run := database.ScheduleRun{ID: rand.Text(), ScheduleID: old.ScheduleID, RetryOf: old.ID, ServerID: server.ID, ServerName: server.Name, Action: old.Action, UserID: principal.UserID, Username: principal.Username, State: execution.Dispatching, CreatedAt: now, StartedAt: now}
 
 	run.AuthorizationScopes = principal.TokenScopes
+	run.OnlyWhenRunning = old.OnlyWhenRunning
+
 	if old.Action == model.ServerActionBackup {
 		run.BackupMode = old.BackupMode.Normalized()
 
@@ -517,7 +519,9 @@ func (s *ActivityService) rejectAttempt(ctx context.Context, run database.Schedu
 		message = "This game does not support console commands."
 	case errors.Is(err, errServerNotRunning):
 		state = execution.Skipped
-		message = "Server is not running; this schedule only runs while the server is running."
+		message = "This schedule only runs when the game is running and ready."
+	case errors.Is(err, errServerNotReady):
+		message = errServerNotReady.Error()
 	case errors.Is(err, errSparkOffline):
 		message = "Spark became unavailable before dispatch."
 	case errors.Is(err, errSparkDisabled):
