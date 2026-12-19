@@ -19,6 +19,7 @@ import (
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
+	"campfire/internal/shared/utils"
 	"campfire/internal/shared/validation"
 )
 
@@ -323,6 +324,8 @@ func (s *ServerService) save(ctx context.Context, server model.Server, create, r
 	if !allowed {
 		return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.disallowed_image")
 	}
+
+	server.StartupOverride = utils.NormalizeCRLF(server.StartupOverride)
 
 	selection, _, err := ember.ServerStartup(server.ServerConfiguration)
 	if err != nil {

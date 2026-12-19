@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/utils"
 )
 
 // LifecycleHost operates on the containers and images selected by Spark. A
@@ -132,7 +133,7 @@ func (h dockerHost) RunInstaller(ctx context.Context, spec InstallerContainerSpe
 	args = appendEnvironment(args, environment(d))
 	args = append(args, spec.Image, "-e", "-s")
 
-	return h.Run(ctx, strings.NewReader(strings.ReplaceAll(i.Script, "\r\n", "\n")), args...)
+	return h.Run(ctx, strings.NewReader(utils.NormalizeCRLF(i.Script)), args...)
 }
 
 func (h dockerHost) StartContainer(ctx context.Context, name string) error {

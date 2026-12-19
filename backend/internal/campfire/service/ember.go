@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"maps"
 	"strings"
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/utils"
 	"campfire/internal/shared/validation"
 )
 
@@ -74,6 +76,29 @@ func (s *EmberService) Import(ctx context.Context, ember model.Ember) (model.Emb
 func validateEmber(ember *model.Ember) error {
 	ember.Name = strings.TrimSpace(ember.Name)
 	ember.ArtURL = strings.TrimSpace(ember.ArtURL)
+	ember.Startup = utils.NormalizeCRLF(ember.Startup)
+
+	// Import and Replace receive shallow copies of the caller's definition.
+	cloned := false
+
+	for name, command := range ember.StartupCommands {
+		if normalized := utils.NormalizeCRLF(command); normalized != command {
+			if !cloned {
+				ember.StartupCommands = maps.Clone(ember.StartupCommands)
+				cloned = true
+			}
+
+			ember.StartupCommands[name] = normalized
+		}
+	}
+
+	if i := ember.Installer; i != nil {
+		if script := utils.NormalizeCRLF(i.Script); script != i.Script {
+			installer := *i
+			installer.Script = script
+			ember.Installer = &installer
+		}
+	}
 
 	for index := range ember.RequiredPorts {
 		ember.RequiredPorts[index].Description = strings.TrimSpace(ember.RequiredPorts[index].Description)

@@ -96,12 +96,42 @@ func TestCreateServerWithoutPortsOrSparkAllocations(t *testing.T) {
 	}
 }
 
+func TestEmberNormalizesScriptLineEndings(t *testing.T) {
+	const (
+		script = "echo first\r\n\n  echo second\r\n"
+		want   = "echo first\n\n  echo second\n"
+	)
+
+	embers := newTransferFixture(t).service.Deployment.Embers
+
+	ember, err := embers.Import(t.Context(), model.Ember{
+		Schema: 1, Name: "Game", Images: map[string]string{"Game": "alpine:3.22"},
+		WorkDir: "/data", User: "1000", Startup: script,
+		Installer: &model.Installer{Image: "alpine:3.22", Entrypoint: "sh", Script: script},
+	})
+	if err != nil || ember.Startup != want || ember.Installer == nil || ember.Installer.Script != want {
+		t.Fatal("unexpected imported script line endings", ember, err)
+	}
+
+	ember.Startup = ""
+
+	ember.StartupCommands = map[string]string{"Normal": script, "Debug": "set -x\r\n" + script}
+	if _, err := embers.Replace(t.Context(), ember.ID, ember); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := embers.Get(t.Context(), ember.ID)
+	if err != nil || saved.StartupCommands["Normal"] != want || saved.StartupCommands["Debug"] != "set -x\n"+want {
+		t.Fatal("unexpected saved startup commands", saved.StartupCommands, err)
+	}
+}
+
 func TestCreateServerWithCustomStartupAndReset(t *testing.T) {
 	f := newTransferFixture(t)
 	servers := f.service.Deployment.Servers
 	input := f.server.ServerConfiguration
 	input.Name, input.SparkID = "Custom startup", "target"
-	input.StartupOverride = "echo custom; sleep 42"
+	input.StartupOverride = "echo custom\r\nsleep 42\n"
 
 	server, err := servers.Create(t.Context(), input)
 	if err != nil {
@@ -109,7 +139,7 @@ func TestCreateServerWithCustomStartupAndReset(t *testing.T) {
 	}
 
 	saved, err := servers.Get(t.Context(), server.ID)
-	if err != nil || saved.StartupOverride != input.StartupOverride {
+	if err != nil || saved.StartupOverride != "echo custom\nsleep 42\n" {
 		t.Fatal("custom command was not persisted", saved, err)
 	}
 

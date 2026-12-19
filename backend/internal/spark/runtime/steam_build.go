@@ -12,12 +12,14 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"campfire/internal/shared/utils"
 )
 
 // Steam prints quoted Valve KeyValues (with a log preamble for app_info_print).
 // Follow a specific object path: beta builds and TargetBuildID are not the installed/public build.
 func steamValue(text, root string, path ...string) string {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = utils.NormalizeCRLF(text)
 	marker := `"` + root + `"`
 
 	for {

@@ -1190,7 +1190,10 @@ func (m *Manager) start(ctx context.Context, d model.Deployment, e *entry) error
 func (m *Manager) startImage(ctx context.Context, d model.Deployment, e *entry, imageID string) error {
 	env := environment(d)
 
-	startup, err := model.Startup(d.Ember.Startup, env)
+	// Previously saved deployments can still contain Windows line endings.
+	template := utils.NormalizeCRLF(d.Ember.Startup)
+
+	startup, err := model.Startup(template, env)
 	if err != nil {
 		return err
 	}
@@ -1263,7 +1266,7 @@ func (m *Manager) startImage(ctx context.Context, d model.Deployment, e *entry, 
 	env["STARTUP"] = startup
 	if d.Ember.StartupMode == model.StartupImage {
 		// Wings gives the image the template; its launcher handles expansion.
-		env["STARTUP"] = d.Ember.Startup
+		env["STARTUP"] = template
 	}
 	// Images may launch their own Tini beneath Docker's PID 1 init process.
 	env["TINI_SUBREAPER"] = "1"

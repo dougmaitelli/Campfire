@@ -136,7 +136,7 @@ func testStartupInvocation(t *testing.T, mode model.StartupMode) {
 
 	d := runtimeFixture()
 	d.Ember.StartupMode = mode
-	d.Ember.Startup = "echo custom; sleep {{SECONDS}}"
+	d.Ember.Startup = "echo custom\r\nsleep {{SECONDS}}\n"
 	m := newTestManager(t.Context(), t.TempDir())
 	t.Cleanup(m.Close)
 
@@ -164,10 +164,10 @@ func testStartupInvocation(t *testing.T, mode model.StartupMode) {
 		}
 
 		if mode == model.StartupImage {
-			if image != len(args)-1 || !slices.Contains(args, "STARTUP="+d.Ember.Startup) {
+			if image != len(args)-1 || !slices.Contains(args, "STARTUP=echo custom\nsleep {{SECONDS}}\n") {
 				t.Fatal("image CMD or raw STARTUP not preserved", args)
 			}
-		} else if !slices.Equal(args[image+1:], []string{"sh", "-c", "echo custom; sleep ${SECONDS}"}) || !slices.Contains(args, "STARTUP=echo custom; sleep ${SECONDS}") {
+		} else if !slices.Equal(args[image+1:], []string{"sh", "-c", "echo custom\nsleep ${SECONDS}\n"}) || !slices.Contains(args, "STARTUP=echo custom\nsleep ${SECONDS}\n") {
 			t.Fatal("direct startup changed", args)
 		}
 
