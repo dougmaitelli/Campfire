@@ -74,7 +74,7 @@ func (d *Discord) WrapHandler(next http.Handler) http.Handler {
 }
 
 // LogSetup prints the viewer and its deliberately fake setup credential.
-func (*Discord) LogSetup() {
-	slog.Info("Mock Discord viewer: http://127.0.0.1:8080/mock/discord")
+func (*Discord) LogSetup(panelURL string) {
+	slog.Info("Mock Discord viewer: " + panelURL + "/mock/discord")
 	slog.Info("Mock Discord bot token: " + fixture.DiscordToken)
 }

@@ -1,0 +1,20 @@
+{
+	admin off
+	persist_config off
+}
+
+:8080 {
+	@backend path /api /api/* /mcp /healthz /mock/discord /mock/discord/*
+	handle @backend {
+		reverse_proxy 127.0.0.1:8081 {
+			# The first browser request can arrive while the mock seeds its database.
+			lb_try_duration 5s
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

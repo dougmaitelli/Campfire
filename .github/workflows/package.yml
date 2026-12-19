@@ -113,14 +113,32 @@ jobs:
           outputs: type=image,name=${{ needs.prepare.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=campfire-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=campfire-${{ matrix.arch }}
-      - name: Export image digest
+      - name: Build and push trial image by digest
+        if: github.ref == 'refs/heads/master'
+        id: demo
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: demo
+          platforms: linux/${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          outputs: type=image,name=${{ needs.prepare.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: |
+            type=gha,scope=campfire-${{ matrix.arch }}
+            type=gha,scope=campfire-demo-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=campfire-demo-${{ matrix.arch }}
+      - name: Export image digests
         env:
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          DEMO_DIGEST: ${{ steps.demo.outputs.digest }}
         run: |
           mkdir -p "$RUNNER_TEMP/digests"
-          digest="${IMAGE_DIGEST#sha256:}"
-          [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
-          touch "$RUNNER_TEMP/digests/$digest"
+          echo "$IMAGE_DIGEST" > "$RUNNER_TEMP/digests/runtime-${{ matrix.arch }}"
+          if [[ "$GITHUB_REF" == refs/heads/master ]]; then
+            echo "$DEMO_DIGEST" > "$RUNNER_TEMP/digests/demo-${{ matrix.arch }}"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: image-digest-${{ matrix.arch }}
@@ -190,19 +208,27 @@ jobs:
           IMAGE_TAGS: ${{ steps.metadata.outputs.tags }}
         shell: bash
         run: |
-          images=()
-          for entry in "$RUNNER_TEMP"/digests/*; do
-            digest="${entry##*/}"
-            [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
-            images+=("$IMAGE@sha256:$digest")
-          done
-          [[ ${#images[@]} -eq 2 ]] || exit 1
+          publish() {
+            local target=$1 entry digest
+            shift
+            local images=()
+            for entry in "$RUNNER_TEMP"/digests/"$target"-*; do
+              digest=$(<"$entry")
+              [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+              images+=("$IMAGE@$digest")
+            done
+            [[ ${#images[@]} -eq 2 ]] || exit 1
+            docker buildx imagetools create "$@" "${images[@]}"
+          }
           tags=()
           while IFS= read -r tag; do
             if [[ -n "$tag" ]]; then tags+=(--tag "$tag"); fi
           done <<< "$IMAGE_TAGS"
           [[ ${#tags[@]} -gt 0 ]] || exit 1
-          docker buildx imagetools create "${tags[@]}" "${images[@]}"
+          publish runtime "${tags[@]}"
+          if [[ "$GITHUB_REF" == refs/heads/master ]]; then
+            publish demo --tag "$IMAGE:demo"
+          fi
 
   release:
     name: Create GitHub Release

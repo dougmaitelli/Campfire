@@ -4,11 +4,31 @@
   Campfire
 </h1>
 
+<p align="center">
+  <a href="https://youtu.be/EOXTpOSfXlo">Watch the one-minute demo</a> ·
+  <a href="#try-it-in-2-minutes">Try it in 2 minutes</a> ·
+  <a href="https://github.com/dougmaitelli/campfire-embers/tree/main/embers">Official game catalog</a>
+</p>
+
 [![CI](https://github.com/dougmaitelli/Campfire/actions/workflows/ci.yml/badge.svg)](https://github.com/dougmaitelli/Campfire/actions/workflows/ci.yml)
 [![GitHub release](https://img.shields.io/github/v/release/dougmaitelli/Campfire)](https://github.com/dougmaitelli/Campfire/releases)
 [![GHCR](https://img.shields.io/badge/container-ghcr.io-blue)](https://github.com/dougmaitelli/Campfire/pkgs/container/campfire)
 
 Campfire is a self-hosted game server management panel. Run games across Linux hosts, stream their consoles, edit their files, manage backups, and give friends access to the servers they use—all from one web interface.
+
+## Try it in 2 minutes
+
+Start a disposable panel with simulated game hosts on a trusted network. No domain, certificates, Spark installation, or game downloads required.
+
+```sh
+docker run --rm -p 8080:8080 ghcr.io/dougmaitelli/campfire:demo
+```
+
+Open [http://localhost:8080](http://localhost:8080) or `http://<Docker-host-LAN-IP>:8080` from another device. Sign in as `admin` with `Campfire-Dev-Password1!`. Open **Creative**, select **Start**, and watch the server go from **Stopped** to **Running** in the **Console** tab. Press **Ctrl+C** in the terminal to remove the container and discard your changes.
+
+Docker publishes port `8080` on all interfaces. Anyone who can reach the demo can sign in as admin. Don't expose it to the internet, enter real credentials, or mount host files.
+
+## How it works
 
 | Name         | Role                                                                  |
 | ------------ | --------------------------------------------------------------------- |
@@ -92,7 +112,7 @@ cd Campfire
 cp .env.example .env
 ```
 
-Set `CAMPFIRE_PUBLIC_URL` in `.env` to your panel's HTTPS origin. Configure an HTTPS reverse proxy forwarding to `http://127.0.0.1:8080`, and allow game hosts to reach the separate Spark TLS listener on port `8443`.
+Set `CAMPFIRE_PUBLIC_URL` in `.env` to your panel's HTTPS origin. Configure an [HTTPS reverse proxy](https://dougmaitelli.github.io/Campfire/reverse-proxy/) for the panel and allow Spark hosts to reach TCP port `8443` directly.
 
 ```sh
 docker compose pull

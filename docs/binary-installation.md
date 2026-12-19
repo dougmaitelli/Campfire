@@ -25,8 +25,10 @@ sudo install -m 0644 deploy/systemd/campfire.service /etc/systemd/system/
 ```
 
 Edit `/etc/campfire/campfire.env` to set `CAMPFIRE_PUBLIC_URL` to your HTTPS origin.
-Configure the [reverse proxy and agent connectivity](/Campfire/getting-started/#networking),
-then start the panel:
+Configure an [HTTPS reverse proxy](/Campfire/reverse-proxy/) to forward
+requests to `http://127.0.0.1:8080` without buffering console output.
+Allow Spark hosts to reach TCP `8443` directly or through TCP passthrough.
+Then start the panel:
 
 ```sh
 sudo systemctl daemon-reload
@@ -34,4 +36,7 @@ sudo systemctl enable --now campfire
 sudo journalctl -u campfire -b
 ```
 
-Use the setup token from the journal to create the first administrator. The service persists state in `/var/lib/campfire` and listens for browser traffic at `127.0.0.1:8080`. Continue with [adding a Spark](/Campfire/spark-agent/).
+[Check the proxy connection](/Campfire/reverse-proxy/#check-the-connection),
+then use the setup token from the journal to create the first administrator.
+The service persists state in `/var/lib/campfire`. Continue with
+[adding a Spark](/Campfire/spark-agent/).

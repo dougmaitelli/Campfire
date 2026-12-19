@@ -13,12 +13,36 @@ hero:
       link: /Campfire/concepts/
       icon: right-arrow
       variant: primary
-    - text: View on GitHub
-      link: https://github.com/dougmaitelli/Campfire
+    - text: Watch the 1-minute demo
+      link: https://youtu.be/EOXTpOSfXlo
       icon: external
 ---
 
 import { CardGrid, LinkCard, Steps } from "@astrojs/starlight/components";
+
+## Try it in 2 minutes
+
+Run this on a computer with Docker on a trusted network. You'll get a disposable
+panel with simulated game hosts, without a domain, TLS certificates, a Spark
+installation, or game downloads.
+
+```sh
+docker run --rm -p 8080:8080 ghcr.io/dougmaitelli/campfire:demo
+```
+
+Open [http://localhost:8080](http://localhost:8080) or use the
+[Docker host's LAN IP](/Campfire/getting-started/#lan-access) from another
+device (`http://<Docker-host-LAN-IP>:8080`). Sign in as `admin` with
+`Campfire-Dev-Password1!`. Open **Creative**, select **Start**, and watch the
+server go from **Stopped** to **Running** in the **Console** tab. Press **Ctrl+C**
+in the terminal to remove the container and discard your changes.
+
+Docker publishes port `8080` on all interfaces. Anyone who can reach the demo
+can sign in as admin. Don't expose it to the internet, enter real credentials,
+or mount host files.
+
+[Browse the official game catalog](https://github.com/dougmaitelli/campfire-embers/tree/main/embers)
+or [import your own Ember or a compatible Egg](/Campfire/embers/) for games outside the catalog.
 
 ## Keep your games running
 

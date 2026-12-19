@@ -2,6 +2,9 @@
 title: Docker Compose setup
 ---
 
+Just exploring? [Try it in 2 minutes](/Campfire/#try-it-in-2-minutes) with Docker
+alone. Follow the steps below for a persistent panel that can run real games.
+
 Use the included [`compose.yaml`](https://github.com/dougmaitelli/Campfire/blob/master/compose.yaml) and [`.env.example`](https://github.com/dougmaitelli/Campfire/blob/master/.env.example), either from a release archive or a checkout:
 
 ```sh
@@ -18,18 +21,23 @@ CAMPFIRE_PUBLIC_URL=https://panel.example.com
 
 ## Networking
 
-Configure an HTTPS reverse proxy for your panel hostname, forwarding to
-`http://127.0.0.1:8080`. The supplied Compose file binds the browser port to
-loopback and separately publishes the Spark TLS listener on port `8443`.
-Configure the HTTP proxy to stream console responses without buffering.
-For [MCP clients](/Campfire/mcp/), forward `POST /mcp` to the same panel port
-and preserve the `Authorization` and `Campfire-MCP-Capabilities` headers.
+Configure an [HTTPS reverse proxy](/Campfire/reverse-proxy/) to forward
+browser and API traffic to `http://127.0.0.1:8080` without buffering console
+output. If you changed `CAMPFIRE_HTTP_PORT`, use that port instead. Allow
+Spark hosts to reach TCP `8443` directly or through TCP passthrough.
 
-The panel generates and persists its Spark TLS certificates automatically. By
-default, agents connect to the panel hostname on port `8443`; set
-`CAMPFIRE_AGENT_PUBLIC_URL` if they need a different hostname or external port.
-This listener needs direct TLS or TCP passthrough because Spark connections use
-client certificates.
+### LAN access
+
+**Docker demo:** Run the [demo command](/Campfire/#try-it-in-2-minutes) on
+the Docker host and open `http://<LAN-IP>:8080` from another device, for example
+`http://192.168.1.50:8080`. Allow TCP `8080` from your trusted LAN only.
+The demo uses HTTP and a public admin password.
+
+**Docker Compose:** `http://<LAN-IP>:8080` will refuse connections by design.
+Compose publishes the unencrypted browser port only on `127.0.0.1` so clients can't bypass HTTPS.
+For a LAN installation, point your panel hostname at the host's LAN IP in local
+DNS and open the **HTTPS hostname** with a certificate your devices trust.
+See the [Caddy example](/Campfire/reverse-proxy/#caddy) for a LAN-only hostname.
 
 ## Bind mount permissions
 
@@ -55,6 +63,8 @@ docker compose pull
 docker compose up -d
 docker compose logs campfire
 ```
+
+[Check the proxy connection](/Campfire/reverse-proxy/#check-the-connection).
 
 Open your configured HTTPS URL. On first startup, the logs contain a one-time administrator setup token. Enter it in the setup form with your username, email address, and a password of at least 15 characters. Restarting before setup completes generates a new token. Use the latest startup output.
 

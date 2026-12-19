@@ -27,12 +27,11 @@ export function DashboardLayout({ page, children }: DashboardLayoutProps) {
         <ViewAsBanner />
         <div className="app-toolbar page-inset">
           <MobileNavigation page={page} />
-          {import.meta.env.DEV &&
-            import.meta.env.VITE_CAMPFIRE_MOCK === "true" && (
-              <span className="mock-mode-notice" role="status">
-                {t("dashboardLayout.mockModeSimulatedSparks")}
-              </span>
-            )}
+          {import.meta.env.VITE_CAMPFIRE_MOCK === "true" && (
+            <span className="mock-mode-notice" role="status">
+              {t("dashboardLayout.mockModeSimulatedSparks")}
+            </span>
+          )}
           <a
             className="notification-link"
             href="#notifications"

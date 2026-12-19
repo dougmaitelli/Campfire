@@ -9,7 +9,7 @@ Campfire serves the Model Context Protocol (MCP) directly at `https://panel.exam
 
 The setup drawer uses the panel's actual origin. Only local development on a loopback address (such as `http://127.0.0.1:8081`) can use HTTP. For any other address, open the panel over HTTPS to get the setup commands.
 
-1. Replace `panel.example.com` with your panel's HTTPS hostname. The client must trust its TLS certificate. If you use a [reverse proxy](/Campfire/getting-started/#networking), forward `POST /mcp` unchanged to the panel, including `Authorization` and any `Campfire-MCP-Capabilities` header. Do not add `/api/v1` or redirect the client to a sign-in page.
+1. Replace `panel.example.com` with your panel's HTTPS hostname. The client must trust its TLS certificate. If you use a [reverse proxy](/Campfire/reverse-proxy/), forward `POST /mcp` unchanged to the panel, including `Authorization` and any `Campfire-MCP-Capabilities` header. Do not add `/api/v1` or redirect the client to a sign-in page.
 
 2. In **My profile → Actions → API tokens**, create an expiring [personal API token](/Campfire/authentication/#personal-api-tokens). Start with `server.view` alone. Add `notifications.read` if you want to read your inbox.
 

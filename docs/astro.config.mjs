@@ -34,6 +34,7 @@ export default defineConfig({
             { label: "How Campfire works", slug: "concepts" },
             { label: "Docker Compose", slug: "getting-started" },
             { label: "Linux binary", slug: "binary-installation" },
+            { label: "Reverse proxy", slug: "reverse-proxy" },
             { label: "Your first server", slug: "first-server" },
           ],
         },

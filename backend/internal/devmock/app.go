@@ -38,11 +38,23 @@ func Run(ctx context.Context, args []string) error {
 // with disposable state and an isolated HTTP transport around the real panel.
 func run(ctx context.Context, args []string, directory string, start func(context.Context, []string, cli.StartupOptions) error) error {
 	reset := len(args) == 1 && args[0] == "reset"
-	if !reset && len(args) != 0 {
-		return errors.New("usage: campfire-mock [reset]; state is stored in data/mock")
-	}
+	demo := len(args) == 1 && args[0] == "demo"
 
-	if !reset {
+	if demo {
+		temp, err := os.MkdirTemp("", "campfire-demo-")
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := devfixture.RemoveWorldDirectory(temp); err != nil {
+				slog.Warn("Could not remove demo directory", "error", err)
+			}
+		}()
+
+		directory = temp
+	} else if !reset && len(args) != 0 {
+		return errors.New("usage: campfire-mock [reset|demo]; demo uses temporary storage, otherwise state is stored in data/mock")
+	} else if !reset {
 		if err := os.MkdirAll(directory, 0700); err != nil {
 			return err
 		}
@@ -77,7 +89,13 @@ func run(ctx context.Context, args []string, directory string, start func(contex
 	discord := mockintegrations.NewDiscord()
 	defer discord.Close()
 
-	return start(ctx, []string{"--" + settings.CampfireListen.FlagName, "127.0.0.1:8080", "--" + settings.CampfireDatabase.FlagName, filepath.Join(directory, "panel.db"), "--" + settings.CampfireData.FlagName, directory, "--" + settings.CampfireAgentListen.FlagName, ""}, cli.StartupOptions{Discord: discord.Client(), WrapHandler: discord.WrapHandler, Initialize: func(ctx context.Context, db *database.Database, auth *service.AuthService) (app.Runtime, error) {
+	listen, panelURL := "127.0.0.1:8080", "http://127.0.0.1:8081"
+	if demo {
+		// Caddy owns port 8080 in the demo container; Vite owns 8081 in development.
+		listen, panelURL = "127.0.0.1:8081", "http://localhost:8080"
+	}
+
+	return start(ctx, []string{"--" + settings.CampfireListen.FlagName, listen, "--" + settings.CampfireDatabase.FlagName, filepath.Join(directory, "panel.db"), "--" + settings.CampfireData.FlagName, directory, "--" + settings.CampfireAgentListen.FlagName, ""}, cli.StartupOptions{Discord: discord.Client(), WrapHandler: discord.WrapHandler, Initialize: func(ctx context.Context, db *database.Database, auth *service.AuthService) (app.Runtime, error) {
 		if err := discord.BeginSession(ctx, db.ORM()); err != nil {
 			return nil, err
 		}
@@ -85,7 +103,9 @@ func run(ctx context.Context, args []string, directory string, start func(contex
 		runtime, err := openWorld(ctx, db.ORM(), auth, world)
 
 		seedExamples := err == nil && !runtime.PreservedInventory()
-		if err == nil {
+		// The developer job examples deliberately keep Survival and Creative
+		// locked until cancelled. Trial users need to operate them immediately.
+		if err == nil && !demo {
 			err = runtime.EnableJobExamples(ctx)
 		}
 
@@ -103,8 +123,8 @@ func run(ctx context.Context, args []string, directory string, start func(contex
 			slog.Info("Initial mock username: " + Username)
 			slog.Info("Initial mock password: " + Password)
 
-			discord.LogSetup()
-			slog.Info("Mock panel: http://127.0.0.1:8081")
+			discord.LogSetup(panelURL)
+			slog.Info("Mock panel: " + panelURL)
 		}
 
 		if err != nil && runtime != nil {

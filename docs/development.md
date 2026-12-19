@@ -14,7 +14,7 @@ make dependencies
 make dev-mock
 ```
 
-For a VM without automatic localhost forwarding, run `ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 -L 127.0.0.1:8080:127.0.0.1:8080 user@vm` on the host, replacing `user@vm` with the VM’s SSH login. Port 8081 serves the web panel and proxies `/api` and `/mcp`; port 8080 serves the [mock Discord viewer](http://127.0.0.1:8080/mock/discord).
+For a VM without automatic localhost forwarding, run `ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 user@vm` on the host, replacing `user@vm` with the VM’s SSH login. Port 8081 serves the web panel and proxies `/api`, `/mcp`, and the [mock Discord viewer](http://127.0.0.1:8081/mock/discord).
 
 Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!`. Each mock Spark has its own directory under `data/mock`. Uploads, archive extraction and conflict resolution, backups, restores, and transfers use Spark’s normal file operations on real local files. The panel talks to these nodes in-process. No Docker daemon, Spark TLS credentials, game download, or elevated privileges are required.
 
