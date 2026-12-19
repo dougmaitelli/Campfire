@@ -153,6 +153,7 @@ func TestScheduleReadersCannotToggleRestarts(t *testing.T) {
 			}
 
 			expectAccess(t, f.admin, "POST", "/api/v1/servers/"+server.ID+"/members", fmt.Sprintf(`{"username":%q,"role_id":%d}`, user.Username, role.ID), http.StatusOK)
+
 			response = request(handler, "GET", "/api/v1/schedules", "")
 
 			var visible []database.Schedule
