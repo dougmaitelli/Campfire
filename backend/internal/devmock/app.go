@@ -100,10 +100,8 @@ func run(ctx context.Context, args []string, directory string, start func(contex
 		if err == nil {
 			slog.Info("MOCK MODE: in-process Spark; no Docker or remote infrastructure connections", "database", filepath.Join(directory, "panel.db"))
 
-			if seedExamples {
-				slog.Info("Initial mock username: " + Username)
-				slog.Info("Initial mock password: " + Password)
-			}
+			slog.Info("Initial mock username: " + Username)
+			slog.Info("Initial mock password: " + Password)
 
 			discord.LogSetup()
 			slog.Info("Mock panel: http://127.0.0.1:8081")
