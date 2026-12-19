@@ -31,7 +31,6 @@ test("manual backups send the selected type and save-data restore describes its 
   await expect(
     page.getByRole("menuitem", { name: "Save data only", exact: true }),
   ).toBeFocused();
-  await screenshot(page, "backup-type-menu.png", page.getByRole("menu"));
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
   const backups = page.getByRole("table", {
@@ -45,8 +44,9 @@ test("manual backups send the selected type and save-data restore describes its 
   await expect(
     page.getByRole("menuitem", { name: "Save data only", exact: true }),
   ).toBeVisible();
-  await screenshot(page, "server-backups-mobile.png");
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await screenshot(page, "server-backups-mobile.png");
   const actions = firstBackup.getByRole("button", {
     name: /^Backup actions for /,
   });

@@ -5,6 +5,14 @@ cd "$root"
 playwright_version=$(node --input-type=commonjs -e 'const v = require("./e2e/package.json").devDependencies["@playwright/test"]; if (!/^\d+\.\d+\.\d+$/.test(v)) throw new Error("Pin an exact Playwright version"); process.stdout.write(v)')
 if [ "${1:-}" = "--prebuilt" ]; then
   shift
+  for arg do
+    case "$arg" in
+      -u*|--update-snapshots|--update-snapshots=*)
+        echo "Drop --prebuilt when updating screenshots so Docker builds the server." >&2
+        exit 2
+        ;;
+    esac
+  done
   exec docker run --platform linux/amd64 --rm --ipc=host \
     -v "$root:/work" -w /work/e2e \
     -e CI=true -e CAMPFIRE_E2E_RENDERER=docker -e CAMPFIRE_E2E_PREBUILT=1 \

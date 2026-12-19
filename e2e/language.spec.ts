@@ -1,4 +1,4 @@
-import { test, expect, pageFixture } from "./fixtures";
+import { test, expect, pageFixture, screenshot } from "./fixtures";
 import { login } from "./screens";
 import { readdirSync, readFileSync } from "node:fs";
 import type english from "../web/src/i18n/locales/en.json";
@@ -102,4 +102,10 @@ test("profile language persists on the account and sets the panel request langua
   await expect(
     page.getByRole("combobox", { name: labels.profile.language, exact: true }),
   ).toContainText(languageName);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await screenshot(
+    page,
+    `profile-${language}-mobile.png`,
+    page.getByRole("dialog", { name: labels.profile.title, exact: true }),
+  );
 });

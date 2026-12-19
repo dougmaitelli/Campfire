@@ -168,7 +168,7 @@ test("optional version 1 appearance is loaded from disk, inherited and cleared",
 
 test("built-in themes distinguish button depth, headings and popup surfaces", async ({
   page,
-}, testInfo) => {
+}) => {
   const { drawer, picker, choose, button } = await profile(page);
   const heading = drawer.getByRole("heading", { name: "My profile" });
   for (const name of ["Mocha", "Parchment", "Porcelain", "Emerald"]) {
@@ -203,10 +203,6 @@ test("built-in themes distinguish button depth, headings and popup surfaces", as
       await expect(menu).toHaveCSS("box-shadow", /0px 4px 16px/);
     if (name === "Porcelain")
       await expect(menu).toHaveCSS("box-shadow", /0px 3px 10px/);
-    await testInfo.attach(`${name} profile`, {
-      body: await drawer.screenshot(),
-      contentType: "image/png",
-    });
     await page.keyboard.press("Escape");
   }
 });

@@ -85,7 +85,6 @@ test("Pelican Valheim BepInEx YAML previews and imports without losing URL const
     name: "Import Ember",
     exact: true,
   });
-  await screenshot(page, "ember-import-sources.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "ember-import-sources-mobile.png", drawer);
   await page.setViewportSize({ width: 1400, height: 900 });

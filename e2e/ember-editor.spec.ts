@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { test, expect, prepareScreenshot } from "./fixtures";
+import { test, expect, screenshot } from "./fixtures";
 import { loginWithApi } from "./auth";
 import type { Ember } from "../web/src/contracts/ember";
 import { login, openScreen } from "./screens";
@@ -57,7 +57,6 @@ test("Ember wizard screenshots cover whole steps and representative mobile layou
     ["review", "Review", false],
   ] as const;
   for (const [index, [id, title, mobile]] of steps.entries()) {
-    await page.setViewportSize({ width: 1400, height: 900 });
     if (index > 0)
       await drawer
         .getByRole("button", { name: `Next: ${title}`, exact: true })
@@ -65,30 +64,25 @@ test("Ember wizard screenshots cover whole steps and representative mobile layou
     await expect(
       drawer.getByRole("heading", { level: 3, name: title, exact: true }),
     ).toBeVisible();
-    const layouts = [
-      { width: 1400, height: 900, suffix: "" },
-      { width: 390, height: 844, suffix: "-mobile" },
-    ];
-    for (const layout of layouts) {
-      await page.setViewportSize({
-        width: layout.width,
-        height: layout.height,
-      });
-      if (layout.suffix && !mobile) continue;
-      await prepareScreenshot(page);
-      // Expand vertically so one image includes the header, complete step, and
-      // footer. Interaction tests retain the normal phone viewport and scrolling.
-      const height = await drawer.evaluate((element) => element.scrollHeight);
-      await page.setViewportSize({
-        width: layout.width,
-        height: Math.max(layout.height, height),
-      });
-      await drawer.evaluate((element) => element.scrollTo(0, 0));
+    await screenshot(page, `ember-editor-${id}.png`, drawer);
+    if (!mobile) continue;
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await screenshot(page, `ember-editor-${id}-mobile.png`, drawer);
+    if (id === "runtime") {
+      // Check the sticky footer on an actual phone-height scrolled step.
+      await drawer.evaluate((element) =>
+        element.scrollTo(0, element.scrollHeight),
+      );
+      await expect(
+        drawer.getByRole("button", { name: "Next: Variables", exact: true }),
+      ).toBeInViewport({ ratio: 1 });
       await expect(drawer).toHaveScreenshot([
         "crops",
-        `ember-editor-${id}${layout.suffix}.png`,
+        "ember-editor-runtime-scrolled-mobile.png",
       ]);
     }
+    await page.setViewportSize(desktop);
   }
 });
 

@@ -520,7 +520,7 @@ test("combined server updates keep distinct confirmations and respect server gra
   await expect(
     panel.getByRole("button", { name: "Sync deployment" }),
   ).toBeEnabled();
-  await screenshot(page, "server-updates.png");
+  await screenshot(page, "server-updates.png", panel);
   await summary.click();
   await expect(panel.getByText("Game update available")).toBeHidden();
   await summary.press("Enter");

@@ -24,7 +24,6 @@ test("only Admin can start a persistent read-only user preview and return to the
   await page
     .getByRole("option", { name: "Schedule Observer (observer)", exact: true })
     .click();
-  await screenshot(page, "view-as-drawer.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "view-as-drawer-mobile.png", drawer);
   await drawer

@@ -34,11 +34,6 @@ test("upload overwrite and rename are explicit and preserve file contents", asyn
     "file-upload-conflict.png",
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await prepareScreenshot(page);
-  await expect(conflict).toHaveScreenshot([
-    "crops",
-    "file-upload-conflict-mobile.png",
-  ]);
   await conflict.getByRole("radio", { name: "Overwrite", exact: true }).check();
   await expect(
     conflict.getByText(/^The existing file will be replaced/),

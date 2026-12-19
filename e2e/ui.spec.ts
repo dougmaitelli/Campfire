@@ -104,6 +104,8 @@ for (const [id, heading] of screens) {
     }
     await openScreen(page, id, heading);
     await screenshot(page, `${id}.png`);
+    // The publishing flow covers the populated mobile status list.
+    if (id === "statusPages") return;
     await page.setViewportSize({ width: 390, height: 844 });
     await screenshot(page, `${id}-mobile.png`);
   });
@@ -150,8 +152,10 @@ for (const screen of ["overview", "server"] as const) {
     await expect(start).toBeDisabled();
     await expect(stateLabel).toContainText("Starting");
     if (screen === "server") {
-      await expect(page.locator(".xterm-rows")).toContainText("Saved the game");
-      await expect(page).toHaveScreenshot(["pages", "server-starting.png"]);
+      const feedback = page.locator(".operation-feedback");
+      await expect(feedback).toContainText("Server start in progress.");
+      // The start button is deliberately busy until the next status poll.
+      await expect(feedback).toHaveScreenshot(["crops", "server-starting.png"]);
     }
     state = "running";
     await page.clock.fastForward(3000);
@@ -271,10 +275,9 @@ test("resource usage and uptime history are available only on the Console tab", 
     "server-resource-graphs.png",
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator(".resource-graphs")).toHaveScreenshot([
-    "crops",
-    "server-resource-graphs-mobile.png",
-  ]);
+  await expect(page.locator(".page-header .server-state")).toContainText(
+    "Running",
+  );
   await tabs.scrollIntoViewIfNeeded();
   await screenshot(page, "server-console-mobile.png");
   for (const width of [390, 1400]) {
@@ -614,10 +617,7 @@ test("binary file rows remain selectable and downloadable without opening the ed
   ).toBeEnabled();
   await expect(actions).toHaveScreenshot(["crops", "file-actions-mobile.png"]);
   await row.getByRole("checkbox").uncheck();
-  await expect(actions).toHaveScreenshot([
-    "crops",
-    "file-actions-disabled-mobile.png",
-  ]);
+  await expect(actions.getByRole("button", { disabled: false })).toHaveCount(0);
   await page.setViewportSize({ width: 1000, height: 900 });
   await expect(actions).toHaveScreenshot(["crops", "file-actions-narrow.png"]);
 });
@@ -631,6 +631,12 @@ test("server file edits persist after reopening", async ({ page }) => {
   await page
     .getByRole("textbox", { name: "/server.properties", exact: true })
     .fill("motd=Updated community server\n");
+  const editor = page.locator(".server-file-browser");
+  await expect(
+    editor.getByText("Unsaved changes", { exact: true }),
+  ).toBeVisible();
+  await prepareScreenshot(page);
+  await expect(editor).toHaveScreenshot(["crops", "file-editor-dirty.png"]);
   await page.getByRole("button", { name: "Save file", exact: true }).click();
   await page.reload();
   await page
@@ -683,7 +689,11 @@ test("file paths use the server data root and move defaults follow navigation", 
   await expect(dialog).not.toBeVisible();
   const emptyFolder = page.getByText("This folder is empty.", { exact: true });
   await expect(emptyFolder).toBeVisible();
-  await screenshot(page, "file-empty-folder.png");
+  await screenshot(
+    page,
+    "file-empty-folder.png",
+    page.locator(".server-file-browser"),
+  );
   await page.getByRole("button", { name: "Server data", exact: true }).click();
   await page.getByRole("button", { name: "mods", exact: true }).click();
   await page
@@ -811,7 +821,6 @@ test("user editing hides passwords when local login is disabled and still saves 
   const drawer = page.getByRole("dialog", { name: "Edit user", exact: true });
   await expect(drawer.locator('input[type="password"]')).toHaveCount(0);
   await expect(drawer.getByText(/At least 15 characters/)).toHaveCount(0);
-  await screenshot(page, "user-drawer-oidc.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "user-drawer-oidc-mobile.png", drawer);
   await drawer

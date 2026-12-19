@@ -359,7 +359,7 @@ test("dragging across rows in a horizontally scrolled file list selects those fi
 
 test("mouse marquee selects rows without opening them and Escape restores the starting selection", async ({
   page,
-}, testInfo) => {
+}) => {
   const browser = await prepare(page);
   const first = browser.locator(
     `tr[data-selection-id="${names[0]}"] td.table-date`,
@@ -383,7 +383,6 @@ test("mouse marquee selects rows without opening them and Escape restores the st
   await page.mouse.up();
   await expect(page.locator(".table-selection-marquee")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await browser.screenshot({ path: testInfo.outputPath("file-selection.png") });
   await browser
     .getByRole("button", { name: "Clear selection", exact: true })
     .click();
@@ -677,7 +676,7 @@ test.describe("touch selection", () => {
   });
   test("checkboxes and explicit Move remain available without drag gestures", async ({
     page,
-  }, testInfo) => {
+  }) => {
     const browser = await prepare(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await browser
@@ -697,9 +696,6 @@ test.describe("touch selection", () => {
     await dialog
       .getByRole("textbox", { name: "Destination folder", exact: true })
       .fill("/world/");
-    await dialog.screenshot({
-      path: testInfo.outputPath("file-move-mobile.png"),
-    });
     await dialog.getByRole("button", { name: "Move", exact: true }).tap();
     await expect(dialog).toBeHidden();
     await expect(page.locator(".table-selection-marquee")).toHaveCount(0);

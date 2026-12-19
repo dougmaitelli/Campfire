@@ -89,6 +89,8 @@ sh e2e/scripts/docker.sh backup-progress.spec.ts --update-snapshots=changed
 
 Review the changed images and rerun the same spec without `--update-snapshots`.
 Use `make screenshots` only when you intend to refresh the whole suite.
+Snapshot updates must use the Docker-built server. The `--prebuilt` shortcut
+is for comparisons only: a host build can produce different archive sizes.
 
 Use browser assertions for behavior, content, accessibility, and control states.
 Use screenshot comparisons for appearance, including sizing, spacing, alignment,

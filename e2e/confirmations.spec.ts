@@ -223,7 +223,14 @@ test("danger and reinstall confirmations use the right action and lock dismissal
     menu.getByRole("menuitem", { name: "Copy", exact: true }),
   ).toBeFocused();
   await prepareScreenshot(page);
+  // Keep the console out of the popover's rounded corners.
+  const backdrop = await page.addStyleTag({
+    content: ".action-menu::backdrop { background: var(--bg); }",
+  });
   await expect(menu).toHaveScreenshot(["crops", "actions-menu.png"]);
+  await backdrop.evaluate((style) => {
+    style.parentNode!.removeChild(style);
+  });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");

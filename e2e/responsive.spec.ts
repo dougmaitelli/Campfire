@@ -35,8 +35,6 @@ test("Overview and Servers collapse into rows while simple lists stay tables", a
   await expect(
     page.getByRole("table", { name: "Game servers", exact: true }),
   ).toBeVisible();
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await screenshot(page, "servers-laptop.png");
   await page.setViewportSize({ width: 1000, height: 1000 });
   await screenshot(page, "servers-rows.png");
   await openScreen(page, "sparks", "Sparks");
@@ -175,6 +173,11 @@ test("mobile file rows keep selection, downloads and file details available", as
   await login(page);
   await openServerTab(page, "files", "Files");
   await page.setViewportSize({ width: 390, height: 844 });
+  await prepareScreenshot(page);
+  await expect(page.locator(".server-file-browser")).toHaveScreenshot([
+    "crops",
+    "server-files-mobile.png",
+  ]);
   await page
     .getByRole("checkbox", { name: "Select all items", exact: true })
     .check();

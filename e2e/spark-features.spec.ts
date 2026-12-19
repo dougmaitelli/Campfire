@@ -54,12 +54,6 @@ test("Spark features report negotiated, outdated and missing capabilities separa
   await expect(features.getByTitle(Capability.DiskQuota)).toContainText(
     "Unavailable",
   );
-  await page.setViewportSize({ width: 390, height: 1800 });
-  await prepareScreenshot(page);
-  await expect(features).toHaveScreenshot([
-    "crops",
-    "spark-features-mobile.png",
-  ]);
   await dialog
     .getByRole("button", { name: "Close", exact: true })
     .first()

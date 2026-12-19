@@ -147,6 +147,7 @@ for (const localLogin of [false, true]) {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto("/?oidc_error=failed#notifications");
     await expect(page.getByRole("alert")).toContainText("OIDC sign-in failed");
+    if (localLogin) await screenshot(page, "login-oidc-error-mobile.png");
     await expect(sessionChoice).not.toBeChecked();
     await sessionChoice.check();
     await expect(provider).toHaveCount(0);

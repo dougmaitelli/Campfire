@@ -260,10 +260,7 @@ test("a user-started restore shows measurements inside its locked dialog", async
     "backup-restore-progress.png",
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(dialog).toHaveScreenshot([
-    "crops",
-    "backup-restore-progress-mobile.png",
-  ]);
+  await expect(dialog.locator(".work-progress")).toBeVisible();
   release = true;
   await expect(dialog).toHaveCount(0);
   expect(

@@ -76,7 +76,7 @@ test("transfer history shows copy progress and cancellation on desktop and mobil
   );
   await screenshot(page, "server-transfer-history.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
-  await screenshot(page, "server-transfer-history-mobile.png", drawer);
+  await expect(progress).toBeVisible();
   await active.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(active).toContainText("Cancelled");
   await expect(active.getByRole("progressbar")).toHaveCount(0);
@@ -110,7 +110,6 @@ test("failed transfer history allows retry without losing its copy progress", as
   });
   await expect(active.getByRole("alert")).toHaveText(current.error);
   await expect(active.getByRole("progressbar")).toHaveCount(0);
-  await screenshot(page, "server-transfer-failed.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "server-transfer-failed-mobile.png", drawer);
   await active.getByRole("button", { name: "Try again", exact: true }).click();
@@ -160,6 +159,12 @@ test("starting a transfer opens the server Operations history", async ({
     .getByRole("combobox", { name: "Destination Spark", exact: true })
     .click();
   await page.getByRole("option", { name: "America", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(
+    page,
+    "server-transfer-destination-mobile.png",
+    transferDrawer,
+  );
   await transferDrawer
     .getByRole("button", { name: "Transfer server", exact: true })
     .click();

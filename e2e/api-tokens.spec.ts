@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, screenshot } from "./fixtures";
 import { login, openProfileAction } from "./screens";
 
 for (const width of [1400, 390]) {
@@ -185,6 +185,12 @@ test("API tokens open as a list, create through a separate form, and return with
   await profile.getByRole("button", { name: "Actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "API tokens", exact: true }).click();
   await setup.click();
+  await expect(copyCommand).toBeVisible();
+  await screenshot(
+    page,
+    "api-tokens-mcp-mobile.png",
+    drawer.locator(".mcp-setup"),
+  );
   await copyCommand.click();
   await expect
     .poll(async () => {

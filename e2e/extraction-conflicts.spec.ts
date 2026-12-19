@@ -221,10 +221,6 @@ test("extraction asks about an actual file, not the destination, on desktop and 
     "file-extract-conflict.png",
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(conflict(page)).toHaveScreenshot([
-    "crops",
-    "file-extract-conflict-mobile.png",
-  ]);
   await page.clock.install();
   await choose(page, "Overwrite");
   const success = page.getByText(

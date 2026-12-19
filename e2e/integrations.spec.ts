@@ -443,6 +443,10 @@ test("per-server Discord settings persist, enforce channel access, and keep card
   expect([join.y, world.y]).toEqual([players.y, players.y]);
   expect(new Set([players.x, join.x, world.x]).size).toBe(3);
   await screenshot(page, "integrations-server.png", drawer);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 844 });
+  await screenshot(page, "integrations-discord-card-mobile.png", cardPreview);
+  await page.setViewportSize(desktop);
   await worldField.uncheck();
   await expect(cardPreview.getByText("World", { exact: true })).toHaveCount(0);
   const readings = page.locator(".game-state-readings");

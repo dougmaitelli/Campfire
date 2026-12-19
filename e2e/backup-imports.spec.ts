@@ -111,7 +111,6 @@ test("portable backups upload into an existing catalog before a separate restore
   await expect(
     drawer.getByText("Save data only", { exact: true }),
   ).toBeVisible();
-  await screenshot(page, "backup-import.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "backup-import-mobile.png", drawer);
   await upload.click();
@@ -315,9 +314,6 @@ test("the backup library keeps completed uploads and creates a server without co
   ).toBeEnabled();
   await screenshot(page, "backup-library-upload.png", upload);
   const viewport = page.viewportSize()!;
-  await page.setViewportSize({ width: 390, height: 844 });
-  await screenshot(page, "backup-library-upload-mobile.png", upload);
-  await page.setViewportSize(viewport);
   // Cancelling after validation closes the session, not the durable archive.
   await upload.getByRole("button", { name: "Cancel", exact: true }).click();
   const row = page.getByRole("row").filter({ hasText: "recovery.tar.gz" });

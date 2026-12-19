@@ -330,6 +330,11 @@ test("admins publish selected servers on a standalone anonymous status page", as
   await expect(
     publicationRow.getByRole("button", { name: "Delete", exact: true }),
   ).toHaveCount(0);
+  await screenshot(page, "status-pages-populated.png");
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "status-pages-populated-mobile.png");
+  await page.setViewportSize(desktop);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await publicationRow
     .getByRole("button", {
@@ -353,7 +358,6 @@ test("admins publish selected servers on a standalone anonymous status page", as
   await linkedPage.waitForLoadState();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await linkedPage.close();
-  await screenshot(page, "status-pages-populated.png");
   const anonymous = await browser.newContext({
     baseURL,
     viewport: { width: 1400, height: 900 },

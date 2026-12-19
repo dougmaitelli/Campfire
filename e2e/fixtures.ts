@@ -75,9 +75,10 @@ export function pageFixture<T>(
 
 export async function prepareScreenshot(page: Page) {
   if (await page.locator(".notification-link").count()) {
+    // The localized label includes a count only after the inbox has loaded.
     await expect(page.locator(".notification-link")).toHaveAttribute(
       "aria-label",
-      /^Notifications, \d+ unread$/,
+      /\d+/,
     );
   }
   await page.evaluate(() => document.fonts.ready);
@@ -154,7 +155,14 @@ export async function screenshot(page: Page, name: string, target?: Locator) {
   }
   try {
     if (expanded) {
-      await page.setViewportSize({ ...viewport, height });
+      // Viewport-relative editors grow until they reach their CSS height cap.
+      let nextHeight = height;
+      while (nextHeight > page.viewportSize()!.height) {
+        await page.setViewportSize({ ...viewport, height: nextHeight });
+        nextHeight = await target.evaluate(
+          (element) => element.closest("dialog")?.scrollHeight ?? 0,
+        );
+      }
       await restoreSelect();
     }
     await target.evaluate((element) =>
