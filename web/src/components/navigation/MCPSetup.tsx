@@ -1,8 +1,9 @@
-import { Bot, ChevronDown, ExternalLink } from "lucide-react";
+import { Bot, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "../forms/Button";
 import { CopyableText } from "../forms/CopyableText";
+import { CollapsiblePanel } from "../layout/CollapsiblePanel";
 import "./mcp-setup.css";
 
 const clients = ["Codex", "Claude Code"] as const;
@@ -51,12 +52,12 @@ export function MCPSetup({
   const endpoint = panelEndpoint();
   const command = endpoint && setupCommand(client, endpoint, secret);
   return (
-    <details className="mcp-setup page-inset" hidden={hidden}>
-      <summary>
-        <Bot size={20} aria-hidden="true" />
-        {t("mcpSetup.title")}
-        <ChevronDown size={18} aria-hidden="true" />
-      </summary>
+    <CollapsiblePanel
+      className="mcp-setup"
+      hidden={hidden}
+      title={t("mcpSetup.title")}
+      icon={<Bot size={20} aria-hidden="true" />}
+    >
       {command === null ? (
         <p className="mcp-https">{t("mcpSetup.https")}</p>
       ) : (
@@ -129,6 +130,6 @@ export function MCPSetup({
           </li>
         </ol>
       )}
-    </details>
+    </CollapsiblePanel>
   );
 }

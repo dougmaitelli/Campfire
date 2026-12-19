@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   Box,
-  ChevronDown,
   Flame,
   Gamepad2,
   ListChecks,
@@ -16,6 +15,7 @@ import { RuntimeState } from "../../contracts/domains";
 import type { Server } from "../../api/servers";
 import type { Spark } from "../../api/sparks";
 import { Button } from "../forms/Button";
+import { CollapsiblePanel } from "../layout/CollapsiblePanel";
 import type { LifecycleControlState } from "./lifecycleControlState";
 import type { ServerControlAction } from "./ServerLifecycleControls";
 import {
@@ -166,9 +166,12 @@ export function ServerUpdatesPanel({
         {title}: {updates.length}
       </span>
       {updates.length > 0 && (
-        <details
-          className="server-updates page-inset"
-          aria-label={title}
+        <CollapsiblePanel
+          className="server-updates"
+          title={title}
+          icon={<ListChecks size={18} aria-hidden="true" />}
+          count={updates.length}
+          tone="warning"
           open={open}
           onToggle={(event) => {
             // The browser also fires toggle when polling changes the default.
@@ -176,12 +179,6 @@ export function ServerUpdatesPanel({
               setManualOpen(event.currentTarget.open);
           }}
         >
-          <summary>
-            <ListChecks aria-hidden="true" />
-            {title}
-            <span>{updates.length}</span>
-            <ChevronDown aria-hidden="true" />
-          </summary>
           <ul>
             {updates.map((update) => {
               const Icon = icons[update];
@@ -196,7 +193,7 @@ export function ServerUpdatesPanel({
               );
             })}
           </ul>
-        </details>
+        </CollapsiblePanel>
       )}
     </>
   );

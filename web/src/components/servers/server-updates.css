@@ -1,54 +1,6 @@
 .server-updates {
   container-type: inline-size;
   margin-block-end: 16px;
-  border: var(--border-width) solid var(--warning-border);
-  border-radius: var(--radius-panel);
-  font-size: 14px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-
-  & summary {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 10px 16px;
-    color: var(--warning);
-    background: var(--warning-surface);
-    border-radius: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  & summary::-webkit-details-marker {
-    display: none;
-  }
-
-  & summary span {
-    padding: 1px 7px;
-    border-radius: 999px;
-    background: var(--warning);
-    color: var(--on-fill);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  & svg {
-    flex: none;
-    width: 18px;
-    height: 18px;
-  }
-
-  & summary svg:last-child {
-    margin-inline-start: auto;
-  }
-
-  &[open] summary {
-    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
-    & svg:last-child {
-      transform: rotate(180deg);
-    }
-  }
 
   & ul {
     display: grid;
@@ -70,6 +22,9 @@
       border-top: var(--border-width) solid var(--border);
     }
     & svg {
+      flex: none;
+      width: 18px;
+      height: 18px;
       color: var(--accent);
     }
     & span {
