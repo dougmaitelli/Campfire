@@ -62,9 +62,9 @@ type platformInspector interface {
 func (m *Manager) runtimeUpdateAvailable(d model.Deployment, e *entry, status model.RuntimeStatus) bool {
 	ref := d.Configuration.Image
 	_, supported := m.hostProvider().(registryInspector)
+	stable := !status.Busy && (status.State == model.RuntimeStateRunning || status.State == model.RuntimeStateStopped)
 
-	active := supported && status.CanUpdateRuntime && !status.Busy &&
-		(status.State == model.RuntimeStateRunning || status.State == model.RuntimeStateStopped) &&
+	active := supported && status.CanUpdateRuntime && (stable || powerTransition(status.State)) &&
 		e.RuntimeImageID != "" && !strings.Contains(ref, "@") && !dockerImageID.MatchString(ref)
 	if active {
 		ref = ImageKey(ref)

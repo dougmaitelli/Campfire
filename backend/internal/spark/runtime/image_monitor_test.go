@@ -121,6 +121,87 @@ func TestRuntimeImageNoticesUseServerSelectionAndShareTag(t *testing.T) {
 	}
 }
 
+type powerNoticeHost struct {
+	*registryTestHost
+	allowStop chan struct{}
+}
+
+func (h *powerNoticeHost) StopContainer(ctx context.Context, stop ContainerStop) error {
+	select {
+	case <-h.allowStop:
+		return h.registryTestHost.StopContainer(ctx, stop)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (*powerNoticeHost) SupportsSteamCMD() bool { return true }
+
+func (*powerNoticeHost) PlatformImage(_ context.Context, id string) (RegistryImage, error) {
+	return RegistryImage{ID: id}, nil
+}
+
+func TestPowerActionsKeepUpdateNoticesUntilObserved(t *testing.T) {
+	h := &powerNoticeHost{&registryTestHost{runtimeImageHost: newRuntimeImageHost()}, make(chan struct{})}
+	m := NewWithHost(t.Context(), t.TempDir(), Host{Containers: h})
+	t.Cleanup(m.Close)
+
+	d := readyRuntimeFixture()
+	d.Ember.Installer = nil
+	runtimeAction(t, m, d, "install", "install")
+	runtimeAction(t, m, d, "start", "start")
+
+	d.Configuration.MemoryMB++
+	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 7}
+
+	poll := model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionStatus}
+	if _, err := m.Execute(t.Context(), d, poll); err != nil {
+		t.Fatal(err)
+	}
+
+	m.images.publish(ImageKey(d.Configuration.Image), RegistryImage{ID: refreshedImageID}, time.Now())
+	m.images.sweep(t.Context(), time.Now, m.registryImage, m.installedRuntimeImage)
+	m.steam.publish(7, 42, time.Now())
+	m.steam.sweep(t.Context(), time.Now, m.publicSteamBuild, func(string, uint32) uint64 { return 41 })
+
+	check := func(request model.RuntimeRequest, busy bool) {
+		t.Helper()
+
+		s, err := m.Execute(t.Context(), d, request)
+		if err != nil || s.Busy != busy || !s.RuntimeUpdateAvailable || !s.GameUpdateAvailable || !s.RestartRequired {
+			t.Fatal("lost pending changes", s, err)
+		}
+	}
+	check(poll, false)
+
+	stop := model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionStop, OperationID: "stop"}
+	check(stop, true)
+	check(poll, true)
+	close(h.allowStop)
+
+	stopped := awaitRequest(t, m, d, stop)
+	if stopped.State != model.RuntimeStateStopped || !stopped.RuntimeUpdateAvailable || stopped.GameUpdateAvailable || stopped.RestartRequired {
+		t.Fatal("stopped server should keep only the image notice", stopped)
+	}
+
+	for _, action := range []model.ServerAction{model.ServerActionStart, model.ServerActionRestart, model.ServerActionKill} {
+		request := model.RuntimeRequest{ServerID: d.ServerID, Action: action, OperationID: "power-" + string(action)}
+		if queued, err := m.Execute(t.Context(), d, request); err != nil || !queued.RuntimeUpdateAvailable {
+			t.Fatal("action dropped image notice", action, queued, err)
+		}
+
+		if done := awaitRequest(t, m, d, request); done.OperationState != model.OperationSucceeded || !done.RuntimeUpdateAvailable {
+			t.Fatal("power action lost image notice", action, done)
+		}
+	}
+
+	m.images.publish(ImageKey(d.Configuration.Image), RegistryImage{ID: fixtureImageID}, time.Now())
+
+	if s, err := m.Execute(t.Context(), d, poll); err != nil || s.RuntimeUpdateAvailable {
+		t.Fatal("confirmed matching image did not clear notice", s, err)
+	}
+}
+
 type platformTestHost struct {
 	*runtimeImageHost
 	images map[string]RegistryImage

@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ServerAction, type RuntimeStatus } from "../../api/runtime";
+import { RuntimeState } from "../../contracts/domains";
 import type { Server } from "../../api/servers";
 import type { Spark } from "../../api/sparks";
 import { Button } from "../forms/Button";
@@ -124,7 +125,7 @@ export function ServerUpdatesPanel({
       case "runtime":
         return {
           detail: t(
-            controls.running
+            controls.running || status?.state === RuntimeState.Starting
               ? "serverOperationsPage.updateRuntimeRunning"
               : "serverOperationsPage.updateRuntimeStopped",
           ),

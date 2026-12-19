@@ -300,6 +300,10 @@ func (m *Manager) persist(id string, e *entry) error {
 	return agentidentity.WritePrivate(filepath.Join(m.root(id), "state.json"), data)
 }
 
+func powerTransition(state model.RuntimeState) bool {
+	return state == model.RuntimeStateStarting || state == model.RuntimeStateStopping || state == model.RuntimeStateRestarting
+}
+
 // Execute starts a bounded asynchronous operation, or returns current Docker state.
 func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.RuntimeRequest) (result model.RuntimeStatus, resultErr error) {
 	if !m.maintenance.TryRLock() {
@@ -324,13 +328,6 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	defer func() {
 		if resultErr == nil && q.Action == model.ServerActionStatus {
 			result.Crashes, result.CrashMonitorError = m.crashSnapshot(q.ServerID)
-
-			var app uint32
-			if d.Ember.Installer.IsSteamCMD() {
-				app = d.Ember.Installer.AppID
-			}
-
-			result.GameUpdateAvailable = m.steam.observe(q.ServerID, app, app != 0 && result.State == model.RuntimeStateRunning && !result.Busy && m.SupportsSteamCMD(), time.Now())
 		}
 	}()
 
@@ -390,7 +387,18 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		result.RuntimeRecoveryPending = e.PendingRuntimeUpdate != nil && !e.Status.Busy
 
 		result.CanUpdateRuntime = e.Installed && !e.UpdateIncomplete && !result.RuntimeRecoveryPending
-		if resultErr == nil && q.Action == model.ServerActionStatus {
+
+		// Power acknowledgements replace the panel's last status. Keep the
+		// monitor targets and their cached comparisons until power settles.
+		transition := powerTransition(result.State)
+		if resultErr == nil && (q.Action == model.ServerActionStatus || transition) {
+			var app uint32
+			if d.Ember.Installer.IsSteamCMD() {
+				app = d.Ember.Installer.AppID
+			}
+
+			trackGame := transition || (result.State == model.RuntimeStateRunning && !result.Busy)
+			result.GameUpdateAvailable = m.steam.observe(q.ServerID, app, app != 0 && trackGame && m.SupportsSteamCMD(), time.Now())
 			result.RuntimeUpdateAvailable = m.runtimeUpdateAvailable(d, e, result)
 		}
 	}()
@@ -616,6 +624,11 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	}
 
 	e.Status = model.RuntimeStatus{ServerID: q.ServerID, State: phase, OperationID: q.OperationID, Operation: q.Action, OperationState: model.OperationQueued, Progress: "Queued", Busy: true, FileSystemBusy: q.Action.LocksFileSystem()}
+
+	if powerTransition(phase) {
+		e.Status.RestartRequired = previousStatus.RestartRequired
+	}
+
 	if err := m.persist(q.ServerID, e); err != nil {
 		if errors.Is(err, agentidentity.ErrUnsyncedReplacement) {
 			// The new intent is already visible, but no worker was launched.

@@ -398,6 +398,22 @@ test("a runtime image update keeps the server running and a repeat pull leaves i
   await expect(notice).toBeVisible();
 
   const name = "Update runtime image";
+  const updateButton = page.getByRole("button", { name, exact: true });
+  for (const [power, state] of [
+    ["Stop", RuntimeState.Stopped],
+    ["Start", RuntimeState.Running],
+  ] as const) {
+    const accepted = page.waitForResponse(`**${endpoint}/actions`);
+    await page.getByRole("button", { name: power, exact: true }).click();
+    expect((await accepted).status()).toBe(202);
+    await expect(updateButton).toBeDisabled();
+    await expect(notice).toBeVisible();
+    await expect.poll(status).toMatchObject({ state, busy: false });
+    await page.clock.fastForward(3000);
+    await expect(updateButton).toBeEnabled();
+    await expect(notice).toBeVisible();
+  }
+
   const dialog = page.getByRole("dialog");
   async function updateRuntime(
     state: RuntimeState,
