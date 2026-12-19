@@ -179,9 +179,14 @@ func TestPowerActionsKeepUpdateNoticesUntilObserved(t *testing.T) {
 	check(poll, true)
 	close(h.allowStop)
 
-	stopped := awaitRequest(t, m, d, stop)
+	stopped := awaitRequest(t, m, d, poll)
 	if stopped.State != model.RuntimeStateStopped || !stopped.RuntimeUpdateAvailable || stopped.GameUpdateAvailable || stopped.RestartRequired {
 		t.Fatal("stopped server should keep only the image notice", stopped)
+	}
+
+	replayed, err := m.Execute(t.Context(), d, stop)
+	if err != nil || replayed.OperationState != model.OperationSucceeded || !replayed.RuntimeUpdateAvailable || replayed.GameUpdateAvailable || replayed.RestartRequired {
+		t.Fatal("replaying a completed stop should keep only the image notice", replayed, err)
 	}
 
 	for _, action := range []model.ServerAction{model.ServerActionStart, model.ServerActionRestart, model.ServerActionKill} {
@@ -190,8 +195,12 @@ func TestPowerActionsKeepUpdateNoticesUntilObserved(t *testing.T) {
 			t.Fatal("action dropped image notice", action, queued, err)
 		}
 
-		if done := awaitRequest(t, m, d, request); done.OperationState != model.OperationSucceeded || !done.RuntimeUpdateAvailable {
+		if done := awaitRequest(t, m, d, poll); done.OperationState != model.OperationSucceeded || !done.RuntimeUpdateAvailable {
 			t.Fatal("power action lost image notice", action, done)
+		}
+
+		if replay, err := m.Execute(t.Context(), d, request); err != nil || replay.OperationState != model.OperationSucceeded || !replay.RuntimeUpdateAvailable {
+			t.Fatal("replayed power action lost image notice", action, replay, err)
 		}
 	}
 

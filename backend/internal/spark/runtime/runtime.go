@@ -388,16 +388,20 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 
 		result.CanUpdateRuntime = e.Installed && !e.UpdateIncomplete && !result.RuntimeRecoveryPending
 
-		// Power acknowledgements replace the panel's last status. Keep the
-		// monitor targets and their cached comparisons until power settles.
-		transition := powerTransition(result.State)
-		if resultErr == nil && (q.Action == model.ServerActionStatus || transition) {
+		if resultErr != nil {
+			return
+		}
+
+		// A retried power request can return the completed operation instead
+		// of a transition. Both replies replace the panel's last status.
+		switch q.Action {
+		case model.ServerActionStatus, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill:
 			var app uint32
 			if d.Ember.Installer.IsSteamCMD() {
 				app = d.Ember.Installer.AppID
 			}
 
-			trackGame := transition || (result.State == model.RuntimeStateRunning && !result.Busy)
+			trackGame := powerTransition(result.State) || (result.State == model.RuntimeStateRunning && !result.Busy)
 			result.GameUpdateAvailable = m.steam.observe(q.ServerID, app, app != 0 && trackGame && m.SupportsSteamCMD(), time.Now())
 			result.RuntimeUpdateAvailable = m.runtimeUpdateAvailable(d, e, result)
 		}
