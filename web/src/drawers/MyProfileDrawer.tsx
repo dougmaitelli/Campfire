@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { readProfile } from "../api/profile";
 import { useMFAStatus } from "../hooks/useMFAStatus";
 import { UserDrawer } from "./UserDrawer";
+import { ContentState } from "../components/layout/ContentState";
 import { Drawer } from "../components/layout/Drawer";
 import { Button } from "../components/forms/Button";
 import { InlineMessage } from "../components/status/InlineMessage";
@@ -66,7 +67,7 @@ export function MyProfileDrawer({ onClose }: { onClose: () => void }) {
             <Button onClick={refreshProfile}>{t("common.retry")}</Button>
           </>
         ) : (
-          <p role="status">{t("common.loading")}</p>
+          <ContentState loading compact loadingLabel={t("common.loading")} />
         )}
       </div>
     </Drawer>

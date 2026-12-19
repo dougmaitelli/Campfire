@@ -81,6 +81,10 @@
   & .panel-content {
     padding-block: 24px;
   }
+  & .panel-content:has(> .content-state-loading:only-child) {
+    display: grid;
+    place-items: center;
+  }
   & .panel-footer {
     position: sticky;
     bottom: 0;

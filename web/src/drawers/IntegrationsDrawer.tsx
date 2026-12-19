@@ -14,6 +14,7 @@ import {
   DiscordConnectionForm,
   type ConnectionFormState,
 } from "../components/integrations/DiscordConnectionForm";
+import { ContentState } from "../components/layout/ContentState";
 import { Drawer } from "../components/layout/Drawer";
 import { PageCardCleanups } from "../components/integrations/PageCardCleanups";
 import { InlineMessage } from "../components/status/InlineMessage";
@@ -155,7 +156,7 @@ export function IntegrationsDrawer({ onClose }: { onClose: () => void }) {
         <div className="panel-content">
           {error && <InlineMessage role="alert">{error}</InlineMessage>}
           {loading ? (
-            <p className="page-inset">{t("common.loading")}</p>
+            <ContentState loading compact loadingLabel={t("common.loading")} />
           ) : mode === "list" ? (
             <>
               <div className="integration-list-heading page-inset">

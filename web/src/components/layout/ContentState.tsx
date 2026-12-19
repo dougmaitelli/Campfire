@@ -8,6 +8,7 @@ import "./content-state.css";
 
 export function ContentState({
   loading = false,
+  loadingLabel,
   error,
   resource = i18n.t("contentState.records"),
   emptyMessage,
@@ -18,6 +19,7 @@ export function ContentState({
   compact = false,
 }: {
   loading?: boolean;
+  loadingLabel?: string;
   error?: string | null | undefined;
   resource?: string;
   emptyMessage?: ReactNode;
@@ -49,7 +51,7 @@ export function ContentState({
       </span>
       <h2>
         {loading
-          ? t("contentState.loading", { resource: resource })
+          ? (loadingLabel ?? t("contentState.loading", { resource }))
           : error
             ? t("contentState.unableToLoad", { resource: resource })
             : unavailable

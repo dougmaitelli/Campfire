@@ -42,6 +42,7 @@ import { canPerformPlatform, canPerformServer } from "../permissions";
 import type { Server, ServerConfiguration, ServerPort } from "../api/servers";
 import type { PortAllocation, Spark } from "../api/sparks";
 import type { Ember } from "../api/embers";
+import { ContentState } from "../components/layout/ContentState";
 import { Drawer } from "../components/layout/Drawer";
 import { Wizard } from "../components/wizard/Wizard";
 import { primaryGamePort } from "../utils/gameAddress";
@@ -1362,9 +1363,11 @@ export function ServerDrawer({
                     </p>
                   </div>
                 ) : (
-                  <p className="page-inset" role="status">
-                    {t("serverDrawer.loadingBackupPolicy")}
-                  </p>
+                  <ContentState
+                    loading
+                    compact
+                    loadingLabel={t("serverDrawer.loadingBackupPolicy")}
+                  />
                 ),
               },
             ]
@@ -1406,9 +1409,11 @@ export function ServerDrawer({
                     </Button>
                   </>
                 ) : !access ? (
-                  <p className="page-inset" role="status">
-                    {t("serverDrawer.loadingAccess")}
-                  </p>
+                  <ContentState
+                    loading
+                    compact
+                    loadingLabel={t("serverDrawer.loadingAccess")}
+                  />
                 ) : (
                   <div className="form-stack page-inset">
                     {(admin || server) && <h4>{t("serverDrawer.owner")}</h4>}

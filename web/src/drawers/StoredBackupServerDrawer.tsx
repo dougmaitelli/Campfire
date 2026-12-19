@@ -4,6 +4,7 @@ import { serverOptions, type ServerOptions } from "../api/access";
 import { listServers, type Server } from "../api/servers";
 import { prepareStoredBackup } from "../api/backupImports";
 import { StagedServerBackup } from "./stagedServerBackup";
+import { ContentState } from "../components/layout/ContentState";
 import { Drawer } from "../components/layout/Drawer";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { ServerDrawer } from "./ServerDrawer";
@@ -112,13 +113,17 @@ export function StoredBackupServerDrawer({
       {error ? (
         <InlineMessage role="alert">{error}</InlineMessage>
       ) : (
-        <p className="page-inset" role="status">
-          {t(
-            cancelling
-              ? "backupImports.cancelling"
-              : "backupImports.validating",
-          )}
-        </p>
+        <div className="panel-content">
+          <ContentState
+            loading
+            compact
+            loadingLabel={t(
+              cancelling
+                ? "backupImports.cancelling"
+                : "backupImports.validating",
+            )}
+          />
+        </div>
       )}
     </Drawer>
   );

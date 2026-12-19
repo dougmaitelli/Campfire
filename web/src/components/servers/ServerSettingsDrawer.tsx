@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { serverOptions, type ServerOptions } from "../../api/access";
 import type { Server } from "../../api/servers";
 import { ServerDrawer } from "../../drawers/ServerDrawer";
+import { ContentState } from "../layout/ContentState";
 import { Drawer } from "../layout/Drawer";
 import { Button } from "../forms/Button";
 import { InlineMessage } from "../status/InlineMessage";
@@ -50,7 +51,7 @@ export function ServerSettingsDrawer({
           {error ? (
             <InlineMessage>{error}</InlineMessage>
           ) : (
-            <p role="status">{t("common.loading")}</p>
+            <ContentState loading compact loadingLabel={t("common.loading")} />
           )}
         </div>
       </Drawer>

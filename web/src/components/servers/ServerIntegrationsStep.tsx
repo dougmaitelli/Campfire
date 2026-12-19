@@ -4,6 +4,7 @@ import type { ServerIntegrationsState } from "../../hooks/useServerIntegrations"
 import { useConfirmation } from "../../hooks/useConfirmation";
 import { Button } from "../forms/Button";
 import { ToggleSwitch } from "../forms/ToggleSwitch";
+import { ContentState } from "../layout/ContentState";
 import { InlineMessage } from "../status/InlineMessage";
 import { Table, TableRow } from "../table/Table";
 import { ServerIntegrationFields } from "./ServerIntegrationFields";
@@ -28,11 +29,7 @@ export function ServerIntegrationsStep({
     )?.name ?? value.channel_id;
 
   if (state.loading)
-    return (
-      <p className="page-inset" role="status">
-        {t("common.loading")}
-      </p>
-    );
+    return <ContentState loading compact loadingLabel={t("common.loading")} />;
   if (state.error)
     return (
       <>

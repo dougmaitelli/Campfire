@@ -25,6 +25,7 @@ import { createSpark, updateSpark } from "../api/sparks";
 import type { PortAllocation, Spark, SparkSettings } from "../api/sparks";
 import { Wizard } from "../components/wizard/Wizard";
 import { SparkReview } from "../components/sparks/SparkReview";
+import { ContentState } from "../components/layout/ContentState";
 import { Drawer } from "../components/layout/Drawer";
 import { ToggleSwitch } from "../components/forms/ToggleSwitch";
 import "./spark-drawer.css";
@@ -426,7 +427,11 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
                 {t("sparkDrawer.chooseWhichUsersOrRolesCanCreateServersOnThis")}
               </p>
               {rolesLoading ? (
-                <p role="status">{t("sparkDrawer.loadingRoles")}</p>
+                <ContentState
+                  loading
+                  compact
+                  loadingLabel={t("sparkDrawer.loadingRoles")}
+                />
               ) : rolesError ? (
                 <>
                   <InlineMessage>{rolesError}</InlineMessage>
