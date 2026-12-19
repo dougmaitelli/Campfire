@@ -2,7 +2,14 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { readMFA, type MFAStatus } from "../api/mfa";
 
-export function useMFAStatus() {
+export interface MFAState {
+  status: MFAStatus | null;
+  loading: boolean;
+  error: string | null;
+  refresh: () => void;
+}
+
+export function useMFAStatus(enabled: boolean): MFAState | null {
   const { t } = useTranslation();
   const [status, setStatus] = useState<MFAStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -15,6 +22,7 @@ export function useMFAStatus() {
     setRevision((value) => value + 1);
   }
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     void readMFA(controller.signal)
       .then((value) => {
@@ -32,8 +40,6 @@ export function useMFAStatus() {
         }
       });
     return () => controller.abort();
-  }, [revision, t]);
-  return { status, loading, error, refresh };
+  }, [enabled, revision, t]);
+  return enabled ? { status, loading, error, refresh } : null;
 }
-
-export type MFAState = ReturnType<typeof useMFAStatus>;

@@ -177,6 +177,47 @@ beforeEach(() => {
   };
 });
 
+test.each([false, true])(
+  "OIDC profiles show local MFA guidance only when password login is enabled (local login: %s)",
+  async (localLogin) => {
+    const user = { id: 2, username: "friend", email: "" };
+    const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/profile"))
+        return Response.json(
+          init?.method === "PUT" ? user : { user, local_password: false },
+        );
+      if (path.endsWith("/mfa"))
+        return Response.json({ enabled: false, available: false, devices: [] });
+      return Response.json({
+        ...authenticatedSession,
+        local_login: localLogin,
+        oidc_enabled: true,
+        oidc_linked: true,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const close = vi.fn();
+    render(
+      <AuthenticationProvider>
+        <MyProfileDrawer onClose={close} />
+      </AuthenticationProvider>,
+    );
+    const name = await screen.findByLabelText("Name (optional)");
+    if (localLogin) await screen.findByText(/Sign in with your local password/);
+    expect(
+      !!screen.queryByRole("heading", { name: "Two-factor authentication" }),
+    ).toBe(localLogin);
+    expect(fetchMock.mock.calls.some(([path]) => path.endsWith("/mfa"))).toBe(
+      localLogin,
+    );
+    fireEvent.change(name, { target: { value: "Updated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    const save = fetchMock.mock.calls.find(([, req]) => req?.method === "PUT");
+    expect(save?.[1]?.body).toContain('"name":"Updated"');
+  },
+);
+
 test("enrollment displays a local QR and requires saving recovery codes", async () => {
   const completed = vi.fn();
   const fetchMock = vi.fn(async (path: string) => {

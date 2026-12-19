@@ -16,7 +16,8 @@ export function MyProfileDrawer({ onClose }: { onClose: () => void }) {
     ReturnType<typeof readProfile>
   > | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const mfa = useMFAStatus();
+  const localLogin = auth.session?.local_login === true;
+  const mfa = useMFAStatus(localLogin);
   const [revision, setRevision] = useState(0);
   function refreshProfile() {
     setError(null);
@@ -44,7 +45,7 @@ export function MyProfileDrawer({ onClose }: { onClose: () => void }) {
         user={profile.user}
         roles={[]}
         profile={{
-          passwordAllowed: profile.localPassword,
+          passwordAllowed: localLogin && profile.localPassword,
           mfa,
         }}
         onClose={onClose}

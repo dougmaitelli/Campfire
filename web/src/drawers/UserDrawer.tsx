@@ -59,7 +59,7 @@ export function UserDrawer({
 }: {
   profile?: {
     passwordAllowed: boolean;
-    mfa: MFAState;
+    mfa: MFAState | null;
   };
   user: User | null;
   roles: Role[];
@@ -94,7 +94,9 @@ export function UserDrawer({
   >(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [factorPromptOpen, setFactorPromptOpen] = useState(false);
-  const busy = saving || securityBusy || !!profile?.mfa.loading;
+  const mfa = profile?.mfa;
+  const mfaPending = !!mfa && !mfa.status;
+  const busy = saving || securityBusy || !!mfa?.loading;
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
@@ -134,7 +136,7 @@ export function UserDrawer({
     }
   }
   async function submit(factorCode?: string) {
-    if (pending.current || (profile && !profile.mfa.status)) return;
+    if (pending.current || mfaPending) return;
     if (
       (!user || email !== originalUser?.email) &&
       !emailInput.current?.reportValidity()
@@ -157,11 +159,7 @@ export function UserDrawer({
     setBusy(true);
     setError(null);
     try {
-      if (
-        profile?.mfa.status?.enabled &&
-        passwordToSave &&
-        factorCode === undefined
-      ) {
+      if (mfa?.status?.enabled && passwordToSave && factorCode === undefined) {
         setFactorPromptOpen(true);
         return;
       }
@@ -265,9 +263,7 @@ export function UserDrawer({
           />
           <Button
             variant="primary"
-            disabled={
-              busy || !username.trim() || !!(profile && !profile.mfa.status)
-            }
+            disabled={busy || !username.trim() || mfaPending}
             onClick={() => {
               void submit();
             }}
@@ -477,12 +473,8 @@ export function UserDrawer({
             document.body,
           )}
         {profile && <DevicePushControl />}
-        {profile && (
-          <ProfileMFA
-            state={profile.mfa}
-            disabled={busy}
-            onBusy={setSecurityBusy}
-          />
+        {mfa && (
+          <ProfileMFA state={mfa} disabled={busy} onBusy={setSecurityBusy} />
         )}
         {user &&
           session?.admin &&
