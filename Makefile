@@ -12,7 +12,7 @@ BUILD_LDFLAGS := -X campfire/internal/shared/buildinfo.Version=$(VERSION) -X cam
 	build build-ui typecheck-ui build-campfire build-campfire-mcp build-spark \
 	test test-backend test-go test-harness test-mcp-integration test-frontend test-postgres \
 	format format-backend format-frontend format-check format-check-backend format-check-frontend \
-	lint lint-backend lint-frontend vet check tools hooks dev dev-mock dev-ui preview
+	lint lint-backend lint-frontend vet check tools hooks pre-push dev dev-mock dev-ui preview
 
 dependencies: dependencies-backend dependencies-frontend
 
@@ -102,7 +102,13 @@ vet:
 check: format-check vet lint test build
 
 hooks:
-	@bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/dougmaitelli/gh-actions/latest/install-hooks.sh | sh'
+	@bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/dougmaitelli/gh-actions/latest/install-hooks.sh | sh -s -- "make pre-push"'
+
+pre-push:
+	@set -e; \
+	export GOTOOLCHAIN=go$$(awk '$$1 == "go" { print $$2; exit }' backend/go.mod); \
+	goroot=$$(go env GOROOT); \
+	PATH="$$goroot/bin:$$PATH" $(MAKE) format-check-backend vet lint-backend
 
 tools: $(GOLANGCI_LINT)
 

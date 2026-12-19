@@ -34,7 +34,7 @@ Use `make dev` with an [enrolled Spark](/Campfire/spark-agent/#install-and-enrol
 
 Use Conventional Commits for pull request titles and direct commits to `master`, for example `fix(spark): restore the deployed configuration` or `feat: add a backup schedule`. Mark breaking changes with `!` before the colon in the PR title, even if a commit already includes a `BREAKING CHANGE:` footer.
 
-Run `make hooks` to install or refresh the [shared commit and push checks](https://github.com/dougmaitelli/gh-actions#install-local-hooks) in your clone.
+Run `make hooks` to install or refresh the [shared commit and push checks](https://github.com/dougmaitelli/gh-actions#install-local-hooks) in your clone. Before each push, `make pre-push` checks backend formatting, runs `go vet`, and runs `golangci-lint` using the Go version in `backend/go.mod`. Run `make pre-push` directly to check before pushing.
 
 ## Tests and checks
 
