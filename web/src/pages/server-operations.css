@@ -14,12 +14,20 @@
   margin-block-start: var(--console-panel-gap);
 }
 
+.server-operations > .page-header:has(~ .server-updates) {
+  margin-bottom: 32px;
+}
+
 .server-operations > .page-header:has(+ .game-state-readings) {
   margin-bottom: 4px;
 }
 
 .server-operations > .game-state-readings {
   margin-block-end: 8px;
+}
+
+.server-operations > .game-state-readings:has(~ .server-updates) {
+  margin-block-end: 16px;
 }
 
 .server-operations .page-header-title {
