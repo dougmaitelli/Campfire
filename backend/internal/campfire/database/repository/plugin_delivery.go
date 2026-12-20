@@ -28,18 +28,21 @@ func duePluginRun(db *gorm.DB, now int64) *gorm.DB {
 		Order("next_attempt_at, id").Limit(1)
 }
 
-// Claim leases one due event or reconciles an expired attempt.
-func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, error) {
+// Claim reports progress even if the due row only needed reconciliation.
+// Only an empty queue should put the delivery slot to sleep.
+func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, bool, error) {
 	// Avoid taking the panel write lock on idle worker polls. The candidate
 	// is selected again under the lock, including the per-installation gate.
 	db := r.db.WithContext(ctx)
 
 	var candidate database.PluginRun
 	if err := duePluginRun(db, time.Now().Unix()).Select("id").Find(&candidate).Error; err != nil || candidate.ID == 0 {
-		return nil, err
+		return nil, false, err
 	}
 
 	var work *plugins.Work
+
+	progressed := false
 
 	err := database.Transaction(db, func(tx *gorm.DB) error {
 		now := time.Now().Unix()
@@ -48,6 +51,8 @@ func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, error) {
 		if err := duePluginRun(tx, now).Find(&row).Error; err != nil || row.ID == 0 {
 			return err
 		}
+
+		progressed = true
 
 		// A process may have died after starting an external request. Never
 		// automatically resend once the durable send marker has been written.
@@ -87,10 +92,10 @@ func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	return work, nil
+	return work, progressed, nil
 }
 
 func pluginLease(tx *gorm.DB, w plugins.Work, now int64) *gorm.DB {
@@ -270,8 +275,8 @@ func (r *PluginRepository) Retry(ctx context.Context, id string, run int64, revi
 			return err
 		}
 
-		_, outstanding, err := pluginQueue(tx, id)
-		if err != nil {
+		var outstanding int64
+		if err := tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state IN ?", id, outstandingPluginStates).Count(&outstanding).Error; err != nil {
 			return err
 		}
 

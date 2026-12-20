@@ -85,7 +85,8 @@ you need before reloading. Review the new configuration before approving it.
 Back up data before changing versions; an older version might not understand data
 written by a newer one.
 
-Removal deletes both versions, settings, credentials, storage, and plugin activity.
+Removal deletes all managed versions of that plugin ID, settings, credentials,
+storage, and plugin activity.
 It does not erase the administrator audit history or retract sent messages.
 Revoke unused credentials with the provider as well.
 
@@ -116,5 +117,7 @@ Restoring an older backup can replay work completed after that backup.
 
 Campfire manages `plugins/` on the existing state volume. Copying a file there
 does not install a plugin. Campfire checks the file before enabling, running,
-or rolling back a plugin and removes unreferenced versions. If a file is missing
-or changed, restore the matching file from backup before retrying.
+or rolling back a plugin. Startup and installation leave existing modules alone.
+A successful update removes only the version displaced from the rollback slot.
+An interrupted installation can leave unused files until you remove that plugin.
+If a file is missing or changed, restore the matching file from backup before retrying.

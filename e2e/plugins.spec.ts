@@ -266,6 +266,31 @@ test("review a package, configure scoped access, retry a failure, update, roll b
     drawer.getByText("Retry unavailable for this package or server scope."),
   ).toHaveCount(2);
   await expect(action("Retry")).toHaveCount(0);
+
+  await page.goto("/#plugins?activity_community.gamefeed_page_size=1");
+  const currentPage = drawer.getByRole("spinbutton", { name: "Go to page" });
+  const size = drawer.getByRole("combobox", { name: "Rows per page" });
+  await expect(size).toHaveText("1");
+  await action("Next").click();
+  await expect(currentPage).toHaveValue("2");
+  await expect(drawer.getByText("Failed", { exact: true })).toBeVisible();
+  await size.click();
+  await page.getByRole("option", { name: "50", exact: true }).click();
+  await expect(currentPage).toHaveValue("1");
+  await expect(drawer.getByRole("row")).toHaveCount(4);
+  await page.goBack();
+  await expect(currentPage).toHaveValue("2");
+  await expect(size).toHaveText("1");
+  await page.goBack();
+  await expect(drawer.getByText("Delivered", { exact: true })).toBeVisible();
+  await expect(currentPage).toHaveValue("1");
+  await page.goForward();
+  await expect(currentPage).toHaveValue("2");
+  await expect(drawer.getByText("Failed", { exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(size).toHaveText("50");
+  await expect(drawer.getByRole("row")).toHaveCount(4);
+
   await tab("Overview").click();
   await disable();
   await action("Roll back").click();
@@ -286,6 +311,14 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await drawer.getByRole("checkbox", { name: /Remove saved secret/ }).check();
   await action("Save changes").click();
   await expect(action("Enable plugin")).toBeDisabled();
+  await tab("Settings").click();
+  const survival = drawer.getByRole("checkbox", { name: /^Survival/ });
+  await expect(survival).toBeChecked();
+  await survival.uncheck();
+  await action("Save changes").click();
+  await expect(action("Enable plugin")).toBeDisabled();
+  await tab("Settings").click();
+  await expect(survival).not.toBeChecked();
   await tab("Overview").click();
   await action("Delete").click();
   const deletion = page.getByRole("dialog", {

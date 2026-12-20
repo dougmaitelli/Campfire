@@ -22,6 +22,12 @@ type Plugin struct {
 	UpdatedAt            int64             `gorm:"not null;autoUpdateTime:false"`
 }
 
+// PluginSecretCleanup survives removal of the installation. A new file is
+// pending until its reference commits; retired files become pending at commit.
+type PluginSecretCleanup struct {
+	Ref string `gorm:"type:text;primaryKey"`
+}
+
 // PluginGrant stores the configured scope, effective only when enabled. Its
 // token fences retries if a server is deleted and its identifier later reused.
 type PluginGrant struct {

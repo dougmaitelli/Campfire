@@ -26,6 +26,7 @@ function SettingField({
   const label = setting.label ?? key;
   const name = `setting.${key}`;
   const secret = type === "secret";
+  const requiredNow = required && plugin.state === "enabled";
   const configured = secret && plugin.configured_secrets?.includes(key);
   const value =
     !secret && plugin.settings && Object.hasOwn(plugin.settings, key)
@@ -63,7 +64,7 @@ function SettingField({
           <Textarea
             name={name}
             defaultValue={value}
-            required={required}
+            required={requiredNow}
             rows={2}
             readOnly={conflict}
             autoComplete="off"
@@ -72,7 +73,7 @@ function SettingField({
           <TextInput
             name={name}
             type="password"
-            required={required && !configured}
+            required={requiredNow && !configured}
             disabled={clear}
             readOnly={conflict}
             autoComplete="new-password"
@@ -92,13 +93,13 @@ function SettingField({
             inputMode="numeric"
             pattern="[+\-]?[0-9]+"
             defaultValue={value}
-            required={required}
+            required={requiredNow}
             readOnly={conflict}
             autoComplete="off"
           />
         )}
       </FormField>
-      {configured && !(required && plugin.state === "enabled") && (
+      {configured && !requiredNow && (
         <CheckboxField
           name={`clear.${key}`}
           tone="danger"

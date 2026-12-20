@@ -22,6 +22,12 @@ type Store struct{ Directory string }
 
 // Put creates a new immutable credential reference using AES-256-GCM.
 func (s Store) Put(value string) (string, error) {
+	return s.PutTracked(value, nil)
+}
+
+// PutTracked records the new reference before publishing any credential bytes.
+// The caller can then recover interrupted writes without scanning other owners' files.
+func (s Store) PutTracked(value string, track func(string) error) (string, error) {
 	if len(value) == 0 || len(value) > 4096 || s.Directory == "" {
 		return "", ErrUnavailable
 	}
@@ -46,6 +52,12 @@ func (s Store) Put(value string) (string, error) {
 	}
 
 	ref := "secret-" + rand.Text()
+	if track != nil {
+		if err := track(ref); err != nil {
+			return "", err
+		}
+	}
+
 	data := gcm.Seal(nil, nil, []byte(value), []byte(ref))
 
 	file, err := os.OpenFile(filepath.Join(s.Directory, ref), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)

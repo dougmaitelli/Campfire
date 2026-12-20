@@ -45,20 +45,6 @@ func NewPluginService(db *gorm.DB, stateDir string, deployment *DeploymentServic
 	}
 }
 
-// Unlock only after reconciling committed references, even if the request was
-// cancelled. A failed cleanup is safe to repeat on startup or the next change.
-func (s *PluginService) releaseModules(dir *os.File) {
-	defer func() { _ = dir.Close() }()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	live, err := s.store.ModuleReferences(ctx)
-	if err != nil || s.modules.Prune(dir, live) != nil {
-		slog.Warn("could not clean up unused plugin modules")
-	}
-}
-
 func pluginView(item plugins.Installation) plugins.View {
 	return plugins.View{
 		Manifest: item.Manifest, Digest: item.Digest, Revision: item.Generation, State: item.State, Error: item.Error,
@@ -114,7 +100,7 @@ func (s *PluginService) Install(ctx context.Context, data []byte) (plugins.View,
 	if err != nil {
 		return plugins.View{}, err
 	}
-	defer s.releaseModules(dir)
+	defer s.releaseSecrets(dir)
 
 	hash, err := s.modules.Publish(dir, p)
 	if err != nil {
@@ -157,15 +143,37 @@ func (s *PluginService) editable(ctx context.Context, id, revision string) (plug
 	return item, nil
 }
 
-func (s *PluginService) retireSecrets(old, keep map[string]string) {
-	for key, ref := range old {
-		if keep[key] != ref && s.secrets.Delete(ref) != nil {
-			slog.Error("could not remove retired plugin credential")
+// Hold the publication lock until the database has decided which references
+// can be removed. Unacknowledged cleanup is safe to repeat after a restart.
+func (s *PluginService) releaseSecrets(dir *os.File) {
+	defer func() { _ = dir.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	refs, err := s.store.PendingSecrets(ctx)
+	if err != nil {
+		slog.Warn("could not load pending plugin credential cleanup")
+		return
+	}
+
+	removed := refs[:0]
+	for _, ref := range refs {
+		if s.secrets.Delete(ref) == nil {
+			removed = append(removed, ref)
 		}
+	}
+
+	if len(removed) != len(refs) {
+		slog.Warn("could not remove retired plugin credentials")
+	}
+
+	if len(removed) != 0 && s.store.ForgetSecrets(ctx, removed) != nil {
+		slog.Warn("could not acknowledge plugin credential cleanup")
 	}
 }
 
-func (s *PluginService) save(ctx context.Context, item plugins.Installation, previous map[string]string) (plugins.View, error) {
+func (s *PluginService) save(ctx context.Context, item plugins.Installation) (plugins.View, error) {
 	generation := item.Generation
 	item.Generation = rand.Text()
 	item.UpdatedAt = time.Now().Unix()
@@ -174,12 +182,9 @@ func (s *PluginService) save(ctx context.Context, item plugins.Installation, pre
 	revoked, err := s.store.Save(ctx, &item, generation)
 	if err != nil {
 		if errors.Is(err, repository.ErrPluginCommitUnknown) {
-			// Either revision may be live. Keep both sets of encrypted files.
-			slog.Error("could not confirm plugin commit; retained credentials", "plugin", item.Manifest.ID)
+			slog.Error("could not confirm plugin commit", "plugin", item.Manifest.ID)
 			return plugins.View{}, plugins.ErrUnavailable
 		}
-
-		s.retireSecrets(item.Secrets, previous)
 
 		return plugins.View{}, err
 	}
@@ -191,8 +196,6 @@ func (s *PluginService) save(ctx context.Context, item plugins.Installation, pre
 		}
 		s.mu.Unlock()
 	}
-
-	s.retireSecrets(previous, item.Secrets)
 
 	return pluginView(item), nil
 }
@@ -217,14 +220,26 @@ func (s *PluginService) Update(ctx context.Context, id, revision string, data []
 	if err != nil {
 		return plugins.View{}, err
 	}
-	defer s.releaseModules(dir)
+	defer s.releaseSecrets(dir)
 
 	hash, err := s.modules.Publish(dir, p)
 	if err != nil {
 		return plugins.View{}, err
 	}
 
-	return s.replace(ctx, item, p.Manifest, p.Digest, hash)
+	updated, err := s.replace(ctx, item, p.Manifest, p.Digest, hash)
+	if err != nil {
+		return plugins.View{}, err
+	}
+
+	// After a rollback the uploaded package may itself be the retained version.
+	if old := item.PreviousDigest; old != "" && old != p.Digest && old != item.Digest {
+		if err := s.modules.RemoveVersion(dir, id, old); err != nil {
+			slog.Warn("could not remove superseded plugin version", "plugin", id)
+		}
+	}
+
+	return updated, nil
 }
 
 // Rollback restores the retained module, not a historical set of grants.
@@ -242,6 +257,12 @@ func (s *PluginService) Rollback(ctx context.Context, id, revision string) (plug
 	if !m.Valid() || m.ID != id {
 		return plugins.View{}, plugins.ErrInvalid
 	}
+
+	dir, err := s.modules.Lock()
+	if err != nil {
+		return plugins.View{}, err
+	}
+	defer s.releaseSecrets(dir)
 
 	if _, err := s.modules.Read(id, item.PreviousDigest, item.PreviousModuleDigest); err != nil {
 		return plugins.View{}, err
@@ -272,7 +293,7 @@ func (s *PluginService) replace(ctx context.Context, item plugins.Installation, 
 
 	item.Settings = settings
 
-	return s.save(ctx, item, previous)
+	return s.save(ctx, item)
 }
 
 // Configure replaces ordinary settings. Only an explicit empty secret clears
@@ -302,6 +323,7 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 	item.Secrets = make(map[string]string)
 	item.ServerIDs = c.ServerIDs
 	remaining := len(c.Settings)
+	changesSecrets := false
 
 	for _, field := range item.Manifest.Settings {
 		value, ok := c.Settings[field.Key]
@@ -318,6 +340,10 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 		}
 
 		remaining--
+
+		if field.Type == "secret" && (value != "" || previous[field.Key] != "") {
+			changesSecrets = true
+		}
 
 		if value == "" {
 			continue
@@ -336,21 +362,32 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 		return plugins.View{}, plugins.ErrInvalid
 	}
 
+	if !changesSecrets {
+		return s.save(ctx, item)
+	}
+
+	dir, err := s.modules.Lock()
+	if err != nil {
+		return plugins.View{}, err
+	}
+	defer s.releaseSecrets(dir)
+
+	track := func(ref string) error { return s.store.TrackSecret(ctx, ref) }
+
 	for _, field := range item.Manifest.Settings {
 		if field.Type != "secret" || c.Settings[field.Key] == "" {
 			continue
 		}
 
-		ref, err := s.secrets.Put(c.Settings[field.Key])
+		ref, err := s.secrets.PutTracked(c.Settings[field.Key], track)
 		if err != nil {
-			s.retireSecrets(item.Secrets, previous)
 			return plugins.View{}, plugins.ErrUnavailable
 		}
 
 		item.Secrets[field.Key] = ref
 	}
 
-	return s.save(ctx, item, previous)
+	return s.save(ctx, item)
 }
 
 func sameGrant(expected, approved []string) bool {
@@ -393,7 +430,7 @@ func (s *PluginService) Enable(ctx context.Context, id, revision string, a plugi
 
 	item.State = "enabled"
 
-	return s.save(ctx, item, item.Secrets)
+	return s.save(ctx, item)
 }
 
 func (s *PluginService) values(item plugins.Installation) (map[string]string, error) {
@@ -432,10 +469,10 @@ func (s *PluginService) Disable(ctx context.Context, id, revision string) (plugi
 
 	item.State = "disabled"
 
-	return s.save(ctx, item, item.Secrets)
+	return s.save(ctx, item)
 }
 
-// Remove purges both package versions, queued work, storage and credentials.
+// Remove purges all versions of this plugin, queued work, storage and credentials.
 func (s *PluginService) Remove(ctx context.Context, id, revision string) error {
 	item, err := s.editable(ctx, id, revision)
 	if err != nil {
@@ -446,13 +483,15 @@ func (s *PluginService) Remove(ctx context.Context, id, revision string) error {
 	if err != nil {
 		return err
 	}
-	defer s.releaseModules(dir)
+	defer s.releaseSecrets(dir)
 
 	if err := s.store.Remove(ctx, id, item.Generation); err != nil {
 		return err
 	}
 
-	s.retireSecrets(item.Secrets, nil)
+	if err := s.modules.Remove(dir, id); err != nil {
+		slog.Warn("could not remove plugin modules", "plugin", id)
+	}
 
 	return nil
 }

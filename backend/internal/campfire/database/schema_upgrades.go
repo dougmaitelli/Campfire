@@ -40,6 +40,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	23: func(tx *gorm.DB) error {
 		return ensureTables(tx, &Plugin{}, &PluginGrant{}, &PluginRun{}, &PluginValue{})
 	},
+	24: func(tx *gorm.DB) error { return ensureTables(tx, &PluginSecretCleanup{}) },
 }
 
 const schemaVersion = len(schemaUpgrades) - 1

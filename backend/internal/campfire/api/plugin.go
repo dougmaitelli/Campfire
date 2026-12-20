@@ -2,11 +2,14 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/locale"
@@ -174,13 +177,62 @@ func (a *API) updatePlugin(w http.ResponseWriter, r *http.Request, data []byte) 
 	writeJSON(w, http.StatusOK, item)
 }
 
-func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
+type pluginConfiguration struct {
+	Digest string `json:"digest"`
 	// A JSON null must not be decoded as an empty string: that deletes a secret.
-	var input struct {
-		Digest    string             `json:"digest"`
-		Settings  map[string]*string `json:"settings"`
-		ServerIDs []string           `json:"server_ids"`
+	Settings  map[string]*string `json:"settings"`
+	ServerIDs []string           `json:"server_ids"`
+}
+
+// UnmarshalJSON receives syntactically valid JSON. Check the original bytes
+// before encoding/json silently replaces malformed credential text with U+FFFD.
+func (c *pluginConfiguration) UnmarshalJSON(data []byte) error {
+	if !utf8.Valid(data) || !validPluginEscapes(data) {
+		return plugins.ErrInvalid
 	}
+
+	type config pluginConfiguration
+
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+
+	return decoder.Decode((*config)(c))
+}
+
+func validPluginEscapes(data []byte) bool {
+	for {
+		i := bytes.IndexByte(data, '\\')
+		if i < 0 {
+			return true
+		}
+
+		if data[i+1] != 'u' {
+			data = data[i+2:] // Skip both bytes, including an escaped backslash.
+			continue
+		}
+
+		first, _ := strconv.ParseUint(string(data[i+2:i+6]), 16, 16)
+		data = data[i+6:]
+
+		if !utf16.IsSurrogate(rune(first)) {
+			continue
+		}
+
+		if !bytes.HasPrefix(data, []byte(`\u`)) {
+			return false
+		}
+
+		second, _ := strconv.ParseUint(string(data[2:6]), 16, 16)
+		if utf16.DecodeRune(rune(first), rune(second)) == utf8.RuneError {
+			return false
+		}
+
+		data = data[6:]
+	}
+}
+
+func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
+	var input pluginConfiguration
 	if !decodeRequest(w, r, &input, 1<<20) {
 		return
 	}
@@ -206,6 +258,7 @@ func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	item.Error = pluginDiagnostic(w, item.Error)
 	writeJSON(w, http.StatusOK, item)
 }
 

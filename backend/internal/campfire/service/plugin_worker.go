@@ -16,9 +16,9 @@ import (
 // limits each installation to one invocation, including across panel processes.
 func (s *PluginService) Start(ctx context.Context) {
 	if dir, err := s.modules.Lock(); err == nil {
-		s.releaseModules(dir)
+		s.releaseSecrets(dir)
 	} else {
-		slog.Warn("could not start plugin module cleanup")
+		slog.Warn("could not start plugin credential cleanup")
 	}
 
 	ctx, s.cancel = context.WithCancel(ctx)
@@ -36,9 +36,9 @@ func (s *PluginService) Close() {
 }
 
 func (s *PluginService) deliverPlugin(ctx context.Context) (bool, error) {
-	work, err := s.store.Claim(ctx)
+	work, progressed, err := s.store.Claim(ctx)
 	if err != nil || work == nil {
-		return false, err
+		return progressed, err
 	}
 
 	err = s.invoke(ctx, *work)

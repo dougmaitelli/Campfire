@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
 
+	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -74,12 +76,90 @@ func pluginActivity(t *testing.T, store *repository.PluginRepository, id string)
 func claimPlugin(t *testing.T, store *repository.PluginRepository) plugins.Work {
 	t.Helper()
 
-	work, err := store.Claim(t.Context())
-	if err != nil || work == nil {
+	work, progressed, err := store.Claim(t.Context())
+	if err != nil || !progressed || work == nil {
 		t.Fatal("no plugin work", err)
 	}
 
 	return *work
+}
+
+func TestPluginReadSnapshotDuringScopeChange(t *testing.T) {
+	for _, method := range []string{"get", "list"} {
+		t.Run(method, func(t *testing.T) {
+			db, _, source := integrationStore(t)
+			writer := repository.NewPluginRepository(db.ORM())
+			first := installPlugin(t, writer, "community.test", "first")
+			reader := db.ORM()
+
+			if reader.Name() == "sqlite" {
+				// A deferred WAL reader permits a concurrent commit between queries.
+				var err error
+
+				reader, err = gorm.Open(sqlite.Open(source))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				pool, err := reader.DB()
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				t.Cleanup(func() { _ = pool.Close() })
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			changed := false
+
+			if err := reader.Callback().Query().Before("gorm:query").Register("test:replace-plugin-scope", func(tx *gorm.DB) {
+				if changed || tx.Statement.Table != "plugin_grants" {
+					return
+				}
+
+				changed = true
+				next := first
+				next.Generation = "second"
+				next.ServerIDs = []string{"second"}
+				next.Settings = map[string]string{"channel": "new"}
+				_, err := writer.Save(ctx, &next, first.Generation)
+				_ = tx.AddError(err)
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			store := repository.NewPluginRepository(reader)
+			read := func() plugins.Installation {
+				t.Helper()
+
+				if method == "get" {
+					item, err := store.Get(ctx, first.Manifest.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					return item
+				}
+
+				items, err := store.List(ctx)
+				if err != nil || len(items) != 1 {
+					t.Fatal("lost installation", err)
+				}
+
+				return items[0]
+			}
+
+			if got := read(); !changed || got.Generation != first.Generation || got.Settings["channel"] != "public" || !slices.Equal(got.ServerIDs, first.ServerIDs) {
+				t.Fatal("mixed plugin revisions during read", got)
+			}
+
+			if got := read(); got.Generation != "second" || got.Settings["channel"] != "new" || !slices.Equal(got.ServerIDs, []string{"second"}) {
+				t.Fatal("next read missed committed scope", got)
+			}
+		})
+	}
 }
 
 func TestPluginPackageScopeCASAndRemoval(t *testing.T) {
@@ -262,6 +342,47 @@ func TestPluginGameEventIdentitySurvivesRetryButNotProducerIDReuse(t *testing.T)
 	second := claimPlugin(t, store)
 	if second.EventID == first.EventID || second.ID == first.ID || len(pluginActivity(t, store, item.Manifest.ID)) != 2 {
 		t.Fatal("new occurrence was confused with the retained delivery", first, second)
+	}
+}
+
+func TestPluginBatchDuplicatePreservesFullHistory(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	store := repository.NewPluginRepository(db.ORM())
+	first := savePlugin(t, store, installPlugin(t, store, "community.first", "first"), "enabled")
+	fact := gameFact("first", "shared")
+	publishPluginEvent(t, db, fact)
+
+	second := savePlugin(t, store, installPlugin(t, store, "community.second", "first"), "enabled")
+	third := savePlugin(t, store, installPlugin(t, store, "community.third", "first"), "enabled")
+
+	for _, item := range []plugins.Installation{first, second, third} {
+		count := 1024
+		if item.Manifest.ID == first.Manifest.ID {
+			count-- // The first plugin has already received this event.
+		}
+
+		rows := make([]database.PluginRun, count)
+		for i := range rows {
+			rows[i] = database.PluginRun{PluginID: item.Manifest.ID, Generation: item.Generation, ServerID: "first", EventID: fmt.Sprint(i), State: "delivered"}
+		}
+
+		if err := db.ORM().CreateInBatches(&rows, 50).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	publishPluginEvent(t, db, fact)
+
+	page, err := store.Activity(t.Context(), first.Manifest.ID, pagination.Request{Page: 1, Size: 1})
+	if err != nil || page.Pagination.TotalItems != 1024 || page.Items[0].EventID != "1022" {
+		t.Fatal("duplicate evicted existing activity", page, err)
+	}
+
+	for _, id := range []string{second.Manifest.ID, third.Manifest.ID} {
+		page, err := store.Activity(t.Context(), id, pagination.Request{Page: 1, Size: 1})
+		if err != nil || page.Pagination.TotalItems > 1024 || page.Items[0].State != "pending" {
+			t.Fatal("new subscriber missed the event or exceeded its history limit", id, page, err)
+		}
 	}
 }
 

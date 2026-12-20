@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import {
   act,
   cleanup,
@@ -8,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { API_READ_TIMEOUT_MS } from "../../src/api/client";
 import type { Plugin, PluginRun } from "../../src/api/plugins";
 import { NotificationCategory } from "../../src/contracts/domains";
 import { PluginsPage } from "../../src/pages/PluginsPage";
@@ -96,6 +98,7 @@ async function poll() {
 async function open(plugin = installed) {
   const api = {
     inventory: [plugin],
+    list: vi.fn<(signal: AbortSignal) => Promise<Response>>(),
     runs: [] as PluginRun[],
     servers: vi.fn(() =>
       Response.json([
@@ -107,12 +110,13 @@ async function open(plugin = installed) {
   };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method) return api.write(url, init);
-    if (url === "/api/v1/plugins") return Response.json(api.inventory);
+    if (url === "/api/v1/plugins") return api.list(init.signal!);
     if (url === "/api/v1/servers") return api.servers();
     if (url.startsWith("/api/v1/plugins/relay/activity?"))
       return Response.json(pageFixture(api.runs));
     throw new Error(`Unexpected request: ${url}`);
   });
+  api.list.mockImplementation(async () => Response.json(api.inventory));
   await act(async () => {
     render(<PluginsPage />);
   });
@@ -278,6 +282,75 @@ test("multiline secret pastes and drops are rejected before the password field s
     JSON.parse(String(api.write.mock.calls[0]![1].body)).settings.credential,
   ).toBe("corrected");
 });
+
+test.each(["installed", "disabled", "faulted"] as const)(
+  "%s plugins can save scope before required settings are complete",
+  async (state) => {
+    const plugin: Plugin = {
+      ...installed,
+      state,
+      manifest: {
+        ...installed.manifest,
+        settings: [
+          { key: "message", type: "string", required: true },
+          { key: "limit", type: "integer", required: true },
+          { key: "credential", type: "secret", required: true },
+        ],
+      },
+      settings: {},
+      configured_secrets: [],
+    };
+    const api = await open(plugin);
+    api.write.mockReturnValueOnce(
+      Response.json({ ...plugin, revision: "saved", server_ids: [] }),
+    );
+    tab("Settings");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Survival/ }));
+    await click(button("Save changes"));
+    expect(JSON.parse(String(api.write.mock.calls[0]![1].body))).toEqual({
+      digest: plugin.digest,
+      settings: {},
+      server_ids: [],
+    });
+    expect(button("Enable plugin").disabled).toBe(true);
+  },
+);
+
+test.each([404, 409])(
+  "a stalled refresh after a %i releases the drawer without losing edits",
+  async (status) => {
+    const api = await open();
+    draft();
+    api.write.mockReturnValueOnce(
+      Response.json({ error: "Stale plugin" }, { status }),
+    );
+    api.list.mockImplementationOnce(async (signal) => {
+      await once(signal, "abort");
+      throw signal.reason;
+    });
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) => {
+        const controller = new AbortController();
+        const reason = new DOMException("", "TimeoutError");
+        setTimeout(() => controller.abort(reason), ms);
+        return controller.signal;
+      });
+    try {
+      await click(button("Save changes"));
+      const close = screen.getByText<HTMLButtonElement>("Close");
+      expect(close.disabled).toBe(true);
+      await act(() => vi.advanceTimersByTimeAsync(API_READ_TIMEOUT_MS));
+      expectDraft();
+      expect(close.disabled).toBe(false);
+      await click(close);
+      await click(button("Discard changes"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      timeout.mockRestore();
+    }
+  },
+);
 
 test("saving scope preserves raw values and leaves unset switches and saved secrets omitted", async () => {
   const api = await open();

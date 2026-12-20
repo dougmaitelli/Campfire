@@ -3,13 +3,21 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestSandboxPublicDestinations(t *testing.T) {
@@ -269,6 +277,127 @@ func TestSandboxDeliveryBoundary(t *testing.T) {
 				t.Fatalf("sent %t, got %v, want %v", sent, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSandboxPinnedDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		want     error
+		requests int32
+	}{
+		{"connection refused", ErrRetry, 0},
+		{"handshake interrupted", ErrRetry, 0},
+		{"invalid certificate", ErrFailed, 0},
+		{"lost response", ErrUncertain, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var dials, requests atomic.Int32
+
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				data, err := io.ReadAll(r.Body)
+				if err != nil || string(data) != "{}" {
+					t.Errorf("reading request: %q, %v", data, err)
+				}
+
+				requests.Add(1)
+				panic(http.ErrAbortHandler) // Drop the connection before responding.
+			}))
+			if tc.name == "handshake interrupted" {
+				server.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+					return nil, errors.New("handshake interrupted")
+				}}
+			}
+
+			server.StartTLS()
+			defer server.Close()
+
+			roots := x509.NewCertPool()
+			roots.AddCert(server.Certificate())
+
+			dialer := tls.Dialer{Config: &tls.Config{RootCAs: roots}}
+			if tc.name == "invalid certificate" {
+				dialer.Config.ServerName = "wrong.example.org"
+			}
+
+			s := httpSandbox(t)
+			marked := false
+			s.BeforeSend = func() error { marked = true; return nil }
+			s.network.send = func(req *http.Request, ips []netip.Addr) (*http.Response, error) {
+				return roundTripPinned(req, ips, func(ctx context.Context, network, address string) (net.Conn, error) {
+					if dials.Add(1) != 1 || !marked || network != "tcp" || address != "8.8.8.8:443" {
+						t.Errorf("unexpected dial: marked=%t %s %s", marked, network, address)
+					}
+
+					if tc.name == "connection refused" {
+						return nil, &net.OpError{Op: "dial", Net: network, Err: syscall.ECONNREFUSED}
+					}
+
+					return dialer.DialContext(ctx, network, server.Listener.Addr().String())
+				})
+			}
+
+			guest := httpGuest(httpPost, guestURL, "{}", nil, 0, 0x1a, 0x41, 0)
+			if err := s.run(t.Context(), guest, true); !errors.Is(err, tc.want) || dials.Load() != 1 || requests.Load() != tc.requests {
+				t.Fatalf("got %v, %d dials, %d requests; want %v, one dial, %d requests", err, dials.Load(), requests.Load(), tc.want, tc.requests)
+			}
+		})
+	}
+}
+
+func TestDialPinnedReservesTimeForAlternate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		client, server := net.Pipe()
+		defer func() { _ = client.Close() }()
+		defer func() { _ = server.Close() }()
+
+		ips := []netip.Addr{netip.MustParseAddr("2606:4700:4700::1111"), netip.MustParseAddr("8.8.8.8")}
+		stalled := false
+
+		conn, err := dialPinned(ctx, ips, func(attempt context.Context, _, address string) (net.Conn, error) {
+			switch address {
+			case "[2606:4700:4700::1111]:443":
+				<-attempt.Done()
+
+				stalled = true
+
+				return nil, attempt.Err()
+			case "8.8.8.8:443":
+				if err := attempt.Err(); err != nil {
+					return nil, err
+				}
+
+				return client, nil
+			default:
+				t.Fatalf("unexpected dial %q", address)
+				return nil, ErrFailed
+			}
+		})
+		if !stalled || conn != client || err != nil || ctx.Err() != nil {
+			t.Fatalf("alternate unavailable after stall: dial=%v, invocation=%v", err, ctx.Err())
+		}
+	})
+}
+
+func TestDialPinnedStopsOnCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	ips := []netip.Addr{netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("8.8.4.4")}
+	calls := 0
+
+	_, err := dialPinned(ctx, ips, func(attempt context.Context, _, _ string) (net.Conn, error) {
+		calls++
+
+		cancel()
+
+		return nil, attempt.Err()
+	})
+	if !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("got %v after %d dials, want cancellation after one", err, calls)
 	}
 }
 

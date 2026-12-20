@@ -19,7 +19,10 @@ import (
 	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/locale"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
@@ -119,7 +122,9 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 		t.Fatal(response.Code, response.Body)
 	}
 
-	config := fmt.Sprintf(`{"digest":%q,"settings":{"token":%q},"server_ids":[%q]}`, view.Digest, secret, server.ID)
+	const suffix = "-雪-\uFFFD" + `-\uFFFD-\uD834\uDd1E-\\uD800`
+
+	config := fmt.Sprintf(`{"digest":%q,"settings":{"token":"%s%s"},"server_ids":[%q]}`, view.Digest, secret, suffix, server.ID)
 
 	expectAccess(t, admin, "PUT", path+"/configuration", config, http.StatusBadRequest)
 
@@ -129,7 +134,29 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	}
 
 	reviewed := withPluginRevision(admin, view.Revision)
-	expectAccess(t, reviewed, "PUT", path+"/configuration", strings.Replace(config, `"`+secret+`"`, "null", 1), http.StatusBadRequest)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", strings.Replace(config, `"`+secret+suffix+`"`, "null", 1), http.StatusBadRequest)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", strings.Replace(config, `{`, `{"unknown":true,`, 1), http.StatusBadRequest)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", config+` {}`, http.StatusBadRequest)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", config+strings.Repeat(" ", 1<<20), http.StatusRequestEntityTooLarge)
+
+	for _, malformed := range []string{"\xff", `\uD800`, `\udfff`, `\uD800\u0041`, `\uDC00\uD800`, `\uD800\\uDC00`} {
+		body := strings.Replace(config, secret+suffix, "private-replacement"+malformed, 1)
+
+		response = request(reviewed, "PUT", path+"/configuration", body)
+		if response.Code != http.StatusBadRequest || strings.Contains(response.Body.String(), "private-") {
+			t.Fatalf("unsafe response to malformed credential %q: status %d", malformed, response.Code)
+		}
+	}
+
+	stored, err := repository.NewPluginRepository(f.db.ORM()).Get(t.Context(), view.Manifest.ID)
+	if err != nil || stored.Generation != view.Revision {
+		t.Fatal("rejected configuration changed the revision", err)
+	}
+
+	secrets := secretstore.Store{Directory: filepath.Join(state, "plugin-secrets")}
+	if value, err := secrets.Get(stored.Secrets["token"]); err != nil || value != secret+"-雪-\uFFFD-\uFFFD-\U0001D11E-\\uD800" {
+		t.Fatal("original Unicode credential was not preserved", err)
+	}
 
 	approval := fmt.Sprintf(`{"digest":%q,"permissions":["events.power","http"],"hosts":["events.example.com"]}`, view.Digest)
 
@@ -157,7 +184,27 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	enabled := withPluginRevision(admin, view.Revision)
 	expectAccess(t, enabled, "DELETE", path, "", http.StatusConflict)
 
-	response = request(enabled, "POST", path+"/disable", `{}`)
+	// A live edit preserves a concurrent delivery failure. The response must
+	// contain the caller's translation, not the stored diagnostic key.
+	const diagnostic = "plugin.execution_failed"
+
+	if err := f.db.ORM().Model(&database.Plugin{}).Where("id = ?", view.Manifest.ID).Update("error", diagnostic).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	req = httptest.NewRequestWithContext(t.Context(), "PUT", path+"/configuration", strings.NewReader(config))
+	req.Header.Set("Accept-Language", "pt-BR")
+	req.Header.Set("Content-Type", "application/json")
+
+	response = httptest.NewRecorder()
+	enabled.ServeHTTP(response, req)
+
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil ||
+		view.Error == "" || view.Error != locale.For("pt-BR").Text(diagnostic) {
+		t.Fatal("live edit returned an untranslated diagnostic", response.Code, view.Error)
+	}
+
+	response = request(withPluginRevision(admin, view.Revision), "POST", path+"/disable", `{}`)
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.State != "disabled" {
 		t.Fatal("disable failed", response.Code)
 	}
@@ -175,7 +222,16 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 
 	expectAccess(t, disabled, "DELETE", path, "", http.StatusNoContent)
 
-	for _, action := range []audit.Action{"plugin.install", "plugin.configure", "plugin.enable", "plugin.disable", "plugin.remove"} {
+	var targets []string
+	if err := f.db.ORM().Model(&database.AuditEvent{}).Where("action = ? AND outcome = ?", "plugin.configure", audit.Succeeded).Pluck("target", &targets).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(targets, []string{"plugin:test.events", "plugin:test.events"}) {
+		t.Fatal("expected only the plugin ID for both configuration saves")
+	}
+
+	for _, action := range []audit.Action{"plugin.install", "plugin.enable", "plugin.disable", "plugin.remove"} {
 		if event := assertAuditOutcome(t, f, action, audit.Succeeded, "plugin:test.events"); event.Target != "plugin:test.events" {
 			t.Fatalf("%s retained more than the plugin ID", action)
 		}

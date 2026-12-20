@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,7 +163,10 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 
 // Commit the real transaction but lose the acknowledgement on its way back.
 type lostPluginAckPool struct{ *sql.DB }
-type lostPluginAckTx struct{ *sql.Tx }
+type lostPluginAckTx struct {
+	*sql.Tx
+	updated bool
+}
 
 func (p lostPluginAckPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
 	tx, err := p.DB.BeginTx(ctx, opts)
@@ -170,15 +174,28 @@ func (p lostPluginAckPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (go
 		return nil, err
 	}
 
-	return &lostPluginAckTx{tx}, nil
+	return &lostPluginAckTx{Tx: tx}, nil
 }
 
-func (tx lostPluginAckTx) Commit() error {
+// Only lose the installation update, not the preceding read or cleanup intent.
+func (tx *lostPluginAckTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if strings.HasPrefix(query, "UPDATE ") {
+		tx.updated = true
+	}
+
+	return tx.Tx.ExecContext(ctx, query, args...)
+}
+
+func (tx *lostPluginAckTx) Commit() error {
 	if err := tx.Tx.Commit(); err != nil {
 		return err
 	}
 
-	return errors.New("lost commit acknowledgement")
+	if tx.updated {
+		return errors.New("lost commit acknowledgement")
+	}
+
+	return nil
 }
 
 func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
@@ -213,6 +230,18 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 	interrupted := NewPluginService(conn, state, activity.deployment)
 
 	config.ServerIDs = []string{"game"}
+	config.Settings["token"] = "original"
+
+	p, err = s.Configure(ctx, m.ID, p.Revision, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := s.store.Get(ctx, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	config.Settings["token"] = "committed"
 
 	if _, err := interrupted.Configure(ctx, m.ID, p.Revision, config); !errors.Is(err, plugins.ErrUnavailable) {
@@ -228,6 +257,10 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 		t.Fatal("lost acknowledgement destroyed the committed credential", err)
 	}
 
+	if _, err := s.secrets.Get(before.Secrets["token"]); !errors.Is(err, secretstore.ErrUnavailable) {
+		t.Fatal("lost acknowledgement left a retired credential", err)
+	}
+
 	m.Version = "2.0.0"
 	if _, err := interrupted.Update(ctx, m.ID, current.Generation, pluginBundle(t, m, 1)); !errors.Is(err, plugins.ErrUnavailable) {
 		t.Fatal("ambiguous update did not report failure", err)
@@ -241,6 +274,106 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 	approval := plugins.Approval{Digest: updated.Digest, Permissions: m.Permissions}
 	if _, err := s.Enable(ctx, m.ID, updated.Revision, approval); err != nil {
 		t.Fatal("lost acknowledgement destroyed the committed module", err)
+	}
+}
+
+func TestPluginCredentialRecoveryAcrossRestart(t *testing.T) {
+	ctx := t.Context()
+	_, db, _, _ := activityFixture(t)
+	state := t.TempDir()
+	s := NewPluginService(db.ORM(), state, nil)
+	m := plugins.Manifest{ID: "example.cleanup", Schema: 1, APIVersion: 1, Name: "Cleanup", Version: "1.0.0", Permissions: []string{"events.power"}, Settings: []plugins.Setting{{Key: "token", Type: "secret"}}}
+
+	p, err := s.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An unrelated file in the same store isn't owned by this catalog.
+	other, err := s.secrets.Put("unrelated")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := plugins.Config{Digest: p.Digest, Settings: map[string]string{"token": "initial"}}
+	if _, err := s.Configure(ctx, m.ID, p.Revision, config); err != nil {
+		t.Fatal(err)
+	}
+
+	item, err := s.store.Get(ctx, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate interruption before one save and after another commit, before
+	// either deferred cleanup runs. Startup may not race an active publisher.
+	dir, err := s.modules.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = dir.Close() })
+
+	write := func(value string) string {
+		t.Helper()
+
+		ref, err := s.secrets.PutTracked(value, func(ref string) error { return s.store.TrackSecret(ctx, ref) })
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return ref
+	}
+
+	uncommitted := write("uncommitted")
+	retired := item.Secrets["token"]
+	item.Secrets["token"] = write("current")
+
+	peer := NewPluginService(db.ORM(), state, nil)
+	peer.Start(ctx)
+	peer.Close()
+
+	if _, err := s.secrets.Get(item.Secrets["token"]); err != nil {
+		t.Fatal("cleanup removed a credential during publication", err)
+	}
+
+	current, err := s.save(ctx, item)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := dir.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened := NewPluginService(db.ORM(), state, nil)
+	reopened.Start(ctx)
+	reopened.Close()
+
+	for _, ref := range []string{uncommitted, retired} {
+		if _, err := reopened.secrets.Get(ref); !errors.Is(err, secretstore.ErrUnavailable) {
+			t.Fatal("orphaned credential survived restart", err)
+		}
+	}
+
+	if value, err := reopened.secrets.Get(item.Secrets["token"]); err != nil || value != "current" {
+		t.Fatal("lost committed credential on restart", err)
+	}
+
+	if err := reopened.Remove(ctx, m.ID, current.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := reopened.secrets.Get(item.Secrets["token"]); !errors.Is(err, secretstore.ErrUnavailable) {
+		t.Fatal("credential survived removal", err)
+	}
+
+	if value, err := reopened.secrets.Get(other); err != nil || value != "unrelated" {
+		t.Fatal("deleted unrelated credential", err)
+	}
+
+	if refs, err := reopened.store.PendingSecrets(ctx); err != nil || len(refs) != 0 {
+		t.Fatal("cleanup was not acknowledged", err)
 	}
 }
 

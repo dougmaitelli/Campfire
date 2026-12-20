@@ -55,7 +55,7 @@ func TestPluginExclusiveLeaseAndRecoveryAcrossConnections(t *testing.T) {
 		t.Fatal("event authorization did not bind the claimed server", err)
 	}
 
-	if next, err := restarted.Claim(ctx); err != nil || next != nil {
+	if next, progressed, err := restarted.Claim(ctx); err != nil || progressed || next != nil {
 		t.Fatal("second worker ran the same installation", next, err)
 	}
 
@@ -84,8 +84,8 @@ func TestPluginExclusiveLeaseAndRecoveryAcrossConnections(t *testing.T) {
 
 	expirePluginRun(t, db, work.ID)
 
-	if next, err := store.Claim(ctx); err != nil || next != nil {
-		t.Fatal("automatically replayed interrupted send", next, err)
+	if next, progressed, err := store.Claim(ctx); err != nil || !progressed || next != nil {
+		t.Fatal("did not reconcile interrupted send exactly once", next, err)
 	}
 
 	if err := store.Retry(ctx, item.Manifest.ID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
@@ -392,8 +392,12 @@ func TestPluginServerRemovalRevokesCurrentAndFutureWork(t *testing.T) {
 
 	publishPluginEvent(t, db, gameFact("second", "new"))
 
-	if got, err := store.Claim(ctx); err != nil || got != nil {
-		t.Fatal("old grant was claimable", got, err)
+	if got, progressed, err := store.Claim(ctx); err != nil || !progressed || got != nil {
+		t.Fatal("did not drain the revoked grant", got, err)
+	}
+
+	if got, progressed, err := store.Claim(ctx); err != nil || progressed || got != nil {
+		t.Fatal("empty queue should become idle after cancellation", got, err)
 	}
 
 	item, err := store.Get(ctx, item.Manifest.ID)
@@ -431,7 +435,7 @@ func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
 			t.Fatal(suspended, err)
 		}
 
-		if got, err := store.Claim(ctx); err != nil || got != nil {
+		if got, progressed, err := store.Claim(ctx); err != nil || progressed || got != nil {
 			t.Fatal("backoff not honored", got, err)
 		}
 
@@ -465,7 +469,7 @@ func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
 		t.Fatal("suspension did not fence the plugin", status, err)
 	}
 
-	if got, err := store.Claim(ctx); err != nil || got != nil || pluginActivity(t, store, item.Manifest.ID)[0].State != "cancelled" {
+	if got, progressed, err := store.Claim(ctx); err != nil || progressed || got != nil || pluginActivity(t, store, item.Manifest.ID)[0].State != "cancelled" {
 		t.Fatal("suspended plugin kept running", got, err)
 	}
 }
@@ -507,9 +511,9 @@ func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
 			publishPluginEvent(t, db, gameFact("first", "pending"))
 			expirePluginRun(t, db, work.ID)
 
-			for range 2 {
-				if next, err := store.Claim(ctx); err != nil || next != nil {
-					t.Fatal("ran work after the fifth failure", next, err)
+			for i := range 2 {
+				if next, progressed, err := store.Claim(ctx); err != nil || progressed != (i == 0) || next != nil {
+					t.Fatal("expected one recovery followed by an idle queue", next, progressed, err)
 				}
 			}
 

@@ -57,7 +57,11 @@ func TestPluginModuleStoreRejectsLinksAndNeverOverwrites(t *testing.T) {
 		t.Fatal("published through a directory symlink", err)
 	}
 
-	if err := store.Prune(dir, nil); err != nil {
+	if err := store.RemoveVersion(dir, p.Manifest.ID, p.Digest); err == nil {
+		t.Fatal("removed a version through a directory symlink")
+	}
+
+	if err := store.Remove(dir, p.Manifest.ID); err != nil {
 		t.Fatal(err)
 	}
 

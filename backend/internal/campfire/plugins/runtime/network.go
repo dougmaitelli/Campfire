@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
 	"io"
 	"mime"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -202,6 +204,13 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 
 	res, err := s.network.send(req, ips)
 	if err != nil {
+		switch {
+		case errors.Is(err, ErrRetry):
+			s.sendErr = ErrRetry
+		case errors.Is(err, ErrFailed):
+			s.sendErr = ErrFailed
+		}
+
 		return -1
 	}
 
@@ -256,30 +265,88 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 	return int32(status)
 }
 
-// RoundTrip, not Client.Do: no redirect processing, ambient proxy, cookies or
-// shared connections. TLS still authenticates the approved hostname, while the
-// dialer sees exclusively the literal addresses checked before BeforeSend.
 func sendPinned(req *http.Request, ips []netip.Addr) (*http.Response, error) {
+	// Authenticate the approved hostname, not the literal IP used for TCP.
+	dialer := tls.Dialer{Config: &tls.Config{ServerName: req.URL.Hostname(), MinVersion: tls.VersionTLS12}}
+
+	return roundTripPinned(req, ips, dialer.DialContext)
+}
+
+type dialTLSFunc func(context.Context, string, string) (net.Conn, error)
+
+// RoundTrip, not Client.Do: no redirect processing, ambient proxy, cookies or
+// shared connections. Once a TLS connection is handed to the transport, even
+// a write error may mean the recipient processed the request.
+func roundTripPinned(req *http.Request, ips []netip.Addr, dialTLS dialTLSFunc) (*http.Response, error) {
+	var handedOff atomic.Bool
+
 	transport := &http.Transport{
 		DisableKeepAlives:      true,
 		DisableCompression:     true,
 		MaxResponseHeaderBytes: 32 << 10,
-		TLSHandshakeTimeout:    5 * time.Second,
-		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
-		DialContext: func(context.Context, string, string) (net.Conn, error) {
-			var dialer net.Dialer
-			for _, ip := range ips {
-				conn, err := dialer.DialContext(req.Context(), "tcp", netip.AddrPortFrom(ip, 443).String())
-				if err == nil {
-					return conn, nil
-				}
+		DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
+			// The transport can detach its dial from request cancellation.
+			conn, err := dialPinned(req.Context(), ips, dialTLS)
+			if err == nil {
+				handedOff.Store(true)
 			}
 
-			return nil, ErrFailed
+			return conn, err
 		},
 	}
 
-	return transport.RoundTrip(req)
+	res, err := transport.RoundTrip(req)
+	if err == nil {
+		return res, nil
+	}
+
+	if handedOff.Load() {
+		return nil, ErrUncertain
+	}
+
+	if errors.Is(err, ErrFailed) {
+		return nil, ErrFailed
+	}
+
+	return nil, ErrRetry
+}
+
+func dialPinned(ctx context.Context, ips []netip.Addr, dialTLS dialTLSFunc) (net.Conn, error) {
+	// The invocation deadline covers both TCP and TLS. Split the remaining
+	// time anew after each failure so a fast refusal wastes no budget.
+	deadline, bounded := ctx.Deadline()
+	if !bounded {
+		deadline = time.Now().Add(5 * time.Second)
+	}
+
+	for i, ip := range ips {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		var cancel context.CancelFunc
+
+		attempt := ctx
+		if remaining := len(ips) - i; remaining > 1 || !bounded {
+			attempt, cancel = context.WithTimeout(ctx, time.Until(deadline)/time.Duration(remaining))
+		}
+
+		conn, err := dialTLS(attempt, "tcp", netip.AddrPortFrom(ip, 443).String())
+
+		if cancel != nil {
+			cancel()
+		}
+
+		if err == nil {
+			return conn, nil
+		}
+
+		if _, invalid := errors.AsType[*tls.CertificateVerificationError](err); invalid {
+			return nil, ErrFailed
+		}
+	}
+
+	return nil, ErrRetry
 }
 
 func publicIP(ip netip.Addr) bool {

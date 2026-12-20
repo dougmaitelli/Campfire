@@ -1,6 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { PAGE_SIZE } from "../../api/pagination";
 import {
   pluginActivity,
   resolvePluginRun,
@@ -10,6 +9,7 @@ import {
 } from "../../api/plugins";
 import { useConfirmation } from "../../hooks/useConfirmation";
 import { usePagedCollection } from "../../hooks/usePagedCollection";
+import { usePagination } from "../../hooks/usePagination";
 import { formattingLocale } from "../../i18n";
 import { Button } from "../forms/Button";
 import { InlineMessage } from "../status/InlineMessage";
@@ -29,14 +29,13 @@ export function PluginActivity({
   const { t } = useTranslation();
   const { id } = plugin.manifest;
   const confirmation = useConfirmation();
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(PAGE_SIZE);
+  const navigation = usePagination(`activity_${id}_page`);
   const load = useCallback(
     (signal: AbortSignal, page: number) =>
-      pluginActivity(id, signal, page, size),
-    [id, size],
+      pluginActivity(id, signal, page, navigation.pageSize),
+    [id, navigation.pageSize],
   );
-  const history = usePagedCollection(load, page);
+  const history = usePagedCollection(load, navigation.page);
   const locale = formattingLocale();
 
   async function resolve(run: PluginRun, delivered: boolean) {
@@ -160,11 +159,8 @@ export function PluginActivity({
       </Table>
       <Pagination
         pagination={history.pagination}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => {
-          setPage(1);
-          setSize(size);
-        }}
+        onPageChange={navigation.setPage}
+        onPageSizeChange={navigation.setPageSize}
         loading={busy || history.loading}
       />
       {confirmation.dialog}

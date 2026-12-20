@@ -14,7 +14,7 @@ func TestPluginUpgradePreservesIntegrationsAndLimitsInstallations(t *testing.T) 
 	db, _, source := integrationStore(t)
 
 	ctx := t.Context()
-	if err := db.ORM().Migrator().DropTable(&database.PluginValue{}, &database.PluginRun{}, &database.PluginGrant{}, &database.Plugin{}); err != nil {
+	if err := db.ORM().Migrator().DropTable(&database.PluginSecretCleanup{}, &database.PluginValue{}, &database.PluginRun{}, &database.PluginGrant{}, &database.Plugin{}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,4 +1,5 @@
 import {
+  API_READ_TIMEOUT_MS,
   apiDelete,
   apiFetch,
   apiJSON,
@@ -83,7 +84,14 @@ const base = "/api/v1/plugins";
 const pluginURL = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
 export async function listPlugins(signal: AbortSignal) {
-  return readJSONArray<Plugin>(await apiFetch(base, { signal }));
+  return readJSONArray<Plugin>(
+    await apiFetch(base, {
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout(API_READ_TIMEOUT_MS),
+      ]),
+    }),
+  );
 }
 
 function revisionHeaders({ revision }: Plugin | PluginRun) {

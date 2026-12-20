@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/experimental"
 	"github.com/tetratelabs/wazero/experimental/wazerotest"
 
 	"campfire/internal/campfire/integrations"
@@ -177,6 +180,55 @@ func TestSandboxResultsAndCancellation(t *testing.T) {
 	if got := Execute(ctx, loop.module(), runtimeInvocation()); !errors.Is(got, ErrFailed) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatalf("loop returned %v, context %v", got, ctx.Err())
 	}
+}
+
+func TestSandboxDeadlineBetweenGuestCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+
+		r := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigInterpreter())
+		defer func() { _ = r.Close(ctx) }()
+
+		// Expire the deadline inside the first host call. Count entries rather
+		// than checking just the result: a timeout reported after handle returns
+		// would still allow the nested guest function to run.
+		calls := 0
+		read := func(run context.Context, _, _, _, _ uint32) uint32 {
+			calls++
+			if calls == 1 {
+				<-run.Done()
+
+				return 1
+			}
+
+			return 0
+		}
+
+		if _, err := r.NewHostModuleBuilder("campfire").NewFunctionBuilder().WithFunc(read).Export("read").Instantiate(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		// handle() calls itself once if read() returns 1. No loop instructions.
+		guest := testGuest{imports: []string{"read"}, code: []byte{
+			0x41, 0, 0x41, 0, 0x41, 0, 0x41, 0, 0x10, 0,
+			0x04, 0x7f, 0x10, 1, 0x05, 0x41, 0, 0x0b,
+		}}
+
+		ctx = experimental.WithFunctionListenerFactory(ctx, new(callDepth))
+
+		mod, err := instantiateGuest(ctx, r, guest.module())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		run, cancel := context.WithTimeout(ctx, time.Millisecond)
+		defer cancel()
+
+		_, err = mod.ExportedFunction("handle").Call(run)
+		if err == nil || !errors.Is(run.Err(), context.DeadlineExceeded) || calls != 1 {
+			t.Fatalf("expected a trap before re-entry, got %d reads, context %v, call %v", calls, run.Err(), err)
+		}
+	})
 }
 
 func TestSandboxGuestMemoryAndStorage(t *testing.T) {

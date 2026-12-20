@@ -113,6 +113,58 @@ func TestPluginModuleIntegrityAcrossApprovalExecutionAndRollback(t *testing.T) {
 	}
 }
 
+func TestPluginModulesSurviveDatabaseSwitch(t *testing.T) {
+	ctx := t.Context()
+	state := t.TempDir()
+	_, db, _, _ := activityFixture(t)
+	original := NewPluginService(db.ORM(), state, nil)
+	m := plugins.Manifest{ID: "example.original", Schema: 1, APIVersion: 1, Name: "Original", Version: "1.0.0", Permissions: []string{"events.power"}}
+
+	first, err := original.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.Version = "2.0.0"
+
+	second, err := original.Update(ctx, m.ID, first.Revision, pluginBundle(t, m, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, empty, _, _ := activityFixture(t)
+	other := NewPluginService(empty.ORM(), state, nil)
+	other.Start(ctx)
+	other.Close()
+
+	m.ID = "example.other"
+
+	installed, err := other.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.Version = "3.0.0"
+
+	updated, err := other.Update(ctx, m.ID, installed.Revision, pluginBundle(t, m, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := other.Remove(ctx, m.ID, updated.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	rolled, err := original.Rollback(ctx, first.Manifest.ID, second.Revision)
+	if err != nil || rolled.Digest != first.Digest {
+		t.Fatal("database switch lost the rollback version", err)
+	}
+
+	if restored, err := original.Rollback(ctx, first.Manifest.ID, rolled.Revision); err != nil || restored.Digest != second.Digest {
+		t.Fatal("database switch lost the current version", err)
+	}
+}
+
 func TestPluginModuleCleanupPreservesBothLiveVersions(t *testing.T) {
 	ctx := t.Context()
 	_, db, _, _ := activityFixture(t)
@@ -134,7 +186,9 @@ func TestPluginModuleCleanupPreservesBothLiveVersions(t *testing.T) {
 
 	m.Version = "3.0.0"
 
-	third, err := s.Update(ctx, m.ID, second.Revision, pluginBundle(t, m, 2))
+	pkg := pluginBundle(t, m, 2)
+
+	third, err := s.Update(ctx, m.ID, second.Revision, pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,18 +230,22 @@ func TestPluginModuleCleanupPreservesBothLiveVersions(t *testing.T) {
 	s.Start(ctx)
 	s.Close()
 
-	if _, err := os.Stat(filepath.Join(root, m.ID, orphan.Digest)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("orphan survived startup", err)
-	}
-
 	rolled, err := s.Rollback(ctx, m.ID, third.Revision)
 	if err != nil || rolled.Digest != second.Digest {
 		t.Fatal("lost previous version", err)
 	}
 
-	restored, err := s.Rollback(ctx, m.ID, rolled.Revision)
+	restored, err := s.Update(ctx, m.ID, rolled.Revision, pkg)
 	if err != nil || restored.Digest != third.Digest {
-		t.Fatal("lost current version", err)
+		t.Fatal("could not reinstall retained version", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(root, m.ID, third.Digest, "plugin.wasm")); err != nil {
+		t.Fatal("update deleted the reactivated version", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(root, m.ID, orphan.Digest, "plugin.wasm")); err != nil {
+		t.Fatal("startup or update deleted an unrelated version", err)
 	}
 
 	if err := s.Remove(ctx, m.ID, restored.Revision); err != nil {
@@ -195,6 +253,6 @@ func TestPluginModuleCleanupPreservesBothLiveVersions(t *testing.T) {
 	}
 
 	if _, err := os.Stat(filepath.Join(root, m.ID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("removal left current or rollback files", err)
+		t.Fatal("removal left managed versions behind", err)
 	}
 }

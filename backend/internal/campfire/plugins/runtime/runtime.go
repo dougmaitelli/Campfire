@@ -129,11 +129,14 @@ func (d *callDepth) NewFunctionListener(api.FunctionDefinition) experimental.Fun
 	return d
 }
 
-func (d *callDepth) Before(context.Context, api.Module, api.FunctionDefinition, []uint64, experimental.StackIterator) {
-	*d++
-	if *d > 64 {
+func (d *callDepth) Before(ctx context.Context, _ api.Module, _ api.FunctionDefinition, _ []uint64, _ experimental.StackIterator) {
+	// The interpreter checks cancellation at loop headers, but a guest can
+	// spend its entire invocation making calls without entering a loop.
+	if ctx.Err() != nil || *d >= 64 {
 		panic(ErrFailed) // wazero traps host panics at the invocation boundary.
 	}
+
+	*d++
 }
 
 func (d *callDepth) After(context.Context, api.Module, api.FunctionDefinition, []uint64) {

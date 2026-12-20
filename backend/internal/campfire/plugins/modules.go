@@ -184,36 +184,42 @@ func removePending(fd int) error {
 	return err
 }
 
-// Prune removes only managed files outside the active and rollback versions.
-// Take the catalog snapshot under Lock, never before acquiring it.
-func (s ModuleStore) Prune(root *os.File, live map[string][2]string) error {
-	if err := removePending(int(root.Fd())); err != nil {
-		return err
+// RemoveVersion retires only the displaced rollback package. The caller holds
+// Lock through the catalog commit and removal.
+func (s ModuleStore) RemoveVersion(root *os.File, id, digest string) error {
+	if !pluginID.MatchString(id) || !packageDigest.MatchString(digest) {
+		return ErrInvalid
 	}
 
-	entries, err := root.ReadDir(-1)
+	plugin, err := moduleDir(root, id, false)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+
 	if err != nil {
 		return err
 	}
 
-	var result error
+	defer func() { _ = plugin.Close() }()
 
-	for _, entry := range entries {
-		if entry.IsDir() && pluginID.MatchString(entry.Name()) {
-			if err := pruneVersions(root, entry.Name(), live[entry.Name()]); err != nil {
-				result = err
-			}
-		}
-	}
-
-	return result
+	return removeVersion(plugin, digest)
 }
 
-func pruneVersions(root *os.File, id string, keep [2]string) error {
+// Remove deletes all managed versions of an explicitly uninstalled plugin under Lock.
+func (s ModuleStore) Remove(root *os.File, id string) error {
+	if !pluginID.MatchString(id) {
+		return ErrInvalid
+	}
+
 	plugin, err := moduleDir(root, id, false)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+
 	if err != nil {
 		return err
 	}
+
 	defer func() { _ = plugin.Close() }()
 
 	entries, err := plugin.ReadDir(-1)
@@ -223,32 +229,40 @@ func pruneVersions(root *os.File, id string, keep [2]string) error {
 
 	for _, entry := range entries {
 		digest := entry.Name()
-		if !entry.IsDir() || !packageDigest.MatchString(digest) || digest == keep[0] || digest == keep[1] {
-			continue
-		}
-
-		version, err := moduleDir(plugin, digest, false)
-		if err != nil {
-			return err
-		}
-
-		err = unix.Unlinkat(int(version.Fd()), "plugin.wasm", 0)
-		_ = version.Close()
-
-		if err != nil && !errors.Is(err, unix.ENOENT) {
-			return err
-		}
-
-		if err := unix.Unlinkat(int(plugin.Fd()), digest, unix.AT_REMOVEDIR); err != nil && !errors.Is(err, unix.ENOTEMPTY) {
-			return err
+		if entry.IsDir() && packageDigest.MatchString(digest) {
+			if err := removeVersion(plugin, digest); err != nil {
+				return err
+			}
 		}
 	}
 
-	if keep[0] == "" {
-		if err := unix.Unlinkat(int(root.Fd()), id, unix.AT_REMOVEDIR); err != nil && !errors.Is(err, unix.ENOTEMPTY) {
-			return err
-		}
+	return removeEmptyDir(root, id)
+}
+
+func removeVersion(plugin *os.File, digest string) error {
+	version, err := moduleDir(plugin, digest, false)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
 	}
 
-	return nil
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = version.Close() }()
+
+	if err := unix.Unlinkat(int(version.Fd()), "plugin.wasm", 0); err != nil && !errors.Is(err, unix.ENOENT) {
+		return err
+	}
+
+	return removeEmptyDir(plugin, digest)
+}
+
+func removeEmptyDir(parent *os.File, name string) error {
+	err := unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
+	if errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+
+	return err
 }

@@ -58,7 +58,10 @@ func withPluginScope(tx *gorm.DB) *gorm.DB {
 // List returns the inventory and scopes without loading executable modules.
 func (r *PluginRepository) List(ctx context.Context) ([]plugins.Installation, error) {
 	var rows []database.Plugin
-	if err := withPluginScope(r.db.WithContext(ctx)).Order("id").Find(&rows).Error; err != nil {
+
+	if err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		return withPluginScope(tx).Order("id").Find(&rows).Error
+	}); err != nil {
 		return nil, err
 	}
 
@@ -83,30 +86,17 @@ func readPlugin(tx *gorm.DB, id string) (database.Plugin, error) {
 
 // Get loads the installation and its configured servers in selection order.
 func (r *PluginRepository) Get(ctx context.Context, id string) (plugins.Installation, error) {
-	row, err := readPlugin(withPluginScope(r.db.WithContext(ctx)), id)
-	return installation(row), err
-}
+	var row database.Plugin
 
-// ModuleReferences waits for any in-flight commit before identifying live
-// packages. A lost commit acknowledgement is not permission to delete a file.
-func (r *PluginRepository) ModuleReferences(ctx context.Context) (map[string][2]string, error) {
-	var rows []struct {
-		ID, Digest, PreviousDigest string
-	}
+	err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		var err error
 
-	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		return tx.Model(&database.Plugin{}).Select("id", "digest", "previous_digest").Find(&rows).Error
+		row, err = readPlugin(withPluginScope(tx), id)
+
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
 
-	live := make(map[string][2]string, len(rows))
-	for _, row := range rows {
-		live[row.ID] = [2]string{row.Digest, row.PreviousDigest}
-	}
-
-	return live, nil
+	return installation(row), err
 }
 
 // Create reserves an installation slot and references a published module.
@@ -141,6 +131,58 @@ func (r *PluginRepository) Create(ctx context.Context, item plugins.Installation
 // ErrPluginCommitUnknown means the database may have committed new credential
 // references even though the caller did not receive an acknowledgement.
 var ErrPluginCommitUnknown = errors.New("plugin commit outcome unknown")
+
+// TrackSecret must commit under the publication lock before the file is created.
+func (r *PluginRepository) TrackSecret(ctx context.Context, ref string) error {
+	return r.db.WithContext(ctx).Create(&database.PluginSecretCleanup{Ref: ref}).Error
+}
+
+// PendingSecrets waits for a potentially ambiguous commit to finish before
+// deciding which files are safe to delete. The caller holds the publication lock.
+func (r *PluginRepository) PendingSecrets(ctx context.Context) ([]string, error) {
+	var refs []string
+
+	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		return tx.Model(&database.PluginSecretCleanup{}).Pluck("ref", &refs).Error
+	})
+
+	return refs, err
+}
+
+// ForgetSecrets acknowledges only files successfully removed from disk.
+func (r *PluginRepository) ForgetSecrets(ctx context.Context, refs []string) error {
+	return r.db.WithContext(ctx).Where("ref IN ?", refs).Delete(&database.PluginSecretCleanup{}).Error
+}
+
+func switchPluginSecrets(tx *gorm.DB, old, next map[string]string) error {
+	var published []string
+
+	for key, ref := range next {
+		if old[key] != ref {
+			published = append(published, ref)
+		}
+	}
+
+	if len(published) != 0 {
+		if err := tx.Where("ref IN ?", published).Delete(&database.PluginSecretCleanup{}).Error; err != nil {
+			return err
+		}
+	}
+
+	var retired []database.PluginSecretCleanup
+
+	for key, ref := range old {
+		if next[key] != ref {
+			retired = append(retired, database.PluginSecretCleanup{Ref: ref})
+		}
+	}
+
+	if len(retired) == 0 {
+		return nil
+	}
+
+	return tx.Create(&retired).Error
+}
 
 // Save returns the revoked lease, if any, so a local worker can be interrupted
 // without cancelling work claimed after the commit.
@@ -203,6 +245,10 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			if err != nil {
 				return err
 			}
+		}
+
+		if err := switchPluginSecrets(tx, current.SecretRefs, item.Secrets); err != nil {
+			return err
 		}
 
 		readyToCommit = true
@@ -288,12 +334,22 @@ func revokePlugin(tx *gorm.DB, id string, now int64, keepGranted bool) (string, 
 
 // Remove cascades to versions, grants, work and private storage.
 func (r *PluginRepository) Remove(ctx context.Context, id, generation string) error {
-	result := r.db.WithContext(ctx).Where("id = ? AND generation = ? AND state <> ?", id, generation, "enabled").Delete(&database.Plugin{})
-	if result.Error == nil && result.RowsAffected != 1 {
-		return plugins.ErrConflict
-	}
+	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		row, err := readPlugin(tx.Select("generation", "state", "secret_refs"), id)
+		if err != nil {
+			return err
+		}
 
-	return result.Error
+		if row.Generation != generation || row.State == "enabled" {
+			return plugins.ErrConflict
+		}
+
+		if err := switchPluginSecrets(tx, row.SecretRefs, nil); err != nil {
+			return err
+		}
+
+		return tx.Where("id = ?", id).Delete(&database.Plugin{}).Error
+	})
 }
 
 // Activity reports recent runs and whether their original grants still allow retry.
