@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -48,12 +49,17 @@ func TestLegacyPublicationPinsDirectoriesWithoutFollowingLinks(t *testing.T) {
 
 	defer func() { _ = host.Close() }()
 
-	if dir, err := walkPublicationDir(host, "proc/self"); !errors.Is(err, unix.EXDEV) {
+	boundary := "proc/self"
+	if runtime.GOOS == "darwin" {
+		boundary = "dev/fd"
+	}
+
+	if dir, err := walkPublicationDir(host, boundary); !errors.Is(err, unix.EXDEV) {
 		if dir != nil {
 			_ = dir.Close()
 		}
 
-		t.Fatalf("expected /proc mount boundary: %v", err)
+		t.Fatalf("expected mount boundary on /%s: %v", boundary, err)
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,21 +20,19 @@ const chmodTreeLimit = 10000
 // SupportsRecursivePermissions checks that this process can use the same mount
 // boundary and pinned-descriptor path required by the real traversal.
 func SupportsRecursivePermissions(directory string) bool {
-	base, err := unix.Open(directory, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	base, err := unix.Open(directory, pinFlags|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return false
 	}
 	defer func() { _ = unix.Close(base) }()
 
-	fd, err := openWithinMount(base, ".", unix.O_PATH|unix.O_DIRECTORY)
+	fd, err := openWithinMount(base, ".", pinFlags|unix.O_DIRECTORY)
 	if err != nil {
 		return false
 	}
 	defer func() { _ = unix.Close(fd) }()
 
-	_, err = os.Stat("/proc/self/fd/" + strconv.Itoa(fd))
-
-	return err == nil
+	return canAccessPin(fd)
 }
 
 // Change descendants before their directory: the requested mode may remove
@@ -119,16 +116,10 @@ func chmodDirectory(ctx context.Context, dir *os.File, rel string, mode fs.FileM
 	return nil
 }
 
-// Stay beneath the pinned directory without traversing links or nested mounts,
-// including same-device bind mounts. Fail closed without kernel support.
-func openWithinMount(dirFD int, name string, flags uint64) (int, error) {
-	return unix.Openat2(dirFD, name, &unix.OpenHow{Flags: flags | unix.O_NOFOLLOW | unix.O_CLOEXEC, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV})
-}
-
 func chmodChild(ctx context.Context, dir *os.File, name, rel string, mode fs.FileMode, remaining *int) error {
 	// Pin first, then inspect the exact inode we will chmod. Never open a device
 	// or follow a game-controlled link, even when names change during the walk.
-	fd, err := openWithinMount(int(dir.Fd()), name, unix.O_PATH)
+	fd, err := openWithinMount(int(dir.Fd()), name, pinFlags)
 	if errors.Is(err, unix.EXDEV) {
 		return nil
 	}
@@ -161,7 +152,7 @@ func chmodChild(ctx context.Context, dir *os.File, name, rel string, mode fs.Fil
 		return chmodDirectory(ctx, child, rel, mode, remaining)
 	case unix.S_IFREG:
 		if st.Nlink == 1 {
-			if err := os.Chmod("/proc/self/fd/"+strconv.Itoa(fd), mode); err != nil {
+			if err := chmodPinned(fd, uint32(mode.Perm())); err != nil {
 				return chmodTreeIOError()
 			}
 		}

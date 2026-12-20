@@ -7,9 +7,9 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mock = process.argv.includes("--mock");
-if (mock && process.platform !== "linux") {
+if (mock && process.platform !== "linux" && process.platform !== "darwin") {
   console.error(
-    "dev-mock requires Linux for Spark filesystem operations. Run it in a Linux VM or WSL2; see docs/development.md.",
+    "dev-mock requires Linux or macOS. On Windows, use WSL2; see docs/development.md.",
   );
   process.exit(1);
 }

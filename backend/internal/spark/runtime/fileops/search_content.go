@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"strconv"
 
 	"campfire/internal/shared/model"
 
@@ -34,7 +33,7 @@ func searchFileContent(ctx context.Context, dir *os.File, name string, stat unix
 func openPinnedRegular(dir *os.File, name string) (*os.File, unix.Stat_t, error) {
 	var pinned unix.Stat_t
 
-	fd, err := unix.Openat(int(dir.Fd()), name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(int(dir.Fd()), name, pinFlags|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, pinned, err
 	}
@@ -49,7 +48,7 @@ func openPinnedRegular(dir *os.File, name string) (*os.File, unix.Stat_t, error)
 		return nil, pinned, os.ErrInvalid
 	}
 
-	f, err := os.Open("/proc/self/fd/" + strconv.Itoa(fd))
+	f, err := reopenPinned(int(dir.Fd()), name, fd)
 
 	return f, pinned, err
 }

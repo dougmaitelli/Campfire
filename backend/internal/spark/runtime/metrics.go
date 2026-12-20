@@ -322,7 +322,13 @@ func memoryBytes(sample ContainerSample) *int64 {
 	return &value
 }
 
-type inodeKey struct{ device, inode uint64 }
+// Stat_t.Dev is uint64 on Linux and int32 on Darwin.
+type deviceID uint64
+
+type inodeKey struct {
+	device deviceID
+	inode  uint64
+}
 
 func measureData(ctx context.Context, directory string) (int64, error) {
 	parent, err := os.OpenRoot(directory)
@@ -409,7 +415,7 @@ func measureData(ctx context.Context, directory string) (int64, error) {
 				}
 
 				if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-					key := inodeKey{stat.Dev, stat.Ino}
+					key := inodeKey{deviceID(stat.Dev), stat.Ino}
 					if seen[key] {
 						continue
 					}

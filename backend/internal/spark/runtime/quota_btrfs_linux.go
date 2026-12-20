@@ -13,10 +13,17 @@ import (
 	"strconv"
 	"unsafe"
 
+	"campfire/internal/shared/model"
+
 	"golang.org/x/sys/unix"
 )
 
 type btrfsQuotas struct{}
+
+var _ diskUsageProvider = btrfsQuotas{}
+var _ mountedQuotaResizer = btrfsQuotas{}
+
+func (btrfsQuotas) Accounting() model.DiskAccounting { return model.DiskAccountingQgroup }
 
 var errQgroupRescan = errors.New("wait for the full Btrfs quota rescan to finish and retry")
 
@@ -171,6 +178,10 @@ func (q btrfsQuotas) Verify(ctx context.Context, directory string, mb int64) err
 
 func (q btrfsQuotas) Prepare(ctx context.Context, directory string, mb int64) error {
 	return q.limit(ctx, directory, mb, provisionQgroup)
+}
+
+func (q btrfsQuotas) resizeMounted(ctx context.Context, directory string, mb int64) error {
+	return q.limit(ctx, directory, mb, resizeQgroup)
 }
 
 func (q btrfsQuotas) limit(ctx context.Context, directory string, mb int64, action qgroupAction) error {

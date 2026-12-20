@@ -129,8 +129,8 @@ func newManager(ctx context.Context, directory string, host Host, local bool) *M
 
 	if local {
 		m.Docker = Docker{}
-		m.setInitialQuota(detectDiskQuota(ctx, directory))
-		m.probeNamespace = m.inspectDockerNamespace
+		m.initLocalHost(ctx)
+
 		scratch = "" // standalone Sparks use the system temporary directory
 	}
 

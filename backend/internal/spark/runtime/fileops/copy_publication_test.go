@@ -96,6 +96,13 @@ func TestCopyPublishesOnlyWhenComplete(t *testing.T) {
 func TestCopyDestinationFitsBrowserLimits(t *testing.T) {
 	volume := t.TempDir()
 
+	// Keep the temporary directory prefix out of the host's path length limit.
+	root, err := os.OpenRoot(volume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+
 	m := New(Host{FileOwner: func(*os.File, string) error { return nil }})
 	defer m.Close()
 
@@ -119,7 +126,7 @@ func TestCopyDestinationFitsBrowserLimits(t *testing.T) {
 		{"past-length", longPrefix + "ab/", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := os.MkdirAll(filepath.Join(volume, tc.parent), 0700); err != nil {
+			if err := root.MkdirAll(tc.parent, 0700); err != nil {
 				t.Fatal(err)
 			}
 
@@ -131,7 +138,7 @@ func TestCopyDestinationFitsBrowserLimits(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if _, err := os.Stat(filepath.Join(volume, dst, "child", "file")); err != nil {
+				if _, err := root.Stat(filepath.Join(dst, "child", "file")); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -140,7 +147,7 @@ func TestCopyDestinationFitsBrowserLimits(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if _, err := os.Stat(filepath.Join(volume, dst)); !errors.Is(err, os.ErrNotExist) {
+				if _, err := root.Stat(dst); !errors.Is(err, os.ErrNotExist) {
 					t.Fatal("published invalid copy", err)
 				}
 			}

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 
 	"campfire/internal/shared/model"
 
@@ -99,7 +98,7 @@ func unlinkEntry(ctx context.Context, parent *os.File, name string, kind model.F
 
 	if mode != clearRetired && kind != model.FileKindDirectory {
 		err := unix.Unlinkat(int(parent.Fd()), name, 0)
-		if kind == model.FileKindFile || !errors.Is(err, unix.EISDIR) {
+		if kind == model.FileKindFile || !unlinkIsDirectory(err) {
 			return err
 		}
 	}
@@ -182,39 +181,13 @@ func unlinkEntry(ctx context.Context, parent *os.File, name string, kind model.F
 	return unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
 }
 
-// name is a single readdir entry (or the trusted tree's basename). O_PATH
-// pins even a mode-000 directory before checking its mount and changing it.
+// Pin even a mode-000 directory before checking its mount and changing it.
 func openRetiredDir(parent *os.File, name string, mode deletionMode) (*os.File, error) {
-	pin, err := openPinnedNode(parent, name, unix.O_PATH|unix.O_DIRECTORY)
-
-	fallback := errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EPERM)
-	if fallback {
-		fd, err := unix.Openat(int(parent.Fd()), name, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil {
-			return nil, err
-		}
-
-		pin = os.NewFile(uintptr(fd), name)
-	} else if err != nil {
+	pin, err := pinRetiredDir(parent, name)
+	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = pin.Close() }()
-
-	if fallback {
-		parentMount, err := fileMountID(parent)
-		if err != nil {
-			return nil, err
-		}
-
-		childMount, err := fileMountID(pin)
-		if err != nil {
-			return nil, err
-		}
-
-		if childMount != parentMount {
-			return nil, unix.EXDEV
-		}
-	}
 
 	var info unix.Stat_t
 	if err := unix.Fstat(int(pin.Fd()), &info); err != nil {
@@ -224,7 +197,7 @@ func openRetiredDir(parent *os.File, name string, mode deletionMode) (*os.File, 
 	// A retained volume must be writable by its owner (often the game UID,
 	// not Spark). For discarded directories only restore Spark's own access.
 	if info.Mode&0700 != 0700 && (mode == clearRetired || info.Uid == uint32(os.Geteuid())) {
-		if err := unix.Chmod("/proc/self/fd/"+strconv.Itoa(int(pin.Fd())), (info.Mode&07777)|0700); err != nil {
+		if err := chmodPinned(int(pin.Fd()), rawMode(&info)&07777|0700); err != nil {
 			return nil, err
 		}
 	}

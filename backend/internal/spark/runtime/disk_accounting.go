@@ -19,10 +19,8 @@ type diskUsageProvider interface {
 }
 
 var _ diskUsageProvider = (*projectQuotas)(nil)
-var _ diskUsageProvider = btrfsQuotas{}
 
 func (*projectQuotas) Accounting() model.DiskAccounting { return model.DiskAccountingProject }
-func (btrfsQuotas) Accounting() model.DiskAccounting    { return model.DiskAccountingQgroup }
 
 // Positive allocations have already been prepared on these paths. Native
 // filesystems charge writes directly, including compression and sparse holes.

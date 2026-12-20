@@ -163,7 +163,7 @@ for backup, upgrade, and administrator recovery procedures.
 
 ## Development
 
-On Linux (including a Linux VM on macOS or WSL2 on Windows), install the
+On macOS or Linux (including WSL2 on Windows), install the
 [development prerequisites](https://dougmaitelli.github.io/Campfire/development/)
 and start the app with simulated game hosts:
 

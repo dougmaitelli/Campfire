@@ -18,7 +18,7 @@ func (d usageDirectory) Names(n int) ([]string, error) { return d.Readdirnames(n
 func (d usageDirectory) Inspect(name string) (model.FileEntry, diskusage.Directory, error) {
 	var e model.FileEntry
 
-	fd, err := openWithinMount(int(d.Fd()), name, unix.O_PATH)
+	fd, err := openWithinMount(int(d.Fd()), name, pinFlags)
 	if errors.Is(err, unix.EXDEV) {
 		return e, nil, nil
 	}
@@ -34,7 +34,7 @@ func (d usageDirectory) Inspect(name string) (model.FileEntry, diskusage.Directo
 		return e, nil, err
 	}
 
-	e.Mode = stat.Mode & 0777
+	e.Mode = rawMode(&stat) & 0777
 
 	e.ModifiedAt = time.Unix(0, stat.Mtim.Nano()).UTC()
 	switch stat.Mode & unix.S_IFMT {

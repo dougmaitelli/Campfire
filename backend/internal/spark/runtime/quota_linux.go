@@ -18,8 +18,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func openQuotaDir(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+func (m *Manager) setInitialQuota(quota DiskQuota, probeErr error) {
+	if probeErr == nil || errors.Is(probeErr, errQgroupRescan) {
+		m.Quota = quota
+		m.pendingQuotaProbe.Store(probeErr != nil)
+
+		return
+	}
+
+	// Existing ZFS projects must still be retired if the CLI was unavailable at startup.
+	if q, ok := quota.(*projectQuotas); ok {
+		if _, zfs := q.kernel.(*zfsProjectKernel); zfs {
+			m.retireProjects = q
+		}
+	}
+
+	m.quotaUnavailable = probeErr.Error()
 }
 
 func quotaCommand(ctx context.Context, name string, args ...string) (string, error) {

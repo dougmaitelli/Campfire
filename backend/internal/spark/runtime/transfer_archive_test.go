@@ -75,12 +75,19 @@ func TestTransferArchiveGamePathLimits(t *testing.T) {
 			directory := t.TempDir()
 			relative := transferGamePathOfSize(size)
 
-			name := filepath.Join("data", relative)
-			if err := os.MkdirAll(filepath.Join(directory, filepath.Dir(name)), 0700); err != nil {
+			root, err := os.OpenRoot(directory)
+			if err != nil {
 				t.Fatal(err)
 			}
 
-			if err := os.WriteFile(filepath.Join(directory, name), []byte("game save"), 0600); err != nil {
+			defer func() { _ = root.Close() }()
+
+			name := filepath.Join("data", relative)
+			if err := root.MkdirAll(filepath.Dir(name), 0700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := root.WriteFile(name, []byte("game save"), 0600); err != nil {
 				t.Fatal(err)
 			}
 
@@ -91,7 +98,7 @@ func TestTransferArchiveGamePathLimits(t *testing.T) {
 			// Migration supplies original modes to this same encoder.
 			modes := map[string]uint32{relative: 0640}
 
-			err := encodeTransfer(t.Context(), &transferWriter{Writer: &encoded}, directory, deployment, "transfer", true, modes)
+			err = encodeTransfer(t.Context(), &transferWriter{Writer: &encoded}, directory, deployment, "transfer", true, modes)
 			if size > 1024 {
 				if err == nil {
 					t.Fatal("export accepted an overlong game path")
@@ -109,12 +116,17 @@ func TestTransferArchiveGamePathLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			extracted := filepath.Join(target, name)
-			if got, err := os.ReadFile(extracted); err != nil || string(got) != "game save" {
+			extracted, err := os.OpenRoot(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = extracted.Close() }()
+
+			if got, err := extracted.ReadFile(name); err != nil || string(got) != "game save" {
 				t.Fatalf("extracted save: %q, %v", got, err)
 			}
 
-			info, err := os.Stat(extracted)
+			info, err := extracted.Stat(name)
 			if err != nil {
 				t.Fatal(err)
 			}

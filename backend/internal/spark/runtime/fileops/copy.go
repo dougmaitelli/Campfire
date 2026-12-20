@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"strconv"
 	"strings"
 
 	"campfire/internal/shared/model"
@@ -51,7 +50,7 @@ func (w *copyWalk) copy(ctx context.Context, srcDir *os.File, src string, dstDir
 		return Failure(model.FileLimitExceeded, "Copy exceeds the entry or destination path limit.")
 	}
 
-	node, err := openPinnedNode(srcDir, src, unix.O_PATH)
+	node, err := openPinnedNode(srcDir, src, pinFlags)
 	if err != nil {
 		return err
 	}
@@ -76,7 +75,7 @@ func (w *copyWalk) copy(ctx context.Context, srcDir *os.File, src string, dstDir
 		return Failure(model.FileInvalid, "Copy supports only regular files and folders.")
 	}
 
-	input, err := os.Open("/proc/self/fd/" + strconv.Itoa(int(node.Fd())))
+	input, err := reopenPinned(int(srcDir.Fd()), src, int(node.Fd()))
 	if err != nil {
 		return err
 	}

@@ -11,8 +11,6 @@ import (
 	"syscall"
 
 	"campfire/internal/shared/model"
-
-	"golang.org/x/sys/unix"
 )
 
 // DestinationSnapshot never follows links, including intermediate components.
@@ -110,21 +108,39 @@ func PublishStagedFile(ctx context.Context, root *os.Root, source, destination, 
 	return nil
 }
 
-// RenameNoReplace pins directory descriptors and uses RENAME_NOREPLACE to
-// publish an absent destination without replacing a new arrival.
+// RenameNoReplace pins both parents without following links, then atomically
+// publishes an absent destination without replacing a new arrival.
 func RenameNoReplace(root *os.Root, source, destination string) error {
-	from, err := root.OpenFile(path.Dir(source), os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = from.Close() }()
-
-	to, err := root.OpenFile(path.Dir(destination), os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	base, err := root.Open(".")
 	if err != nil {
 		return err
 	}
 
-	defer func() { _ = to.Close() }()
+	defer func() { _ = base.Close() }()
 
-	return unix.Renameat2(int(from.Fd()), path.Base(source), int(to.Fd()), path.Base(destination), unix.RENAME_NOREPLACE)
+	fromDir, toDir := path.Dir(source), path.Dir(destination)
+	from, to := base, base
+
+	if fromDir != "." {
+		from, err = openPublicationDir(base, fromDir)
+		if err != nil {
+			return err
+		}
+
+		defer func() { _ = from.Close() }()
+	}
+
+	switch {
+	case toDir == fromDir:
+		to = from
+	case toDir != ".":
+		to, err = openPublicationDir(base, toDir)
+		if err != nil {
+			return err
+		}
+
+		defer func() { _ = to.Close() }()
+	}
+
+	return renameNoReplaceAt(int(from.Fd()), path.Base(source), int(to.Fd()), path.Base(destination))
 }

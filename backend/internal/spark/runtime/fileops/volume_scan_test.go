@@ -2,11 +2,12 @@ package fileops
 
 import (
 	"os"
+	"runtime"
 	"testing"
 )
 
-// Exercise both lookup paths without requiring CAP_SYS_ADMIN for a bind mount.
-func TestVolumeSizeWalkExcludesProcMount(t *testing.T) {
+// Exercise a real mount boundary without requiring mount privileges.
+func TestVolumeSizeWalkExcludesNestedMount(t *testing.T) {
 	root, err := os.Open("/")
 	if err != nil {
 		t.Fatal(err)
@@ -19,11 +20,19 @@ func TestVolumeSizeWalkExcludesProcMount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, tc := range []struct{ name, legacyMount string }{{"kernel", ""}, {"legacy", rootMount}} {
+	mount := "proc"
+	cases := []struct{ name, legacyMount string }{{"kernel", ""}, {"legacy", rootMount}}
+
+	if runtime.GOOS == "darwin" {
+		mount = "dev"
+		cases = cases[:1]
+	}
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := volumeSizeWalk{root: root, legacyMount: tc.legacyMount}
 
-			child, err := w.entry(root, "proc")
+			child, err := w.entry(root, mount)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -31,7 +40,7 @@ func TestVolumeSizeWalkExcludesProcMount(t *testing.T) {
 			if child != nil {
 				_ = child.Close()
 
-				t.Fatal("included procfs in the root volume")
+				t.Fatalf("included /%s in the root volume", mount)
 			}
 		})
 	}

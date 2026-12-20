@@ -143,7 +143,7 @@ func scanFileTree(ctx context.Context, dir *os.File, q model.FileRequest, result
 						return false
 					}
 
-					result.Entries = append(result.Entries, model.FileEntry{Match: match, Name: rel, Kind: model.FileKindFile, Mode: stat.Mode & 0777, Size: stat.Size, ModifiedAt: time.Unix(0, stat.Mtim.Nano()).UTC()})
+					result.Entries = append(result.Entries, model.FileEntry{Match: match, Name: rel, Kind: model.FileKindFile, Mode: rawMode(&stat) & 0777, Size: stat.Size, ModifiedAt: time.Unix(0, stat.Mtim.Nano()).UTC()})
 				}
 			}
 

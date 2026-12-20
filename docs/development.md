@@ -5,18 +5,20 @@ description: Set up Campfire locally, choose between mock and real Sparks, and r
 
 ## Start the application
 
-`make dev-mock` and `make dev-mock-reset` require Linux: the mock runs Spark’s real Linux filesystem operations. On macOS, use a Linux VM; on Windows, use WSL2. Clone the repository onto the guest’s Linux filesystem so file permissions, directory locks, and change notifications behave as they do on a Spark host.
+`make dev-mock` and `make dev-mock-reset` run natively on macOS and Linux. On Windows, use WSL2 and clone the repository onto its Linux filesystem so file permissions, directory locks, and change notifications work correctly.
 
-Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make **inside Linux**. From the repository root:
+Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make. On macOS, the Xcode Command Line Tools provide the compiler and Make. From the repository root:
 
 ```sh
 make dependencies
 make dev-mock
 ```
 
-For a VM without automatic localhost forwarding, run `ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 user@vm` on the host, replacing `user@vm` with the VM’s SSH login. Port 8081 serves the web panel and proxies `/api`, `/mcp`, and the [mock Discord viewer](http://127.0.0.1:8081/mock/discord).
+Port 8081 serves the web panel and proxies `/api`, `/mcp`, and the [mock Discord viewer](http://127.0.0.1:8081/mock/discord).
 
 Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!`. Each mock Spark has its own directory under `data/mock`. Uploads, archive extraction and conflict resolution, backups, restores, and transfers use Spark’s normal file operations on real local files. The panel talks to these nodes in-process. No Docker daemon, Spark TLS credentials, game download, or elevated privileges are required.
+
+Mock files follow the host filesystem’s rules. On a typical case-insensitive Mac volume, `World` and `world` refer to the same name. Use Linux to check case-sensitive paths, bind mounts, and production Spark behavior. The standalone Spark agent still requires Linux.
 
 `make dev-mock` reopens the same world across restarts and automatic rebuilds. Only one runner can use the world at a time. A second startup or `make dev-mock-reset` refuses to proceed while the world is in use. Stop the runner before backing up the entire `data/mock` directory (not just `panel.db`) or running `make dev-mock-reset` to delete it. The lock is released when the process exits, even after a crash; there is no lock file to delete. On the first upgrade from the SQLite-backed simulator, startup imports saved game files, local backups, and runtime state into the node directories.
 

@@ -32,8 +32,10 @@ type fileUpload struct {
 // StatRevision identifies a filesystem object and its observed metadata.
 func StatRevision(info os.FileInfo) string {
 	identity := ""
+
 	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-		identity = fmt.Sprintf("%d:%d:%d:%d", stat.Dev, stat.Ino, stat.Ctim.Sec, stat.Ctim.Nsec)
+		ctime := changeTime(stat)
+		identity = fmt.Sprintf("%d:%d:%d:%d", stat.Dev, stat.Ino, ctime.Sec, ctime.Nsec)
 	}
 
 	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%d:%d:%d:%s", info.Size(), info.ModTime().UnixNano(), info.Mode(), identity)))

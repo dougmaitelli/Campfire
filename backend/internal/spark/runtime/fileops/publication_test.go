@@ -1,11 +1,46 @@
 package fileops
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
 )
+
+func TestPublicationRejectsRedirectedParent(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = root.Close() }()
+
+	if err := root.MkdirAll("other/nested", 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := root.WriteFile("source", []byte("saved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// A parent checked during preflight may have become an in-volume link.
+	if err := root.Symlink("other", "parent"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RenameNoReplace(root, "source", "parent/nested/result"); err == nil {
+		t.Fatal("published through a symlink")
+	}
+
+	if _, err := root.Lstat("other/nested/result"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("changed the redirected destination", err)
+	}
+
+	if data, err := root.ReadFile("source"); err != nil || string(data) != "saved" {
+		t.Fatal("lost the source", string(data), err)
+	}
+}
 
 func TestSharedPublicationRejectsNonregularStages(t *testing.T) {
 	for _, kind := range []string{"directory", "symlink", "fifo"} {

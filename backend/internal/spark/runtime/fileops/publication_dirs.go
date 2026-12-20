@@ -2,7 +2,6 @@ package fileops
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 
@@ -66,19 +65,4 @@ func walkPublicationDir(base *os.File, rel string) (*os.File, error) {
 	}
 
 	return parent, nil
-}
-
-func fileMountID(f *os.File) (string, error) {
-	info, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
-	if err != nil {
-		return "", err
-	}
-
-	for line := range strings.SplitSeq(string(info), "\n") {
-		if id, ok := strings.CutPrefix(line, "mnt_id:"); ok && strings.TrimSpace(id) != "" {
-			return strings.TrimSpace(id), nil
-		}
-	}
-
-	return "", os.ErrInvalid
 }

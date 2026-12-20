@@ -86,9 +86,16 @@ func publishEmptyDirectory(ctx context.Context, root *os.Root, name string) (*os
 			return err
 		}
 
-		var err error
+		// Pin the payload itself before opening a Root. The game can move or
+		// replace the wrapper in the volume even before publication.
+		dir, err := openPublicationDir(stage.dir, stage.name)
+		if err != nil {
+			return err
+		}
 
-		target, err = os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d/%s", stage.dir.Fd(), stage.name))
+		defer func() { _ = dir.Close() }()
+
+		target, err = os.OpenRoot(fmt.Sprintf(publicationFDPath, dir.Fd()))
 
 		return err
 	})
@@ -156,7 +163,7 @@ func publishNew(ctx context.Context, root *os.Root, destination string, build fu
 		return err
 	}
 
-	if err := unix.Renameat2(int(stage.dir.Fd()), stage.name, int(parent.Fd()), name, unix.RENAME_NOREPLACE); err != nil {
+	if err := renameNoReplaceAt(int(stage.dir.Fd()), stage.name, int(parent.Fd()), name); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return conflict()
 		}

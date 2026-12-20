@@ -28,22 +28,8 @@ type DiskQuota interface {
 // DiskQuotaSupported reports actual filesystem enforcement, including host permissions.
 func (m *Manager) DiskQuotaSupported() bool { return m.Quota != nil && !m.pendingQuotaProbe.Load() }
 
-func (m *Manager) setInitialQuota(quota DiskQuota, probeErr error) {
-	if probeErr == nil || errors.Is(probeErr, errQgroupRescan) {
-		m.Quota = quota
-		m.pendingQuotaProbe.Store(probeErr != nil)
-
-		return
-	}
-
-	// Existing ZFS projects must still be retired if the CLI was unavailable at startup.
-	if q, ok := quota.(*projectQuotas); ok {
-		if _, zfs := q.kernel.(*zfsProjectKernel); zfs {
-			m.retireProjects = q
-		}
-	}
-
-	m.quotaUnavailable = probeErr.Error()
+func openQuotaDir(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 }
 
 func probeDiskQuota(ctx context.Context, directory string, quota DiskQuota, megabytes int64) (result error) {
@@ -103,14 +89,19 @@ func (m *Manager) retryQuotaProbe(ctx context.Context) error {
 }
 
 // A running container can retain a bind mount to the original inode even if
-// the host replaces the directory. Only resize in place on these paths.
+// the host replaces the directory. Providers that can replace it during
+// Prepare must offer a resize operation that keeps the inode in place.
+type mountedQuotaResizer interface {
+	resizeMounted(context.Context, string, int64) error
+}
+
 func (m *Manager) resizeMountedQuota(ctx context.Context, directory string, megabytes int64) error {
-	if q, ok := m.Quota.(*btrfsQuotas); ok {
+	if q, ok := m.Quota.(mountedQuotaResizer); ok {
 		if err := m.retryQuotaProbe(ctx); err != nil {
 			return err
 		}
 
-		return q.limit(ctx, directory, megabytes, resizeQgroup)
+		return q.resizeMounted(ctx, directory, megabytes)
 	}
 
 	return m.prepareQuota(ctx, directory, megabytes)
@@ -142,8 +133,8 @@ type projectQuotas struct {
 }
 
 type projectOwner struct {
-	Device uint64 `json:"-"`
-	Inode  uint64 `json:"inode"`
+	Device deviceID `json:"-"`
+	Inode  uint64   `json:"inode"`
 }
 
 func quotaError(err error) error {
@@ -162,7 +153,7 @@ func openProjectDir(directory string) (*os.File, projectOwner, error) {
 		return nil, projectOwner{}, err
 	}
 
-	return file, projectOwner{Device: stat.Dev, Inode: stat.Ino}, nil
+	return file, projectOwner{Device: deviceID(stat.Dev), Inode: stat.Ino}, nil
 }
 
 func (q *projectQuotas) open(directory string) (*os.File, projectOwner, error) {
@@ -326,7 +317,7 @@ func (q *projectQuotas) sameFilesystem(owner projectOwner) bool {
 	// Device numbers can change across host reboots. Compare the live devices
 	// of registry and game data instead of persisting a transient device number.
 	var stat syscall.Stat_t
-	return syscall.Stat(q.registry, &stat) == nil && stat.Dev == owner.Device
+	return syscall.Stat(q.registry, &stat) == nil && deviceID(stat.Dev) == owner.Device
 }
 
 func (q *projectQuotas) Verify(ctx context.Context, directory string, megabytes int64) error {
