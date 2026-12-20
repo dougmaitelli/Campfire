@@ -82,6 +82,65 @@ All routes in this group require `embers.manage`. Preview and import accept a de
 | `POST /embers/{id}/check-update`    | Send `{}` to check the source and return update information.                                                                                       |
 | `POST /embers/{id}/download-update` | Send `{}` to download a candidate and return its preview for review. Apply it through the replacement endpoint.                                    |
 
+## Plugins
+
+Only a signed-in administrator using a browser session can use these routes. Campfire rejects **View as** sessions and bearer tokens, even with `*`. Include the session's `X-CSRF-Token` on every write, including preview.
+
+For every write under `/plugins/{id}`, send `X-Plugin-Revision` with the opaque `revision` from the plugin view you reviewed. **Retry and resolve** use the `revision` from the activity run instead. Each execution attempt gets a new revision, even when a manual retry reuses the run ID. A missing header returns `400`; a stale decision returns `409`. Reload and review the changes before submitting again. Do not automatically substitute the latest revision.
+
+Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a multipart form or a JSON string. Preview the same bytes before installing or updating. Review the manifest's `permissions`, `network.hosts`, settings and subscriptions; compare them with the installed manifest before replacing a package. Preview does not install the plugin or grant access.
+
+| Method and path                             | Request                                       | Result                                                                      |
+| ------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET /plugins`                              | —                                             | Array of plugin summaries.                                                  |
+| `POST /plugins/preview`                     | ZIP                                           | Validated manifest.                                                         |
+| `POST /plugins`                             | ZIP                                           | `201` plugin view, `installed` and not running.                             |
+| `GET /plugins/{id}`                         | —                                             | Plugin view for the manifest ID, for example `community.telegram`.          |
+| `PUT /plugins/{id}/package`                 | ZIP                                           | Replace with a newer version of the same plugin. Returns the updated view.  |
+| `POST /plugins/{id}/rollback`               | `{}`                                          | Restore the previous package and return its view.                           |
+| `PUT /plugins/{id}/configuration`           | Configuration                                 | Save settings and server scope. Returns the updated view.                   |
+| `POST /plugins/{id}/enable`                 | Approval                                      | Approve the active package and enable it. Returns the updated view.         |
+| `POST /plugins/{id}/disable`                | `{}`                                          | Stop execution without deleting settings or data. Returns the updated view. |
+| `DELETE /plugins/{id}`                      | —                                             | `204`. Delete plugin data and credentials. Audit history remains.           |
+| `GET /plugins/{id}/activity`                | `page`, `page_size`                           | Page of runs.                                                               |
+| `POST /plugins/{id}/activity/{run}/retry`   | `{}`                                          | `204`. Queue a failed run for retry while enabled.                          |
+| `POST /plugins/{id}/activity/{run}/resolve` | `{"delivered":true}` or `{"delivered":false}` | `204`. Record the verified outcome of an uncertain delivery.                |
+
+`GET /plugins` returns summaries with `id`, `name`, `version`, `revision`, `state`, `server_count`, `failures`, `updated_at` and an optional `error`. Use `GET /plugins/{id}` for the full view. A new revision means the reviewed configuration may be stale; delivery status can change without a new revision.
+
+A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_manifest` describes the rollback package, including its subscription filters and setting definitions, not old configuration values. Disable an enabled plugin before replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
+
+**Configuration** requires `digest` from the current view, a `settings` object and an explicit `server_ids` array. Use strings for all setting values, including booleans and integers. Omit a secret key to keep its value, send a new string to replace it, or send `""` to delete it.
+
+Select servers from `GET /servers`, excluding those with `deletion_pending: true`. If a selected server becomes unavailable, the panel returns `400` (`plugin.scope_unavailable`) without saving any changes. Refresh the server list and review the selection before submitting again.
+
+Saving while enabled applies the configuration immediately without another approval. Required values must remain set. New servers are never added automatically. Removed servers lose access and their pending runs are cancelled. Other servers retain their queued work, which uses the settings in effect when execution starts. Send `server_ids: []` to stop receiving events without disabling the plugin.
+
+```json
+{
+  "digest": "<current digest>",
+  "settings": { "chat_id": "-100123456", "bot_token": "<secret>" },
+  "server_ids": ["example-survival"]
+}
+```
+
+**Approval** must match the active digest and all requested permissions and hosts. Send `hosts: []` for no network destinations. Server assignments belong to configuration, not approval. Review and approve again after each update or rollback.
+
+```json
+{
+  "digest": "<current digest>",
+  "permissions": ["events.power", "events.backups", "http"],
+  "hosts": ["api.telegram.org"]
+}
+```
+
+Runs contain `id`, `revision`, `server_id`, `event_id`, `type`, `state`, `attempts`, `can_retry`, `created_at`, `updated_at` and an optional `error`. Timestamps are Unix seconds. Use the run's positive decimal `id` for `{run}` without a sign or leading zeros, not `event_id`. A run can be `pending`, `running`, `sending`, `delivered`, `failed`, `uncertain` or `cancelled`. Check the destination before resolving an `uncertain` delivery. `true` marks it delivered; `false` marks it failed without resending. Retry only when `can_retry` is true. The original package must be enabled, the original grant and event must still match, and the queue must have space. For a blocked failure, `retry_blocked` explains why. If the queue fills after you load the page, retry returns `409` (`plugin.queue_full`); refresh activity and wait for capacity before trying again.
+
+For preview, installation and replacement, the panel allows two minutes to receive the package. An upload timeout returns `408` (`plugin.upload_timeout`); an oversized package returns `413` (`plugin.too_large`). Allow three minutes for the full request, including validation. If the connection closes without a response during installation or replacement, check the installed version before retrying.
+
+Invalid input returns `400` (`plugin.invalid`), an unknown plugin or run `404` (`plugin.not_found`), and an unavailable service `503` (`plugin.unavailable`). A missing or changed module
+returns `503` (`plugin.module_unavailable`). For `409` (`plugin.conflict`), reload the current state and review it before retrying.
+
 ## Users and roles
 
 User IDs and role IDs are numbers. For an administrative user edit, prefer `PATCH` and supply only the fields the operator changed. Accounts linked to OIDC take their name and email from the provider.

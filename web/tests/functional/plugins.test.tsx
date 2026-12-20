@@ -1,0 +1,705 @@
+import { once } from "node:events";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { API_READ_TIMEOUT_MS } from "../../src/api/client";
+import type { Plugin, PluginRun, PluginSummary } from "../../src/api/plugins";
+import { ConnectionStatusProvider } from "../../src/components/status/ConnectionStatus";
+import { NotificationCategory } from "../../src/contracts/domains";
+import { PluginsPage } from "../../src/pages/PluginsPage";
+import { useCurrentRoute } from "../../src/routing/useCurrentPage";
+import { pageFixture } from "../pageFixture";
+
+const installed: Plugin = {
+  manifest: {
+    schema: 1,
+    api_version: 1,
+    name: "Event relay",
+    id: "relay",
+    version: "1.0.0",
+    description: "Forward power events",
+    author: "Example",
+    permissions: ["events.power"],
+    subscriptions: [
+      {
+        category: NotificationCategory.Power,
+        rules: [{ type: "", fields: { operation_id: "", state: "running" } }],
+      },
+    ],
+    settings: [
+      { key: "message", type: "string", label: "Message" },
+      { key: "limit", type: "integer", label: "Limit" },
+      { key: "optional", type: "boolean", label: "Optional" },
+      { key: "verbose", type: "boolean", label: "Verbose" },
+      { key: "credential", type: "secret", label: "Credential" },
+    ],
+  },
+  digest: "package-v1",
+  revision: "installed-v1",
+  state: "disabled",
+  settings: { message: "first\r\nsecond", limit: "+007", verbose: "false" },
+  configured_secrets: ["credential"],
+  server_ids: ["one"],
+  failures: 0,
+  updated_at: 1,
+};
+
+const originalDialog = Object.getOwnPropertyDescriptors(
+  HTMLDialogElement.prototype,
+);
+beforeEach(() => {
+  vi.useFakeTimers();
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  for (const name of ["showModal", "close"] as const) {
+    const descriptor = originalDialog[name];
+    if (descriptor)
+      Object.defineProperty(HTMLDialogElement.prototype, name, descriptor);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  }
+});
+
+function button(name: string) {
+  return screen.getByRole<HTMLButtonElement>("button", { name });
+}
+function tab(name: string) {
+  fireEvent.click(screen.getByRole("tab", { name }));
+}
+async function click(target: HTMLElement) {
+  await act(async () => {
+    fireEvent.click(target);
+  });
+}
+async function poll() {
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+}
+
+function fakeReadTimeouts() {
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    const reason = new DOMException("", "TimeoutError");
+    setTimeout(() => controller.abort(reason), ms);
+    return controller.signal;
+  });
+}
+
+async function stalledRead(signal: AbortSignal): Promise<Response> {
+  await once(signal, "abort");
+  throw signal.reason;
+}
+
+async function open(plugin = installed) {
+  const api = {
+    inventory: [plugin],
+    list: vi.fn<(signal: AbortSignal) => Promise<Response>>(),
+    detail: vi.fn<(signal: AbortSignal) => Response | Promise<Response>>(),
+    runs: [] as PluginRun[],
+    servers: vi.fn<(signal: AbortSignal) => Response | Promise<Response>>(() =>
+      Response.json([
+        { id: "one", name: "Survival" },
+        { id: "two", name: "Creative" },
+      ]),
+    ),
+    write: vi.fn<(url: string, init: RequestInit) => Response>(),
+  };
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method) return api.write(url, init);
+    if (url === "/api/v1/plugins") return api.list(init.signal!);
+    if (url === "/api/v1/plugins/relay") return api.detail(init.signal!);
+    if (url === "/api/v1/servers") return api.servers(init.signal!);
+    if (url.startsWith("/api/v1/plugins/relay/activity?"))
+      return Response.json(pageFixture(api.runs));
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  api.list.mockImplementation(async () =>
+    Response.json(
+      api.inventory.map((item): PluginSummary => ({
+        id: item.manifest.id,
+        name: item.manifest.name,
+        version: item.manifest.version,
+        server_count: item.server_ids?.length ?? 0,
+        revision: item.revision,
+        state: item.state,
+        failures: item.failures,
+        error: item.error,
+        updated_at: item.updated_at,
+      })),
+    ),
+  );
+  api.detail.mockImplementation(() => Response.json(api.inventory[0]));
+  await act(async () => {
+    render(
+      <ConnectionStatusProvider>
+        <PluginsPage />
+      </ConnectionStatusProvider>,
+    );
+  });
+  await click(button(plugin.manifest.name));
+  return api;
+}
+
+function draft() {
+  tab("Settings");
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "draft\nmessage" },
+  });
+  fireEvent.change(screen.getByLabelText("Credential"), {
+    target: { value: "replacement" },
+  });
+}
+
+function expectDraft() {
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(
+    "draft\nmessage",
+  );
+  expect(screen.getByLabelText<HTMLInputElement>("Credential").value).toBe(
+    "replacement",
+  );
+}
+
+test("opening a plugin retries a failed detail read without loading settings on inventory polls", async () => {
+  const api = await open();
+  await click(screen.getByText("Close"));
+  await poll();
+  api.detail.mockReturnValueOnce(
+    Response.json({ error: "Details unavailable" }, { status: 503 }),
+  );
+  await click(button(installed.manifest.name));
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Details unavailable",
+  );
+  expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
+  await click(button("Try again"));
+  draft();
+  await poll();
+  expectDraft();
+  expect(api.detail).toHaveBeenCalledTimes(3);
+});
+
+test("polling preserves drafts across configuration and package changes until an explicit discard", async () => {
+  const api = await open();
+  draft();
+  api.inventory = [
+    { ...installed, revision: "other-admin", settings: { message: "remote" } },
+  ];
+  await poll();
+  expectDraft();
+  expect(button("Save changes").disabled).toBe(true);
+  await click(button("Reload plugin"));
+  await click(button("Cancel"));
+  expectDraft();
+  api.inventory = [
+    {
+      ...installed,
+      revision: "upgrade",
+      digest: "package-v2",
+      settings: { message: "new package" },
+    },
+  ];
+  await poll();
+  expectDraft();
+  await click(button("Reload plugin"));
+  await click(button("Discard changes"));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(
+    "new package",
+  );
+  expect(screen.getByLabelText<HTMLInputElement>("Credential").value).toBe("");
+  expect(api.write).not.toHaveBeenCalled();
+});
+
+test.each(["open", "reload"])(
+  "a stalled server list on %s reconnects automatically and preserves grants",
+  async (action) => {
+    fakeReadTimeouts();
+    const api = await open();
+    api.servers.mockImplementationOnce(stalledRead);
+    if (action === "open") {
+      await click(screen.getByText("Close"));
+      await click(button(installed.manifest.name));
+    } else {
+      api.inventory = [
+        { ...installed, revision: "new-grant", server_ids: ["two"] },
+      ];
+      await poll();
+      await click(button("Reload plugin"));
+    }
+    tab("Settings");
+    expect(button("Save changes").disabled).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(API_READ_TIMEOUT_MS));
+    expect(button("Save changes").disabled).toBe(true);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    screen.getByText("Data unavailable while reconnecting.");
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(button("Save changes").disabled).toBe(false);
+    expect(
+      screen.queryByText("Data unavailable while reconnecting."),
+    ).toBeNull();
+    fireEvent.change(screen.getByLabelText("Limit"), {
+      target: { value: "10" },
+    });
+    const current = api.inventory[0]!;
+    api.write.mockReturnValueOnce(
+      Response.json({ ...current, revision: "saved" }),
+    );
+    await click(button("Save changes"));
+    const request = api.write.mock.calls[0]![1];
+    expect(JSON.parse(String(request.body)).server_ids).toEqual(
+      current.server_ids,
+    );
+  },
+);
+
+test("a rejected assignment refreshes eligibility without losing the draft or retrying the write", async () => {
+  const api = await open();
+  draft();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Creative/ }));
+  api.write.mockReturnValueOnce(
+    Response.json(
+      { code: "plugin.scope_unavailable", error: "Review server selection" },
+      { status: 400 },
+    ),
+  );
+  api.servers.mockReturnValueOnce(
+    Response.json({ error: "Servers unavailable" }, { status: 503 }),
+  );
+  await click(button("Save changes"));
+  expectDraft();
+  expect(button("Save changes").disabled).toBe(true);
+  api.servers.mockReturnValueOnce(
+    Response.json([
+      { id: "one", name: "Survival" },
+      { id: "two", name: "Creative", deletion_pending: true },
+      { id: "three", name: "Skyblock" },
+    ]),
+  );
+  await click(button("Try again"));
+  expectDraft();
+  expect(screen.queryByRole("checkbox", { name: /Creative/ })).toBeNull();
+  screen.getByText(/Server two is unavailable/);
+  expect(button("Save changes").disabled).toBe(false);
+  expect(api.write).toHaveBeenCalledTimes(1);
+  api.write.mockReturnValueOnce(
+    Response.json({ ...installed, revision: "saved" }),
+  );
+  await click(button("Save changes"));
+  expect(JSON.parse(String(api.write.mock.calls[1]![1].body))).toEqual({
+    digest: installed.digest,
+    server_ids: ["one"],
+    settings: {
+      ...installed.settings,
+      message: "draft\nmessage",
+      credential: "replacement",
+    },
+  });
+});
+
+test("reload waits for a fresh server list and preserves grants added by another administrator", async () => {
+  const api = await open();
+  tab("Settings");
+  const current = {
+    ...installed,
+    revision: "new-grant",
+    server_ids: ["one", "three"],
+  };
+  api.inventory = [current];
+  await poll();
+  api.servers.mockReturnValueOnce(
+    Response.json({ error: "Servers unavailable" }, { status: 503 }),
+  );
+  fireEvent.click(button("Reload plugin"));
+  expect(button("Save changes").disabled).toBe(true);
+  expect(screen.queryByRole("checkbox", { name: /Survival/ })).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(button("Save changes").disabled).toBe(true);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Servers unavailable",
+  );
+  api.servers.mockReturnValueOnce(
+    Response.json([
+      { id: "one", name: "Survival" },
+      { id: "three", name: "Skyblock" },
+    ]),
+  );
+  await click(button("Try again"));
+  expect(
+    screen.getByRole<HTMLInputElement>("checkbox", { name: /Skyblock/ })
+      .checked,
+  ).toBe(true);
+  fireEvent.change(screen.getByLabelText("Limit"), { target: { value: "10" } });
+  api.write.mockReturnValueOnce(
+    Response.json({ ...current, revision: "saved" }),
+  );
+  await click(button("Save changes"));
+  const request = api.write.mock.calls[0]![1];
+  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
+    current.revision,
+  );
+  expect(JSON.parse(String(request.body)).server_ids).toEqual(["one", "three"]);
+});
+
+test("removal preserves a dirty drawer and one confirmed browser navigation discards it", async () => {
+  const previous = window.location.href;
+  try {
+    history.replaceState(null, "", "#plugins");
+    const route = renderHook(useCurrentRoute);
+    const api = await open();
+    draft();
+    api.inventory = [];
+    await poll();
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /plugin has been removed/,
+    );
+    expectDraft();
+    expect(button("Save changes").disabled).toBe(true);
+    const message = screen.getByLabelText<HTMLTextAreaElement>("Message");
+    message.focus();
+    expect(document.activeElement).toBe(message);
+    expect(message.readOnly).toBe(true);
+    fireEvent.submit(message.form!);
+    expect(api.write).not.toHaveBeenCalled();
+    history.replaceState(null, "", "#dashboard");
+    act(() => {
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await click(button("Discard changes"));
+    expect(route.result.current).toBe("dashboard");
+    expect(
+      screen.queryByRole("dialog", { name: "Discard changes" }),
+    ).toBeNull();
+  } finally {
+    history.replaceState(null, "", previous);
+  }
+});
+
+test("multiline secret pastes and drops are rejected before the password field strips line breaks", async () => {
+  const api = await open();
+  tab("Settings");
+  const input = screen.getByLabelText<HTMLInputElement>("Credential");
+  expect(input.type).toBe("password");
+  expect(
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => "first\r\nsecond" },
+    }),
+  ).toBe(false);
+  expect(screen.getByRole("alert").textContent).toMatch(/Line breaks/);
+  expect(input.value).toBe("");
+  fireEvent.change(input, { target: { value: "replacement" } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(
+    fireEvent.drop(input, {
+      dataTransfer: { getData: () => "first\nsecond" },
+    }),
+  ).toBe(false);
+  expect(screen.getByRole("alert").textContent).toMatch(/Line breaks/);
+  expect(input.value).toBe("replacement");
+  fireEvent.change(input, { target: { value: "corrected" } });
+  api.write.mockReturnValueOnce(
+    Response.json({ ...installed, revision: "saved" }),
+  );
+  await click(button("Save changes"));
+  expect(
+    JSON.parse(String(api.write.mock.calls[0]![1].body)).settings.credential,
+  ).toBe("corrected");
+});
+
+test.each(["installed", "disabled", "faulted"] as const)(
+  "%s plugins can save scope before required settings are complete",
+  async (state) => {
+    const plugin: Plugin = {
+      ...installed,
+      state,
+      manifest: {
+        ...installed.manifest,
+        settings: [
+          { key: "message", type: "string", required: true },
+          { key: "limit", type: "integer", required: true },
+          { key: "credential", type: "secret", required: true },
+        ],
+      },
+      settings: {},
+      configured_secrets: [],
+    };
+    const api = await open(plugin);
+    api.write.mockReturnValueOnce(
+      Response.json({ ...plugin, revision: "saved", server_ids: [] }),
+    );
+    tab("Settings");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Survival/ }));
+    await click(button("Save changes"));
+    expect(JSON.parse(String(api.write.mock.calls[0]![1].body))).toEqual({
+      digest: plugin.digest,
+      settings: {},
+      server_ids: [],
+    });
+    expect(button("Enable plugin").disabled).toBe(true);
+  },
+);
+
+test.each([404, 409])(
+  "a stalled refresh after a %i releases the drawer without losing edits",
+  async (status) => {
+    const api = await open();
+    draft();
+    api.write.mockReturnValueOnce(
+      Response.json({ error: "Stale plugin" }, { status }),
+    );
+    api.list.mockImplementationOnce(stalledRead);
+    fakeReadTimeouts();
+    await click(button("Save changes"));
+    const close = screen.getByText<HTMLButtonElement>("Close");
+    expect(close.disabled).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(API_READ_TIMEOUT_MS));
+    expectDraft();
+    expect(close.disabled).toBe(false);
+    await click(close);
+    await click(button("Discard changes"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
+
+test("saving scope preserves raw values and leaves unset switches and saved secrets omitted", async () => {
+  const api = await open();
+  api.write.mockReturnValueOnce(
+    Response.json({
+      ...installed,
+      revision: "saved",
+      server_ids: ["one", "two"],
+    }),
+  );
+  tab("Settings");
+  fireEvent.click(screen.getByRole("checkbox", { name: /Creative/ }));
+  await click(button("Save changes"));
+  const request = api.write.mock.calls[0]![1];
+  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
+    installed.revision,
+  );
+  expect(JSON.parse(String(request.body))).toEqual({
+    digest: installed.digest,
+    settings: installed.settings,
+    server_ids: ["one", "two"],
+  });
+  draft();
+  const toggle = screen.getByRole("switch", { name: "Optional" });
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  api.inventory = [{ ...installed, revision: "concurrent" }];
+  api.write.mockReturnValueOnce(
+    Response.json({ error: "Conflict" }, { status: 409 }),
+  );
+  await click(button("Save changes"));
+  const stale = api.write.mock.calls[1]![1];
+  expect(new Headers(stale.headers).get("X-Plugin-Revision")).toBe("saved");
+  expect(JSON.parse(String(stale.body)).settings).toEqual({
+    ...installed.settings,
+    optional: "false",
+    message: "draft\nmessage",
+    credential: "replacement",
+  });
+  expectDraft();
+  expect(screen.getByRole("alert").textContent).toMatch(/plugin has changed/);
+});
+
+test("approval describes field presence and cannot follow a changed revision with the same digest", async () => {
+  const api = await open();
+  for (const item of screen.getAllByRole("tab")) {
+    const panel = document.getElementById(item.getAttribute("aria-controls")!);
+    expect(panel?.getAttribute("aria-labelledby")).toBe(item.id);
+    expect(panel?.hidden).toBe(item.getAttribute("aria-selected") === "false");
+  }
+  tab("Permissions");
+  await click(button("Enable plugin"));
+  const approval = screen.getByRole("dialog", { name: "Enable plugin?" });
+  expect(approval.textContent).toContain("operation_id: field exists");
+  expect(approval.textContent).toContain("state = running");
+  api.inventory = [{ ...installed, revision: "reconfigured" }];
+  await poll();
+  expect(button("Approve and enable").disabled).toBe(true);
+  expect(within(approval).getByRole("alert").textContent).toMatch(
+    /plugin has changed/,
+  );
+  await click(button("Cancel"));
+  await click(button("Reload plugin"));
+  await click(button("Enable plugin"));
+  api.write.mockReturnValueOnce(
+    Response.json({ ...installed, state: "enabled", revision: "approved" }),
+  );
+  await click(button("Approve and enable"));
+  const request = api.write.mock.calls[0]![1];
+  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
+    "reconfigured",
+  );
+  expect(JSON.parse(String(request.body))).toEqual({
+    digest: installed.digest,
+    permissions: installed.manifest.permissions,
+    hosts: [],
+  });
+});
+
+test("a missing required setting named constructor blocks approval", async () => {
+  await open({
+    ...installed,
+    manifest: {
+      ...installed.manifest,
+      settings: [{ key: "constructor", type: "string", required: true }],
+    },
+    settings: {},
+  });
+  tab("Permissions");
+  expect(button("Enable plugin").disabled).toBe(true);
+});
+
+test.each(["Update plugin", "Roll back"])(
+  "%s warns only about incompatible configured keys, not their values",
+  async (action) => {
+    const target = [
+      { key: "message", type: "integer" },
+      { key: "limit", type: "integer" },
+      { key: "verbose", type: "boolean" },
+    ] as const;
+    const api = await open({
+      ...installed,
+      previous_manifest: {
+        ...installed.manifest,
+        version: "0.9.0",
+        settings: [...target],
+      },
+    });
+    await click(button(action));
+    if (action === "Update plugin") {
+      api.write.mockReturnValueOnce(
+        Response.json({
+          ...installed.manifest,
+          version: "2.0.0",
+          settings: target,
+        }),
+      );
+      const file = new File(["package"], "relay.campfire-plugin");
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText("Plugin package"), {
+          target: { files: [file] },
+        });
+      });
+    }
+    expect(
+      screen.getByText(/operation_id: field exists/).textContent,
+    ).toContain("state = running");
+    const warning = screen.getByRole("alert").textContent;
+    expect(warning).toContain("permanently delete");
+    expect(warning).toContain("message, credential");
+    expect(warning).not.toMatch(/first|second|limit|optional|verbose/);
+    api.write.mockReturnValueOnce(
+      Response.json({ ...installed, revision: "replaced" }),
+    );
+    await click(button(action));
+    expect(
+      new Headers(api.write.mock.calls.at(-1)![1].headers).get(
+        "X-Plugin-Revision",
+      ),
+    ).toBe(installed.revision);
+  },
+);
+
+test("a queue that fills after review refreshes activity, not the plugin draft", async () => {
+  const api = await open({ ...installed, state: "enabled" });
+  const failed: PluginRun = {
+    id: 42,
+    revision: "attempt",
+    server_id: "one",
+    event_id: "power-42",
+    type: "power",
+    state: "failed",
+    attempts: 1,
+    can_retry: true,
+    created_at: 1,
+    updated_at: 1,
+  };
+  api.runs = [failed];
+  await click(screen.getByRole("tab", { name: "Activity" }));
+  api.runs = [
+    { ...failed, can_retry: false, retry_blocked: "Queue at capacity" },
+  ];
+  api.write.mockReturnValueOnce(
+    Response.json(
+      { code: "plugin.queue_full", error: "Queue filled after review" },
+      { status: 409 },
+    ),
+  );
+  await click(button("Retry"));
+  expect(screen.getByRole("alert").textContent).toContain("Queue filled");
+  screen.getByText("Queue at capacity");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(api.list).toHaveBeenCalledTimes(1);
+  api.runs = [failed];
+  await poll();
+  expect(button("Retry").disabled).toBe(false);
+  expect(api.write).toHaveBeenCalledTimes(1);
+});
+
+test("live delivery updates do not invalidate the drawer; retry and resolution use the reviewed run revision", async () => {
+  const plugin = { ...installed, state: "enabled" } as const;
+  const api = await open(plugin);
+  api.inventory = [{ ...plugin, failures: 1, error: "Delivery failed" }];
+  await poll();
+  expect(screen.getByText("Delivery failed")).toBeDefined();
+  const run: PluginRun = {
+    revision: "failed-run",
+    id: 42,
+    server_id: "one",
+    event_id: "power-42",
+    type: "power",
+    state: "failed",
+    attempts: 1,
+    can_retry: true,
+    created_at: 1,
+    updated_at: 1,
+  };
+  api.runs = [run];
+  await act(async () => {
+    tab("Activity");
+  });
+  api.runs = [{ ...run, state: "uncertain", revision: "sending-run" }];
+  api.write.mockImplementation(() => new Response(null, { status: 204 }));
+  await click(button("Retry"));
+  await click(button("Mark not delivered"));
+  const failed = screen.getByRole("dialog", { name: "Mark not delivered" });
+  expect(failed.textContent).toContain("event power-42 from server one");
+  await click(within(failed).getByRole("button", { name: "Cancel" }));
+  await click(button("Mark delivered"));
+  api.runs = [{ ...run, state: "uncertain", revision: "later-run" }];
+  await poll();
+  const dialog = screen.getByRole("dialog", { name: "Mark delivered" });
+  expect(dialog.textContent).toContain("event power-42 from server one");
+  await click(within(dialog).getByRole("button", { name: "Mark delivered" }));
+  expect(
+    api.write.mock.calls.map(([, init]) =>
+      new Headers(init.headers).get("X-Plugin-Revision"),
+    ),
+  ).toEqual(["failed-run", "sending-run"]);
+  expect(JSON.parse(String(api.write.mock.calls[1]![1].body))).toEqual({
+    delivered: true,
+  });
+});

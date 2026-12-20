@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "id": "community.telegram",
+  "name": "Telegram",
+  "version": "1.0.0",
+  "description": "Send server power, backup and restore results to a Telegram chat.",
+  "author": "Campfire",
+  "api_version": 1,
+  "permissions": ["events.power", "events.backups", "http"],
+  "network": { "hosts": ["api.telegram.org"] },
+  "settings": [
+    {
+      "key": "bot_token",
+      "type": "secret",
+      "label": "Bot token",
+      "description": "Token issued by BotFather, without the bot prefix.",
+      "required": true
+    },
+    {
+      "key": "chat_id",
+      "type": "string",
+      "label": "Chat ID",
+      "description": "Numeric chat ID or @channelusername where the bot can send messages.",
+      "required": true
+    }
+  ]
+}

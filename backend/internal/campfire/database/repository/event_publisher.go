@@ -27,6 +27,7 @@ type EventPublication struct {
 type EventPublisher struct {
 	db            *gorm.DB
 	queueExternal bool
+	pluginBatch   *pluginRoutes
 }
 
 // NewEventPublisher shares the caller's database/transaction and Apprise setting.

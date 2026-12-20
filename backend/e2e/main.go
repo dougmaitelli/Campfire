@@ -86,6 +86,7 @@ func (g *generation) retire(ctx context.Context, keepSession bool) ([]retainedSe
 
 	if g.panel != nil {
 		g.panel.Integrations.Close()
+		g.panel.Plugins.Close()
 		g.panel.Jobs.Close()
 		g.panel.Deployment.History.Close()
 		g.panel.Statuses.Close()
@@ -268,6 +269,7 @@ func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (
 
 	panel.Statuses.Start(ctx)
 	panel.Integrations.Start(ctx)
+	panel.Plugins.Start(ctx)
 
 	mux := http.NewServeMux()
 	viewer := r.discord.ViewerHandler()

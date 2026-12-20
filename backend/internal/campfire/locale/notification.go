@@ -36,6 +36,9 @@ func (t Translator) Notification(m *Notification, title, body string) (string, s
 	var description string
 
 	switch m.Key {
+	case "plugin.fault":
+		heading = t.Text("notification.plugin.fault.title", m.Name)
+		description = t.Text("notification.plugin.fault.body")
 	case "test":
 		heading = t.Text("notification.test.title")
 		description = t.Text("notification.test.body")

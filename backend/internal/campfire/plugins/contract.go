@@ -1,0 +1,155 @@
+// Package plugins defines the panel-local extension contract. Plugins receive
+// projected events and explicit capabilities, never panel or Spark credentials.
+package plugins
+
+import (
+	"errors"
+	"slices"
+
+	"campfire/internal/campfire/integrations"
+)
+
+// MaxPackageBytes bounds the upload and the sum of uncompressed members.
+const MaxPackageBytes = 16 << 20
+
+// Error classifications never contain guest data, credentials or provider responses.
+var (
+	ErrInvalid     = errors.New("invalid plugin package or configuration")
+	ErrScope       = errors.New("selected plugin servers are no longer available")
+	ErrConflict    = errors.New("plugin changed or transition not allowed")
+	ErrQueueFull   = errors.New("plugin delivery queue is full")
+	ErrNotFound    = errors.New("plugin or execution not found")
+	ErrUnavailable = errors.New("plugin service unavailable")
+)
+
+// Manifest declares the package identity, host requirements and event filters.
+type Manifest struct {
+	Schema        int                         `json:"schema"`
+	ID            string                      `json:"id"`
+	Name          string                      `json:"name"`
+	Version       string                      `json:"version"`
+	Description   string                      `json:"description"`
+	Author        string                      `json:"author"`
+	APIVersion    int                         `json:"api_version"`
+	Permissions   []string                    `json:"permissions"`
+	Network       Network                     `json:"network"`
+	Settings      []Setting                   `json:"settings,omitempty"`
+	Subscriptions []integrations.Subscription `json:"subscriptions,omitempty"`
+}
+
+// Network lists exact HTTPS hostnames, not URL prefixes or wildcard domains.
+type Network struct {
+	Hosts []string `json:"hosts,omitempty"`
+}
+
+// Setting describes a single form field and its validation rules.
+type Setting struct {
+	Key         string `json:"key"`
+	Type        string `json:"type"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+}
+
+// Allows checks the declared permission, independently of installation state.
+func (m Manifest) Allows(permission string) bool {
+	return slices.Contains(m.Permissions, permission)
+}
+
+// Host capabilities grant operations, not permission to start an invocation.
+const (
+	PermissionServerRead = "servers.read"
+	PermissionStorage    = "storage"
+	PermissionHTTP       = "http"
+)
+
+// Installation is private persistence data, including credential references.
+type Installation struct {
+	Manifest, PreviousManifest         Manifest
+	Digest, PreviousDigest             string
+	ModuleDigest, PreviousModuleDigest string
+	State                              InstallationState
+	Error                              string
+	Settings, Secrets                  map[string]string
+	ServerIDs                          []string
+	Failures                           int
+	UpdatedAt                          int64
+	Generation                         string
+}
+
+// Summary is the polled inventory projection, without configuration or grants.
+type Summary struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Version     string            `json:"version"`
+	Revision    string            `json:"revision"`
+	State       InstallationState `json:"state"`
+	ServerCount int               `json:"server_count"`
+	Failures    int               `json:"failures"`
+	UpdatedAt   int64             `json:"updated_at"`
+	Error       string            `json:"error,omitempty"`
+}
+
+// View projects the installation for administrators without credential references.
+type View struct {
+	Revision          string            `json:"revision"`
+	Manifest          Manifest          `json:"manifest"`
+	Digest            string            `json:"digest"`
+	State             InstallationState `json:"state"`
+	PreviousManifest  *Manifest         `json:"previous_manifest,omitempty"`
+	Error             string            `json:"error,omitempty"`
+	Settings          map[string]string `json:"settings"`
+	ConfiguredSecrets []string          `json:"configured_secrets"`
+	ServerIDs         []string          `json:"server_ids"`
+	Failures          int               `json:"failures"`
+	UpdatedAt         int64             `json:"updated_at"`
+}
+
+// Config replaces settings and server scope for a reviewed package digest.
+type Config struct {
+	Digest    string            `json:"digest"`
+	Settings  map[string]string `json:"settings"`
+	ServerIDs []string          `json:"server_ids"`
+}
+
+// Approval binds trust to the exact package, permissions and destinations.
+// Server assignments are granted independently by saving Config.
+type Approval struct {
+	Digest      string   `json:"digest"`
+	Permissions []string `json:"permissions"`
+	Hosts       []string `json:"hosts"`
+}
+
+// Run exposes delivery status without the underlying event or worker lease.
+type Run struct {
+	Revision     string   `json:"revision"`
+	ID           int64    `json:"id"`
+	ServerID     string   `json:"server_id"`
+	EventID      string   `json:"event_id"`
+	Type         string   `json:"type"`
+	State        RunState `json:"state"`
+	Error        string   `json:"error,omitempty"`
+	Attempts     int      `json:"attempts"`
+	CanRetry     bool     `json:"can_retry"`
+	RetryBlocked string   `json:"retry_blocked,omitempty"`
+	CreatedAt    int64    `json:"created_at"`
+	UpdatedAt    int64    `json:"updated_at"`
+}
+
+// Trigger binds one attempt's input to its authorization and guest projection.
+// Only the plugins package defines the keys a trigger can expose.
+type Trigger interface {
+	ServerID() string
+	Matches(Manifest) bool
+	// ReadInput returns the full size of an allowed field and copies it only
+	// when it fits. Unknown or unavailable fields return false.
+	ReadInput(key string, out []byte) (int, bool)
+}
+
+// Work identifies one leased attempt. The repository rechecks the persisted
+// grant and package before exposing settings or authorizing a host operation.
+type Work struct {
+	Run
+	PluginID, Generation, Lease string
+	Trigger                     Trigger
+}

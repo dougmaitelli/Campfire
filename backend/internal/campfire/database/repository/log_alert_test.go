@@ -10,10 +10,98 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
 )
+
+func TestLogAlertPluginBatchCapacityAndFilters(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	store := repository.NewPluginRepository(db.ORM())
+	ctx := t.Context()
+
+	subscribe := func(id string, rules ...integrations.EventRule) {
+		t.Helper()
+
+		item := plugins.Installation{
+			Manifest: plugins.Manifest{ID: id, Version: "1.0.0", Permissions: []string{"events.alerts"},
+				Subscriptions: []integrations.Subscription{{Category: integrations.ConsoleAlerts, Rules: rules}}},
+			Generation: "initial", Digest: "original", ModuleDigest: "wasm", State: "installed", ServerIDs: []string{"first"},
+		}
+		if err := store.Create(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+
+		savePlugin(t, store, item, "enabled")
+	}
+
+	subscribe("community.almost")
+	subscribe("community.free")
+	subscribe("community.filtered", integrations.EventRule{Fields: map[string]string{"severity": string(model.LogWarning)}})
+
+	rows := make([]database.PluginRun, 255)
+	for i := range rows {
+		rows[i] = database.PluginRun{PluginID: "community.almost", ServerID: "first", EventID: fmt.Sprint(i), State: "pending"}
+	}
+
+	// Replay a sustained prefix for just one plugin. Only the first fresh
+	// detection should consume its final queue slot.
+	const duplicates = 12
+
+	for i := range duplicates {
+		rows[i].EventID = fmt.Sprintf("console_alert:%064x", i+1)
+	}
+
+	if err := db.ORM().CreateInBatches(&rows, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	observation := model.LogObservation{Alerts: make([]model.DetectedLogAlert, 16)}
+	for i := range observation.Alerts {
+		observation.Alerts[i] = model.DetectedLogAlert{
+			ID: fmt.Sprintf("%064x", i+1), RuleKey: fmt.Sprintf("%064x", i+100), ExecutionID: fmt.Sprintf("%064x", 500),
+			Phase: model.LogRuntime, Title: "Problem", Message: "Review settings", Severity: model.LogError, DetectedAt: time.Now().Unix(),
+		}
+	}
+
+	observation.Alerts[6].Severity = model.LogWarning
+
+	var grants, sizes int
+
+	if err := db.ORM().Callback().Query().After("gorm:query").Register("test:plugin-routing", func(tx *gorm.DB) {
+		switch tx.Statement.Table {
+		case "plugins":
+			grants++
+		case "plugin_runs":
+			sizes++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := repository.NewLogAlertRepository(db.ORM()).Observe(ctx, "node", "first", observation, false); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Logf("%d alerts: %d grant reads, %d queue reads", len(observation.Alerts), grants, sizes)
+
+	if grants > 1 || sizes > 2 {
+		t.Fatal("repeated plugin routing reads for the same observation", grants, sizes)
+	}
+
+	for id, want := range map[string]int64{"community.almost": 256, "community.free": 16, "community.filtered": 1} {
+		var count int64
+		if err := db.ORM().Model(&database.PluginRun{}).Where("plugin_id = ?", id).Count(&count).Error; err != nil || count != want {
+			t.Fatal("wrong per-plugin queue depth", id, count, err)
+		}
+	}
+
+	if latest := pluginActivity(t, store, "community.almost")[0]; latest.EventID != integrations.ConsoleAlert("first", observation.Alerts[duplicates]).ID {
+		t.Fatal("duplicate consumed the last queue slot", latest)
+	}
+}
 
 func TestLogAlertReplaySkipsStoredInsertAttempts(t *testing.T) {
 	db, _ := resourceHistoryStore(t)

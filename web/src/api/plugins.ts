@@ -1,0 +1,247 @@
+import {
+  API_READ_TIMEOUT_MS,
+  apiDelete,
+  apiFetch,
+  apiJSON,
+  expectStatus,
+  readJSON,
+  readJSONArray,
+} from "./client";
+import { RequestTimeout } from "../config/policies";
+import type { ServerIntegrationInput } from "./integrations";
+import { pageQuery, readPage } from "./pagination";
+import { listServers } from "./servers";
+
+export type PluginPermission =
+  | "events.power"
+  | "events.backups"
+  | "events.game"
+  | "events.alerts"
+  | "servers.read"
+  | "storage"
+  | "http";
+
+export interface PluginSetting {
+  key: string;
+  type: "string" | "integer" | "boolean" | "secret";
+  label?: string;
+  description?: string;
+  required?: boolean;
+}
+
+export interface PluginManifest {
+  schema: number;
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  api_version: number;
+  permissions: PluginPermission[];
+  network?: { hosts?: string[] | null };
+  settings?: PluginSetting[] | null;
+  subscriptions?: ServerIntegrationInput["subscriptions"] | null;
+}
+
+interface PluginStatus {
+  revision: string;
+  state: "installed" | "enabled" | "disabled" | "faulted";
+  error?: string | undefined;
+  failures: number;
+  updated_at: number;
+}
+
+export interface PluginSummary extends PluginStatus {
+  id: string;
+  name: string;
+  version: string;
+  server_count: number;
+}
+
+export interface Plugin extends PluginStatus {
+  manifest: PluginManifest;
+  digest: string;
+  previous_manifest?: PluginManifest;
+  settings: Record<string, string> | null;
+  configured_secrets?: string[] | null;
+  server_ids?: string[] | null;
+}
+
+export interface PluginRun {
+  revision: string;
+  id: number;
+  server_id: string;
+  event_id: string;
+  type: string;
+  state:
+    | "pending"
+    | "running"
+    | "sending"
+    | "delivered"
+    | "failed"
+    | "uncertain"
+    | "cancelled";
+  attempts: number;
+  can_retry: boolean;
+  retry_blocked?: string;
+  error?: string;
+  created_at: number;
+  updated_at: number;
+}
+
+const base = "/api/v1/plugins";
+const pluginURL = (id: string) => `${base}/${encodeURIComponent(id)}`;
+
+function readSignal(signal: AbortSignal) {
+  return AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]);
+}
+
+export async function listPlugins(signal: AbortSignal) {
+  return readJSONArray<PluginSummary>(
+    await apiFetch(base, { signal: readSignal(signal) }),
+  );
+}
+
+export async function getPlugin(id: string, signal: AbortSignal) {
+  return readJSON<Plugin>(await apiFetch(pluginURL(id), { signal }));
+}
+
+export async function listPluginServers(signal: AbortSignal) {
+  const servers = await listServers(readSignal(signal));
+  return servers.filter((server) => !server.deletion_pending);
+}
+
+function revisionHeaders({ revision }: Plugin | PluginRun) {
+  return { "X-Plugin-Revision": revision };
+}
+
+function upload(url: string, file: File, current?: Plugin) {
+  return apiFetch(url, {
+    method: current ? "PUT" : "POST",
+    signal: AbortSignal.timeout(RequestTimeout.PluginUpload),
+    body: file,
+    headers: {
+      "Content-Type": "application/zip",
+      ...(current && revisionHeaders(current)),
+    },
+  });
+}
+
+export async function previewPlugin(file: File) {
+  return readJSON<PluginManifest>(await upload(`${base}/preview`, file));
+}
+
+export async function installPlugin(file: File) {
+  return readJSON<Plugin>(await expectStatus(await upload(base, file), 201));
+}
+
+export async function updatePlugin(plugin: Plugin, file: File) {
+  return readJSON<Plugin>(
+    await upload(`${pluginURL(plugin.manifest.id)}/package`, file, plugin),
+  );
+}
+
+export async function configurePlugin(
+  plugin: Plugin,
+  settings: Record<string, string>,
+  serverIDs: string[],
+) {
+  return readJSON<Plugin>(
+    await apiJSON(
+      `${pluginURL(plugin.manifest.id)}/configuration`,
+      {
+        digest: plugin.digest,
+        settings,
+        server_ids: serverIDs,
+      },
+      { method: "PUT", headers: revisionHeaders(plugin) },
+    ),
+  );
+}
+
+export async function enablePlugin(plugin: Plugin) {
+  const { manifest, digest } = plugin;
+  return readJSON<Plugin>(
+    await apiJSON(
+      `${pluginURL(manifest.id)}/enable`,
+      {
+        digest,
+        permissions: manifest.permissions,
+        hosts: manifest.network?.hosts ?? [],
+      },
+      { headers: revisionHeaders(plugin) },
+    ),
+  );
+}
+
+export async function disablePlugin(plugin: Plugin) {
+  return readJSON<Plugin>(
+    await apiJSON(
+      `${pluginURL(plugin.manifest.id)}/disable`,
+      {},
+      {
+        headers: revisionHeaders(plugin),
+      },
+    ),
+  );
+}
+
+export async function rollbackPlugin(plugin: Plugin) {
+  return readJSON<Plugin>(
+    await apiJSON(
+      `${pluginURL(plugin.manifest.id)}/rollback`,
+      {},
+      {
+        headers: revisionHeaders(plugin),
+      },
+    ),
+  );
+}
+
+export function removePlugin(plugin: Plugin) {
+  return apiDelete(pluginURL(plugin.manifest.id), {
+    headers: revisionHeaders(plugin),
+  });
+}
+
+export function pluginActivity(
+  id: string,
+  signal: AbortSignal,
+  page: number,
+  size: number,
+) {
+  return readPage<PluginRun>(
+    `${pluginURL(id)}/activity?${pageQuery(page, size)}`,
+    signal,
+  );
+}
+
+export async function retryPluginRun(id: string, run: PluginRun) {
+  await expectStatus(
+    await apiJSON(
+      `${pluginURL(id)}/activity/${run.id}/retry`,
+      {},
+      {
+        headers: revisionHeaders(run),
+      },
+    ),
+    204,
+  );
+}
+
+export async function resolvePluginRun(
+  id: string,
+  run: PluginRun,
+  delivered: boolean,
+) {
+  await expectStatus(
+    await apiJSON(
+      `${pluginURL(id)}/activity/${run.id}/resolve`,
+      { delivered },
+      {
+        headers: revisionHeaders(run),
+      },
+    ),
+    204,
+  );
+}

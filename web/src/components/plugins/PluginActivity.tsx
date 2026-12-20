@@ -1,0 +1,164 @@
+import { useCallback } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  pluginActivity,
+  resolvePluginRun,
+  retryPluginRun,
+  type PluginRun,
+} from "../../api/plugins";
+import { useConfirmation } from "../../hooks/useConfirmation";
+import { usePagedCollection } from "../../hooks/usePagedCollection";
+import { usePagination } from "../../hooks/usePagination";
+import { formattingLocale } from "../../i18n";
+import { Button } from "../forms/Button";
+import { InlineMessage } from "../status/InlineMessage";
+import { Pagination } from "../table/Pagination";
+import { Table } from "../table/Table";
+import { PluginStatus } from "./PluginStatus";
+
+export function PluginActivity({
+  id,
+  busy,
+  perform,
+}: {
+  id: string;
+  busy: boolean;
+  perform: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const confirmation = useConfirmation();
+  const navigation = usePagination(`activity_${id}_page`);
+  const load = useCallback(
+    (signal: AbortSignal, page: number) =>
+      pluginActivity(id, signal, page, navigation.pageSize),
+    [id, navigation.pageSize],
+  );
+  const history = usePagedCollection(load, navigation.page);
+  const locale = formattingLocale();
+
+  async function resolve(run: PluginRun, delivered: boolean) {
+    const title = t(delivered ? "plugins.markDelivered" : "plugins.markFailed");
+    if (
+      !(await confirmation.confirm({
+        title,
+        description: t(
+          delivered ? "plugins.confirmDelivered" : "plugins.confirmFailed",
+          { event: run.event_id, server: run.server_id },
+        ),
+        confirmLabel: title,
+        warning: true,
+      }))
+    )
+      return;
+    await perform(async () => {
+      await resolvePluginRun(id, run, delivered);
+      await history.refresh();
+    });
+  }
+
+  return (
+    <>
+      <div className="form-inline page-inset">
+        <Button
+          disabled={busy || history.loading}
+          onClick={() => void history.refresh()}
+        >
+          {t("common.refresh")}
+        </Button>
+      </div>
+      {history.items.length > 0 && history.error && (
+        <InlineMessage>{history.error}</InlineMessage>
+      )}
+      <Table
+        className="table-stacked"
+        aria-label={t("plugins.activity")}
+        empty={history.items.length === 0}
+        loading={history.loading}
+        error={history.error}
+        resource={t("plugins.activity")}
+        emptyMessage={t("plugins.noRuns")}
+        onRetry={() => void history.refresh()}
+      >
+        <thead>
+          <tr>
+            <th>{t("plugins.event")}</th>
+            <th>{t("common.status")}</th>
+            <th>{t("plugins.updated")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {history.items.map((run) => (
+            <tr key={run.id}>
+              <td>
+                <strong>{run.type}</strong>
+                <span className="row-id">{run.event_id}</span>
+                <span className="row-description">
+                  {t("common.server")}: {run.server_id}
+                </span>
+                <span className="row-description">
+                  {new Date(run.created_at * 1000).toLocaleString(locale)}
+                </span>
+              </td>
+              <td>
+                <PluginStatus state={run.state} />
+                <span className="row-description">
+                  {t("plugins.attempts", { attempts: run.attempts })}
+                </span>
+                {run.error && <InlineMessage>{run.error}</InlineMessage>}
+                {run.state === "failed" &&
+                  (run.can_retry ? (
+                    <Button
+                      size="small"
+                      disabled={busy}
+                      onClick={() =>
+                        void perform(async () => {
+                          try {
+                            await retryPluginRun(id, run);
+                          } finally {
+                            await history.refresh();
+                          }
+                        })
+                      }
+                    >
+                      {t("common.retry")}
+                    </Button>
+                  ) : (
+                    <span className="row-description">{run.retry_blocked}</span>
+                  ))}
+                {run.state === "uncertain" && (
+                  <div className="form-stack form-stack-compact">
+                    <InlineMessage tone="warning">
+                      {t("plugins.verifyDelivery")}
+                    </InlineMessage>
+                    <Button
+                      size="small"
+                      disabled={busy}
+                      onClick={() => void resolve(run, true)}
+                    >
+                      {t("plugins.markDelivered")}
+                    </Button>
+                    <Button
+                      size="small"
+                      disabled={busy}
+                      onClick={() => void resolve(run, false)}
+                    >
+                      {t("plugins.markFailed")}
+                    </Button>
+                  </div>
+                )}
+              </td>
+              <td>{new Date(run.updated_at * 1000).toLocaleString(locale)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      <Pagination
+        pagination={history.pagination}
+        onPageChange={navigation.setPage}
+        onPageSizeChange={navigation.setPageSize}
+        loading={busy || history.loading}
+      />
+      {confirmation.dialog}
+    </>
+  );
+}

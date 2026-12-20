@@ -54,6 +54,20 @@ test-go:
 test-harness:
 	go -C backend test -race -tags=e2e ./e2e
 
+# Test the standalone guest module against the panel without linking it into the app.
+.PHONY: test-plugin-sdk
+test-plugin-sdk:
+	@set -eu; \
+	mkdir -p .cache; \
+	out=$$(mktemp -d "$$PWD/.cache/plugin-sdk.XXXXXX"); \
+	trap 'rm -rf "$$out"' EXIT; \
+	export CAMPFIRE_TELEGRAM_PACKAGE="$$out/telegram.campfire-plugin"; \
+	export CAMPFIRE_BACKUP_PACKAGE="$$out/backup.campfire-plugin"; \
+	plugins/build.sh plugins/examples/telegram "$$CAMPFIRE_TELEGRAM_PACKAGE"; \
+	plugins/build.sh plugins/examples/backup "$$CAMPFIRE_BACKUP_PACKAGE"; \
+	node --test plugins/examples/telegram/telegram.test.mjs; \
+	go -C backend test -tags=pluginsdk -count=1 -run '^Test(Telegram|Backup)Package$$' ./internal/campfire/plugins/runtime
+
 # Requires an existing disposable PostgreSQL database with CREATE SCHEMA access.
 test-postgres:
 	@test -n "$$CAMPFIRE_TEST_POSTGRES" || (echo "Set CAMPFIRE_TEST_POSTGRES to a PostgreSQL test URL"; exit 1)
@@ -68,7 +82,7 @@ test-frontend: typecheck-ui
 format: format-backend format-frontend
 
 format-backend:
-	gofmt -w backend
+	gofmt -w backend plugins
 
 format-frontend:
 	pnpm --dir web run format
@@ -76,7 +90,7 @@ format-frontend:
 format-check: format-check-backend format-check-frontend
 
 format-check-backend:
-	test -z "$$(gofmt -l backend)"
+	test -z "$$(gofmt -l backend plugins)"
 
 format-check-frontend:
 	pnpm --dir web run format:check

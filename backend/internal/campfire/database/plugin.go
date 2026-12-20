@@ -1,0 +1,75 @@
+package database
+
+import "campfire/internal/campfire/plugins"
+
+// Plugin holds the configured scope and package metadata, never secret values.
+// A generation identifies one immutable lifecycle/configuration revision.
+type Plugin struct {
+	ID                   string                    `gorm:"type:text;primaryKey"`
+	Generation           string                    `gorm:"type:text;not null"`
+	State                plugins.InstallationState `gorm:"type:text;not null"`
+	Manifest             plugins.Manifest          `gorm:"serializer:json;type:text;not null"`
+	Digest               string                    `gorm:"type:text;not null"`
+	ModuleDigest         string                    `gorm:"type:text;not null"`
+	PreviousManifest     plugins.Manifest          `gorm:"serializer:json;type:text;not null"`
+	PreviousDigest       string                    `gorm:"type:text;not null"`
+	PreviousModuleDigest string                    `gorm:"type:text;not null"`
+	Settings             map[string]string         `gorm:"serializer:json;type:text;not null"`
+	SecretRefs           map[string]string         `gorm:"serializer:json;type:text;not null" json:"-"`
+	Grants               []PluginGrant             `gorm:"foreignKey:PluginID;constraint:OnDelete:CASCADE"`
+	Failures             int                       `gorm:"not null"`
+	Error                string                    `gorm:"type:text;not null"`
+	UpdatedAt            int64                     `gorm:"not null;autoUpdateTime:false"`
+}
+
+// PluginSecretCleanup survives removal of the installation. A new file is
+// pending until its reference commits; retired files become pending at commit.
+type PluginSecretCleanup struct {
+	Ref string `gorm:"type:text;primaryKey"`
+}
+
+// PluginGrant stores the configured scope, effective only when enabled. Its
+// token fences retries if a server is deleted and its identifier later reused.
+type PluginGrant struct {
+	PluginID string `gorm:"type:text;primaryKey"`
+	Plugin   Plugin `gorm:"foreignKey:PluginID;constraint:OnDelete:CASCADE"`
+	ServerID string `gorm:"type:text;primaryKey;index"`
+	Token    string `gorm:"type:text;not null"`
+	Position int    `gorm:"not null"`
+	Server   Server `gorm:"foreignKey:ServerID;constraint:OnDelete:CASCADE"`
+}
+
+// PluginRun doubles as the outbox and bounded activity history. NextAttemptAt
+// is a due time for pending work and a lease deadline while running or sending.
+type PluginRun struct {
+	ID       int64  `gorm:"primaryKey;autoIncrement;index:plugin_history,priority:2"`
+	PluginID string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:1;index:plugin_history,priority:1;index:plugin_queue,priority:1"`
+	Plugin   Plugin `gorm:"foreignKey:PluginID;constraint:OnDelete:CASCADE"`
+	// Generation records the revision that queued this run, not a live grant.
+	Generation string `gorm:"type:text;not null"`
+	Digest     string `gorm:"type:text;not null"`
+	ServerID   string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:2"`
+	GrantToken string `gorm:"type:text;not null"`
+	EventID    string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:3"`
+	Type       string `gorm:"type:text;not null"`
+	Payload    []byte
+	State      plugins.RunState `gorm:"type:text;not null;index:plugin_queue,priority:2;index:plugin_due,priority:1"`
+	Attempts   int              `gorm:"not null"`
+	// Revision identifies an attempt for operator actions without exposing its worker lease.
+	Revision      string `gorm:"type:text;not null"`
+	Lease         string `gorm:"type:text;not null"`
+	NextAttemptAt int64  `gorm:"not null;index:plugin_due,priority:2"`
+	Error         string `gorm:"type:text;not null"`
+	CreatedAt     int64  `gorm:"not null;autoCreateTime:false"`
+	UpdatedAt     int64  `gorm:"not null;autoUpdateTime:false"`
+}
+
+// PluginValue is scoped by installation. The covering index lets quota checks
+// sum stored bytes without reading any value blobs.
+type PluginValue struct {
+	PluginID string `gorm:"type:text;primaryKey;index:plugin_storage,priority:1"`
+	Plugin   Plugin `gorm:"foreignKey:PluginID;constraint:OnDelete:CASCADE"`
+	Key      string `gorm:"type:text;primaryKey;index:plugin_storage,priority:2"`
+	Size     int    `gorm:"not null;index:plugin_storage,priority:3"`
+	Value    []byte `gorm:"not null"`
+}

@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/agents"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/panelorigin"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/service"
 	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -43,6 +44,8 @@ type API struct {
 	notifications  *service.NotificationService
 	push           *service.PushService
 	integrations   *integrationservice.DiscordIntegrationService
+	plugins        *service.PluginService
+	pluginUploads  chan struct{}
 	backupImports  *service.BackupRecoveryService
 	statusPages    *service.StatusPageService
 	now            func() time.Time
@@ -153,6 +156,22 @@ func writeError(w http.ResponseWriter, err error) {
 	var commandError *protocol.CommandError
 
 	switch {
+	// Plugin failures may wrap untrusted package content or configuration.
+	// Only expose the localized category, never the underlying detail.
+	case errors.Is(err, plugins.ErrInvalid):
+		status, err = http.StatusBadRequest, plugins.ErrInvalid
+	case errors.Is(err, plugins.ErrScope):
+		status, err = http.StatusBadRequest, plugins.ErrScope
+	case errors.Is(err, plugins.ErrQueueFull):
+		status, err = http.StatusConflict, plugins.ErrQueueFull
+	case errors.Is(err, plugins.ErrConflict):
+		status, err = http.StatusConflict, plugins.ErrConflict
+	case errors.Is(err, plugins.ErrNotFound):
+		status, err = http.StatusNotFound, plugins.ErrNotFound
+	case errors.Is(err, plugins.ErrModuleUnavailable):
+		status, err = http.StatusServiceUnavailable, plugins.ErrModuleUnavailable
+	case errors.Is(err, plugins.ErrUnavailable):
+		status, err = http.StatusServiceUnavailable, plugins.ErrUnavailable
 	case errors.Is(err, statuspage.ErrInput):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, statuspage.ErrNotFound):

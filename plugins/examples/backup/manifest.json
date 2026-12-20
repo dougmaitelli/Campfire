@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "examples.backup",
+  "name": "Last backup",
+  "version": "1.0.0",
+  "description": "Remember the last successful backup event.",
+  "author": "Examples",
+  "api_version": 1,
+  "permissions": ["events.backups", "storage"],
+  "subscriptions": [
+    { "category": "backup", "rules": [{ "type": "backup.succeeded" }] }
+  ]
+}

@@ -284,7 +284,7 @@ func (r *ServerRepository) BeginDeletion(ctx context.Context, id string) error {
 			return ErrServerNotFound
 		}
 
-		return nil
+		return revokeServerPlugins(tx, id)
 	})
 }
 
@@ -318,6 +318,11 @@ func (r *ServerRepository) Delete(ctx context.Context, id string) error {
 			return err
 		}
 
+		// Direct removals (e.g. cancelled copies) can bypass BeginDeletion.
+		if err := revokeServerPlugins(tx, id); err != nil {
+			return err
+		}
+
 		result := tx.Where("id = ?", id).Delete(&database.Server{})
 		if result.Error != nil {
 			return fmt.Errorf("delete server: %w", result.Error)
@@ -338,6 +343,7 @@ func toServer(record database.Server) (model.Server, error) {
 	}
 
 	server := model.Server{RetainedReservation: record.RetainedReservation, GameAddressDefault: record.Spark.GameAddress, GameAddressPort: model.PrimaryHostPort(record.Ports, record.Ember.Definition.RequiredPorts), ID: record.ID, EmberHash: record.EmberHash, ServerConfiguration: model.ServerConfiguration{Name: record.Name, Description: record.Description, GameAddress: record.GameAddress, SparkID: record.SparkID, EmberID: record.EmberID, Image: record.Image, StartupCommand: record.StartupCommand, StartupOverride: record.StartupOverride, RestartPolicy: record.RestartPolicy.Effective(), GameIntegration: record.GameIntegration, Variables: record.Variables, CPULimit: record.CPULimit, MemoryMB: record.MemoryMB, DiskMB: record.DiskMB, Ports: record.Ports}, SparkName: record.Spark.Name, EmberName: record.Ember.Name, EmberArtURL: record.Ember.Definition.ArtURL, PortDescriptions: record.Ember.Definition.PortDescriptions(), Status: model.RuntimeStateNotInstalled, CreatedAt: created}
+	server.DeletionPending = record.DeletionPending
 	server.SetEmberStatus(record.Ember.Definition)
 
 	return server, nil

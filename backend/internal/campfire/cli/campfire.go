@@ -379,6 +379,9 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	services.Integrations.Start(ctx)
 	defer services.Integrations.Close()
 
+	services.Plugins.Start(ctx)
+	defer services.Plugins.Close()
+
 	var active []*http.Server
 
 	var listeners []net.Listener

@@ -95,14 +95,6 @@ func NewServerActivityRepository(db *gorm.DB) *ServerActivityRepository {
 	return &ServerActivityRepository{db: db, gameChoices: make(map[string]activityGameChoices)}
 }
 
-func (r *ServerActivityRepository) jsonText(column string, fields ...string) string {
-	if r.db.Name() == "postgres" {
-		return "COALESCE(CAST(" + column + " AS JSONB)#>>'{" + strings.Join(fields, ",") + "}', '')"
-	}
-
-	return "COALESCE(json_extract(" + column + ", '$." + strings.Join(fields, ".") + "'), '')"
-}
-
 func activityOperations(query *gorm.DB, access ServerActivityAccess) *gorm.DB {
 	query = query.Where("((schedule_id = '' AND ?) OR (schedule_id <> '' AND ?))", access.ManualOperations, access.ScheduledOperations)
 	if !access.Backups {
@@ -145,7 +137,7 @@ func (q activityRoots) all() []*gorm.DB {
 func (r *ServerActivityRepository) roots(ctx context.Context, serverID string, access ServerActivityAccess) activityRoots {
 	db := r.db.WithContext(ctx)
 	game := db.Model(&database.GameEvent{}).Select("'game_event:' || CAST(id AS TEXT) AS key, 'game' AS kind, '' AS source_key, received_at AS created_at, title, '' AS state, '' AS provider, '' AS destination, title AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("server_id = ?", serverID)
-	alertTitle, alertMessage := r.jsonText("detection", "title"), r.jsonText("detection", "message")
+	alertTitle, alertMessage := jsonText(db, "detection", "title"), jsonText(db, "detection", "message")
 	alerts := db.Model(&database.LogAlertIssue{}).Select("'console_alert:' || id AS key, 'alert' AS kind, '' AS source_key, received_at AS created_at, "+alertTitle+" AS title, CASE WHEN archived THEN 'archived' WHEN dismissed_at > 0 THEN 'dismissed' ELSE 'active' END AS state, '' AS provider, '' AS destination, "+alertTitle+" || ' ' || "+alertMessage+" AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("server_id = ?", serverID)
 	operations := activityOperations(db.Model(&database.ScheduleRun{}).Select("'operation:' || id AS key, 'operation' AS kind, '' AS source_key, created_at, action AS title, state, '' AS provider, '' AS destination, action || ' ' || message || ' ' || username AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("server_id = ?", serverID), access)
 	jobs := db.Model(&database.ServerJob{}).Select("'job:' || id AS key, 'job' AS kind, '' AS source_key, created_at, type AS title, status AS state, '' AS provider, '' AS destination, type || ' ' || id AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Where("(source_server_id = ? OR target_server_id = ?) AND type IN ?", serverID, serverID, access.JobTypes)
@@ -169,9 +161,9 @@ func (r *ServerActivityRepository) notifications(ctx context.Context, serverID s
 	panel := db.Model(&database.Notification{}).Select("'notification:' || CAST(notifications.id AS TEXT) AS key, 'notification' AS kind, notifications.source_key, notifications.created_at, notifications.title, COALESCE(d.state, 'created') AS state, CASE WHEN d.notification_id IS NULL THEN 'campfire' ELSE 'apprise' END AS provider, '' AS destination, notifications.title || ' ' || notifications.body AS search_text, FALSE AS delivery_check_pending, '' AS attachment_name, '' AS attachment_content_type").Joins("LEFT JOIN notification_deliveries d ON d.notification_id = notifications.id").Where("notifications.target_type = ? AND notifications.target_id = ?", notification.TargetServer, serverID)
 	state := "CASE WHEN m.state = ? THEN 'delivered' WHEN m.state IN ? THEN 'failed' WHEN m.state IN ? THEN 'uncertain' ELSE 'pending' END"
 	source := "m.source_key"
-	title, body := r.jsonText("m.payload", "title"), r.jsonText("m.payload", "body")
-	attachmentName := r.jsonText("m.payload", "attachment", "media", "name")
-	attachmentContentType := r.jsonText("m.payload", "attachment", "media", "content_type")
+	title, body := jsonText(db, "m.payload", "title"), jsonText(db, "m.payload", "body")
+	attachmentName := jsonText(db, "m.payload", "attachment", "media", "name")
+	attachmentContentType := jsonText(db, "m.payload", "attachment", "media", "content_type")
 	uncertainStates := integrations.UncertainStates()
 	// A worker can finish a claimed check after its integration is disabled.
 	pendingCheck := "((m.state = ? AND m.next_attempt_at > ?) OR (b.enabled AND c.enabled AND m.next_attempt_at > 0 AND m.state IN ?)) AS delivery_check_pending"
