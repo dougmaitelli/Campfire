@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/events"
 	"campfire/internal/campfire/plugins"
 
 	"gorm.io/gorm"
@@ -247,7 +248,9 @@ func finishPluginRun(tx *gorm.DB, row *database.PluginRun, state plugins.RunStat
 		return false, err
 	}
 
-	return true, notifyPluginFault(tx, row.PluginID)
+	_, err := NewEventPublisher(tx, false).Publish(tx.Statement.Context, events.PluginSuspended{PluginID: row.PluginID}, time.Unix(now, 0))
+
+	return true, err
 }
 
 func operatorRun(tx *gorm.DB, id string, run int64, revision string, state plugins.RunState) (database.PluginRun, error) {

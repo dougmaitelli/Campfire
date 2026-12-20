@@ -309,6 +309,60 @@ func TestApplicationPublicationPreservesNotificationPolicies(t *testing.T) {
 	}
 }
 
+func TestPluginSuspensionPublicationOnlyNotifiesActiveAdministrators(t *testing.T) {
+	db, _ := integrationEventStore(t)
+	enableAlertPlugin(t, repository.NewPluginRepository(db.ORM()), "community.listener")
+
+	users := []database.User{
+		{ID: 1, Username: "admin", RoleID: database.AdminRole, CredentialVersion: 1},
+		{ID: 2, Username: "member", RoleID: database.UserRole, CredentialVersion: 1},
+		{ID: 3, Username: "disabled", RoleID: database.AdminRole, Disabled: true, CredentialVersion: 1},
+		{ID: 4, Username: "other-admin", RoleID: database.AdminRole, CredentialVersion: 1},
+	}
+	if err := db.ORM().Create(&users).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := t.Context()
+	publisher := repository.NewEventPublisher(db.ORM(), true)
+	event := events.PluginSuspended{PluginID: "community.broken"}
+	at := time.Unix(1700000000, 0)
+
+	if _, err := publisher.Publish(ctx, event, at); err != nil {
+		t.Fatal(err)
+	}
+
+	inbox := repository.NewNotificationRepository(db.ORM())
+
+	for _, user := range users {
+		admin := user.RoleID == database.AdminRole
+
+		notes, err := inbox.List(ctx, repository.NotificationAccess{UserID: user.ID, Admin: admin}, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !admin || user.Disabled {
+			if len(notes) != 0 {
+				t.Fatal("unexpected suspension recipient", user.ID)
+			}
+
+			continue
+		}
+
+		if len(notes) != 1 || notes[0].Message == nil || notes[0].Message.Name != event.PluginID || notes[0].CreatedAt != at.Unix() {
+			t.Fatal("missing or incorrect suspension notice", user.ID, notes)
+		}
+	}
+
+	for _, table := range []any{&database.NotificationDelivery{}, &database.IntegrationMessage{}, &database.PluginRun{}} {
+		var count int64
+		if err := db.ORM().Model(table).Count(&count).Error; err != nil || count != 0 {
+			t.Fatalf("suspension forwarded to %T: %d, %v", table, count, err)
+		}
+	}
+}
+
 func TestApplicationPublicationRespectsOuterOperationTransaction(t *testing.T) {
 	db, _ := integrationEventStore(t)
 	store, now := repository.NewActivityRepository(db.ORM()), time.Now()

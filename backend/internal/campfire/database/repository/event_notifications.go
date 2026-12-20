@@ -1,8 +1,12 @@
 package repository
 
 import (
+	"strconv"
+	"time"
+
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/locale"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/shared/model"
 
@@ -25,6 +29,8 @@ func (p *EventPublisher) panelNotification(tx *gorm.DB, pub *publication) (bool,
 		}
 
 		item = database.Notification{SourceKey: "console_alert:" + event.Alert.ID, TargetType: notification.TargetServer, TargetID: event.ServerID, Kind: notification.KindAlert, Severity: severity, Title: event.ServerName + ": " + event.Alert.Title, Body: event.Alert.Message, CreatedAt: pub.at.Unix()}
+	case events.PluginSuspended:
+		return true, notifyPluginSuspension(tx, event.PluginID, pub.at)
 	case events.NotificationRequested:
 		item = database.Notification{Message: event.Message, ID: event.ID, SourceKey: event.SourceKey, TargetType: event.TargetType, TargetID: event.TargetID, Kind: event.Kind, Severity: event.Severity, Title: event.Title, Body: event.Body, CreatedAt: pub.at.Unix()}
 	default:
@@ -42,4 +48,29 @@ func (p *EventPublisher) panelNotification(tx *gorm.DB, pub *publication) (bool,
 	pub.result.NotificationID = item.ID
 
 	return true, nil
+}
+
+// Suspension is an account notice, not a server event. Never forward it to
+// Apprise, even when external delivery is enabled for this publisher.
+func notifyPluginSuspension(tx *gorm.DB, id string, at time.Time) error {
+	var admins []int64
+	if err := tx.Model(&database.User{}).Where("role_id = ? AND disabled = false", database.AdminRole).Pluck("id", &admins).Error; err != nil {
+		return err
+	}
+
+	en := locale.For(locale.English)
+	for _, admin := range admins {
+		item := database.Notification{
+			TargetType: notification.TargetAccount, TargetID: strconv.FormatInt(admin, 10),
+			Kind: notification.KindAlert, Severity: notification.SeverityFailure,
+			Message: &locale.Notification{Key: "plugin.fault", Name: id}, CreatedAt: at.Unix(),
+			Title: en.Text("notification.plugin.fault.title", id),
+			Body:  en.Text("notification.plugin.fault.body"),
+		}
+		if err := storeNotification(tx, &item, false); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

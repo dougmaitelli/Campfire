@@ -11,6 +11,8 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/plugins"
+
+	"gorm.io/gorm"
 )
 
 func expirePluginRun(t *testing.T, db *database.Database, id int64) {
@@ -693,6 +695,29 @@ func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
 
 			publishPluginEvent(t, db, gameFact("first", "pending"))
 			expirePluginRun(t, db, work.ID)
+
+			// Recovery must remain retryable if the suspension notice cannot commit.
+			failure := errors.New("inbox unavailable")
+
+			if err := db.ORM().Callback().Create().Before("gorm:create").Register("test:suspension", func(tx *gorm.DB) {
+				if tx.Statement.Table == "notification_recipients" {
+					_ = tx.AddError(failure)
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, _, err := store.Claim(ctx); !errors.Is(err, failure) {
+				t.Fatal("recovery lost notification error", err)
+			}
+
+			if err := db.ORM().Callback().Create().Remove("test:suspension"); err != nil {
+				t.Fatal(err)
+			}
+
+			if current, err := store.Get(ctx, item.Manifest.ID); err != nil || current.State != plugins.Enabled || current.Failures != 4 {
+				t.Fatal("suspension committed without its notification", current, err)
+			}
 
 			for i := range 2 {
 				if next, progressed, err := store.Claim(ctx); err != nil || progressed != (i == 0) || next != nil {
