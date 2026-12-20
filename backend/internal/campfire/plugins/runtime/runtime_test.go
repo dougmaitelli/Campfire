@@ -30,6 +30,7 @@ func runtimeInvocation() Invocation {
 type testGuest struct {
 	imports                   []string
 	table, memory, data, code []byte
+	elements, dataSegments    []byte
 }
 
 func wasmVector(b []byte) []byte {
@@ -76,11 +77,20 @@ func (g testGuest) module() []byte {
 
 	section(5, g.memory)
 	section(7, append([]byte("\x02\x06memory\x02\x00\x06handle\x00"), byte(len(g.imports))))
+
+	if g.elements != nil {
+		section(9, g.elements)
+	}
+
 	body := append([]byte{0}, g.code...)
 	section(10, append([]byte{1}, wasmVector(append(body, 0x0b))...))
 
 	if g.data != nil {
-		section(11, append([]byte{1, 0, 0x41, 0, 0x0b}, wasmVector(g.data)...))
+		g.dataSegments = append([]byte{1, 0, 0x41, 0, 0x0b}, wasmVector(g.data)...)
+	}
+
+	if g.dataSegments != nil {
+		section(11, g.dataSegments)
 	}
 
 	return wasm
@@ -126,8 +136,55 @@ func TestSandboxLinkPolicy(t *testing.T) {
 	}
 }
 
+func TestSandboxActiveSegments(t *testing.T) {
+	in := runtimeInvocation()
+	elements := []byte{1, 0, 0x41, 1, 0x0b, 1, 0}
+	data := []byte{1, 0, 0x41, 3, 0x0b, 1, 42}
+	explicitElements := []byte{1, 2, 0, 0x41, 1, 0x0b, 0, 1, 0}
+	explicitData := []byte{1, 2, 0, 0x41, 3, 0x0b, 1, 42}
+
+	for _, tc := range []struct {
+		name           string
+		elements, data []byte
+		want           error
+	}{
+		{"implicit indices", elements, data, nil},
+		{"explicit indices", explicitElements, explicitData, nil},
+		{"passive elements", []byte{1, 1, 0, 1, 0}, data, ErrFailed},
+		{"passive data", elements, []byte{1, 1, 1, 42}, ErrFailed},
+		{"table index", []byte{1, 2, 1, 0x41, 1, 0x0b, 0, 1, 0}, data, ErrFailed},
+		{"memory index", elements, []byte{1, 2, 1, 0x41, 3, 0x0b, 1, 42}, ErrFailed},
+		{"invalid element kind", []byte{1, 2, 0, 0x41, 1, 0x0b, 0x70, 1, 0}, data, ErrFailed},
+		{"missing element kind", []byte{1, 2, 0, 0x41, 1, 0x0b, 1, 0}, data, ErrFailed},
+		{"i64 offset", elements, []byte{1, 2, 0, 0x42, 3, 0x0b, 1, 42}, ErrFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			guest := testGuest{
+				table:        []byte{1, 0x70, 1, 2, 2},
+				elements:     tc.elements,
+				dataSegments: tc.data,
+				// Return table[1] == null || memory[3] != 42.
+				code: []byte{0x41, 1, 0x25, 0, 0xd1, 0x41, 3, 0x2d, 0, 0, 0x41, 42, 0x47, 0x72},
+			}
+			wasm := guest.module()
+
+			if err := ValidateModule(t.Context(), wasm, in.Manifest); !errors.Is(err, tc.want) {
+				t.Errorf("validation returned %v, want %v", err, tc.want)
+			}
+
+			if err := Execute(t.Context(), wasm, in); !errors.Is(err, tc.want) {
+				t.Errorf("execution returned %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestSandboxLimitsBeforeDecode(t *testing.T) {
+	// Implicit and explicit segments share one budget, even if they overlap.
+	elements := append([]byte{2, 0, 0x41, 0, 0x0b, 1, 0, 2, 0, 0x41, 0, 0x0b, 0, 0x80, 0x20}, make([]byte, tableEntries)...)
+
 	for name, section := range map[string][]byte{
+		"element entries":   append([]byte{9}, wasmVector(elements)...),
 		"global vector":     {6, 5, 0xff, 0xff, 0xff, 0xff, 15},
 		"parameter vector":  {1, 7, 1, 0x60, 0xff, 0xff, 0xff, 0xff, 15},
 		"locals":            {10, 10, 1, 8, 1, 0xff, 0xff, 0xff, 0xff, 15, 0x7f, 0x0b},

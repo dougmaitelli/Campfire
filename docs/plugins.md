@@ -25,9 +25,10 @@ from the account menu.
 
 You can change server assignments, settings and credentials while the plugin is
 enabled. Saving grants access to the selected servers immediately. Removing a
-server cancels its queued events without interrupting other servers. Requests
-already sent may still arrive. With no servers selected, the plugin stays
-enabled but receives no events.
+server assignment cancels its queued events without interrupting other servers.
+Starting server deletion removes the assignment even if deletion needs a retry.
+Requests already sent may still arrive. With no servers selected, the plugin
+stays enabled but receives no events.
 
 Settings and credentials are shared across all assigned servers. Queued events
 use the settings in effect when execution starts, so changing a destination can
@@ -106,8 +107,10 @@ failures that still match the enabled package and server scope.
 The panel supports up to 32 installations. Each has one execution at a time,
 32 MiB of WebAssembly memory, a five-second execution limit, and up to 10 MiB of
 private storage. Each retains up to 1,024 activity entries, with at most 256
-outstanding. Resolve unconfirmed deliveries promptly. New events are skipped when
-the backlog is full or an event exceeds 64 KiB. This is not an archival feed.
+outstanding. Campfire keeps unconfirmed deliveries and prunes completed entries
+by last update, so confirming non-delivery gives you time to retry. New events
+are skipped when the backlog is full or an event exceeds 64 KiB. This is not an
+archival feed.
 
 Back up and restore the database together with two directories in the panel's
 persistent state: `plugins/` (current and rollback WebAssembly files) and

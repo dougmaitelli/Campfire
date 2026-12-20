@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { APIError } from "../api/client";
 
@@ -7,12 +7,13 @@ export function usePluginAction(onConflict?: () => Promise<void>) {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const clearError = useCallback(() => setError(null), []);
 
   async function perform(action: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
-    setError(null);
+    clearError();
     try {
       await action();
     } catch (cause) {
@@ -28,5 +29,5 @@ export function usePluginAction(onConflict?: () => Promise<void>) {
     }
   }
 
-  return { busy, error, perform, clearError: () => setError(null) };
+  return { busy, error, perform, clearError };
 }

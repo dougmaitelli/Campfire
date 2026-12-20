@@ -169,7 +169,7 @@ func TestPluginPackageScopeCASAndRemoval(t *testing.T) {
 	bad := item
 
 	bad.Generation, bad.ServerIDs = "invalid", []string{"unknown"}
-	if _, err := store.Save(ctx, &bad, item.Generation); !errors.Is(err, plugins.ErrInvalid) {
+	if _, err := store.Save(ctx, &bad, item.Generation); !errors.Is(err, plugins.ErrScope) {
 		t.Fatal("unknown scope accepted", err)
 	}
 
@@ -178,7 +178,7 @@ func TestPluginPackageScopeCASAndRemoval(t *testing.T) {
 	}
 
 	bad.State, bad.ServerIDs = "enabled", item.ServerIDs
-	if _, err := store.Save(ctx, &bad, item.Generation); !errors.Is(err, plugins.ErrInvalid) {
+	if _, err := store.Save(ctx, &bad, item.Generation); !errors.Is(err, plugins.ErrScope) {
 		t.Fatal("approved a deleting server", err)
 	}
 
@@ -383,6 +383,41 @@ func TestPluginBatchDuplicatePreservesFullHistory(t *testing.T) {
 		if err != nil || page.Pagination.TotalItems > 1024 || page.Items[0].State != "pending" {
 			t.Fatal("new subscriber missed the event or exceeded its history limit", id, page, err)
 		}
+	}
+}
+
+func TestPluginNewlyReconciledFailureSurvivesHistoryTrim(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
+	publishPluginEvent(t, db, gameFact("first", "interrupted"))
+
+	work := claimPlugin(t, store)
+	if err := store.BeforeSend(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.Finish(ctx, work, "uncertain", "", false); err != nil {
+		t.Fatal(err)
+	}
+
+	rows := make([]database.PluginRun, 1023)
+	for i := range rows {
+		rows[i] = database.PluginRun{PluginID: item.Manifest.ID, ServerID: "first", EventID: fmt.Sprint(i), State: "delivered", UpdatedAt: 1}
+	}
+
+	if err := db.ORM().CreateInBatches(&rows, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Resolve(ctx, work.PluginID, work.ID, work.Revision, false); err != nil {
+		t.Fatal(err)
+	}
+
+	publishPluginEvent(t, db, gameFact("first", "next"))
+
+	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); err != nil {
+		t.Fatal("history pruning lost newly confirmed non-delivery", err)
 	}
 }
 

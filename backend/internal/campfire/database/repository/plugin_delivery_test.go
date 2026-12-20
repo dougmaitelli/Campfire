@@ -357,6 +357,132 @@ func TestPluginLiveRevocationFencesOldLeaseAndRetry(t *testing.T) {
 	}
 }
 
+func TestPluginServerDeletionReconcilesOnlyRemovedGrants(t *testing.T) {
+	for _, sending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sending=%t", sending), func(t *testing.T) {
+			db, _, _ := integrationStore(t)
+			ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+			servers := repository.NewServerRepository(db.ORM())
+			item := savePlugin(t, store, installPlugin(t, store, "community.test", "first", "second"), "enabled")
+			id := item.Manifest.ID
+
+			for i := range 4 {
+				publishPluginEvent(t, db, gameFact("first", fmt.Sprint(i)))
+
+				if _, err := store.Finish(ctx, claimPlugin(t, store), "failed", "failure", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			publishPluginEvent(t, db, gameFact("first", "active"))
+			work := claimPlugin(t, store)
+
+			for range 2 {
+				expirePluginRun(t, db, work.ID)
+				work = claimPlugin(t, store)
+			}
+
+			want := "cancelled"
+			if sending {
+				want = "uncertain"
+
+				if err := store.BeforeSend(ctx, work); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			expirePluginRun(t, db, work.ID)
+
+			rows := make([]database.PluginRun, 255)
+			for i := range rows {
+				rows[i] = database.PluginRun{PluginID: id, ServerID: "first", EventID: fmt.Sprint(i), State: "pending"}
+			}
+
+			if err := db.ORM().CreateInBatches(&rows, 50).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			if err := servers.BeginDeletion(ctx, "first"); err != nil {
+				t.Fatal(err)
+			}
+
+			current, err := store.Get(ctx, id)
+			if err != nil || current.Generation == item.Generation || len(current.ServerIDs) != 1 || current.ServerIDs[0] != "second" {
+				t.Fatal("scope change did not invalidate the reviewed revision", current, err)
+			}
+
+			old := item.Generation
+			item.Generation = "stale"
+
+			if _, err := store.Save(ctx, &item, old); !errors.Is(err, plugins.ErrConflict) {
+				t.Fatal("stale settings did not conflict", err)
+			}
+
+			var attempt database.PluginRun
+			if err := db.ORM().Take(&attempt, work.ID).Error; err != nil || attempt.State != want || attempt.Lease != "" || (len(attempt.Payload) > 0) != sending {
+				t.Fatal("incorrect revoked delivery outcome", attempt.State, err)
+			}
+
+			publishPluginEvent(t, db, gameFact("second", "unaffected"))
+
+			if job := claimPlugin(t, store); job.ServerID != "second" {
+				t.Fatal("removed backlog blocked a current grant", job)
+			}
+
+			if err := servers.BeginDeletion(ctx, "first"); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := servers.Delete(ctx, "first"); err != nil {
+				t.Fatal(err)
+			}
+
+			after, err := store.Get(ctx, id)
+			if err != nil || after.Generation != current.Generation || after.Failures != 4 || after.State != "enabled" {
+				t.Fatal("retrying deletion changed an unrelated grant or failure count", after, err)
+			}
+		})
+	}
+}
+
+func TestPluginDirectServerDeleteRevokesActiveGrant(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first", "second"), "enabled")
+	publishPluginEvent(t, db, gameFact("second", "sending"))
+
+	work := claimPlugin(t, store)
+	if err := store.BeforeSend(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+
+	publishPluginEvent(t, db, gameFact("second", "queued"))
+	publishPluginEvent(t, db, gameFact("first", "retained"))
+
+	// Cancelling a copy removes the destination without calling BeginDeletion.
+	if err := repository.NewServerRepository(db.ORM()).Delete(ctx, "second"); err != nil {
+		t.Fatal(err)
+	}
+
+	current, err := store.Get(ctx, work.PluginID)
+	if err != nil || current.Generation == item.Generation || len(current.ServerIDs) != 1 || current.ServerIDs[0] != "first" {
+		t.Fatal("direct deletion did not invalidate the reviewed scope", current, err)
+	}
+
+	runs := pluginActivity(t, store, work.PluginID)
+	if len(runs) != 3 || runs[0].State != "pending" || runs[1].State != "cancelled" || runs[2].State != "uncertain" {
+		t.Fatal("direct deletion lost the send boundary or cancelled retained work", runs)
+	}
+
+	if _, err := store.Finish(ctx, work, "delivered", "", false); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("revoked worker overwrote an uncertain send", err)
+	}
+
+	if next := claimPlugin(t, store); next.ServerID != "first" {
+		t.Fatal("retained grant could not run", next)
+	}
+}
+
 func TestPluginServerRemovalRevokesCurrentAndFutureWork(t *testing.T) {
 	db, _, _ := integrationStore(t)
 	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())

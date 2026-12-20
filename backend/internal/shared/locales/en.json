@@ -84,6 +84,7 @@
     "plugin.module_unavailable": "The installed plugin file is missing, unreadable or changed. Restore it from a matching backup.",
     "plugin.temporary_failure": "The plugin reported a temporary failure or the destination was unavailable.",
     "plugin.invalid": "Invalid plugin package, configuration or request. Check the manifest, settings and permissions.",
+    "plugin.scope_unavailable": "A selected server is no longer available. Review the server selection before saving again.",
     "plugin.not_found": "Plugin or run not found.",
     "plugin.too_large": "Plugin packages must not exceed 16 MiB.",
     "plugin.upload_timeout": "The plugin upload timed out. Check your connection and try again.",

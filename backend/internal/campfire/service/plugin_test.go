@@ -211,7 +211,7 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 	}
 
 	config := plugins.Config{Digest: p.Digest, ServerIDs: []string{"missing"}, Settings: map[string]string{"token": "rejected"}}
-	if _, err := s.Configure(ctx, m.ID, p.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
+	if _, err := s.Configure(ctx, m.ID, p.Revision, config); !errors.Is(err, plugins.ErrScope) {
 		t.Fatal("invalid server scope accepted", err)
 	}
 

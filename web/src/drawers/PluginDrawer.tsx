@@ -4,10 +4,11 @@ import {
   configurePlugin,
   disablePlugin,
   enablePlugin,
+  listPluginServers,
   removePlugin,
   type Plugin,
 } from "../api/plugins";
-import { listServers } from "../api/servers";
+import { APIError } from "../api/client";
 import { Button } from "../components/forms/Button";
 import { ConfirmDialog } from "../components/layout/ConfirmDialog";
 import { ContentState } from "../components/layout/ContentState";
@@ -54,13 +55,14 @@ export function PluginDrawer({
   const { t } = useTranslation();
   const id = useId();
   const { manifest, state } = plugin;
-  const servers = useCollection(listServers);
+  const servers = useCollection(listPluginServers);
   const currentServers = servers.canConfirmMissing ? servers.items : undefined;
   const { confirm, dialog } = useConfirmation();
   const { busy, error, perform, clearError } = usePluginAction(onConflict);
   const blocked = busy || !!conflict;
   const [tab, setTab] = useState<Tab>("overview");
   const [dirty, setDirty] = useState(false);
+  const [draftID, setDraftID] = useState(0);
   const [review, setReview] = useState<"update" | "rollback">();
   const [action, setAction] = useState<"enable" | "disable" | "delete">();
   const enabled = state === "enabled";
@@ -74,32 +76,51 @@ export function PluginDrawer({
           !plugin.settings[key]),
   );
 
-  const confirmDiscard = useCallback(
-    () =>
-      confirm({
-        title: t("confirmDialog.discard"),
-        confirmLabel: t("confirmDialog.discard"),
-        description: t("plugins.discard"),
-        danger: true,
-      }),
-    [confirm, t],
-  );
+  const confirmDiscard = useCallback(async () => {
+    const discard = await confirm({
+      title: t("confirmDialog.discard"),
+      confirmLabel: t("confirmDialog.discard"),
+      description: t("plugins.discard"),
+      danger: true,
+    });
+    if (discard) {
+      clearError();
+      setDirty(false);
+      // Activity history can change the query without unmounting Settings.
+      setDraftID((id) => id + 1);
+    }
+    return discard;
+  }, [clearError, confirm, t]);
   useNavigationGuard(true, busy, dirty, confirmDiscard);
   async function leave(next?: Tab) {
     if (busy || next === tab || (dirty && !(await confirmDiscard()))) return;
     if (!next) return onClose();
     clearError();
-    setDirty(false);
     setTab(next);
   }
 
   async function reload() {
     if (dirty && !(await confirmDiscard())) return;
     clearError();
-    setDirty(false);
     // The new revision can grant access to servers created since we opened.
     void servers.refresh();
     onReload?.();
+  }
+
+  async function saveSettings(settings: Record<string, string>, ids: string[]) {
+    try {
+      const result = await configurePlugin(plugin, settings, ids);
+      setDirty(false);
+      onSaved(result);
+      setTab(enabled ? "overview" : "permissions");
+    } catch (cause) {
+      if (
+        cause instanceof APIError &&
+        cause.code === "plugin.scope_unavailable"
+      )
+        await servers.refresh();
+      throw cause;
+    }
   }
 
   async function applyAction() {
@@ -295,37 +316,29 @@ export function PluginDrawer({
                     )}
                   </>
                 )}
-                {tab === "settings" &&
-                  (currentServers ? (
-                    <PluginSettings
-                      key={plugin.revision}
-                      plugin={plugin}
-                      servers={currentServers}
-                      formID={id}
-                      busy={busy}
-                      conflict={!!conflict}
-                      onChange={() => setDirty(true)}
-                      onSave={(settings, ids) =>
-                        void perform(async () => {
-                          const result = await configurePlugin(
-                            plugin,
-                            settings,
-                            ids,
-                          );
-                          setDirty(false);
-                          onSaved(result);
-                          setTab(enabled ? "overview" : "permissions");
-                        })
-                      }
-                    />
-                  ) : (
-                    <ContentState
-                      loading={servers.loading}
-                      resource={t("common.servers")}
-                      error={servers.error}
-                      onRetry={() => void servers.refresh()}
-                    />
-                  ))}
+                {tab === "settings" && !currentServers && (
+                  <ContentState
+                    loading={servers.loading}
+                    resource={t("common.servers")}
+                    error={servers.error}
+                    onRetry={() => void servers.refresh()}
+                  />
+                )}
+                {/* Keep uncontrolled inputs mounted during scope recovery. */}
+                {tab === "settings" && (dirty || !!currentServers) && (
+                  <PluginSettings
+                    key={`${plugin.revision}:${draftID}`}
+                    plugin={plugin}
+                    servers={servers.items}
+                    formID={id}
+                    busy={busy || !currentServers}
+                    conflict={!!conflict}
+                    onChange={() => setDirty(true)}
+                    onSave={(settings, ids) =>
+                      void perform(() => saveSettings(settings, ids))
+                    }
+                  />
+                )}
                 {tab === "permissions" && (
                   <>
                     <InlineMessage tone={enabled ? "success" : "info"}>

@@ -84,6 +84,7 @@
     "plugin.module_unavailable": "O arquivo do plugin instalado está ausente, ilegível ou foi alterado. Restaure-o de um backup correspondente.",
     "plugin.temporary_failure": "O plugin informou uma falha temporária ou o destino estava indisponível.",
     "plugin.invalid": "Pacote, configuração ou solicitação de plugin inválida. Verifique o manifesto, as configurações e as permissões.",
+    "plugin.scope_unavailable": "Um servidor selecionado não está mais disponível. Revise a seleção de servidores antes de salvar novamente.",
     "plugin.not_found": "Plugin ou execução não encontrada.",
     "plugin.too_large": "O pacote do plugin não pode exceder 16 MiB.",
     "plugin.upload_timeout": "O tempo limite para o envio do plugin foi excedido. Verifique sua conexão e tente novamente.",

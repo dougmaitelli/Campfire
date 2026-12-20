@@ -14,7 +14,7 @@ import (
 // integrationMessages translates application facts into provider-neutral events.
 // Binding/subscription matching, deduplication, and delivery stay in the existing
 // integration router and durable queue. Inbox notifications are not forwarded here.
-func (*EventPublisher) integrationMessages(ctx context.Context, tx *gorm.DB, event events.Event, at time.Time, _ *EventPublication) (bool, error) {
+func (p *EventPublisher) integrationMessages(ctx context.Context, tx *gorm.DB, event events.Event, at time.Time, _ *EventPublication) (bool, error) {
 	var outgoing integrations.Event
 
 	switch event := event.(type) {
@@ -47,5 +47,10 @@ func (*EventPublisher) integrationMessages(ctx context.Context, tx *gorm.DB, eve
 		return true, err
 	}
 
-	return true, routePluginEvent(tx, outgoing, at)
+	routes := p.pluginBatch
+	if routes == nil {
+		routes = &pluginRoutes{}
+	}
+
+	return true, routes.enqueue(tx, outgoing, at)
 }

@@ -45,6 +45,7 @@ export interface Server extends ServerConfiguration {
   ember_update_available: boolean;
   ember_review_required?: boolean;
   deployment_sync_required?: boolean;
+  deletion_pending?: boolean;
   id: string;
   owner_user_id: number;
   permissions: PermissionID[];

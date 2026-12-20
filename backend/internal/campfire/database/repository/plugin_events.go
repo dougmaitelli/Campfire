@@ -17,6 +17,7 @@ import (
 const (
 	pluginQueueLimit   = 256
 	pluginHistoryLimit = 1024
+	pluginTrimBatch    = 64
 )
 
 // The same live grant gates enqueue, execution, recovery and guest capabilities.
@@ -35,68 +36,93 @@ type pluginQueueSize struct {
 	Outstanding int
 }
 
-// Only queues large enough to hit either limit need an entry. Missing rows
-// (including installations with no history) have capacity.
-func pluginQueueLimits(tx *gorm.DB, ids []string) (full map[string]bool, trim []string, err error) {
-	var sizes []pluginQueueSize
+// RETURNING omits duplicates and need not follow input order. Scan into a
+// separate column so GORM cannot confuse input IDs with successful inserts.
+type queuedPluginRun struct {
+	database.PluginRun
+	InsertedPluginID string `gorm:"->;-:migration"`
+}
 
-	err = tx.Model(&database.PluginRun{}).Where("plugin_id IN ?", ids).
-		Select("plugin_id, COUNT(*) AS total, COUNT(CASE WHEN state IN ? THEN 1 END) AS outstanding", outstandingPluginStates).
-		Group("plugin_id").Having("COUNT(*) >= ?", min(pluginQueueLimit, pluginHistoryLimit)).Find(&sizes).Error
-	if err != nil {
-		return nil, nil, err
-	}
+type pluginTarget struct {
+	database.Plugin
+	GrantToken string
+	matched    bool
+}
 
-	for _, size := range sizes {
-		switch {
-		case size.Outstanding >= pluginQueueLimit:
-			if full == nil {
-				full = make(map[string]bool)
-			}
+// Only a publisher scoped to one serialized source transaction may reuse
+// routes. Match filters per event, but load each grant and queue size once.
+type pluginRoutes struct {
+	server  string
+	targets []pluginTarget
+	sizes   map[string]pluginQueueSize
+}
 
-			full[size.PluginID] = true
-		case size.Total >= pluginHistoryLimit:
-			trim = append(trim, size.PluginID)
+func (r *pluginRoutes) match(tx *gorm.DB, event integrations.Event) (int, error) {
+	if r.server != event.ServerID {
+		*r = pluginRoutes{server: event.ServerID}
+		if err := pluginGrants(tx, event.ServerID).Select("plugins.id, plugins.generation, plugins.digest, plugins.manifest, g.token AS grant_token").Find(&r.targets).Error; err != nil {
+			return 0, err
 		}
 	}
 
-	return full, trim, nil
+	trigger := plugins.EventTrigger{Event: event}
+
+	var missing []string
+
+	count := 0
+
+	for i := range r.targets {
+		target := &r.targets[i]
+		size, known := r.sizes[target.ID]
+		target.matched = size.Outstanding < pluginQueueLimit && trigger.Matches(target.Manifest)
+
+		if target.matched {
+			count++
+
+			if !known {
+				missing = append(missing, target.ID)
+			}
+		}
+	}
+
+	if len(missing) == 0 {
+		return count, nil
+	}
+
+	var sizes []pluginQueueSize
+	if err := tx.Model(&database.PluginRun{}).Where("plugin_id IN ?", missing).
+		Select("plugin_id, COUNT(*) AS total, COUNT(CASE WHEN state IN ? THEN 1 END) AS outstanding", outstandingPluginStates).
+		Group("plugin_id").Find(&sizes).Error; err != nil {
+		return 0, err
+	}
+
+	if r.sizes == nil {
+		r.sizes = make(map[string]pluginQueueSize, len(r.targets))
+	}
+
+	for _, id := range missing {
+		r.sizes[id] = pluginQueueSize{}
+	}
+
+	for _, size := range sizes {
+		r.sizes[size.PluginID] = size
+		if size.Outstanding >= pluginQueueLimit {
+			count--
+		}
+	}
+
+	return count, nil
 }
 
-// routePluginEvent shares the publisher's source transaction. A slow consumer
-// loses new events at its own limit, never another plugin's or a built-in's.
-func routePluginEvent(tx *gorm.DB, event integrations.Event, at time.Time) error {
+// A slow consumer loses new events at its own limit, never another plugin's
+// or a built-in's.
+func (r *pluginRoutes) enqueue(tx *gorm.DB, event integrations.Event, at time.Time) error {
 	if event.Attachment != nil {
 		return nil
 	}
 
-	var targets []struct {
-		database.Plugin
-		GrantToken string
-		matched    bool
-	}
-	if err := pluginGrants(tx, event.ServerID).Select("plugins.id, plugins.generation, plugins.digest, plugins.manifest, g.token AS grant_token").Find(&targets).Error; err != nil {
-		return err
-	}
-
-	trigger := plugins.EventTrigger{Event: event}
-	ids := make([]string, 0, len(targets))
-
-	for i := range targets {
-		target := &targets[i]
-		target.matched = trigger.Matches(target.Manifest)
-
-		if target.matched {
-			ids = append(ids, target.ID)
-		}
-	}
-
-	if len(ids) == 0 {
-		return nil
-	}
-
-	full, trim, err := pluginQueueLimits(tx, ids)
-	if err != nil || len(full) == len(ids) {
+	count, err := r.match(tx, event)
+	if err != nil || count == 0 {
 		return err
 	}
 
@@ -112,40 +138,61 @@ func routePluginEvent(tx *gorm.DB, event integrations.Event, at time.Time) error
 		return err
 	}
 
-	runs := make([]database.PluginRun, 0, len(ids)-len(full))
+	runs := make([]queuedPluginRun, 0, count)
 	now := at.Unix()
 
-	for i := range targets {
-		target := &targets[i]
-		if !target.matched || full[target.ID] {
+	for i := range r.targets {
+		target := &r.targets[i]
+
+		if !target.matched || r.sizes[target.ID].Outstanding >= pluginQueueLimit {
 			continue
 		}
 
-		runs = append(runs, database.PluginRun{
+		runs = append(runs, queuedPluginRun{PluginRun: database.PluginRun{
 			PluginID: target.ID, Generation: target.Generation, Digest: target.Digest, GrantToken: target.GrantToken,
 			ServerID: event.ServerID, EventID: event.ID, Type: event.Type, Payload: payload,
 			State: "pending", CreatedAt: now, UpdatedAt: now, NextAttemptAt: now,
-		})
+		}})
 	}
 
-	result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&runs)
-	if result.Error != nil || result.RowsAffected == 0 || len(trim) == 0 {
+	result := tx.Table("plugin_runs").Clauses(clause.OnConflict{DoNothing: true},
+		clause.Returning{Columns: []clause.Column{{Name: "plugin_id", Alias: "inserted_plugin_id"}}}).Create(&runs)
+	if result.Error != nil {
 		return result.Error
+	}
+
+	var trim []string
+
+	for i := range result.RowsAffected {
+		id := runs[i].InsertedPluginID
+		size := r.sizes[id]
+		size.Total++
+		size.Outstanding++
+
+		if size.Total > pluginHistoryLimit {
+			// At most 256 of 1,025 rows are outstanding, so a full batch
+			// of terminal rows is always available.
+			trim = append(trim, id)
+			size.Total -= pluginTrimBatch
+		}
+
+		r.sizes[id] = size
+	}
+
+	if len(trim) == 0 {
+		return nil
 	}
 
 	return trimPluginHistory(tx, trim)
 }
 
-// A mixed batch can insert for one plugin but deduplicate another. Trim only
-// histories that crossed the limit, ranking terminal rows separately so that
-// outstanding work (including ambiguous deliveries) is never discarded.
+// Rank terminal rows separately so outstanding work (including ambiguous
+// deliveries) is never discarded.
 func trimPluginHistory(tx *gorm.DB, ids []string) error {
-	over := tx.Model(&database.PluginRun{}).Select("plugin_id").Where("plugin_id IN ?", ids).
-		Group("plugin_id").Having("COUNT(*) > ?", pluginHistoryLimit)
 	terminal := tx.Model(&database.PluginRun{}).
-		Select("id, ROW_NUMBER() OVER (PARTITION BY plugin_id ORDER BY id) AS position").
-		Where("plugin_id IN (?) AND state IN ?", over, []string{"delivered", "failed", "cancelled"})
-	old := tx.Table("(?) AS history", terminal).Select("id").Where("position <= ?", 64)
+		Select("id, ROW_NUMBER() OVER (PARTITION BY plugin_id ORDER BY updated_at, id) AS position").
+		Where("plugin_id IN ? AND state IN ?", ids, []string{"delivered", "failed", "cancelled"})
+	old := tx.Table("(?) AS history", terminal).Select("id").Where("position <= ?", pluginTrimBatch)
 
 	return tx.Where("id IN (?)", old).Delete(&database.PluginRun{}).Error
 }

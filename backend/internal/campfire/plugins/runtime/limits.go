@@ -158,7 +158,14 @@ func boundedSection(id byte, r wasmReader) bool {
 		remaining := uint32(tableEntries)
 
 		for range count {
-			if r.octet() != 0 || r.octet() != 0x41 {
+			flags := r.count(2)
+			if flags == 2 {
+				r.count(0) // Explicit table or memory index must be zero.
+			} else if flags != 0 {
+				return false
+			}
+
+			if r.octet() != 0x41 {
 				return false
 			}
 
@@ -171,6 +178,10 @@ func boundedSection(id byte, r wasmReader) bool {
 			if id == 11 {
 				r.vector(plugins.MaxPackageBytes)
 			} else {
+				if flags == 2 && r.octet() != 0 { // elemkind: funcref
+					return false
+				}
+
 				n := r.count(remaining)
 
 				remaining -= n

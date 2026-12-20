@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/plugins"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // PluginRepository shares the panel's serialized write transactions. No
@@ -105,7 +106,7 @@ func (r *PluginRepository) Create(ctx context.Context, item plugins.Installation
 		return plugins.ErrInvalid
 	}
 
-	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+	return r.commitInstallation(ctx, func(tx *gorm.DB) error {
 		var count int64
 		if err := tx.Model(&database.Plugin{}).Count(&count).Error; err != nil {
 			return err
@@ -128,9 +129,28 @@ func (r *PluginRepository) Create(ctx context.Context, item plugins.Installation
 	})
 }
 
-// ErrPluginCommitUnknown means the database may have committed new credential
-// references even though the caller did not receive an acknowledgement.
+// ErrPluginCommitUnknown means the database may have committed new module or
+// credential references even though the caller received no acknowledgement.
 var ErrPluginCommitUnknown = errors.New("plugin commit outcome unknown")
+
+func (r *PluginRepository) commitInstallation(ctx context.Context, write func(*gorm.DB) error) error {
+	readyToCommit := false
+
+	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		if err := write(tx); err != nil {
+			return err
+		}
+
+		readyToCommit = true
+
+		return nil
+	})
+	if err != nil && readyToCommit {
+		return errors.Join(ErrPluginCommitUnknown, err)
+	}
+
+	return err
+}
 
 // TrackSecret must commit under the publication lock before the file is created.
 func (r *PluginRepository) TrackSecret(ctx context.Context, ref string) error {
@@ -189,9 +209,7 @@ func switchPluginSecrets(tx *gorm.DB, old, next map[string]string) error {
 func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation, expectedGeneration string) (string, error) {
 	var revoked string
 
-	readyToCommit := false
-
-	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+	err := r.commitInstallation(ctx, func(tx *gorm.DB) error {
 		row := pluginRow(*item)
 
 		current, err := readPlugin(withPluginScope(tx), row.ID)
@@ -247,19 +265,13 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			}
 		}
 
-		if err := switchPluginSecrets(tx, current.SecretRefs, item.Secrets); err != nil {
-			return err
-		}
-
-		readyToCommit = true
-
-		return nil
+		return switchPluginSecrets(tx, current.SecretRefs, item.Secrets)
 	})
-	if err != nil && readyToCommit {
-		return "", errors.Join(ErrPluginCommitUnknown, err)
+	if err != nil {
+		return "", err
 	}
 
-	return revoked, err
+	return revoked, nil
 }
 
 func savePluginScope(tx *gorm.DB, current database.Plugin, item plugins.Installation) error {
@@ -280,7 +292,7 @@ func savePluginScope(tx *gorm.DB, current database.Plugin, item plugins.Installa
 	}
 
 	if count != int64(len(item.ServerIDs)) {
-		return plugins.ErrInvalid
+		return plugins.ErrScope
 	}
 
 	if !changed {
@@ -309,10 +321,37 @@ func savePluginScope(tx *gorm.DB, current database.Plugin, item plugins.Installa
 	return tx.Create(&grants).Error
 }
 
+// Revoke the scope before the destructive RPC. Returning only grants actually
+// removed makes retries idempotent, including the final server deletion.
+func revokeServerPlugins(tx *gorm.DB, server string) error {
+	var grants []database.PluginGrant
+
+	result := tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "plugin_id"}}}).
+		Where("server_id = ?", server).Delete(&grants)
+	if result.Error != nil || len(grants) == 0 {
+		return result.Error
+	}
+
+	now := time.Now().Unix()
+
+	for _, grant := range grants {
+		if err := tx.Model(&database.Plugin{}).Where("id = ?", grant.PluginID).
+			Updates(map[string]any{"generation": rand.Text(), "updated_at": now}).Error; err != nil {
+			return err
+		}
+	}
+
+	return cancelPluginRuns(revocablePluginRuns(tx).Where("server_id = ?", server), now)
+}
+
+func revocablePluginRuns(tx *gorm.DB) *gorm.DB {
+	return tx.Model(&database.PluginRun{}).Where("state IN ?", []string{"pending", "running", "sending"})
+}
+
 // Keep work under uninterrupted grants, even if the server list was reordered.
 // Once sending has started, cancellation cannot prove non-delivery.
 func revokePlugin(tx *gorm.DB, id string, now int64, keepGranted bool) (string, error) {
-	runs := tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state IN ?", id, []string{"pending", "running", "sending"})
+	runs := revocablePluginRuns(tx).Where("plugin_id = ?", id)
 	if keepGranted {
 		runs = runs.Where(`NOT EXISTS (SELECT 1 FROM plugin_grants g WHERE g.plugin_id = plugin_runs.plugin_id
 			AND g.server_id = plugin_runs.server_id AND g.token = plugin_runs.grant_token)`)
@@ -323,13 +362,15 @@ func revokePlugin(tx *gorm.DB, id string, now int64, keepGranted bool) (string, 
 		return "", err
 	}
 
-	err := runs.Updates(map[string]any{
+	return active.Lease, cancelPluginRuns(runs, now)
+}
+
+func cancelPluginRuns(runs *gorm.DB, now int64) error {
+	return runs.Updates(map[string]any{
 		"state":   gorm.Expr("CASE WHEN state = 'sending' THEN 'uncertain' ELSE 'cancelled' END"),
 		"payload": gorm.Expr("CASE WHEN state = 'sending' THEN payload ELSE NULL END"),
 		"lease":   "", "next_attempt_at": 0, "updated_at": now,
 	}).Error
-
-	return active.Lease, err
 }
 
 // Remove cascades to versions, grants, work and private storage.

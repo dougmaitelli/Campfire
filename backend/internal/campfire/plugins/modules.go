@@ -109,22 +109,23 @@ func (s ModuleStore) Read(id, digest, expected string) ([]byte, error) {
 	return data, nil
 }
 
-// Publish makes a validated package durable without replacing existing code.
-// The caller holds Lock until the catalog change has finished.
-func (s ModuleStore) Publish(root *os.File, p Package) (string, error) {
+// Publish returns the module hash and whether this call linked a new file,
+// even if a subsequent sync failed. The caller holds Lock through the catalog
+// change and any cleanup; a reused file may belong to another catalog.
+func (s ModuleStore) Publish(root *os.File, p Package) (string, bool, error) {
 	if !pluginID.MatchString(p.Manifest.ID) || !packageDigest.MatchString(p.Digest) || len(p.Module) == 0 || len(p.Module) > MaxPackageBytes {
-		return "", ErrInvalid
+		return "", false, ErrInvalid
 	}
 
 	plugin, err := moduleDir(root, p.Manifest.ID, true)
 	if err != nil {
-		return "", ErrUnavailable
+		return "", false, ErrUnavailable
 	}
 	defer func() { _ = plugin.Close() }()
 
 	version, err := moduleDir(plugin, p.Digest, true)
 	if err != nil {
-		return "", ErrUnavailable
+		return "", false, ErrUnavailable
 	}
 	defer func() { _ = version.Close() }()
 
@@ -132,12 +133,12 @@ func (s ModuleStore) Publish(root *os.File, p Package) (string, error) {
 	// ensures no other writer is using it.
 	parent := int(root.Fd())
 	if err := removePending(parent); err != nil {
-		return "", ErrUnavailable
+		return "", false, ErrUnavailable
 	}
 
 	fd, err := unix.Openat(parent, ".pending", unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0400)
 	if err != nil {
-		return "", ErrUnavailable
+		return "", false, ErrUnavailable
 	}
 	defer func() { _ = removePending(parent) }()
 
@@ -147,32 +148,34 @@ func (s ModuleStore) Publish(root *os.File, p Package) (string, error) {
 	closeErr := file.Close()
 
 	if writeErr != nil || syncErr != nil || closeErr != nil {
-		return "", ErrUnavailable
+		return "", false, ErrUnavailable
 	}
 
 	hash := moduleHash(p.Module)
+	err = unix.Linkat(parent, ".pending", int(version.Fd()), "plugin.wasm", 0)
 
-	if err := unix.Linkat(parent, ".pending", int(version.Fd()), "plugin.wasm", 0); err != nil {
+	created := err == nil
+	if !created {
 		if !errors.Is(err, unix.EEXIST) {
-			return "", ErrUnavailable
+			return "", false, ErrUnavailable
 		}
 
 		if _, err := s.Read(p.Manifest.ID, p.Digest, hash); err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
 
 	state, err := os.Open(filepath.Dir(s.Directory))
 	if err != nil {
-		return "", ErrUnavailable
+		return "", created, ErrUnavailable
 	}
 	defer func() { _ = state.Close() }()
 
 	if version.Sync() != nil || plugin.Sync() != nil || root.Sync() != nil || state.Sync() != nil {
-		return "", ErrUnavailable
+		return "", created, ErrUnavailable
 	}
 
-	return hash, nil
+	return hash, created, nil
 }
 
 func removePending(fd int) error {
@@ -184,8 +187,8 @@ func removePending(fd int) error {
 	return err
 }
 
-// RemoveVersion retires only the displaced rollback package. The caller holds
-// Lock through the catalog commit and removal.
+// RemoveVersion retires a single rejected or superseded package. The caller
+// holds Lock through the catalog decision and removal.
 func (s ModuleStore) RemoveVersion(root *os.File, id, digest string) error {
 	if !pluginID.MatchString(id) || !packageDigest.MatchString(digest) {
 		return ErrInvalid
@@ -202,7 +205,11 @@ func (s ModuleStore) RemoveVersion(root *os.File, id, digest string) error {
 
 	defer func() { _ = plugin.Close() }()
 
-	return removeVersion(plugin, digest)
+	if err := removeVersion(plugin, digest); err != nil {
+		return err
+	}
+
+	return removeEmptyDir(root, id)
 }
 
 // Remove deletes all managed versions of an explicitly uninstalled plugin under Lock.

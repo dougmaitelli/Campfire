@@ -93,6 +93,7 @@ var knownErrors = map[error]errorText{
 	service.ErrAuthInput:                         localizedError("auth.input"),
 	service.ErrAdminExists:                       localizedError("auth.admin_exists"),
 	plugins.ErrInvalid:                           localizedError("plugin.invalid"),
+	plugins.ErrScope:                             localizedError("plugin.scope_unavailable"),
 	plugins.ErrConflict:                          localizedError("plugin.conflict"),
 	plugins.ErrNotFound:                          localizedError("plugin.not_found"),
 	plugins.ErrUnavailable:                       localizedError("plugin.unavailable"),

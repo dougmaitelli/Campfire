@@ -89,7 +89,9 @@ The SDK packages the optional files if present in the source directory. Never in
 
 Omit `subscriptions` to receive all permitted categories. A nonempty list narrows delivery to the listed categories, each declared once and covered by its permission. Omit `rules` for all events in a category. Otherwise any one rule must match, and **all** conditions in that rule must match. An omitted or empty `type` matches any type; a supplied type matches exactly.
 
-For example, `{"fields":{"state":"failed","operation_id":""}}` matches an event whose `data.state` is `failed` and whose `data.operation_id` exists. Field names are lowercase identifiers. Values are strings compared case-insensitively against scalar text, including `"false"` and `"0"`. Use up to 128 rules per category and 32 field tests per rule. A type can be up to 128 bytes, a field name 64 bytes and a field value 1,024 bytes.
+Nonempty event types and all field names must match `^[a-z][a-z0-9._-]{0,63}$`: up to 64 bytes, starting with a lowercase ASCII letter. Use up to 128 rules per category and 32 field tests per rule.
+
+For example, `{"fields":{"state":"failed","operation_id":""}}` matches an event whose `data.state` is `failed` and whose `data.operation_id` exists. Field values are strings of up to 1,024 bytes compared case-insensitively against scalar text, including `"false"` and `"0"`.
 
 ### Settings
 
@@ -167,4 +169,6 @@ Events over 64 KiB, attachments and new events when the installation already has
 
 ### Runtime limits
 
-Each invocation has 5 seconds, 32 MiB of linear memory, a call depth of 64, 256 reads, 32 writes and one HTTP attempt. Use numeric function signatures with at most 32 parameters and one result, no SIMD, and at most one bounded `funcref` table with up to 4,096 entries. Keep code within 256 KiB, each function body within 16 KiB and locals within 1,024 per function and 16,384 overall. Use active data and element segments with constant offsets. Preview your final package even when it runs successfully in another WebAssembly engine.
+Each invocation has 5 seconds, 32 MiB of linear memory, a call depth of 64, 256 reads, 32 writes and one HTTP attempt. Use numeric function signatures with at most 32 parameters and one result, no SIMD, and at most one bounded `funcref` table with up to 4,096 entries. Keep code within 256 KiB, each function body within 16 KiB and locals within 1,024 per function and 16,384 overall.
+
+Use active data and element segments with `i32.const` offsets. The memory or table index must be zero, either implicit (flag `0`) or explicit (flag `2`). Element segments must use function indices, with at most 4,096 entries across all segments. Preview your final package even when it runs successfully in another WebAssembly engine.

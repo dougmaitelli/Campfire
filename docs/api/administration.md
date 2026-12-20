@@ -108,7 +108,11 @@ Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a mult
 
 A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_version`, `previous_permissions`, `previous_hosts` and `previous_settings` (definitions only) describe the rollback package. Disable an enabled plugin before replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
 
-**Configuration** requires `digest` from the current view, a `settings` object and an explicit `server_ids` array. Use strings for all setting values, including booleans and integers. Omit a secret key to keep its value, send a new string to replace it, or send `""` to delete it. Select servers from `GET /servers`; new servers are never added automatically. Saving while enabled applies the configuration immediately without another approval. Required values must remain set. Removed servers lose access and their pending runs are cancelled. Other servers retain their queued work, which uses the settings in effect when execution starts. Send `server_ids: []` to stop receiving events without disabling the plugin.
+**Configuration** requires `digest` from the current view, a `settings` object and an explicit `server_ids` array. Use strings for all setting values, including booleans and integers. Omit a secret key to keep its value, send a new string to replace it, or send `""` to delete it.
+
+Select servers from `GET /servers`, excluding those with `deletion_pending: true`. If a selected server becomes unavailable, the panel returns `400` (`plugin.scope_unavailable`) without saving any changes. Refresh the server list and review the selection before submitting again.
+
+Saving while enabled applies the configuration immediately without another approval. Required values must remain set. New servers are never added automatically. Removed servers lose access and their pending runs are cancelled. Other servers retain their queued work, which uses the settings in effect when execution starts. Send `server_ids: []` to stop receiving events without disabling the plugin.
 
 ```json
 {

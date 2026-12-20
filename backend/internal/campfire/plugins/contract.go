@@ -15,6 +15,7 @@ const MaxPackageBytes = 16 << 20
 // Error classifications never contain guest data, credentials or provider responses.
 var (
 	ErrInvalid     = errors.New("invalid plugin package or configuration")
+	ErrScope       = errors.New("selected plugin servers are no longer available")
 	ErrConflict    = errors.New("plugin changed or transition not allowed")
 	ErrNotFound    = errors.New("plugin or execution not found")
 	ErrUnavailable = errors.New("plugin service unavailable")

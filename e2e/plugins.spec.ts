@@ -291,6 +291,35 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(size).toHaveText("50");
   await expect(drawer.getByRole("row")).toHaveCount(4);
 
+  const activityURL = page.url();
+  await tab("Settings").click();
+  const channel = drawer.getByLabel("Channel", { exact: true });
+  const token = drawer.getByLabel("Access token", { exact: true });
+  const discard = page.getByRole("dialog", { name: "Discard changes" });
+  await channel.fill("unsaved");
+  await token.fill("unsaved-secret");
+  // Valid numeric input, but outside the server's signed 64-bit range.
+  await drawer.getByLabel("Message limit").fill("9223372036854775808");
+  await action("Save changes").click();
+  const saveError = drawer.getByRole("alert");
+  await expect(saveError).toContainText("Invalid plugin");
+  await page.goBack();
+  await discard.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(activityURL);
+  await expect(channel).toHaveValue("unsaved");
+  await expect(token).toHaveValue("unsaved-secret");
+  await expect(saveError).toBeVisible();
+  await page.goBack();
+  await discard.getByRole("button", { name: "Discard changes" }).click();
+  await expect(channel).toHaveValue("live-room");
+  await expect(token).toHaveValue("");
+  await expect(saveError).toHaveCount(0);
+  await page.goForward();
+  await expect(page).toHaveURL(activityURL);
+  await tab("Activity").click();
+  await expect(size).toHaveText("50");
+  await expect(discard).toHaveCount(0);
+
   await tab("Overview").click();
   await disable();
   await action("Roll back").click();
@@ -329,6 +358,46 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await action("Delete").click();
   await deletion.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No plugins installed")).toBeVisible();
+});
+
+test("deleting a newly selected server preserves other assignments and unsaved settings", async ({
+  page,
+}) => {
+  await openInventory(page);
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(pluginFile());
+  await install.getByRole("button", { name: "Install plugin" }).click();
+
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  await drawer.getByRole("tab", { name: "Settings" }).click();
+  const channel = drawer.getByLabel("Channel", { exact: true });
+  const token = drawer.getByLabel("Access token", { exact: true });
+  const save = drawer.getByRole("button", { name: "Save changes" });
+  await channel.fill("draft-channel");
+  await token.fill("draft-token");
+  const survival = drawer.getByRole("checkbox", { name: /^Survival/ });
+  const creative = drawer.getByRole("checkbox", { name: /^Creative/ });
+  await survival.check();
+  await creative.check();
+
+  const { csrf_token } = await readAuthenticatedSession(
+    await page.request.get("/api/v1/auth/session"),
+  );
+  const deleted = await page.request.delete("/api/v1/servers/survival", {
+    headers: { "X-CSRF-Token": csrf_token },
+  });
+  expect(deleted.ok()).toBeTruthy();
+  await save.click();
+  await expect(
+    drawer.getByText(/Server survival is unavailable/),
+  ).toBeVisible();
+  await expect(survival).toHaveCount(0);
+  await expect(creative).toBeChecked();
+  await expect(channel).toHaveValue("draft-channel");
+  await expect(token).toHaveValue("draft-token");
+  await save.click();
+  await expect(drawer.getByText(/Creative.*\(creative\)/)).toBeVisible();
 });
 
 test("an external package update preserves a draft until reload, and Back discards edits once", async ({

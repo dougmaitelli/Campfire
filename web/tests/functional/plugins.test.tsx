@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { API_READ_TIMEOUT_MS } from "../../src/api/client";
 import type { Plugin, PluginRun } from "../../src/api/plugins";
+import { ConnectionStatusProvider } from "../../src/components/status/ConnectionStatus";
 import { NotificationCategory } from "../../src/contracts/domains";
 import { PluginsPage } from "../../src/pages/PluginsPage";
 import { useCurrentRoute } from "../../src/routing/useCurrentPage";
@@ -72,6 +73,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   for (const name of ["showModal", "close"] as const) {
     const descriptor = originalDialog[name];
@@ -95,12 +97,27 @@ async function click(target: HTMLElement) {
 async function poll() {
   await act(() => vi.advanceTimersByTimeAsync(10000));
 }
+
+function fakeReadTimeouts() {
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    const reason = new DOMException("", "TimeoutError");
+    setTimeout(() => controller.abort(reason), ms);
+    return controller.signal;
+  });
+}
+
+async function stalledRead(signal: AbortSignal): Promise<Response> {
+  await once(signal, "abort");
+  throw signal.reason;
+}
+
 async function open(plugin = installed) {
   const api = {
     inventory: [plugin],
     list: vi.fn<(signal: AbortSignal) => Promise<Response>>(),
     runs: [] as PluginRun[],
-    servers: vi.fn(() =>
+    servers: vi.fn<(signal: AbortSignal) => Response | Promise<Response>>(() =>
       Response.json([
         { id: "one", name: "Survival" },
         { id: "two", name: "Creative" },
@@ -111,14 +128,18 @@ async function open(plugin = installed) {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method) return api.write(url, init);
     if (url === "/api/v1/plugins") return api.list(init.signal!);
-    if (url === "/api/v1/servers") return api.servers();
+    if (url === "/api/v1/servers") return api.servers(init.signal!);
     if (url.startsWith("/api/v1/plugins/relay/activity?"))
       return Response.json(pageFixture(api.runs));
     throw new Error(`Unexpected request: ${url}`);
   });
   api.list.mockImplementation(async () => Response.json(api.inventory));
   await act(async () => {
-    render(<PluginsPage />);
+    render(
+      <ConnectionStatusProvider>
+        <PluginsPage />
+      </ConnectionStatusProvider>,
+    );
   });
   await click(button(plugin.manifest.name));
   return api;
@@ -172,6 +193,92 @@ test("polling preserves drafts across configuration and package changes until an
   );
   expect(screen.getByLabelText<HTMLInputElement>("Credential").value).toBe("");
   expect(api.write).not.toHaveBeenCalled();
+});
+
+test.each(["open", "reload"])(
+  "a stalled server list on %s reconnects automatically and preserves grants",
+  async (action) => {
+    fakeReadTimeouts();
+    const api = await open();
+    api.servers.mockImplementationOnce(stalledRead);
+    if (action === "open") {
+      await click(screen.getByText("Close"));
+      await click(button(installed.manifest.name));
+    } else {
+      api.inventory = [
+        { ...installed, revision: "new-grant", server_ids: ["two"] },
+      ];
+      await poll();
+      await click(button("Reload plugin"));
+    }
+    tab("Settings");
+    expect(button("Save changes").disabled).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(API_READ_TIMEOUT_MS));
+    expect(button("Save changes").disabled).toBe(true);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    screen.getByText("Data unavailable while reconnecting.");
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(button("Save changes").disabled).toBe(false);
+    expect(
+      screen.queryByText("Data unavailable while reconnecting."),
+    ).toBeNull();
+    fireEvent.change(screen.getByLabelText("Limit"), {
+      target: { value: "10" },
+    });
+    const current = api.inventory[0]!;
+    api.write.mockReturnValueOnce(
+      Response.json({ ...current, revision: "saved" }),
+    );
+    await click(button("Save changes"));
+    const request = api.write.mock.calls[0]![1];
+    expect(JSON.parse(String(request.body)).server_ids).toEqual(
+      current.server_ids,
+    );
+  },
+);
+
+test("a rejected assignment refreshes eligibility without losing the draft or retrying the write", async () => {
+  const api = await open();
+  draft();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Creative/ }));
+  api.write.mockReturnValueOnce(
+    Response.json(
+      { code: "plugin.scope_unavailable", error: "Review server selection" },
+      { status: 400 },
+    ),
+  );
+  api.servers.mockReturnValueOnce(
+    Response.json({ error: "Servers unavailable" }, { status: 503 }),
+  );
+  await click(button("Save changes"));
+  expectDraft();
+  expect(button("Save changes").disabled).toBe(true);
+  api.servers.mockReturnValueOnce(
+    Response.json([
+      { id: "one", name: "Survival" },
+      { id: "two", name: "Creative", deletion_pending: true },
+      { id: "three", name: "Skyblock" },
+    ]),
+  );
+  await click(button("Try again"));
+  expectDraft();
+  expect(screen.queryByRole("checkbox", { name: /Creative/ })).toBeNull();
+  screen.getByText(/Server two is unavailable/);
+  expect(button("Save changes").disabled).toBe(false);
+  expect(api.write).toHaveBeenCalledTimes(1);
+  api.write.mockReturnValueOnce(
+    Response.json({ ...installed, revision: "saved" }),
+  );
+  await click(button("Save changes"));
+  expect(JSON.parse(String(api.write.mock.calls[1]![1].body))).toEqual({
+    digest: installed.digest,
+    server_ids: ["one"],
+    settings: {
+      ...installed.settings,
+      message: "draft\nmessage",
+      credential: "replacement",
+    },
+  });
 });
 
 test("reload waits for a fresh server list and preserves grants added by another administrator", async () => {
@@ -324,31 +431,17 @@ test.each([404, 409])(
     api.write.mockReturnValueOnce(
       Response.json({ error: "Stale plugin" }, { status }),
     );
-    api.list.mockImplementationOnce(async (signal) => {
-      await once(signal, "abort");
-      throw signal.reason;
-    });
-    const timeout = vi
-      .spyOn(AbortSignal, "timeout")
-      .mockImplementation((ms) => {
-        const controller = new AbortController();
-        const reason = new DOMException("", "TimeoutError");
-        setTimeout(() => controller.abort(reason), ms);
-        return controller.signal;
-      });
-    try {
-      await click(button("Save changes"));
-      const close = screen.getByText<HTMLButtonElement>("Close");
-      expect(close.disabled).toBe(true);
-      await act(() => vi.advanceTimersByTimeAsync(API_READ_TIMEOUT_MS));
-      expectDraft();
-      expect(close.disabled).toBe(false);
-      await click(close);
-      await click(button("Discard changes"));
-      expect(screen.queryByRole("dialog")).toBeNull();
-    } finally {
-      timeout.mockRestore();
-    }
+    api.list.mockImplementationOnce(stalledRead);
+    fakeReadTimeouts();
+    await click(button("Save changes"));
+    const close = screen.getByText<HTMLButtonElement>("Close");
+    expect(close.disabled).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(API_READ_TIMEOUT_MS));
+    expectDraft();
+    expect(close.disabled).toBe(false);
+    await click(close);
+    await click(button("Discard changes"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   },
 );
 

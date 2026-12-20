@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"campfire/internal/campfire/integrations"
+	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 )
 
@@ -114,6 +115,20 @@ func (m Manifest) validPermissions() bool {
 	for _, sub := range m.Subscriptions {
 		if !m.Allows(eventPermissions[sub.Category]) {
 			return false
+		}
+
+		// Stored integration bindings allow older identifiers. New plugin
+		// filters must be able to match the names accepted by Event.Validate.
+		for _, rule := range sub.Rules {
+			if rule.Type != "" && !model.ValidGameEventType(rule.Type) {
+				return false
+			}
+
+			for field := range rule.Fields {
+				if !model.ValidGameEventType(field) {
+					return false
+				}
+			}
 		}
 	}
 

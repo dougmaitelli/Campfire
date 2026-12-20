@@ -22,15 +22,19 @@ func TestPluginModuleStoreRejectsLinksAndNeverOverwrites(t *testing.T) {
 	}
 	defer func() { _ = dir.Close() }()
 
-	hash, err := store.Publish(dir, p)
-	if err != nil {
-		t.Fatal(err)
+	hash, created, err := store.Publish(dir, p)
+	if err != nil || !created {
+		t.Fatal("new module not reported", err)
+	}
+
+	if got, created, err := store.Publish(dir, p); err != nil || created || got != hash {
+		t.Fatal("reused module reported as new or changed", err)
 	}
 
 	conflict := p
 	conflict.Module = []byte("different")
 
-	if _, err := store.Publish(dir, conflict); !errors.Is(err, plugins.ErrModuleUnavailable) {
+	if _, created, err := store.Publish(dir, conflict); !errors.Is(err, plugins.ErrModuleUnavailable) || created {
 		t.Fatal("replaced a published module", err)
 	}
 
@@ -53,7 +57,7 @@ func TestPluginModuleStoreRejectsLinksAndNeverOverwrites(t *testing.T) {
 		t.Fatal("read through a directory symlink", err)
 	}
 
-	if _, err := store.Publish(dir, p); !errors.Is(err, plugins.ErrUnavailable) {
+	if _, created, err := store.Publish(dir, p); !errors.Is(err, plugins.ErrUnavailable) || created {
 		t.Fatal("published through a directory symlink", err)
 	}
 

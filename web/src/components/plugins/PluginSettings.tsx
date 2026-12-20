@@ -136,7 +136,10 @@ export function PluginSettings({
 }) {
   const { t } = useTranslation();
   const edited = useRef(new Set<string>());
-  const missing = plugin.server_ids?.filter(
+  // The rejected selection can include newly checked servers that were
+  // never part of the saved grants.
+  const [submitted, setSubmitted] = useState(plugin.server_ids);
+  const missing = submitted?.filter(
     (id) => !servers.some((server) => server.id === id),
   );
   function save(form: HTMLFormElement) {
@@ -157,7 +160,9 @@ export function PluginSettings({
       } else if (edited.current.has(name))
         settings[key] = data.get(name) as string;
     }
-    onSave(settings, data.getAll("server") as string[]);
+    const ids = data.getAll("server") as string[];
+    setSubmitted(ids);
+    onSave(settings, ids);
   }
   return (
     <form

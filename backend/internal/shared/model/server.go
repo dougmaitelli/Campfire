@@ -31,6 +31,7 @@ type Server struct {
 	EmberUpdateAvailable   bool                    `json:"ember_update_available"`
 	EmberReviewRequired    bool                    `json:"ember_review_required"`
 	DeploymentSyncRequired bool                    `json:"deployment_sync_required"`
+	DeletionPending        bool                    `json:"deletion_pending,omitempty"`
 	PortDescriptions       map[string]string       `json:"port_descriptions,omitempty"`
 	VariableTypes          map[string]VariableType `json:"variable_types,omitempty"`
 	SavedataAvailable      bool                    `json:"savedata_available"`

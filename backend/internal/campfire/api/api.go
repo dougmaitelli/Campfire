@@ -160,6 +160,8 @@ func writeError(w http.ResponseWriter, err error) {
 	// Only expose the localized category, never the underlying detail.
 	case errors.Is(err, plugins.ErrInvalid):
 		status, err = http.StatusBadRequest, plugins.ErrInvalid
+	case errors.Is(err, plugins.ErrScope):
+		status, err = http.StatusBadRequest, plugins.ErrScope
 	case errors.Is(err, plugins.ErrConflict):
 		status, err = http.StatusConflict, plugins.ErrConflict
 	case errors.Is(err, plugins.ErrNotFound):

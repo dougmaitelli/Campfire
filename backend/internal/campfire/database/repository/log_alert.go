@@ -52,6 +52,10 @@ func (r *LogAlertRepository) Observe(ctx context.Context, sparkID, serverID stri
 			}
 		}
 
+		// All detections share a server and one serialized write transaction.
+		publisher := NewEventPublisher(tx, queue)
+		publisher.pluginBatch = &pluginRoutes{}
+
 		for _, detection := range observation.Alerts {
 			if known[detection.ID] {
 				continue
@@ -69,7 +73,7 @@ func (r *LogAlertRepository) Observe(ctx context.Context, sparkID, serverID stri
 				continue
 			}
 
-			if _, err := NewEventPublisher(tx, queue).Publish(ctx, events.ConsoleAlertDetected{ServerID: serverID, ServerName: server.Name, Alert: detection}, now); err != nil {
+			if _, err := publisher.Publish(ctx, events.ConsoleAlertDetected{ServerID: serverID, ServerName: server.Name, Alert: detection}, now); err != nil {
 				return err
 			}
 		}

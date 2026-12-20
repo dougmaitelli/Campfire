@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,7 +15,198 @@ import (
 	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
+
+	"gorm.io/gorm"
 )
+
+func TestPluginRejectedInstallAtCapacityLeavesNoModule(t *testing.T) {
+	ctx := t.Context()
+	_, db, _, _ := activityFixture(t)
+	s := NewPluginService(db.ORM(), t.TempDir(), nil)
+	m := plugins.Manifest{ID: "example.extra", Schema: 1, APIVersion: 1, Name: "Extra", Version: "1.0.0", Permissions: []string{"events.power"}}
+	item := plugins.Installation{Manifest: m, State: "installed", Generation: "first", Digest: "package", ModuleDigest: "module", Settings: map[string]string{}, Secrets: map[string]string{}}
+
+	for i := range 32 {
+		item.Manifest.ID = fmt.Sprintf("example.plugin%d", i)
+		if err := s.store.Create(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := s.Install(ctx, pluginBundle(t, m, 0)); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("expected full catalog rejection", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(s.modules.Directory, m.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("rejected installation retained a package directory", err)
+	}
+}
+
+func TestPluginDuplicateInstallPreservesSharedAndRepairedModules(t *testing.T) {
+	ctx := t.Context()
+	_, db, _, _ := activityFixture(t)
+	state := t.TempDir()
+	s := NewPluginService(db.ORM(), state, nil)
+	m := plugins.Manifest{ID: "example.shared", Schema: 1, APIVersion: 1, Name: "Shared", Version: "1.0.0", Permissions: []string{"events.power"}}
+	firstPackage := pluginBundle(t, m, 0)
+
+	first, err := s.Install(ctx, firstPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.Version = "2.0.0"
+	secondPackage := pluginBundle(t, m, 1)
+
+	second, err := s.Update(ctx, m.ID, first.Revision, secondPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reject := func(data []byte) {
+		t.Helper()
+
+		if _, err := s.Install(ctx, data); !errors.Is(err, plugins.ErrConflict) {
+			t.Fatal("expected duplicate installation rejection", err)
+		}
+	}
+
+	m.Version = "3.0.0"
+	thirdPackage := pluginBundle(t, m, 2)
+
+	reject(thirdPackage)
+
+	versions := filepath.Join(s.modules.Directory, m.ID)
+	if entries, err := os.ReadDir(versions); err != nil || len(entries) != 2 {
+		t.Fatal("duplicate installation left an unreferenced version", entries, err)
+	}
+
+	_, otherDB, _, _ := activityFixture(t)
+	other := NewPluginService(otherDB.ORM(), state, nil)
+
+	third, err := other.Install(ctx, thirdPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reject(thirdPackage)
+
+	if _, err := other.Enable(ctx, m.ID, third.Revision, plugins.Approval{Digest: third.Digest, Permissions: m.Permissions}); err != nil {
+		t.Fatal("duplicate installation removed another catalog's module", err)
+	}
+
+	repair := func(digest string, data []byte) {
+		t.Helper()
+
+		if err := os.Remove(filepath.Join(versions, digest, "plugin.wasm")); err != nil {
+			t.Fatal(err)
+		}
+
+		reject(data)
+	}
+
+	repair(first.Digest, firstPackage)
+	repair(second.Digest, secondPackage)
+
+	rolled, err := s.Rollback(ctx, m.ID, second.Revision)
+	if err != nil || rolled.Digest != first.Digest {
+		t.Fatal("rejected upload removed the repaired rollback module", err)
+	}
+
+	if restored, err := s.Rollback(ctx, m.ID, rolled.Revision); err != nil || restored.Digest != second.Digest {
+		t.Fatal("rejected upload removed the repaired current module", err)
+	}
+}
+
+func TestPluginRejectedUpdateRemovesOnlyNewModule(t *testing.T) {
+	ctx := t.Context()
+	_, db, _, _ := activityFixture(t)
+	s := NewPluginService(db.ORM(), t.TempDir(), nil)
+	m := plugins.Manifest{ID: "example.stale", Schema: 1, APIVersion: 1, Name: "Stale", Version: "1.0.0", Permissions: []string{"events.power"}}
+
+	first, err := s.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Advance the stored revision just after the initial review read. The
+	// returned snapshot still matches, but the final compare-and-swap loses.
+	changed := false
+
+	if err := db.ORM().Callback().Query().After("gorm:query").Register("test:advance-plugin-revision", func(tx *gorm.DB) {
+		if changed || tx.Statement.Table != "plugins" {
+			return
+		}
+
+		changed = true
+		_ = tx.AddError(tx.Session(&gorm.Session{NewDB: true}).Exec("UPDATE plugins SET generation = ? WHERE id = ?", "newer", m.ID).Error)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	m.Version = "2.0.0"
+
+	if _, err := s.Update(ctx, m.ID, first.Revision, pluginBundle(t, m, 1)); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("expected a stale update rejection", err)
+	}
+
+	versions, err := os.ReadDir(filepath.Join(s.modules.Directory, m.ID))
+	if err != nil || len(versions) != 1 || versions[0].Name() != first.Digest {
+		t.Fatal("stale update retained a new version or removed the original", versions, err)
+	}
+}
+
+func TestPluginUnconfirmedCommitKeepsPublishedModule(t *testing.T) {
+	ctx := t.Context()
+	_, db, _, _ := activityFixture(t)
+	s := NewPluginService(db.ORM(), t.TempDir(), nil)
+	m := plugins.Manifest{ID: "example.uncertain", Schema: 1, APIVersion: 1, Name: "Uncertain", Version: "1.0.0", Permissions: []string{"events.power"}}
+
+	first, err := s.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A deferred foreign key fails at COMMIT, not during the catalog write.
+	// Even without a visible reference, a commit error must not trigger unlink.
+	if err := db.ORM().Exec(`
+		CREATE TABLE missing_reference (id TEXT REFERENCES plugins(id) DEFERRABLE INITIALLY DEFERRED);
+		CREATE TRIGGER fail_install AFTER INSERT ON plugins BEGIN INSERT INTO missing_reference VALUES ('missing'); END;
+		CREATE TRIGGER fail_update AFTER UPDATE ON plugins BEGIN INSERT INTO missing_reference VALUES ('missing'); END;
+	`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(data []byte, commitErr error) {
+		t.Helper()
+
+		if !errors.Is(commitErr, plugins.ErrUnavailable) {
+			t.Fatal("unconfirmed commit was not reported as unavailable", commitErr)
+		}
+
+		p, err := parsePlugin(ctx, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := os.ReadFile(filepath.Join(s.modules.Directory, p.Manifest.ID, p.Digest, "plugin.wasm"))
+		if err != nil || !bytes.Equal(got, p.Module) {
+			t.Fatal("unconfirmed commit lost its published module", err)
+		}
+	}
+
+	m.Version = "2.0.0"
+	update := pluginBundle(t, m, 1)
+	_, err = s.Update(ctx, m.ID, first.Revision, update)
+
+	check(update, err)
+
+	m.ID = "example.another"
+	install := pluginBundle(t, m, 0)
+	_, err = s.Install(ctx, install)
+
+	check(install, err)
+}
 
 func TestPluginModuleIntegrityAcrossApprovalExecutionAndRollback(t *testing.T) {
 	ctx := t.Context()
@@ -214,7 +407,7 @@ func TestPluginModuleCleanupPreservesBothLiveVersions(t *testing.T) {
 	}
 	defer func() { _ = dir.Close() }()
 
-	if _, err := s.modules.Publish(dir, orphan); err != nil {
+	if _, _, err := s.modules.Publish(dir, orphan); err != nil {
 		t.Fatal(err)
 	}
 

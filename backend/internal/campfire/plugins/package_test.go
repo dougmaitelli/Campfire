@@ -66,6 +66,18 @@ func TestPluginPackageAdmission(t *testing.T) {
 		t.Fatal("delivered to the wrong team")
 	}
 
+	boundary := "a.b-" + strings.Repeat("0", 60)
+	match := plugins.EventTrigger{Event: integrations.Event{Category: integrations.GameEvents, Type: boundary, Data: map[string]any{boundary: "blue"}}}
+
+	for _, selector := range []string{`"type":"` + boundary + `",`, `"type":"",`, ""} {
+		filter := strings.NewReplacer(`"type":"joined",`, selector, "team", boundary).Replace(manifest)
+
+		pkg, err := parse(bundle(filter, module, ""))
+		if err != nil || !match.Matches(pkg.Manifest) {
+			t.Errorf("64-byte field with selector %q did not match: %v", selector, err)
+		}
+	}
+
 	// Host capabilities alone must not subscribe a plugin to every event.
 	hostOnly := p.Manifest
 	hostOnly.Permissions = []string{"http", "storage", "servers.read"}
@@ -85,6 +97,8 @@ func TestPluginPackageAdmission(t *testing.T) {
 		{`"schema":1`, `"schema":1,"schema":1`}, {`"schema"`, `"SCHEMA"`}, {`"schema":1`, `"schema":1,"unknown":false`},
 		{`"api_version":1`, `"api_version":2`}, {"example.notify", "../notify"}, {"1.10.0", "1.10.0-beta"},
 		{"events.game", "events.power"}, {"events.game", "server.operate"}, {`"http"`, `"events.game"`},
+		{"joined", boundary + "x"}, {"joined", "1joined"}, {"joined", ".joined"},
+		{"team", boundary + "x"}, {"team", "1team"}, {"team", "_team"}, {"team", ""},
 		{"notify.example.org", "*.example.org"}, {"notify.example.org", "127.0.0.1"}, {"notify.example.org", "user@host.test"},
 		{"Notify", strings.Repeat("a", 64<<10)},
 	} {

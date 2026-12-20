@@ -10,6 +10,7 @@ import {
 import { RequestTimeout } from "../config/policies";
 import type { ServerIntegrationInput } from "./integrations";
 import { pageQuery, readPage } from "./pagination";
+import { listServers } from "./servers";
 
 export type PluginPermission =
   | "events.power"
@@ -83,15 +84,19 @@ export interface PluginRun {
 const base = "/api/v1/plugins";
 const pluginURL = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
+function readSignal(signal: AbortSignal) {
+  return AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]);
+}
+
 export async function listPlugins(signal: AbortSignal) {
   return readJSONArray<Plugin>(
-    await apiFetch(base, {
-      signal: AbortSignal.any([
-        signal,
-        AbortSignal.timeout(API_READ_TIMEOUT_MS),
-      ]),
-    }),
+    await apiFetch(base, { signal: readSignal(signal) }),
   );
+}
+
+export async function listPluginServers(signal: AbortSignal) {
+  const servers = await listServers(readSignal(signal));
+  return servers.filter((server) => !server.deletion_pending);
 }
 
 function revisionHeaders({ revision }: Plugin | PluginRun) {

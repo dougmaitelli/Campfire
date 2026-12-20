@@ -128,6 +128,38 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 
 	expectAccess(t, admin, "PUT", path+"/configuration", config, http.StatusBadRequest)
 
+	// A newly selected server can disappear without changing the plugin revision.
+	input.Name, input.Ports[0].HostPort = "Retiring", 25566
+	response = request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var retiring model.Server
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &retiring) != nil {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	if err := repository.NewServerRepository(f.db.ORM()).BeginDeletion(t.Context(), retiring.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	response = request(f.admin, "GET", "/api/v1/servers", "")
+
+	var inventory []model.Server
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &inventory) != nil ||
+		!slices.ContainsFunc(inventory, func(s model.Server) bool { return s.ID == retiring.ID && s.DeletionPending }) {
+		t.Fatal("server inventory did not identify pending deletion", response.Code)
+	}
+
+	for _, id := range []string{retiring.ID, "missing"} {
+		body := strings.Replace(config, server.ID, id, 1)
+		response = request(withPluginRevision(admin, view.Revision), "PUT", path+"/configuration", body)
+
+		var failure struct{ Code string }
+		if response.Code != http.StatusBadRequest || json.Unmarshal(response.Body.Bytes(), &failure) != nil ||
+			failure.Code != "plugin.scope_unavailable" || strings.Contains(response.Body.String(), secret) {
+			t.Fatal("expected a safe, actionable scope error", response.Code, failure.Code)
+		}
+	}
+
 	response = request(withPluginRevision(admin, view.Revision), "PUT", path+"/configuration", config)
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), secret) || json.Unmarshal(response.Body.Bytes(), &view) != nil || !slices.Equal(view.ConfiguredSecrets, []string{"token"}) {
 		t.Fatal("configuration should return only the name of the secret", response.Code)

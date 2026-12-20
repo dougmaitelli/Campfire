@@ -96,23 +96,73 @@ func (s *PluginService) Install(ctx context.Context, data []byte) (plugins.View,
 		return plugins.View{}, err
 	}
 
+	return s.publishModule(ctx, p, nil)
+}
+
+// Keep the publication lock through both the catalog decision and any removal.
+func (s *PluginService) publishModule(ctx context.Context, p plugins.Package, previous *plugins.Installation) (plugins.View, error) {
 	dir, err := s.modules.Lock()
 	if err != nil {
 		return plugins.View{}, err
 	}
 	defer s.releaseSecrets(dir)
 
-	hash, err := s.modules.Publish(dir, p)
-	if err != nil {
-		return plugins.View{}, err
+	var item plugins.Installation
+
+	id := p.Manifest.ID
+
+	hash, created, err := s.modules.Publish(dir, p)
+	if err == nil {
+		if previous == nil {
+			item = plugins.Installation{
+				Manifest: p.Manifest, Digest: p.Digest, ModuleDigest: hash, State: "installed",
+				Settings: map[string]string{}, Secrets: map[string]string{}, ServerIDs: []string{},
+				Generation: rand.Text(), UpdatedAt: time.Now().Unix(),
+			}
+			err = s.store.Create(ctx, item)
+		} else {
+			item = replacePlugin(*previous, p.Manifest, p.Digest, hash)
+			err = s.saveInstallation(ctx, &item)
+		}
 	}
 
-	item := plugins.Installation{Manifest: p.Manifest, Digest: p.Digest, ModuleDigest: hash, State: "installed", Settings: map[string]string{}, Secrets: map[string]string{}, ServerIDs: []string{}, Generation: rand.Text(), UpdatedAt: time.Now().Unix()}
-	if err := s.store.Create(ctx, item); err != nil {
-		return plugins.View{}, err
+	if err != nil {
+		if created && !errors.Is(err, repository.ErrPluginCommitUnknown) {
+			s.removeRejectedModule(dir, id, p.Digest)
+		}
+
+		return plugins.View{}, pluginCommitError(id, err)
+	}
+
+	// After a rollback the uploaded package may itself be the retained version.
+	if previous != nil && previous.PreviousDigest != "" && previous.PreviousDigest != p.Digest && previous.PreviousDigest != previous.Digest {
+		if err := s.modules.RemoveVersion(dir, id, previous.PreviousDigest); err != nil {
+			slog.Warn("could not remove superseded plugin version", "plugin", id)
+		}
 	}
 
 	return pluginView(item), nil
+}
+
+// A rejected upload may have repaired a missing file. Consult the current
+// catalog, not the revision reviewed before acquiring the publication lock.
+func (s *PluginService) removeRejectedModule(dir *os.File, id, digest string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	current, err := s.store.Get(ctx, id)
+	if err != nil && !errors.Is(err, plugins.ErrNotFound) {
+		slog.Warn("could not check rejected plugin version", "plugin", id)
+		return
+	}
+
+	if digest == current.Digest || digest == current.PreviousDigest {
+		return
+	}
+
+	if err := s.modules.RemoveVersion(dir, id, digest); err != nil {
+		slog.Warn("could not remove rejected plugin version", "plugin", id)
+	}
 }
 
 // Check the revision the operator saw, then use the same generation for the
@@ -173,20 +223,32 @@ func (s *PluginService) releaseSecrets(dir *os.File) {
 	}
 }
 
+func pluginCommitError(id string, err error) error {
+	if errors.Is(err, repository.ErrPluginCommitUnknown) {
+		slog.Error("could not confirm plugin commit", "plugin", id)
+		return plugins.ErrUnavailable
+	}
+
+	return err
+}
+
 func (s *PluginService) save(ctx context.Context, item plugins.Installation) (plugins.View, error) {
+	if err := s.saveInstallation(ctx, &item); err != nil {
+		return plugins.View{}, pluginCommitError(item.Manifest.ID, err)
+	}
+
+	return pluginView(item), nil
+}
+
+func (s *PluginService) saveInstallation(ctx context.Context, item *plugins.Installation) error {
 	generation := item.Generation
 	item.Generation = rand.Text()
 	item.UpdatedAt = time.Now().Unix()
 	item.Failures, item.Error = 0, ""
 
-	revoked, err := s.store.Save(ctx, &item, generation)
+	revoked, err := s.store.Save(ctx, item, generation)
 	if err != nil {
-		if errors.Is(err, repository.ErrPluginCommitUnknown) {
-			slog.Error("could not confirm plugin commit", "plugin", item.Manifest.ID)
-			return plugins.View{}, plugins.ErrUnavailable
-		}
-
-		return plugins.View{}, err
+		return err
 	}
 
 	if revoked != "" {
@@ -197,7 +259,7 @@ func (s *PluginService) save(ctx context.Context, item plugins.Installation) (pl
 		s.mu.Unlock()
 	}
 
-	return pluginView(item), nil
+	return nil
 }
 
 // Update accepts newer releases only. Rollback is the only downgrade path.
@@ -216,30 +278,7 @@ func (s *PluginService) Update(ctx context.Context, id, revision string, data []
 		return plugins.View{}, plugins.ErrInvalid
 	}
 
-	dir, err := s.modules.Lock()
-	if err != nil {
-		return plugins.View{}, err
-	}
-	defer s.releaseSecrets(dir)
-
-	hash, err := s.modules.Publish(dir, p)
-	if err != nil {
-		return plugins.View{}, err
-	}
-
-	updated, err := s.replace(ctx, item, p.Manifest, p.Digest, hash)
-	if err != nil {
-		return plugins.View{}, err
-	}
-
-	// After a rollback the uploaded package may itself be the retained version.
-	if old := item.PreviousDigest; old != "" && old != p.Digest && old != item.Digest {
-		if err := s.modules.RemoveVersion(dir, id, old); err != nil {
-			slog.Warn("could not remove superseded plugin version", "plugin", id)
-		}
-	}
-
-	return updated, nil
+	return s.publishModule(ctx, p, &item)
 }
 
 // Rollback restores the retained module, not a historical set of grants.
@@ -268,10 +307,10 @@ func (s *PluginService) Rollback(ctx context.Context, id, revision string) (plug
 		return plugins.View{}, err
 	}
 
-	return s.replace(ctx, item, m, item.PreviousDigest, item.PreviousModuleDigest)
+	return s.save(ctx, replacePlugin(item, m, item.PreviousDigest, item.PreviousModuleDigest))
 }
 
-func (s *PluginService) replace(ctx context.Context, item plugins.Installation, m plugins.Manifest, digest, hash string) (plugins.View, error) {
+func replacePlugin(item plugins.Installation, m plugins.Manifest, digest, hash string) plugins.Installation {
 	old := item.Manifest
 	item.PreviousManifest, item.PreviousDigest, item.PreviousModuleDigest = old, item.Digest, item.ModuleDigest
 	item.Manifest, item.Digest, item.ModuleDigest, item.State = m, digest, hash, "disabled"
@@ -293,7 +332,7 @@ func (s *PluginService) replace(ctx context.Context, item plugins.Installation, 
 
 	item.Settings = settings
 
-	return s.save(ctx, item)
+	return item
 }
 
 // Configure replaces ordinary settings. Only an explicit empty secret clears

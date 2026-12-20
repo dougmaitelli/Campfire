@@ -54,6 +54,16 @@ func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, bool, erro
 
 		progressed = true
 
+		// A revoked grant is not an execution failure, even on the last attempt.
+		trigger, _, err := recoverPluginTrigger(tx, row)
+		if errors.Is(err, plugins.ErrConflict) {
+			return cancelPluginRuns(tx.Model(&row), now)
+		}
+
+		if err != nil {
+			return err
+		}
+
 		// A process may have died after starting an external request. Never
 		// automatically resend once the durable send marker has been written.
 		if row.State == "sending" {
@@ -63,15 +73,6 @@ func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, bool, erro
 
 		if row.Attempts >= pluginMaxAttempts {
 			_, err := finishPluginRun(tx, &row, "failed", "plugin.execution_failed", now)
-			return err
-		}
-
-		trigger, _, err := recoverPluginTrigger(tx, row)
-		if errors.Is(err, plugins.ErrConflict) {
-			return updatePluginRun(tx, row.ID, "cancelled", "", now, 0)
-		}
-
-		if err != nil {
 			return err
 		}
 
