@@ -18,9 +18,10 @@ import { Tabs } from "../components/navigation/Tabs";
 import { PluginApproval } from "../components/plugins/PluginAccess";
 import {
   PluginActionDialog,
-  type PluginAction,
+  type PluginLifecycleAction,
 } from "../components/plugins/PluginActionDialog";
 import { PluginActivity } from "../components/plugins/PluginActivity";
+import { PluginManualRun } from "../components/plugins/PluginManualRun";
 import {
   PluginOverview,
   type PluginReview,
@@ -68,8 +69,12 @@ export function PluginDrawer({
   const [dirty, setDirty] = useState(false);
   const [draftID, setDraftID] = useState(0);
   const [review, setReview] = useState<PluginReview>();
-  const [action, setAction] = useState<PluginAction>();
+  const [action, setAction] = useState<PluginLifecycleAction>();
   const enabled = state === "enabled";
+  const manualActions =
+    enabled && tab === "overview"
+      ? manifest.actions?.filter(({ triggers }) => triggers.includes("manual"))
+      : undefined;
   const configured = !manifest.settings?.some(
     ({ key, type, required }) =>
       required &&
@@ -283,14 +288,31 @@ export function PluginDrawer({
                     onReview={setReview}
                   />
                 )}
-                {tab === "settings" && !currentServers && (
-                  <ContentState
-                    loading={servers.loading}
-                    resource={t("common.servers")}
-                    error={servers.error}
-                    onRetry={() => void servers.refresh()}
+                {tab === "overview" &&
+                  manifest.actions?.some(({ triggers }) =>
+                    triggers.includes("schedule"),
+                  ) && (
+                    <p className="field-help">{t("plugins.scheduleHelp")}</p>
+                  )}
+                {!!manualActions?.length && currentServers && (
+                  <PluginManualRun
+                    key={plugin.revision}
+                    plugin={plugin}
+                    actions={manualActions}
+                    servers={currentServers}
+                    disabled={blocked}
+                    perform={perform}
                   />
                 )}
+                {(tab === "settings" || !!manualActions?.length) &&
+                  !currentServers && (
+                    <ContentState
+                      loading={servers.loading}
+                      resource={t("common.servers")}
+                      error={servers.error}
+                      onRetry={() => void servers.refresh()}
+                    />
+                  )}
                 {/* Keep uncontrolled inputs mounted during scope recovery. */}
                 {tab === "settings" && (dirty || !!currentServers) && (
                   <PluginSettings

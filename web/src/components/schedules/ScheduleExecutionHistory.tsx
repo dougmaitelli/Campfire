@@ -10,6 +10,8 @@ import { InlineMessage } from "../status/InlineMessage";
 import { Table } from "../table/Table";
 import { Pagination } from "../table/Pagination";
 import { ExecutionState } from "./ExecutionState";
+import { ExecutionTrigger } from "./ExecutionTrigger";
+import { SchedulePluginTarget } from "./SchedulePluginTarget";
 
 export function ScheduleExecutionHistory({
   scheduleID,
@@ -60,6 +62,10 @@ export function ScheduleExecutionHistory({
             <tr key={run.id}>
               <td>
                 {when(run.created_at)}
+                <span className="row-description">
+                  <ExecutionTrigger run={run} />
+                </span>
+                <SchedulePluginTarget item={run} />
                 {run.finished_at > 0 && (
                   <span className="row-description">
                     {t("schedulesPage.finished")}: {when(run.finished_at)}

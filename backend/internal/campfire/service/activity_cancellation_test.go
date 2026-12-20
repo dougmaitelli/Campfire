@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 
@@ -34,6 +35,30 @@ func (d *cancelledDispatchRuntime) Action(ctx context.Context, sparkID string, i
 	d.cancel()
 
 	return model.RuntimeStatus{}, ctx.Err()
+}
+
+func TestScheduleRunWithoutPreconditionPinsAuthorizedAction(t *testing.T) {
+	s, db, runtime, owner := activityFixture(t)
+	item := savedSchedule(t, s, owner, model.ServerActionRestart)
+	changed := false
+
+	// Replace the definition after the service reads it but before the claim.
+	err := db.ORM().Callback().Query().After("gorm:query").Register("test:retarget-schedule", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*database.Schedule); !ok || changed {
+			return
+		}
+
+		changed = true
+		_ = tx.AddError(tx.Session(&gorm.Session{NewDB: true}).Model(&database.Schedule{}).Where("id = ?", item.ID).
+			Updates(map[string]any{"action": model.ServerActionKill, "revision": item.Revision + 1}).Error)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.RunNow(t.Context(), owner, item.ID, 0); !changed || !errors.Is(err, repository.ErrScheduleChanged) || runtime.calls != 0 {
+		t.Fatal("concurrent edit escaped authorization", changed, runtime.calls, err)
+	}
 }
 
 func TestScheduleRequestCancellationReleasesClaim(t *testing.T) {
@@ -71,7 +96,7 @@ func TestScheduleRequestCancellationReleasesClaim(t *testing.T) {
 				if action == "retry" {
 					_, err = s.Retry(ctx, owner, old.ID)
 				} else {
-					_, err = s.RunNow(ctx, owner, item.ID)
+					_, err = s.RunNow(ctx, owner, item.ID, item.Revision)
 				}
 
 				if !errors.Is(err, context.Canceled) {
@@ -101,7 +126,7 @@ func TestScheduleRequestCancellationReleasesClaim(t *testing.T) {
 					t.Fatalf("unexpected dispatch count: %d, want %d", runtime.calls, wantCalls)
 				}
 
-				if _, err := s.Store.ClaimSchedule(t.Context(), item.ID, time.Now(), &owner.UserID); err != nil {
+				if _, err := s.Store.ClaimSchedule(t.Context(), item.ID, time.Now(), &repository.ScheduleActor{UserID: owner.UserID, Revision: item.Revision}); err != nil {
 					t.Fatalf("cancelled request blocked the next execution: %v", err)
 				}
 			})

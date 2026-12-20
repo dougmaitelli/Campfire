@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"crypto/rand"
+	"errors"
+	"slices"
 	"time"
 
 	"campfire/internal/campfire/audit"
@@ -18,6 +20,17 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// ErrScheduleChanged rejects a mutation based on a superseded definition.
+var ErrScheduleChanged = errors.New("schedule changed; review the current schedule before trying again")
+
+// ScheduleActor binds an interactive request to the reviewed configuration.
+// Automatic occurrences use the saved owner and scopes instead.
+type ScheduleActor struct {
+	UserID   int64
+	Revision int64
+	Scopes   []model.PermissionID
+}
+
 // ActivityRepository persists recurring schedules, executions and audit metadata.
 type ActivityRepository struct {
 	db        *gorm.DB
@@ -29,8 +42,19 @@ func NewActivityRepository(db *gorm.DB, publishers ...*EventPublisher) *Activity
 	return &ActivityRepository{db: db, publisher: eventPublisher(db, publishers)}
 }
 
+const scheduleColumns = "schedules.*, COALESCE(users.username, '') AS username"
+
 func scheduleUsers(tx *gorm.DB) *gorm.DB {
-	return tx.Model(&database.Schedule{}).Select("schedules.*, COALESCE(users.username, '') AS username").Joins("LEFT JOIN users ON users.id = schedules.run_as_user_id")
+	return tx.Model(&database.Schedule{}).Select(scheduleColumns).Joins("LEFT JOIN users ON users.id = schedules.run_as_user_id")
+}
+
+// Manual support belongs to the pinned package. Availability depends on the
+// current installation and grant, independently of whether the schedule is paused.
+func scheduleViews(tx *gorm.DB) *gorm.DB {
+	available := pluginGrants(tx).Select("1").
+		Where("plugins.id = schedules.plugin_id AND plugins.digest = schedules.plugin_digest AND g.server_id = schedules.server_id")
+
+	return scheduleUsers(tx).Select(scheduleColumns+", CASE WHEN schedules.action = ? THEN NOT EXISTS (?) ELSE false END AS plugin_unavailable", database.ScheduleActionPlugin, available)
 }
 
 func visibleServers(tx *gorm.DB, userID int64) *gorm.DB {
@@ -42,9 +66,9 @@ func visibleServers(tx *gorm.DB, userID int64) *gorm.DB {
 func (r *ActivityRepository) Schedules(ctx context.Context, userID int64, admin bool, serverID string) ([]database.Schedule, error) {
 	items := []database.Schedule{}
 
-	query := scheduleUsers(r.db.WithContext(ctx)).Order("schedules.created_at DESC, schedules.id DESC")
+	query := scheduleViews(r.db.WithContext(ctx)).Order("schedules.created_at DESC, schedules.id DESC")
 	if !admin {
-		query = query.Where("schedules.server_id IN (?)", visibleServers(r.db.WithContext(ctx), userID))
+		query = query.Where("schedules.action <> ? AND schedules.server_id IN (?)", database.ScheduleActionPlugin, visibleServers(r.db.WithContext(ctx), userID))
 	}
 
 	if serverID != "" {
@@ -70,8 +94,25 @@ func (r *ActivityRepository) Schedule(ctx context.Context, id string) (database.
 
 // SaveSchedule replaces a definition; editing explicitly assumes execution ownership.
 func (r *ActivityRepository) SaveSchedule(ctx context.Context, item *database.Schedule, create bool) error {
+	db := r.db.WithContext(ctx)
+	if item.Action != database.ScheduleActionPlugin {
+		return saveSchedule(db, item, create)
+	}
+
+	return database.Transaction(db, func(tx *gorm.DB) error {
+		if _, err := scheduledPlugin(tx, item, item.RunAsUserID); err != nil {
+			return err
+		}
+
+		return saveSchedule(tx, item, create)
+	})
+}
+
+func saveSchedule(db *gorm.DB, item *database.Schedule, create bool) error {
 	if create {
-		query := r.db.WithContext(ctx).Omit("Server")
+		item.Revision = 1
+
+		query := db.Omit("Server")
 		if item.InitialBackup {
 			result := query.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "initial_server_id"}}, DoNothing: true}).Create(item)
 			if result.Error != nil {
@@ -80,12 +121,20 @@ func (r *ActivityRepository) SaveSchedule(ctx context.Context, item *database.Sc
 
 			if result.RowsAffected == 0 {
 				var stored database.Schedule
-				if err := scheduleUsers(r.db.WithContext(ctx)).Take(&stored, "initial_server_id = ?", item.ServerID).Error; err != nil {
+				if err := scheduleUsers(db).Take(&stored, "initial_server_id = ?", item.ServerID).Error; err != nil {
 					return err
 				}
 
-				if stored.ServerID != item.ServerID || stored.Action != item.Action || stored.RunAsUserID != item.RunAsUserID || stored.CronExpression != item.CronExpression || stored.BackupMode != item.BackupMode || stored.TimeZone != item.TimeZone || stored.Enabled != item.Enabled || stored.OnlyWhenRunning != item.OnlyWhenRunning || stored.BackupStopServer != item.BackupStopServer {
-					return ErrAccessConflict
+				// A lost create receipt may recover the original draft, never
+				// adopt a newer revision for an unreviewed update or deletion.
+				if stored.Revision != item.Revision || stored.ServerID != item.ServerID || stored.Name != item.Name ||
+					stored.Action != item.Action || stored.RunAsUserID != item.RunAsUserID ||
+					!slices.Equal(stored.AuthorizationScopes, item.AuthorizationScopes) ||
+					stored.CronExpression != item.CronExpression || stored.TimeZone != item.TimeZone ||
+					stored.CronExpression == "" && stored.NextRunAt != item.NextRunAt ||
+					stored.BackupMode != item.BackupMode || stored.BackupStopServer != item.BackupStopServer ||
+					stored.Enabled != item.Enabled || stored.OnlyWhenRunning != item.OnlyWhenRunning {
+					return ErrScheduleChanged
 				}
 
 				*item = stored
@@ -97,26 +146,38 @@ func (r *ActivityRepository) SaveSchedule(ctx context.Context, item *database.Sc
 		return accessError(query.Create(item).Error)
 	}
 
-	result := r.db.WithContext(ctx).Model(&database.Schedule{}).Where("id = ? AND server_id = ?", item.ID, item.ServerID).
-		Select("Name", "Action", "Command", "BackupMode", "BackupStopServer", "CronExpression", "TimeZone", "OnlyWhenRunning", "NextRunAt", "Enabled", "RunAsUserID", "AuthorizationScopes").Updates(item)
-	if result.Error != nil {
-		return result.Error
-	}
+	// Compare and replace in the same statement, including for Spark actions.
+	query := db.Model(&database.Schedule{}).Where("id = ? AND server_id = ? AND revision = ?", item.ID, item.ServerID, item.Revision).
+		Where("(action = ?) = ?", database.ScheduleActionPlugin, item.Action == database.ScheduleActionPlugin)
 
-	if result.RowsAffected == 0 {
-		return ErrAccessConflict
+	item.Revision++
+
+	result := query.Select("Revision", "Name", "Action", "Command", "BackupMode", "BackupStopServer", "PluginID", "PluginAction", "PluginDigest", "PluginManual",
+		"CronExpression", "TimeZone", "OnlyWhenRunning", "NextRunAt", "Enabled", "RunAsUserID", "AuthorizationScopes").Updates(item)
+	if result.Error != nil || result.RowsAffected == 0 {
+		item.Revision--
+
+		if result.Error != nil {
+			return result.Error
+		}
+
+		return ErrScheduleChanged
 	}
 
 	return nil
 }
 
 // SetScheduleEnabled changes only scheduling state and execution ownership.
-func (r *ActivityRepository) SetScheduleEnabled(ctx context.Context, id, serverID string, enabled bool, userID int64, scopes ...[]model.PermissionID) (database.Schedule, error) {
+func (r *ActivityRepository) SetScheduleEnabled(ctx context.Context, id string, enabled bool, actor ScheduleActor) (database.Schedule, error) {
 	var item database.Schedule
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		if err := scheduleUsers(tx).Take(&item, "schedules.id = ? AND schedules.server_id = ?", id, serverID).Error; err != nil {
+		if err := scheduleViews(tx).Take(&item, "schedules.id = ?", id).Error; err != nil {
 			return accessError(err)
+		}
+
+		if item.Revision != actor.Revision {
+			return ErrScheduleChanged
 		}
 
 		if item.Enabled == enabled {
@@ -124,6 +185,12 @@ func (r *ActivityRepository) SetScheduleEnabled(ctx context.Context, id, serverI
 		}
 
 		if enabled {
+			if item.Action == database.ScheduleActionPlugin {
+				if _, err := scheduledPlugin(tx, &item, actor.UserID); err != nil {
+					return err
+				}
+			}
+
 			if item.CronExpression == "" {
 				if item.NextRunAt <= time.Now().Unix() {
 					return ErrAccessInput
@@ -138,24 +205,38 @@ func (r *ActivityRepository) SetScheduleEnabled(ctx context.Context, id, serverI
 			}
 		}
 
-		item.Enabled, item.RunAsUserID = enabled, userID
-		if len(scopes) > 0 {
-			item.AuthorizationScopes = scopes[0]
+		item.Enabled, item.RunAsUserID, item.AuthorizationScopes = enabled, actor.UserID, actor.Scopes
+
+		item.Revision++
+		if err := tx.Model(&item).Select("Revision", "Enabled", "NextRunAt", "RunAsUserID", "AuthorizationScopes").Updates(&item).Error; err != nil {
+			return err
 		}
 
-		return tx.Model(&database.Schedule{}).Where("id = ? AND server_id = ?", id, serverID).
-			Select("Enabled", "NextRunAt", "RunAsUserID", "AuthorizationScopes").Updates(&item).Error
+		return scheduleViews(tx).Take(&item, "schedules.id = ?", id).Error
 	})
-	if err != nil {
-		return database.Schedule{}, err
-	}
 
-	return r.Schedule(ctx, id)
+	return item, err
 }
 
-// DeleteSchedule removes a recurring definition, preserving all execution records.
-func (r *ActivityRepository) DeleteSchedule(ctx context.Context, id string) error {
-	return r.db.WithContext(ctx).Delete(&database.Schedule{}, "id = ?", id).Error
+// System pauses invalidate open forms only when the enabled state changes.
+func pauseSchedules(query *gorm.DB) error {
+	return query.Model(&database.Schedule{}).Where("enabled = true").Updates(map[string]any{
+		"enabled": false, "revision": gorm.Expr("revision + 1"),
+	}).Error
+}
+
+// DeleteSchedule removes a reviewed definition, preserving all execution records.
+func (r *ActivityRepository) DeleteSchedule(ctx context.Context, id string, revision int64) error {
+	result := r.db.WithContext(ctx).Delete(&database.Schedule{}, "id = ? AND revision = ?", id, revision)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return ErrScheduleChanged
+	}
+
+	return result.Error
+}
+
+func activeScheduleRuns(db *gorm.DB) *gorm.DB {
+	return db.Model(&database.ScheduleRun{}).Where("state IN ?", []execution.State{execution.Dispatching, execution.Running})
 }
 
 // Due lists definitions eligible to start; it never creates execution records.
@@ -167,7 +248,11 @@ func (r *ActivityRepository) Due(ctx context.Context, now time.Time) ([]database
 func (r *ActivityRepository) DueAfter(ctx context.Context, now time.Time, after *database.Schedule) ([]database.Schedule, error) {
 	items := []database.Schedule{}
 
-	query := scheduleUsers(r.db.WithContext(ctx)).Where("schedules.enabled = true AND next_run_at <= ?", now.Unix())
+	db := r.db.WithContext(ctx)
+	active := activeScheduleRuns(db).Select("1").Where("schedule_runs.schedule_id = schedules.id")
+
+	query := scheduleUsers(db).Where("schedules.enabled = true AND next_run_at <= ?", now.Unix()).
+		Where("NOT EXISTS (?)", active)
 	if after != nil {
 		query = query.Where("next_run_at > ? OR (next_run_at = ? AND schedules.id > ?)", after.NextRunAt, after.NextRunAt, after.ID)
 	}
@@ -179,7 +264,7 @@ func (r *ActivityRepository) DueAfter(ctx context.Context, now time.Time, after 
 
 // ClaimSchedule snapshots the current definition and atomically consumes its due occurrence.
 // A non-nil actor requests an immediate attempt, including for a paused schedule.
-func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now time.Time, actor *int64, scopes ...[]model.PermissionID) (database.ScheduleRun, error) {
+func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now time.Time, actor *ScheduleActor) (database.ScheduleRun, error) {
 	var run database.ScheduleRun
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
@@ -188,12 +273,16 @@ func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now t
 			return err
 		}
 
+		if actor != nil && actor.Revision != item.Revision {
+			return ErrScheduleChanged
+		}
+
 		if actor == nil && (!item.Enabled || item.NextRunAt > now.Unix()) {
 			return ErrAccessConflict
 		}
 
 		var active int64
-		if err := tx.Model(&database.ScheduleRun{}).Where("schedule_id = ? AND state IN ?", id, []execution.State{execution.Dispatching, execution.Running}).Count(&active).Error; err != nil {
+		if err := activeScheduleRuns(tx).Where("schedule_id = ?", id).Count(&active).Error; err != nil {
 			return err
 		}
 
@@ -205,7 +294,7 @@ func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now t
 
 		if actor != nil {
 			var user database.User
-			if err := tx.Where("disabled = false").Take(&user, *actor).Error; err != nil {
+			if err := tx.Where("disabled = false").Take(&user, actor.UserID).Error; err != nil {
 				return err
 			}
 
@@ -229,14 +318,11 @@ func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now t
 		run.AuthorizationPermission = accessperm.ServerSchedulesManage
 		if actor != nil {
 			run.AuthorizationPermission = accessperm.ServerSchedulesRun
-		}
-
-		if len(scopes) > 0 {
-			run.AuthorizationScopes = scopes[0]
+			run.AuthorizationScopes = actor.Scopes
 		}
 
 		if item.CronExpression == "" {
-			if err := tx.Model(&item).Update("enabled", false).Error; err != nil {
+			if err := pauseSchedules(tx.Where("id = ?", item.ID)); err != nil {
 				return err
 			}
 		} else if actor == nil || item.NextRunAt <= now.Unix() {
@@ -248,6 +334,10 @@ func (r *ActivityRepository) ClaimSchedule(ctx context.Context, id string, now t
 			if err := tx.Model(&item).Update("next_run_at", next[0]).Error; err != nil {
 				return err
 			}
+		}
+
+		if item.Action == database.ScheduleActionPlugin {
+			return claimPluginSchedule(tx, &item, &run, actor != nil, now)
 		}
 
 		return tx.Create(&run).Error
@@ -289,7 +379,7 @@ func (r *ActivityRepository) runs(ctx context.Context, userID int64, admin bool,
 	}
 
 	if !admin {
-		query = query.Where("server_id IN (?)", visibleServers(r.db.WithContext(ctx), userID))
+		query = query.Where("action <> ? AND server_id IN (?)", database.ScheduleActionPlugin, visibleServers(r.db.WithContext(ctx), userID))
 	}
 
 	if serverID != "" {
@@ -313,14 +403,19 @@ func (r *ActivityRepository) runs(ctx context.Context, userID int64, admin bool,
 // ExecutionAccess explicitly separates unrestricted history access from a
 // server allowlist. An empty allowlist never grants access to all servers.
 type ExecutionAccess struct {
-	AllServers bool
-	ServerIDs  []string
+	AllServers     bool
+	IncludePlugins bool
+	ServerIDs      []string
 }
 
 // ExecutionPage applies execution access before counting or selecting a page.
 // Unrestricted readers can see retained history after its server is deleted.
 func (r *ActivityRepository) ExecutionPage(ctx context.Context, access ExecutionAccess, serverID, scheduleID string, request pagination.Request) (pagination.Page[database.ScheduleRun], error) {
 	query := r.db.WithContext(ctx).Model(&database.ScheduleRun{}).Omit("Content").Where("schedule_id <> ''")
+	if !access.IncludePlugins {
+		query = query.Where("action <> ?", database.ScheduleActionPlugin)
+	}
+
 	if !access.AllServers {
 		query = query.Where("server_id IN ?", access.ServerIDs)
 	}
@@ -353,7 +448,7 @@ func (r *ActivityRepository) AuditPage(ctx context.Context, action, target strin
 // Pending returns a bounded batch for the single panel worker.
 func (r *ActivityRepository) Pending(ctx context.Context) ([]database.ScheduleRun, error) {
 	items := []database.ScheduleRun{}
-	err := r.db.WithContext(ctx).Where("state = ?", execution.Running).Order("polled_at, created_at, id").Limit(100).Find(&items).Error
+	err := r.db.WithContext(ctx).Where("state = ? AND action <> ?", execution.Running, database.ScheduleActionPlugin).Order("polled_at, created_at, id").Limit(100).Find(&items).Error
 
 	return items, err
 }
@@ -380,25 +475,26 @@ func (r *ActivityRepository) UpdateRun(ctx context.Context, id string, state exe
 // FinishRun atomically retains a terminal result and its audit record exactly once.
 func (r *ActivityRepository) FinishRun(ctx context.Context, run database.ScheduleRun, state execution.State, message string, now time.Time) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		result := tx.Model(&database.ScheduleRun{}).Where("id = ? AND state IN ?", run.ID, []execution.State{execution.Dispatching, execution.Running}).Updates(map[string]any{"state": state, "message": message, "finished_at": now.Unix(), "content": ""})
-		if result.Error != nil {
-			return result.Error
-		}
-
-		if result.RowsAffected == 0 {
-			return nil
-		}
-
-		_, err := r.publisher.inTransaction(tx).Publish(ctx, events.OperationFinished{ServerID: run.ServerID, OperationID: run.ID, UserID: run.UserID, Username: run.Username, Action: run.Action, State: state, BackupMode: run.BackupMode}, now)
-
-		return err
+		return finishExecution(tx, r.publisher.inTransaction(tx), run, state, message, now)
 	})
+}
+
+func finishExecution(tx *gorm.DB, publisher *EventPublisher, run database.ScheduleRun, state execution.State, message string, now time.Time) error {
+	result := tx.Model(&database.ScheduleRun{}).Where("id = ? AND state IN ?", run.ID, []execution.State{execution.Dispatching, execution.Running}).Updates(map[string]any{"state": state, "message": message, "finished_at": now.Unix(), "content": ""})
+	if result.Error != nil || result.RowsAffected == 0 {
+		return result.Error
+	}
+
+	_, err := publisher.Publish(tx.Statement.Context, events.OperationFinished{ServerID: run.ServerID, OperationID: run.ID, UserID: run.UserID, Username: run.Username, Action: run.Action, State: state, BackupMode: run.BackupMode}, now)
+
+	return err
 }
 
 // Recover marks uncertain in-flight operations explicitly instead of replaying mutations.
 func (r *ActivityRepository) Recover(ctx context.Context, now time.Time) error {
 	var runs []database.ScheduleRun
-	if err := r.db.WithContext(ctx).Where("state IN ?", []execution.State{execution.Running, execution.Dispatching}).Find(&runs).Error; err != nil {
+	// The plugin outbox owns lease recovery for panel-local actions.
+	if err := r.db.WithContext(ctx).Where("state IN ? AND action <> ?", []execution.State{execution.Running, execution.Dispatching}, database.ScheduleActionPlugin).Find(&runs).Error; err != nil {
 		return err
 	}
 

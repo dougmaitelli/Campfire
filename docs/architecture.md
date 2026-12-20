@@ -250,10 +250,13 @@ do not expose tokens. See [Discord integration](/Campfire/discord/) for provider
 behavior and recovery, and [Notifications](/Campfire/notifications/) for monitoring
 and Activity workflows.
 
-[Panel plugins](/Campfire/plugins/) subscribe to the same server events, with a
-separate bounded queue and execution slots. A plugin runs in a fresh WebAssembly
-sandbox after the event commits. Its current server grants and approved permissions limit
-what it can read, store, or send. There is no plugin code on Spark. Unconfirmed
+[Panel plugins](/Campfire/plugins/) can subscribe to the same server events.
+Events, scheduled actions and manual requests share a bounded plugin queue.
+The panel records a scheduled execution and its queued action together. The
+plugin worker reports its outcome; Spark does not dispatch or recover it.
+Each invocation runs in a fresh WebAssembly sandbox after the queue entry
+commits. Current server grants and approved permissions limit what it can
+read, store or send. There is no plugin code on Spark. Unconfirmed
 plugin sends require operator reconciliation rather than automatic redelivery.
 The panel stores immutable WebAssembly files on its state volume. The database
 selects the current and rollback versions and holds the SHA-256 checksums used

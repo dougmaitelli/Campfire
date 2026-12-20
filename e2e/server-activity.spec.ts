@@ -317,6 +317,7 @@ test("Activity confirms an operation retry and follows its new attempt", async (
     id: "failed-restart",
     schedule_id: "",
     retry_of: "",
+    trigger: "manual",
     recurring: false,
     server_id: "survival",
     server_name: "Survival",

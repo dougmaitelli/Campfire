@@ -72,6 +72,8 @@ func (a *API) Handler() http.Handler {
 	route("GET /api/v1/integrations/discord/channels", "", a.integrationAdmin(a.discordIntegrationChannels))
 	route("POST /api/v1/integrations/discord/test", "integration.discord.test", a.integrationAdmin(a.testDiscordIntegration))
 	route("GET /api/v1/plugins", "", a.pluginAdmin(a.listPlugins))
+	route("GET /api/v1/plugins/actions/options", "", a.pluginAdmin(a.pluginActions))
+	route("POST /api/v1/plugins/{id}/actions/{actionID}", "plugin.run", a.pluginAdmin(a.runPluginAction))
 	route("POST /api/v1/plugins/preview", "plugin.preview", a.pluginAdmin(a.pluginUpload(a.previewPlugin)), auditQuiet)
 	route("POST /api/v1/plugins", "plugin.install", a.pluginAdmin(a.pluginUpload(a.installPlugin)))
 	route("GET /api/v1/plugins/{id}", "", a.pluginAdmin(a.getPlugin))

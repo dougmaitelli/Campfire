@@ -5,13 +5,13 @@ import type { Server } from "../../api/servers";
 import { ConfirmDialog } from "../layout/ConfirmDialog";
 import { PluginApproval } from "./PluginAccess";
 
-export type PluginAction = "enable" | "disable" | "delete";
+export type PluginLifecycleAction = "enable" | "disable" | "delete";
 
 type Props = Pick<
   ComponentProps<typeof ConfirmDialog>,
   "busy" | "disabled" | "error" | "onClose" | "onConfirm"
 > & {
-  action: PluginAction;
+  action: PluginLifecycleAction;
   plugin: Plugin;
   servers: Server[];
 };

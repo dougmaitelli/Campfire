@@ -2,7 +2,6 @@ package repository
 
 import (
 	"crypto/rand"
-	"errors"
 	"net"
 	"strconv"
 	"strings"
@@ -28,20 +27,7 @@ func (*EventPublisher) auditEvent(tx *gorm.DB, pub *publication) (bool, error) {
 
 		row = database.AuditEvent{ID: rand.Text(), UserID: &event.UserID, Username: event.Username, APITokenID: event.APITokenID, Action: audit.ResourceAction("spark", "ports.allocate"), Target: "spark:" + event.SparkID + " server:" + event.ServerID + " " + strings.Join(bindings, ", "), Outcome: audit.Succeeded, CreatedAt: pub.at.Unix()}
 	case events.OperationFinished:
-		var actorID *int64
-
-		if event.UserID != 0 {
-			var user database.User
-
-			err := tx.Unscoped().Select("id").Where("id = ?", event.UserID).Take(&user).Error
-			if err == nil {
-				actorID = &user.ID
-			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return true, err
-			}
-		}
-
-		row = database.AuditEvent{ID: rand.Text(), UserID: actorID, Username: event.Username, Action: audit.ResourceAction("server", string(event.Action)), Target: "server:" + event.ServerID, Outcome: audit.Outcome(event.State), CreatedAt: pub.at.Unix()}
+		return true, auditOperations(tx, []events.OperationFinished{event}, pub.at.Unix())
 	case events.JobStateChanged:
 		var outcome audit.Outcome
 
@@ -67,6 +53,40 @@ func (*EventPublisher) auditEvent(tx *gorm.DB, pub *publication) (bool, error) {
 	}
 
 	return true, tx.Create(&row).Error
+}
+
+// Execution history retains the original username even if its actor is gone.
+// Soft-deleted accounts still have a valid audit foreign key.
+func auditOperations(tx *gorm.DB, finished []events.OperationFinished, now int64) error {
+	actors := make(map[int64]*int64)
+
+	var ids []int64
+
+	for i := range finished {
+		id := finished[i].UserID
+		if _, seen := actors[id]; id != 0 && !seen {
+			actors[id] = nil
+			ids = append(ids, id)
+		}
+	}
+
+	if len(ids) != 0 {
+		var present []int64
+		if err := tx.Unscoped().Model(&database.User{}).Where("id IN ?", ids).Pluck("id", &present).Error; err != nil {
+			return err
+		}
+
+		for i := range present {
+			actors[present[i]] = &present[i]
+		}
+	}
+
+	rows := make([]database.AuditEvent, len(finished))
+	for i, event := range finished {
+		rows[i] = database.AuditEvent{ID: rand.Text(), UserID: actors[event.UserID], Username: event.Username, Action: audit.ResourceAction("server", string(event.Action)), Target: "server:" + event.ServerID, Outcome: audit.Outcome(event.State), CreatedAt: now}
+	}
+
+	return tx.Create(&rows).Error
 }
 
 func requestAudit(event events.RequestStarted, at time.Time) database.AuditEvent {

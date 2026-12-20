@@ -247,7 +247,7 @@ export function ServerDrawer({
   const {
     save: saveWizard,
     createdServer,
-    scheduleSaved,
+    scheduleStatus,
   } = useServerWizardSave(onSaved);
   async function cancel() {
     if (stagedBackup) {
@@ -284,7 +284,10 @@ export function ServerDrawer({
           },
   );
   const [createSchedule, setCreateSchedule] = useState(false);
-  const backupTiming = useScheduleTiming(undefined, createSchedule && !server);
+  const backupTiming = useScheduleTiming(
+    undefined,
+    createSchedule && !server && scheduleStatus !== "conflict",
+  );
   const [policyError, setPolicyError] = useState<string | null>(null);
   const [s3Available, setS3Available] = useState(s3Configured);
   const [policyDirty, setPolicyDirty] = useState(false);
@@ -451,7 +454,10 @@ export function ServerDrawer({
   }
 
   const backupTimingReady =
-    !!server || !createSchedule || scheduleSaved || backupTiming.valid;
+    !!server ||
+    !createSchedule ||
+    scheduleStatus !== "draft" ||
+    backupTiming.valid;
   function finish() {
     return stagedBackup ? stagedBackup.submit(save) : save();
   }
@@ -1297,10 +1303,12 @@ export function ServerDrawer({
                         )}
                       </p>
                     )}
-                    {!server ? (
+                    {scheduleStatus === "conflict" && createdServer ? (
+                      <ExistingBackupSchedules serverID={createdServer.id} />
+                    ) : !server ? (
                       <Fieldset
                         className="form-stack form-stack-compact"
-                        disabled={scheduleSaved}
+                        disabled={scheduleStatus === "saved"}
                       >
                         <legend>{t("backupAutomation.title")}</legend>
                         <CheckboxField
@@ -1318,7 +1326,7 @@ export function ServerDrawer({
                             </p>
                             <RecurringTimingFields
                               timing={backupTiming}
-                              disabled={busy || scheduleSaved}
+                              disabled={busy || scheduleStatus === "saved"}
                             />
                           </>
                         )}

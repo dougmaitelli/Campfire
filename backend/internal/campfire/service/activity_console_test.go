@@ -45,11 +45,12 @@ func TestUnsupportedCommandSchedulesCannotBeSavedOrEnabled(t *testing.T) {
 		t.Fatal("unsupported command schedule was updated", err)
 	}
 
-	if _, err := s.SetEnabled(t.Context(), owner, item.ID, false); err != nil {
+	item, err := s.SetEnabled(t.Context(), owner, item.ID, item.Revision, false)
+	if err != nil {
 		t.Fatal("unsupported schedule cannot be disabled", err)
 	}
 
-	if _, err := s.SetEnabled(t.Context(), owner, item.ID, true); !errors.Is(err, errConsoleCommandsUnsupported) {
+	if _, err := s.SetEnabled(t.Context(), owner, item.ID, item.Revision, true); !errors.Is(err, errConsoleCommandsUnsupported) {
 		t.Fatal("unsupported schedule was enabled", err)
 	}
 
@@ -66,7 +67,7 @@ func TestUnsupportedCommandSchedulesCannotBeSavedOrEnabled(t *testing.T) {
 
 	setScheduledConsoleCommands(t, s, true)
 
-	if _, err := s.SetEnabled(t.Context(), owner, item.ID, true); err != nil {
+	if _, err := s.SetEnabled(t.Context(), owner, item.ID, item.Revision, true); err != nil {
 		t.Fatal("supported schedule could not be re-enabled", err)
 	}
 }
@@ -83,7 +84,7 @@ func TestExistingCommandSchedulesFailClearlyWhenCapabilityChanges(t *testing.T) 
 				err error
 			)
 			if mode == "run now" {
-				run, err = s.RunNow(t.Context(), owner, item.ID)
+				run, err = s.RunNow(t.Context(), owner, item.ID, item.Revision)
 			} else {
 				run, err = s.Store.ClaimSchedule(t.Context(), item.ID, time.Now(), nil)
 				if err == nil {

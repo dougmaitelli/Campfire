@@ -1,13 +1,13 @@
 ---
 title: Plugin development
-description: Build and test a sandboxed event handler with TinyGo or another compiler targeting Campfire's WebAssembly API v1.
+description: Build and test sandboxed event handlers and server actions with TinyGo or another compiler targeting Campfire's WebAssembly API v1.
 ---
 
-A plugin handles **one server event at a time** in the panel. It can read its settings, keep private state and make an HTTPS request to an approved destination. It cannot run commands, change servers, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
+A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state and make an HTTPS request to an approved destination. It cannot run commands, change servers, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
 
 ## Build the Telegram example
 
-The [plugins directory](https://github.com/dougmaitelli/Campfire/tree/master/plugins) is a standalone Go module. It contains the [TinyGo SDK](https://github.com/dougmaitelli/Campfire/tree/master/plugins/sdk), a packaging script and two examples. It does not depend on the panel's Go module. You can copy that directory alone to develop plugins.
+The [plugins directory](https://github.com/dougmaitelli/Campfire/tree/master/plugins) is a standalone Go module. It contains the [TinyGo SDK](https://github.com/dougmaitelli/Campfire/tree/master/plugins/sdk), a packaging script and three examples. It does not depend on the panel's Go module. You can copy that directory alone to develop plugins.
 
 From the repository root, use a POSIX shell, Docker and Info-ZIP `zip`:
 
@@ -17,13 +17,13 @@ plugins/build.sh plugins/examples/telegram .cache/plugins/telegram.campfire-plug
 
 The script uses TinyGo 0.45.0 in a container with networking disabled. Only the initial image pull needs network access. To use a local installation of the same compiler instead, prefix the command with `TINYGO=tinygo`. Neither Docker nor TinyGo is needed to run a packaged plugin on the panel.
 
-To test both examples in the full repository, also install Make, Node.js 24 or later, `unzip` and the Go version specified in `backend/go.mod`. Run:
+To test all examples in the full repository, also install Make, Node.js 24 or later, `unzip` and the Go version specified in `backend/go.mod`. Run:
 
 ```sh
 make test-plugin-sdk
 ```
 
-This builds fresh packages, checks Telegram's requests in Node.js and executes both packages in Campfire's sandbox. Tests use local captures, not real credentials or network requests.
+This builds fresh packages, checks Telegram's requests in Node.js and executes all three packages in Campfire's sandbox. Tests use local captures, not real credentials or network requests.
 
 To check reproducibility, build to two filenames with the same toolchain and compare them with `cmp`. The script strips debug metadata and fixes ZIP entry order, mode and timestamps. Keep your own code free of build dates and absolute paths.
 
@@ -76,7 +76,39 @@ The SDK packages the optional files if present in the source directory. Never in
 - Use a stable `id` of at most 128 bytes, with at least two dot-separated segments. Each begins with a lowercase ASCII letter and continues with lowercase letters, digits, `_` or `-`.
 - Use a numeric `version` such as `1.2.10`. Each of the three parts has one to nine digits, no leading zeros except `0`, and no prerelease or build suffix. An update must keep the ID and increase the version.
 - Supply a nonblank `name` (up to 128 bytes). The `author` (128 bytes) and `description` (1,024 bytes) are optional but recommended. Display text, including setting labels and descriptions, must not contain control or bidirectional control characters.
-- List unique `permissions`, including at least one event permission. With `http`, provide `network.hosts` with 1–16 distinct lowercase DNS names such as `api.telegram.org`, without scheme, wildcard, IP, path, port or trailing dot. Without `http`, omit `network`.
+- Declare at least one event permission or one named action. You can combine them. List unique `permissions`; use `[]` or omit the list if your actions need no capabilities. With `http`, provide `network.hosts` with 1–16 distinct lowercase DNS names such as `api.telegram.org`, without scheme, wildcard, IP, path, port or trailing dot. Without `http`, omit `network`.
+
+### Named actions
+
+Declare up to 32 `actions`. Each runs against one server assigned by an administrator. Actions do not subscribe to events or grant extra access to the host.
+
+```json
+{
+  "actions": [
+    {
+      "id": "report",
+      "name": "Send backup digest",
+      "description": "Publish the latest successful backup event ID for this server.",
+      "triggers": ["schedule", "manual"],
+      "suggested_cron": "0 8 * * *"
+    }
+  ]
+}
+```
+
+Give each action a stable, unique `id` matching `^[a-z][a-z0-9_-]{0,63}$`, a nonblank `name` (128 bytes) and an optional `description` (512 bytes). Include one or both `triggers`, without duplicates:
+
+- `manual` lets an administrator invoke the action directly.
+- `schedule` lets an administrator create a one-off or recurring schedule. The optional `suggested_cron` is a five-field expression of up to 256 bytes, not a registration. Installing or enabling the plugin never creates schedules. The administrator chooses the timing and time zone.
+- With both, administrators can also use **Run now** on the schedule. This is a `manual` invocation with a schedule ID, not a scheduled tick.
+
+The [backup digest example](https://github.com/dougmaitelli/Campfire/tree/master/plugins/examples/digest) combines both triggers with `events.backups`. Its `handle` reads `trigger.kind` first. Successful backup events update private storage, keyed by server ID. The `report` action posts the latest observed event ID to ntfy.sh, or reports that none has been observed. It does not query historical backups or start a backup.
+
+```sh
+plugins/build.sh plugins/examples/digest .cache/plugins/digest.campfire-plugin
+```
+
+Before using it live, reserve a private ntfy.sh topic, restrict read and write access and configure `topic` and the secret `token`. The example accepts a single topic of up to 64 ASCII letters, digits, underscores or hyphens, a token of up to 256 bytes and server IDs up to the 128-byte storage key limit. **Running the action sends server and backup identifiers to ntfy.sh.**
 
 ### Event selection
 
@@ -120,11 +152,16 @@ Any language can target this ABI. Export linear memory as `memory` and a functio
 
 | Key                                                                                        | Value                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trigger.kind`                                                                             | `event`, `schedule` or `manual`. Read this before choosing event or action keys.                                                                                  |
+| `action.id`, `action.server_id`, `action.run_id`                                           | Action ID (64 bytes), assigned server and logical run IDs (up to 256 bytes each).                                                                                 |
+| `action.schedule_id`                                                                       | Schedule ID (up to 256 bytes) for scheduled runs and **Run now** only.                                                                                            |
 | `event`                                                                                    | JSON snapshot: `id`, `server_id`, `category`, `type`, `title`, optional `body`, `occurred_at` (Unix seconds), `data` (scalar fields) and optional `field_labels`. |
 | `event.id`, `event.server_id`, `event.category`, `event.type`, `event.title`, `event.body` | Individual text fields, not JSON strings. IDs fit 256 bytes, title 1,024 and body 8,192.                                                                          |
 | `setting.<key>`                                                                            | This installation's configured value for a declared key.                                                                                                          |
-| `server.id`, `server.name`, `server.state`                                                 | Basic information about **only** the event's server, requiring `servers.read`.                                                                                    |
+| `server.id`, `server.name`, `server.state`                                                 | Basic information about **only** the trigger's server, requiring `servers.read`.                                                                                  |
 | `storage.<key>`                                                                            | Private bytes previously written with `put`, requiring `storage`.                                                                                                 |
+
+Event inputs are unavailable on actions, and action inputs are unavailable on events. Reading a key outside its trigger, including `action.schedule_id` on a standalone manual run, returns `sdk.Invalid`. The same `handle` export and imports work for all three kinds.
 
 ### Store state
 
@@ -164,6 +201,8 @@ Return `sdk.OK` (`0`) when complete, `sdk.Failed` (`1`) for a permanent failure 
 - A 5xx response or a transport failure after sending may mean the recipient processed the request. Campfire records uncertain delivery for operator review rather than automatically sending again.
 
 If the recipient supports idempotency keys, use **both** `event.server_id` and `event.id`. Event IDs are stable across retries but can repeat on different servers. A game event recorded after the original expires gets a new plugin event ID even if the game reuses its ID. For example, hash the UTF-8 bytes of a compact JSON array `[event.server_id, event.id]` with SHA-256 and use the hex digest as the key. Do not assume exactly-once delivery.
+
+For actions, use `action.run_id` to distinguish invocations across retries. Do not use the schedule ID alone: many runs share it, and direct manual actions have none. Review failed attempts in plugin **Activity** rather than retrying the schedule execution.
 
 Events over 64 KiB, attachments and new events when the installation already has 256 outstanding runs are skipped. Repeated failures can suspend the plugin.
 

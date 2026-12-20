@@ -3,6 +3,7 @@ import { ScheduleAction, BackupMode } from "../contracts/domains";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Schedule } from "../api/activity";
+import type { AuthState } from "../contracts/auth";
 import type { Server } from "../api/servers";
 import { ToggleSwitch } from "../components/forms/ToggleSwitch";
 import { Checkbox } from "../components/forms/Checkbox";
@@ -18,30 +19,39 @@ import { canPerformServer, canManageSchedule } from "../permissions";
 
 export function ScheduleDetailsDrawer({
   schedule,
+  session,
   servers,
   onClose,
-  onSaved,
+  onRefresh,
 }: {
   schedule: Schedule;
+  session: AuthState | null;
   servers: Server[];
   onClose: () => void;
-  onSaved: () => void;
+  onRefresh: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const links = useResourceLinks();
-  const [editing, setEditing] = useState(false);
+  // Polls update the list, not the version that owns the editor's draft.
+  const [editing, setEditing] = useState<Schedule | null>(null);
   const server = servers.find((item) => item.id === schedule.server_id);
   const managed = servers.filter((item) =>
     canPerformServer(item, "manageSchedules"),
   );
-  const canEdit = canManageSchedule(server, schedule.action);
+  const canEdit = canManageSchedule(
+    server,
+    (editing ?? schedule).action,
+    session,
+  );
+  const isPlugin = schedule.action === ScheduleAction.Plugin;
   if (editing && canEdit)
     return (
       <ScheduleDrawer
-        schedule={schedule}
+        schedule={editing}
+        session={session}
         servers={managed}
         onClose={onClose}
-        onSaved={onSaved}
+        onRefresh={onRefresh}
       />
     );
   return (
@@ -49,7 +59,7 @@ export function ScheduleDetailsDrawer({
       title={schedule.name}
       description={t("scheduleDetailsDrawer.description")}
       onClose={onClose}
-      onEdit={canEdit ? () => setEditing(true) : undefined}
+      onEdit={canEdit ? () => setEditing(schedule) : undefined}
       editLabel={t("scheduleDrawer.editSchedule")}
     >
       <DetailsList>
@@ -69,6 +79,30 @@ export function ScheduleDetailsDrawer({
         <DetailItem label={t("scheduleDrawer.action")}>
           {operationLabel(schedule.action)}
         </DetailItem>
+        {isPlugin && (
+          <>
+            <DetailItem label={t("plugins.id")}>
+              <code>{schedule.plugin_id}</code>
+            </DetailItem>
+            <DetailItem label={t("plugins.action")}>
+              <code>{schedule.plugin_action}</code>
+            </DetailItem>
+            <DetailItem label={t("plugins.digest")}>
+              <code>{schedule.plugin_digest}</code>
+            </DetailItem>
+            <DetailItem label={t("schedulesPage.runNow")}>
+              {schedule.plugin_unavailable ? (
+                t("common.unavailable")
+              ) : (
+                <Checkbox
+                  aria-label={t("schedulesPage.runNow")}
+                  checked={!!schedule.plugin_manual}
+                  disabled
+                />
+              )}
+            </DetailItem>
+          </>
+        )}
         {schedule.action === ScheduleAction.Backup && (
           <>
             <DetailItem label={t("backupModes.label")}>
@@ -126,14 +160,21 @@ export function ScheduleDetailsDrawer({
             {schedule.username}
           </ResourceLink>
         </DetailItem>
-        <DetailItem label={t("scheduleDrawer.onlyRunWhenTheServerIsRunning")}>
-          <Checkbox
-            aria-label={t("scheduleDrawer.onlyRunWhenTheServerIsRunning")}
-            checked={schedule.only_when_running}
-            disabled
-          />
-        </DetailItem>
+        {!isPlugin && (
+          <DetailItem label={t("scheduleDrawer.onlyRunWhenTheServerIsRunning")}>
+            <Checkbox
+              aria-label={t("scheduleDrawer.onlyRunWhenTheServerIsRunning")}
+              checked={schedule.only_when_running}
+              disabled
+            />
+          </DetailItem>
+        )}
       </DetailsList>
+      {isPlugin && (
+        <p className="field-help">
+          {t("scheduleDetailsDrawer.pluginActivity")}
+        </p>
+      )}
       {schedule.action === ScheduleAction.Command && (
         <p className="field-help">
           {t("scheduleDetailsDrawer.privateCommand")}

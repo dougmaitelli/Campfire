@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"campfire/internal/campfire/database"
@@ -56,6 +57,19 @@ func eventPublisher(db *gorm.DB, publishers []*EventPublisher) *EventPublisher {
 
 func (p *EventPublisher) inTransaction(tx *gorm.DB) *EventPublisher {
 	return &EventPublisher{db: tx, queueExternal: p.queueExternal}
+}
+
+// Plugin completions are audit-only: they never project to a server event
+// that could enqueue another plugin. Use the transition's transaction and
+// bound each multi-row audit insert, even when a whole queue is revoked.
+func (p *EventPublisher) publishPluginExecutions(finished []events.OperationFinished, now int64) error {
+	for batch := range slices.Chunk(finished, 100) {
+		if err := auditOperations(p.db, batch, now); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Publish dispatches one application fact. Any handler failure rolls back every

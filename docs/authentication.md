@@ -172,7 +172,8 @@ downloading, and schedule viewing.
   Setting up global Discord connections requires Admin access; an API token must
   also have full-access scope. See [Discord integration](/Campfire/discord/).
 - **Panel plugins:** [plugin management](/Campfire/plugins/) requires an Admin
-  browser session. Tokens and **View as** cannot manage plugins. Each plugin
+  browser session. This includes plugin actions, schedules and their execution
+  history. Tokens and **View as** cannot manage plugins. Each plugin
   needs approval for its permissions and network hosts. Administrators grant
   access to individual servers by saving the server selection.
 - **Copies:** creating a copy requires `servers.create`, source

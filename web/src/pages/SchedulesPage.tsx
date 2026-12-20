@@ -27,6 +27,7 @@ import { usePagedCollection } from "../hooks/usePagedCollection";
 import { Pagination } from "../components/table/Pagination";
 import { listServers } from "../api/servers";
 import {
+  isScheduleConflict,
   listExecutions,
   listSchedules,
   retryExecution,
@@ -34,13 +35,16 @@ import {
   type Execution,
 } from "../api/activity";
 import { useCollection } from "../hooks/useCollection";
+import { useAuthentication } from "../hooks/useAuthentication";
 import { ScheduleDrawer } from "../drawers/ScheduleDrawer";
 import { ScheduleDetailsDrawer } from "../drawers/ScheduleDetailsDrawer";
 
 import { Table, TableRow } from "../components/table/Table";
 import { ExecutionState } from "../components/schedules/ExecutionState";
+import { ExecutionTrigger } from "../components/schedules/ExecutionTrigger";
 import { ScheduleToggle } from "../components/schedules/ScheduleToggle";
 import { ScheduleNextRun } from "../components/schedules/ScheduleNextRun";
+import { SchedulePluginTarget } from "../components/schedules/SchedulePluginTarget";
 import { operationLabel } from "../components/servers/operationMessage";
 import { useResourceSelection } from "../routing/useResourceSelection";
 import { useConfirmation } from "../hooks/useConfirmation";
@@ -53,6 +57,7 @@ function when(value: number) {
 
 export function SchedulesPage() {
   const { t } = useTranslation();
+  const { session } = useAuthentication();
   const confirmation = useConfirmation();
   const runNowLabel = t("schedulesPage.runNow");
   const retryLabel = t("schedulesPage.retry2");
@@ -91,6 +96,11 @@ export function SchedulesPage() {
       await schedules.refresh();
       await history.refresh();
     } catch (cause) {
+      if (isScheduleConflict(cause)) {
+        setError(t("schedulesPage.changed"));
+        await schedules.refresh();
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message
@@ -239,6 +249,7 @@ export function SchedulesPage() {
                   </td>
                   <td className="table-mobile-hidden">
                     {operationLabel(item.action)}
+                    <SchedulePluginTarget item={item} />
                   </td>
                   <td className="table-mobile-hidden">
                     <code>
@@ -270,10 +281,10 @@ export function SchedulesPage() {
                         !managed.some(
                           (server) =>
                             server.id === item.server_id &&
-                            canManageSchedule(server, item.action),
+                            canManageSchedule(server, item.action, session),
                         )
                       }
-                      onSaved={schedules.upsert}
+                      onRefresh={schedules.refresh}
                       onError={setError}
                     />
                   </td>
@@ -281,7 +292,12 @@ export function SchedulesPage() {
                     {servers.items.some(
                       (server) =>
                         server.id === item.server_id &&
-                        canRunSchedule(server, item.action),
+                        canRunSchedule(
+                          server,
+                          item.action,
+                          session,
+                          item.plugin_manual && !item.plugin_unavailable,
+                        ),
                     ) && (
                       <ActionGroup>
                         <Button
@@ -290,7 +306,7 @@ export function SchedulesPage() {
                           title={runNowLabel}
                           disabled={busy}
                           onClick={() => {
-                            void perform(() => runSchedule(item.id));
+                            void perform(() => runSchedule(item));
                           }}
                         >
                           <NavigationIcon name="play" filled />
@@ -345,21 +361,12 @@ export function SchedulesPage() {
                   </ResourceLink>
                   <span className="row-description">
                     {operationLabel(run.action)} ·{" "}
-                    <ResourceLink
-                      href={
-                        run.schedule_id
-                          ? links.schedule(run.schedule_id)
-                          : undefined
-                      }
-                    >
-                      {run.recurring
-                        ? i18n.t("schedulesPage.recurring")
-                        : run.schedule_id
-                          ? i18n.t("schedulesPage.oneOff")
-                          : i18n.t("schedulesPage.manual")}
-                    </ResourceLink>
-                    {run.retry_of ? i18n.t("schedulesPage.retry") : ""}
+                    <ExecutionTrigger
+                      run={run}
+                      href={links.schedule(run.schedule_id)}
+                    />
                   </span>
+                  <SchedulePluginTarget item={run} />
                 </td>
                 <td className="table-mobile-hidden">
                   <ResourceLink href={links.user(run.user_id)}>
@@ -420,23 +427,21 @@ export function SchedulesPage() {
         <ScheduleDetailsDrawer
           key={details.id}
           schedule={details}
+          session={session}
           servers={servers.items}
           onClose={() => setDetails(null)}
-          onSaved={() => {
-            void schedules.refresh();
-          }}
+          onRefresh={schedules.refresh}
         />
       )}
       {open && (
         <ScheduleDrawer
           schedule={null}
+          session={session}
           servers={managed}
           onClose={() => {
             setOpen(false);
           }}
-          onSaved={() => {
-            void schedules.refresh();
-          }}
+          onRefresh={schedules.refresh}
         />
       )}
     </section>

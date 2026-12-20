@@ -4,7 +4,7 @@ import type { Plugin, PluginRun } from "../web/src/api/plugins";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import { readAuthenticatedSession } from "./auth";
 import { expect, screenshot, test } from "./fixtures";
-import { login } from "./screens";
+import { login, openScreen } from "./screens";
 
 // Store the two short entries uncompressed, without a native ZIP tool or an SDK build.
 function archive(files: Record<string, Buffer>) {
@@ -64,12 +64,15 @@ function pluginFile(update = false) {
       { key: "details", label: "Include details", type: "boolean" },
     ],
   };
-  // Export memory and handle() i32. Version 1 fails once invoked, and the
-  // update succeeds. Neither module imports anything or contacts a host.
+  return packageFile(manifest, update);
+}
+
+function packageFile(manifest: object, success: boolean) {
+  // Export memory and handle() i32 without imports or network access.
   const wasm = Buffer.from(
     "0061736d010000000105016000017f03020100050401010101" +
       "071302066d656d6f727902000668616e646c6500000a0601040041" +
-      (update ? "000b" : "010b"),
+      (success ? "000b" : "010b"),
     "hex",
   );
   return {
@@ -360,10 +363,193 @@ test("review a package, configure scoped access, retry a failure, update, roll b
     name: "Delete plugin?",
     exact: true,
   });
+  await expect(deletion).toContainText(
+    /permanently delete .*associated schedule definitions/i,
+  );
+  await expect(deletion).toContainText(
+    /execution history and audit records will be retained/i,
+  );
   await deletion.getByRole("button", { name: "Cancel" }).click();
   await action("Delete").click();
   await deletion.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No plugins installed")).toBeVisible();
+});
+
+test("named actions run only by their declared triggers on an approved server", async ({
+  page,
+}) => {
+  await openInventory(page);
+  const file = packageFile(
+    {
+      schema: 1,
+      id: "community.gamefeed",
+      name: "Game feed",
+      version: "1.0.0",
+      api_version: 1,
+      actions: [
+        {
+          id: "report",
+          name: "Daily report",
+          triggers: ["schedule"],
+          description: "Summarize the day.",
+          suggested_cron: "0 8 * * *",
+        },
+        { id: "preview", name: "Preview report", triggers: ["manual"] },
+        {
+          id: "digest",
+          name: "Send digest",
+          triggers: ["schedule", "manual"],
+          suggested_cron: "0 7 * * *",
+        },
+      ],
+    },
+    true,
+  );
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(file);
+  await expect(install).toContainText("Summarize the day.");
+  await expect(install).toContainText("Suggested cron: 0 8 * * *");
+  await install.getByRole("button", { name: "Install plugin" }).click();
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  await expect(drawer).toContainText("Daily report");
+  await expect(drawer.getByRole("button", { name: "Run now" })).toHaveCount(0);
+  await drawer.getByRole("tab", { name: "Settings" }).click();
+  await drawer.getByRole("checkbox", { name: /^Survival/ }).check();
+  await drawer.getByRole("button", { name: "Save changes" }).click();
+  await drawer.getByRole("button", { name: "Enable plugin" }).click();
+  const approval = page.getByRole("dialog", { name: "Enable plugin?" });
+  await expect(approval).toContainText("Scheduled · Manual");
+  await expect(approval).toContainText("Preview report");
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+
+  const manual = drawer.getByRole("button", { name: "Run now" });
+  await expect(manual).toBeDisabled();
+  await drawer.getByRole("combobox", { name: "Server" }).click();
+  await expect(page.getByRole("option", { name: /Creative/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /Survival/ }).click();
+  await drawer.getByRole("combobox", { name: "Plugin action" }).click();
+  await expect(page.getByRole("option", { name: /Daily report/ })).toHaveCount(
+    0,
+  );
+  await page.getByRole("option", { name: /Preview report/ }).click();
+  await screenshot(
+    page,
+    "plugin-actions.png",
+    drawer.getByRole("region", { name: "Run an action" }),
+  );
+  await manual.click();
+  await expect(drawer).toContainText("Action queued. Check Activity");
+  await waitForRuns(page, "delivered");
+  await drawer.getByRole("tab", { name: "Activity" }).click();
+  await expect(
+    drawer.getByRole("row").filter({ hasText: "manual.preview" }),
+  ).toContainText("survival");
+  await page.keyboard.press("Escape");
+  await openScreen(page, "schedules", "Schedules");
+  const schedules = page.getByRole("table", {
+    name: "Schedules",
+    exact: true,
+  });
+  await expect(schedules).not.toContainText("community.gamefeed");
+  await page.getByRole("button", { name: "+ Create schedule" }).click();
+  const editor = page.getByRole("dialog", { name: "Create schedule" });
+  const field = (name: string) =>
+    editor.getByRole("combobox", { name, exact: true });
+  const save = editor.getByRole("button", { name: "Save schedule" });
+  const running = editor.getByLabel("Only run when the server is running");
+  await running.check();
+  await field("Action").click();
+  await page.getByRole("option", { name: "Run plugin" }).click();
+  await expect(running).toHaveCount(0);
+  async function selectReport() {
+    await field("Server").click();
+    await page.getByRole("option", { name: "Survival" }).click();
+    await expect(field("Plugin")).toHaveText("Choose a plugin");
+    await field("Plugin").click();
+    await page.getByRole("option", { name: /Game feed/ }).click();
+    await field("Plugin action").click();
+    await expect(
+      page.getByRole("option", { name: /Preview report/ }),
+    ).toHaveCount(0);
+    await page.getByRole("option", { name: /Daily report/ }).click();
+    await expect(editor).toContainText("Summarize the day.");
+  }
+  await selectReport();
+  await field("Server").click();
+  await page.getByRole("option", { name: /Creative/ }).click();
+  await expect(editor).toContainText("No scheduled plugin actions");
+  await expect(save).toBeDisabled();
+  await selectReport();
+  const cron = editor.getByLabel("Cron schedule", { exact: true });
+  await expect(cron).toHaveValue("0 3 * * *");
+  await editor.getByRole("button", { name: /Use suggested cron/ }).click();
+  await expect(cron).toHaveValue("0 8 * * *");
+  const name = editor.getByLabel("Name", { exact: true });
+  await expect(name).toHaveValue("Survival - Daily report at 8am");
+  await expect(editor.getByText(/08:00 AM UTC/)).toHaveCount(3);
+  await screenshot(page, "schedule-plugin.png", editor);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "schedule-plugin-mobile.png", editor);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await name.fill("Morning bulletin");
+  await save.click();
+  const row = schedules
+    .getByRole("row")
+    .filter({ hasText: "Morning bulletin" });
+  await expect(row).toContainText("community.gamefeed / report");
+  await expect(row.getByRole("button", { name: "Run now" })).toHaveCount(0);
+  const details = page.getByRole("dialog", { name: "Morning bulletin" });
+  await row.getByRole("button", { name: /View details/ }).click();
+  await expect(details).toContainText("Package digest");
+  await details.getByRole("button", { name: "Edit schedule" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit schedule" });
+  await expect(
+    edit.getByRole("combobox", { name: "Action", exact: true }),
+  ).toBeDisabled();
+  await edit.getByRole("combobox", { name: "Plugin action" }).click();
+  await page.getByRole("option", { name: /Send digest/ }).click();
+  await expect(edit.getByLabel("Cron schedule", { exact: true })).toHaveValue(
+    "0 8 * * *",
+  );
+  await edit.getByRole("button", { name: "Save schedule" }).click();
+  await expect(row).toContainText("community.gamefeed / digest");
+  const enabled = row.getByRole("switch");
+  await expect(enabled).toBeChecked();
+  await enabled.click();
+  await expect(enabled).not.toBeChecked();
+  await row.getByRole("button", { name: "Run now" }).click();
+  await waitForRuns(page, "delivered", "delivered");
+  await row.getByRole("button", { name: /View details/ }).click();
+  const history = details.getByRole("region", { name: "Execution history" });
+  await expect(history).toContainText("community.gamefeed / digest");
+  await expect(history).toContainText("Succeeded");
+  const invocation = await history.getByText(/^action:\S+$/).innerText();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(
+    page.getByRole("table", { name: "Execution history" }),
+  ).toContainText(invocation);
+  await page.goto("/#plugins");
+  await page.getByRole("button", { name: "Game feed" }).click();
+  await drawer.getByRole("tab", { name: "Activity" }).click();
+  await expect(
+    drawer.getByRole("row").filter({ hasText: "manual.digest" }),
+  ).toContainText(invocation);
+
+  await drawer.getByRole("tab", { name: "Overview" }).click();
+  await drawer.getByRole("button", { name: "Disable plugin" }).click();
+  await page
+    .getByRole("dialog", { name: "Disable plugin?", exact: true })
+    .getByRole("button", { name: "Disable plugin" })
+    .click();
+  await expect(drawer.getByText("Disabled", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await openScreen(page, "schedules", "Schedules");
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("button", { name: "Run now" })).toHaveCount(0);
+  await row.getByRole("button", { name: /View details/ }).click();
+  await expect(details.getByText("Unavailable", { exact: true })).toBeVisible();
 });
 
 test("deleting a newly selected server preserves other assignments and unsaved settings", async ({
@@ -497,4 +683,6 @@ test("non-administrators cannot open the plugin inventory by link or URL", async
     page.getByRole("heading", { name: "You do not have access to this page" }),
   ).toBeVisible();
   expect((await page.request.get("/api/v1/plugins")).status()).toBe(403);
+  const options = "/api/v1/plugins/actions/options?server_id=survival";
+  expect((await page.request.get(options)).status()).toBe(403);
 });

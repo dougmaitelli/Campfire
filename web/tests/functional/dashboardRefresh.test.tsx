@@ -1,4 +1,10 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DashboardPage } from "../../src/pages/DashboardPage";
 import type * as BackupsAPI from "../../src/api/backups";
@@ -14,6 +20,7 @@ import {
   RuntimeState,
   ScheduleAction,
 } from "../../src/contracts/domains";
+import { Permission } from "../../src/contracts/permissions";
 
 vi.mock("../../src/hooks/useAuthentication", () => ({
   useAuthentication: () => ({ session: null }),
@@ -87,6 +94,7 @@ const backup: CatalogBackup = {
 };
 const schedule: Schedule = {
   id: "nightly",
+  revision: 1,
   server_id: server.id,
   name: "Nightly schedule",
   action: ScheduleAction.Backup,
@@ -160,6 +168,47 @@ test.each([false, true])(
     expect(summary("Schedules")).toBe("0 enabled");
   },
 );
+
+test("a late toggle cannot remove a schedule re-enabled before the latest dashboard poll", async () => {
+  vi.mocked(listServers).mockResolvedValue([
+    {
+      ...server,
+      permissions: [
+        Permission.ServerView,
+        Permission.ServerSchedulesManage,
+        Permission.ServerBackupsCreate,
+      ],
+    },
+  ]);
+  vi.mocked(listAllBackups).mockResolvedValue([]);
+  vi.mocked(listSchedules).mockResolvedValue([schedule]);
+  await mount();
+
+  let finishToggle!: (response: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    () =>
+      new Promise<Response>((resolve) => {
+        finishToggle = resolve;
+      }),
+  );
+  const toggle = screen.getByRole("switch", { name: /Nightly schedule/ });
+  fireEvent.click(toggle);
+  expect(toggle).toHaveProperty("disabled", true);
+
+  const latest = { ...schedule, revision: 3, name: "Re-enabled schedule" };
+  vi.mocked(listSchedules).mockResolvedValue([latest]);
+  await poll();
+  screen.getByText(latest.name);
+  await act(async () => {
+    finishToggle(Response.json({ ...schedule, revision: 2, enabled: false }));
+  });
+
+  expect(summary("Schedules")).toBe("1 enabled");
+  expect(
+    screen.getByRole("switch", { name: /Re-enabled schedule/, checked: true }),
+  ).toHaveProperty("disabled", false);
+});
 
 test("initial failed dashboard loads still show unavailable summaries", async () => {
   vi.mocked(listAllBackups).mockRejectedValue(new APIError("Unavailable", 503));

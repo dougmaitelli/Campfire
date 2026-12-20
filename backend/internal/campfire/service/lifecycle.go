@@ -29,7 +29,7 @@ type RuntimeDispatcher interface {
 
 // Action submits a lifecycle operation to the server's assigned Spark.
 func (s *DeploymentService) Action(ctx context.Context, id string, action model.ServerAction) (model.RuntimeStatus, error) {
-	if action == model.ServerActionDelete {
+	if action == model.ServerActionDelete || action == database.ScheduleActionPlugin {
 		return model.RuntimeStatus{}, ErrInvalidServer
 	}
 
@@ -283,7 +283,7 @@ func (s *DeploymentService) recordObservation(ctx context.Context, id string, st
 		return err
 	}
 
-	if run.ServerID == id && run.State == execution.Running {
+	if run.ServerID == id && run.State == execution.Running && run.Action != database.ScheduleActionPlugin {
 		return s.Activity.observe(ctx, run, status)
 	}
 

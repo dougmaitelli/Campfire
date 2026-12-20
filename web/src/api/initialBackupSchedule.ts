@@ -1,19 +1,23 @@
-import { deleteSchedule, saveSchedule, type ScheduleInput } from "./activity";
+import {
+  deleteSchedule,
+  saveSchedule,
+  type Schedule,
+  type ScheduleInput,
+} from "./activity";
 import { APIError } from "./client";
 
 // Wizard-local recovery state. Retrying the original create is safe even if the
 // first response was lost: the backend has one initial schedule per server.
 export interface InitialBackupAttempt {
   draft?: ScheduleInput;
-  id?: string;
+  schedule?: Schedule;
 }
 
 export async function syncInitialBackupSchedule(
   attempt: InitialBackupAttempt,
   desired: ScheduleInput | null,
 ) {
-  if (!desired && !attempt.draft && !attempt.id) return;
-  if (!attempt.id) {
+  if (!attempt.schedule) {
     const recovering = !!attempt.draft;
     if (!attempt.draft && desired) {
       // Never let an unconfirmed create start executing. Once we know its ID,
@@ -22,7 +26,7 @@ export async function syncInitialBackupSchedule(
     }
     if (!attempt.draft) return;
     try {
-      attempt.id = (await saveSchedule(attempt.draft)).id;
+      attempt.schedule = await saveSchedule(attempt.draft);
     } catch (cause) {
       if (
         !recovering &&
@@ -35,15 +39,16 @@ export async function syncInitialBackupSchedule(
     }
   }
   try {
-    if (desired) await saveSchedule(desired, attempt.id);
-    else await deleteSchedule(attempt.id);
+    if (desired)
+      attempt.schedule = await saveSchedule(desired, attempt.schedule);
+    else await deleteSchedule(attempt.schedule);
   } catch (cause) {
     if (!(cause instanceof APIError && cause.status === 404)) throw cause;
-    delete attempt.id;
+    delete attempt.schedule;
     delete attempt.draft;
     if (desired) throw cause;
     return;
   }
   delete attempt.draft;
-  if (!desired) delete attempt.id;
+  if (!desired) delete attempt.schedule;
 }

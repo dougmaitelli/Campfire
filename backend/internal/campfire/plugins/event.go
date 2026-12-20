@@ -50,6 +50,8 @@ func (t *EventTrigger) ReadInput(key string, out []byte) (int, bool) {
 	var value string
 
 	switch key {
+	case "trigger.kind":
+		value = "event"
 	case "event":
 		if t.encoded == nil {
 			// Only expose v1 fields. New server event metadata is private by default.
@@ -86,9 +88,5 @@ func (t *EventTrigger) ReadInput(key string, out []byte) (int, bool) {
 		return 0, false
 	}
 
-	if len(value) <= len(out) {
-		copy(out, value)
-	}
-
-	return len(value), true
+	return readInputText(value, out)
 }

@@ -1,6 +1,13 @@
 import { StrictMode, type ComponentProps, type ReactNode } from "react";
 import { expect, test, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ServerDrawer } from "../../src/drawers/ServerDrawer";
 import { BackupImportDrawer } from "../../src/drawers/BackupImportDrawer";
@@ -19,6 +26,8 @@ import { serverOptions } from "../../src/api/access";
 import * as copies from "../../src/api/copies";
 import { Permission } from "../../src/contracts/permissions";
 import { useServerManagement } from "../../src/hooks/useServerManagement";
+import { useServerWizardSave } from "../../src/hooks/useServerWizardSave";
+import { APIError } from "../../src/api/client";
 import { ActionMenu } from "../../src/components/forms/ActionMenu";
 import { runtimeStatus } from "../fixtures";
 import { previewSchedule, saveSchedule } from "../../src/api/activity";
@@ -41,7 +50,7 @@ vi.mock("../../src/api/backups", async () => ({
 
 vi.mock("../../src/api/activity", async () => ({
   ...(await vi.importActual("../../src/api/activity")),
-  saveSchedule: vi.fn(async () => ({ id: "wizard-schedule" })),
+  saveSchedule: vi.fn(async () => ({ id: "wizard-schedule", revision: 5 })),
   previewSchedule: vi.fn(async () => [Math.floor(Date.now() / 1000) + 3600]),
 }));
 
@@ -557,7 +566,7 @@ test("retrying backup recovery saves edited settings on the already-created serv
   expect(saveSchedule).toHaveBeenNthCalledWith(
     2,
     expect.objectContaining({ enabled: true, cron_expression: "20 5 * * 2,4" }),
-    "wizard-schedule",
+    { id: "wizard-schedule", revision: 5 },
   );
   expect(saveServer).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -569,4 +578,85 @@ test("retrying backup recovery saves edited settings on the already-created serv
     [],
   );
   expect(serverAction).toHaveBeenCalledOnce();
+});
+
+test.each(["activate", "remove"])(
+  "after a lost draft response and intervening edit, finish without retrying %s",
+  async (change) => {
+    vi.mocked(saveServer).mockResolvedValue(original);
+    const writes = vi
+      .mocked(saveSchedule)
+      .mockClear()
+      .mockRejectedValueOnce(new Error("lost acknowledgement"))
+      .mockRejectedValueOnce(new APIError("Schedule changed", 412));
+    const { result } = renderHook(() => useServerWizardSave(vi.fn()));
+    const finish = (enabled: boolean) =>
+      result.current.save({
+        target: { kind: "create", backupToken: undefined },
+        draft: { ...original, ports: [] },
+        ports: [],
+        onPortsAllocated: vi.fn(),
+        schedule: enabled
+          ? { cron_expression: "0 2 * * *", time_zone: "UTC" }
+          : null,
+        policy: null,
+        saveIntegrations: null,
+        access: null,
+      });
+    await act(async () => {
+      await expect(finish(true)).rejects.toThrow(/lost acknowledgement/);
+    });
+    const enabled = change === "activate";
+    await act(async () => {
+      await expect(finish(enabled)).rejects.toThrow(/Review it in Schedules/);
+    });
+    expect(result.current.scheduleStatus).toBe("conflict");
+    await act(() => finish(enabled));
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(saveServer).toHaveBeenLastCalledWith(
+      expect.anything(),
+      original.id,
+      undefined,
+      [],
+    );
+  },
+);
+
+test("finishing setup after a backup schedule conflict leaves the newer schedule alone", async () => {
+  vi.mocked(saveServer).mockResolvedValue(original);
+  const writes = vi.mocked(saveSchedule).mockClear();
+  writes
+    .mockImplementationOnce(async (input) => ({
+      ...input,
+      id: "draft",
+      revision: 1,
+      created_at: 1,
+      run_as_user_id: 1,
+      username: "admin",
+      next_run_at: 0,
+    }))
+    .mockRejectedValueOnce(new APIError("Stale", 412));
+  const { result } = renderHook(() => useServerWizardSave(vi.fn()));
+  const finish = () =>
+    result.current.save({
+      target: { kind: "create", backupToken: undefined },
+      draft: { ...original, ports: [] },
+      ports: [],
+      onPortsAllocated: vi.fn(),
+      schedule: { cron_expression: "0 2 * * *", time_zone: "UTC" },
+      policy: null,
+      saveIntegrations: null,
+      access: null,
+    });
+  await act(async () => {
+    await expect(finish()).rejects.toThrow(/Review it in Schedules/);
+  });
+  await act(finish);
+  expect(writes).toHaveBeenCalledTimes(2);
+  expect(saveServer).toHaveBeenLastCalledWith(
+    expect.anything(),
+    original.id,
+    undefined,
+    [],
+  );
 });

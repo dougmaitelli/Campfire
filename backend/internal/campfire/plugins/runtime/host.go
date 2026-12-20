@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -43,6 +44,30 @@ func (s *sandbox) bindHost(ctx context.Context, r wazero.Runtime) error {
 	_, err := host.Instantiate(ctx)
 
 	return err
+}
+
+// A revoked capability ends the invocation, not just the host call. Wazero
+// traps the panic at handle.Call. Once marked for send, keep the provider
+// outcome or treat the interrupted invocation as uncertain.
+func (s *sandbox) capabilityFailed(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	switch {
+	case errors.Is(err, plugins.ErrConflict):
+		err = plugins.ErrConflict
+	case errors.Is(err, plugins.ErrNotFound):
+		err = plugins.ErrNotFound
+	default:
+		return true
+	}
+
+	if !s.attempted {
+		s.hostErr = err
+	}
+
+	panic(err)
 }
 
 func (s *sandbox) read(ctx context.Context, mod api.Module, keyPtr, keyLen, outPtr, outCap uint32) int32 {
@@ -100,7 +125,7 @@ func (s *sandbox) read(ctx context.Context, mod api.Module, keyPtr, keyLen, outP
 		}
 
 		data, err := s.Get(field)
-		if err != nil {
+		if s.capabilityFailed(err) {
 			return -2
 		}
 
@@ -148,7 +173,7 @@ func (s *sandbox) put(ctx context.Context, mod api.Module, keyPtr, keyLen, value
 	}
 
 	value, ok := mod.Memory().Read(valuePtr, valueLen)
-	if !ok || s.Put(string(key), value) != nil {
+	if !ok || s.capabilityFailed(s.Put(string(key), value)) {
 		return -1
 	}
 

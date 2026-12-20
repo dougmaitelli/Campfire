@@ -46,11 +46,11 @@ func publicNetwork() outboundNetwork {
 // A rejected header must not silently turn an authenticated request into an
 // unauthenticated one, even if the guest ignores the return code.
 func (s *sandbox) header(ctx context.Context, mod api.Module, namePtr, nameLen, valuePtr, valueLen uint32) int32 {
-	if s.attempted || s.sendErr != nil {
+	if s.attempted || s.hostErr != nil {
 		return -1
 	}
 
-	s.sendErr = ErrFailed
+	s.hostErr = ErrFailed
 	if ctx.Err() != nil || len(s.headers) >= maxHeaders || uint64(s.headerBytes)+uint64(nameLen)+uint64(valueLen) > maxHeaderBytes {
 		return -1
 	}
@@ -80,7 +80,7 @@ func (s *sandbox) header(ctx context.Context, mod api.Module, namePtr, nameLen, 
 
 	s.headers.Set(name, value)
 	s.headerBytes += nameLen + valueLen
-	s.sendErr = nil
+	s.hostErr = nil
 
 	return 0
 }
@@ -106,13 +106,11 @@ func allowedHeader(name, value string) bool {
 }
 
 func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlLen, bodyPtr, bodyLen, outPtr, outCap, outLenPtr uint32) int32 {
-	if s.attempted || s.sendErr != nil {
+	if s.attempted || s.hostErr != nil {
 		return -1
 	}
 
-	s.attempted = true
-
-	s.sendErr = ErrFailed
+	s.hostErr = ErrFailed
 	if ctx.Err() != nil || s.BeforeSend == nil || urlLen > 8192 || bodyLen > maxHTTPBytes {
 		return -1
 	}
@@ -186,7 +184,7 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 	// leaving an alternate path to a private network on connection failure.
 	ips, err := s.network.lookup(ctx, "ip", host+".")
 	if err != nil || len(ips) == 0 {
-		s.sendErr = ErrRetry
+		s.hostErr = ErrRetry
 		return -1
 	}
 
@@ -196,19 +194,20 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 		}
 	}
 
-	if ctx.Err() != nil || s.BeforeSend() != nil {
+	if ctx.Err() != nil || s.capabilityFailed(s.BeforeSend()) {
 		return -1
 	}
 
-	s.sendErr = ErrUncertain
+	s.attempted = true
+	s.hostErr = ErrUncertain
 
 	res, err := s.network.send(req, ips)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrRetry):
-			s.sendErr = ErrRetry
+			s.hostErr = ErrRetry
 		case errors.Is(err, ErrFailed):
-			s.sendErr = ErrFailed
+			s.hostErr = ErrFailed
 		}
 
 		return -1
@@ -225,9 +224,9 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 
 	switch {
 	case status == http.StatusTooManyRequests:
-		s.sendErr = ErrRetry
+		s.hostErr = ErrRetry
 	case status >= 300 && status < 500:
-		s.sendErr = ErrFailed
+		s.hostErr = ErrFailed
 	}
 
 	if res.ContentLength > maxHTTPBytes {
@@ -259,7 +258,7 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 	}
 
 	if status >= 200 && status < 300 {
-		s.sendErr = nil
+		s.hostErr = nil
 	}
 
 	return int32(status)

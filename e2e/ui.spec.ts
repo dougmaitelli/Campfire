@@ -1142,6 +1142,14 @@ test("schedule history excludes direct server operations", async ({ page }) => {
   await expect(page.getByRole("table").last().locator("tbody tr")).toHaveCount(
     2,
   );
+  const history = page.getByRole("table", { name: "Execution history" });
+  const manual = history.getByRole("link", { name: "Manual", exact: true });
+  await expect(manual).toHaveAttribute("href", "#schedules/nightly-restart");
+  await manual.click();
+  const details = page
+    .getByRole("dialog", { name: "Nightly restart" })
+    .getByRole("region", { name: "Execution history" });
+  await expect(details.getByText("Manual", { exact: true })).toBeVisible();
 });
 
 test("non-admin users cannot open administrator pages", async ({ page }) => {

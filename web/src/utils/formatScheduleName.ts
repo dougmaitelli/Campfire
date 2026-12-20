@@ -6,6 +6,7 @@ import { formatCronSchedule } from "./formatCronSchedule";
 interface ScheduleNameInput {
   serverName: string;
   action: ScheduleAction | "";
+  pluginActionName?: string | undefined;
   timing:
     | { once: true; runAt: string }
     | { once: false; expression: string; timeZone: string };
@@ -14,6 +15,8 @@ interface ScheduleNameInput {
 const nameSeparator = " - ";
 
 export function scheduleActionLabel(action: ScheduleAction): string {
+  if (action === ScheduleAction.Plugin)
+    return i18n.t("scheduleDrawer.runPlugin");
   if (action === ScheduleAction.Command)
     return i18n.t("scheduleDrawer.consoleCommand");
   if (action === ScheduleAction.Backup)
@@ -24,10 +27,13 @@ export function scheduleActionLabel(action: ScheduleAction): string {
 export function formatScheduleName({
   serverName,
   action,
+  pluginActionName,
   timing,
 }: ScheduleNameInput): string {
   if (!serverName || !action) return "";
-  const label = scheduleActionLabel(action);
+  const plugin = action === ScheduleAction.Plugin;
+  const label =
+    plugin && pluginActionName ? pluginActionName : scheduleActionLabel(action);
   let description: string;
   if (timing.once) {
     const date = new Date(timing.runAt);
@@ -36,7 +42,7 @@ export function formatScheduleName({
       : i18n.t("scheduleDrawer.runOnce");
     description = `${label}${nameSeparator}${when}`;
   } else {
-    description = formatCronSchedule(timing.expression, label);
+    description = formatCronSchedule(timing.expression, label, plugin);
     if (
       timing.timeZone &&
       timing.timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone

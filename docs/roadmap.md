@@ -15,15 +15,12 @@ scope and order may change.
 
 ## Panel plugins
 
-[Panel plugins](/Campfire/plugins/) currently run on server events. Each item
-below is a separate extension. Existing plugins should keep working without
-gaining access to new data or actions.
+[Panel plugins](/Campfire/plugins/) can respond to server events. Administrators
+can also schedule declared actions or run them on demand. Existing plugins should
+keep working without gaining access to new data or actions.
 
-### Data and scheduling
+### Data and requests
 
-- [ ] **Scheduled runs** — Let operators run a plugin periodically, even when no
-      server event occurs. Support polling and notification digests without
-      overlapping runs or replaying every missed interval after downtime.
 - [ ] **More server information** — Let plugins request read access to resource
       metrics, player counts, game versions and selected non-secret settings.
       Approve each kind of data separately for selected servers.
@@ -37,8 +34,8 @@ gaining access to new data or actions.
       using Campfire components. Respect each viewer’s server access.
 - [ ] **Plugin pages** — Let plugins compose dedicated views and forms from
       panel components, without running plugin-supplied browser code.
-- [ ] **User-invoked actions** — Let users run a plugin operation on demand
-      and see its result. Check both the user’s access and the plugin’s grants.
+- [ ] **Delegated actions** — Let administrators grant other users access to
+      specific plugin actions. Check both the user’s access and the plugin’s grants.
 - [ ] **Inbox notifications** — Let plugins send messages to authorized
       recipients in Campfire, with rate limits and a clear plugin identity.
 

@@ -1,5 +1,5 @@
 // Package plugins defines the panel-local extension contract. Plugins receive
-// projected events and explicit capabilities, never panel or Spark credentials.
+// scoped triggers and explicit capabilities, never panel or Spark credentials.
 package plugins
 
 import (
@@ -22,7 +22,7 @@ var (
 	ErrUnavailable = errors.New("plugin service unavailable")
 )
 
-// Manifest declares the package identity, host requirements and event filters.
+// Manifest declares the package identity, host requirements and triggers.
 type Manifest struct {
 	Schema        int                         `json:"schema"`
 	ID            string                      `json:"id"`
@@ -35,6 +35,7 @@ type Manifest struct {
 	Network       Network                     `json:"network"`
 	Settings      []Setting                   `json:"settings,omitempty"`
 	Subscriptions []serverevents.Subscription `json:"subscriptions,omitempty"`
+	Actions       []Action                    `json:"actions,omitempty"`
 }
 
 // Network lists exact HTTPS hostnames, not URL prefixes or wildcard domains.
@@ -144,6 +145,14 @@ type Trigger interface {
 	// ReadInput returns the full size of an allowed field and copies it only
 	// when it fits. Unknown or unavailable fields return false.
 	ReadInput(key string, out []byte) (int, bool)
+}
+
+func readInputText(value string, out []byte) (int, bool) {
+	if len(value) <= len(out) {
+		copy(out, value)
+	}
+
+	return len(value), true
 }
 
 // Work identifies one leased attempt. The repository rechecks the persisted

@@ -580,11 +580,27 @@ test.each(["Update plugin", "Roll back"])(
       { key: "limit", type: "integer" },
       { key: "verbose", type: "boolean" },
     ] as const;
+    const actions = [
+      {
+        id: "report",
+        name: "Send report",
+        triggers: ["schedule" as const],
+        suggested_cron: "0 7 * * *",
+      },
+    ];
     const api = await open({
       ...installed,
+      manifest: {
+        ...installed.manifest,
+        actions: [
+          { id: "report", name: "Send report", triggers: ["manual"] },
+          { id: "check", name: "Run check", triggers: ["schedule"] },
+        ],
+      },
       previous_manifest: {
         ...installed.manifest,
         version: "0.9.0",
+        actions,
         settings: [...target],
       },
     });
@@ -594,6 +610,7 @@ test.each(["Update plugin", "Roll back"])(
         Response.json({
           ...installed.manifest,
           version: "2.0.0",
+          actions,
           settings: target,
         }),
       );
@@ -607,6 +624,13 @@ test.each(["Update plugin", "Roll back"])(
     expect(
       screen.getByText(/operation_id: field exists/).textContent,
     ).toContain("state = running");
+    const report = screen.getByText("Send report").closest("div")!;
+    expect(report.textContent).toContain("Changed");
+    expect(report.textContent).toContain("Scheduled");
+    expect(report.textContent).toContain("0 7 * * *");
+    expect(screen.getByText("Run check").closest("div")?.textContent).toContain(
+      "Removed",
+    );
     const warning = screen.getByRole("alert").textContent;
     expect(warning).toContain("permanently delete");
     expect(warning).toContain("message, credential");

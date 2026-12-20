@@ -4,7 +4,7 @@ import i18n from "../i18n";
 
 // Single-resource reads. Polling and closing on a missing resource are opt-in.
 export function useResourceDetails<T>(
-  load: (signal: AbortSignal) => Promise<T>,
+  load: ((signal: AbortSignal) => Promise<T>) | null,
   {
     onMissing,
     pollIntervalMs,
@@ -33,11 +33,13 @@ export function useResourceDetails<T>(
     return true;
   });
   useEffect(() => {
+    if (!load) return;
+    const request = load;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
       try {
-        const data = await load(
+        const data = await request(
           AbortSignal.any([
             controller.signal,
             AbortSignal.timeout(API_READ_TIMEOUT_MS),

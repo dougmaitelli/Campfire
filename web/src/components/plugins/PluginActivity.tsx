@@ -81,7 +81,7 @@ export function PluginActivity({
       >
         <thead>
           <tr>
-            <th>{t("plugins.event")}</th>
+            <th>{t("plugins.trigger")}</th>
             <th>{t("common.status")}</th>
             <th>{t("plugins.updated")}</th>
           </tr>

@@ -66,6 +66,7 @@ for an example.
 - **[Monitoring and notifications](https://dougmaitelli.github.io/Campfire/notifications/)** — view live resource usage, receive sustained resource and health alerts, and optionally deliver notifications through Apprise
 - **[Game integrations](https://dougmaitelli.github.io/Campfire/game-integrations/)** — display player counts, custom game state including player-name lists, and retained events with screenshots and clips published by game mods or adapters
 - **[Discord integration](https://dougmaitelli.github.io/Campfire/discord/)** — send filtered event notifications and game media to multiple channel destinations, and publish live server cards with selected game fields
+- **[Panel plugins](https://dougmaitelli.github.io/Campfire/plugins/)** — run sandboxed WebAssembly plugins on selected server events, on a schedule or on demand
 - **[Public status pages](https://dougmaitelli.github.io/Campfire/status-pages/#what-visitors-can-see)** — share availability, uptime history, and connection addresses for selected servers without requiring a panel account
 - **Server activity** — follow jobs, game events, and alerts. Inspect crashes for exit codes, recent console output when available, and evidence of out-of-memory kills.
 - **Audit history** — record administrative changes, authentication events, and operation outcomes with configurable retention

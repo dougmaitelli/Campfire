@@ -9,6 +9,9 @@ import type { RuntimeStatus } from "../../api/runtime";
 import { formatErrorMessage } from "../../utils/errors";
 
 const operationNames: Partial<Record<ServerAction, string>> = {
+  get [ServerAction.Plugin]() {
+    return i18n.t("scheduleDrawer.runPlugin");
+  },
   get [ServerAction.Command]() {
     return i18n.t("operationMessage.consoleCommand");
   },

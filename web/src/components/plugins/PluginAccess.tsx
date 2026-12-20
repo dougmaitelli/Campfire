@@ -6,8 +6,15 @@ import type {
 } from "../../api/plugins";
 import type { Server } from "../../api/servers";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
+import { PluginActions } from "./PluginActions";
 
-export function PluginMetadata({ manifest }: { manifest: PluginManifest }) {
+export function PluginMetadata({
+  manifest,
+  current,
+}: {
+  manifest: PluginManifest;
+  current?: PluginManifest | undefined;
+}) {
   const { t } = useTranslation();
   return (
     <DetailsList>
@@ -21,6 +28,7 @@ export function PluginMetadata({ manifest }: { manifest: PluginManifest }) {
       <DetailItem label={t("plugins.apiVersion")}>
         {manifest.api_version}
       </DetailItem>
+      <PluginActions manifest={manifest} current={current} />
     </DetailsList>
   );
 }
@@ -52,7 +60,7 @@ export function PluginAccess({
           key={permission}
           label={t("plugins.permission")}
           change={
-            current && !current.permissions.includes(permission)
+            current && !current.permissions?.includes(permission)
               ? "added"
               : undefined
           }
@@ -60,7 +68,7 @@ export function PluginAccess({
           {permissionLabel(permission)}
         </DetailItem>
       ))}
-      {current?.permissions.map(
+      {current?.permissions?.map(
         (permission) =>
           !permissions.includes(permission) && (
             <DetailItem
@@ -130,10 +138,15 @@ export function PluginApproval({
   return (
     <>
       <PluginAccess
-        permissions={manifest.permissions}
+        permissions={manifest.permissions ?? []}
         hosts={manifest.network?.hosts ?? []}
         subscriptions={manifest.subscriptions}
       />
+      {!!manifest.actions?.length && (
+        <DetailsList>
+          <PluginActions manifest={manifest} />
+        </DetailsList>
+      )}
       <PluginScope ids={plugin.server_ids ?? []} servers={servers} />
     </>
   );

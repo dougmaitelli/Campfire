@@ -243,10 +243,19 @@ test("the seeded observer can inspect schedules but cannot edit or toggle them",
   ).toHaveCount(0);
   const session = await page.request.get("/api/v1/auth/session");
   const { csrf_token } = await readAuthenticatedSession(session);
+  const schedules = await page.request.get("/api/v1/schedules");
+  const current = ((await schedules.json()) as Schedule[]).find(
+    (item) => item.id === "nightly-restart",
+  );
+  expect(current).toBeDefined();
   expect(
     (
       await page.request.patch("/api/v1/schedules/nightly-restart", {
-        headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },
+        headers: {
+          "X-CSRF-Token": csrf_token,
+          "If-Match": `"${current!.revision}"`,
+          Origin: baseURL!,
+        },
         data: { enabled: false },
       })
     ).status(),
@@ -305,6 +314,7 @@ test("schedule history navigates numbered pages without appending or including o
     id: `attempt-${index}`,
     schedule_id: "nightly-restart",
     retry_of: "",
+    trigger: "schedule",
     recurring: true,
     server_id: "survival",
     server_name: "Survival",

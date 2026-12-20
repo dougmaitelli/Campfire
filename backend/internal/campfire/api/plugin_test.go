@@ -41,6 +41,7 @@ func TestPluginRoutesRequireAdministratorSession(t *testing.T) {
 
 	for _, route := range []struct{ method, suffix string }{
 		{"GET", ""}, {"GET", "/test.events"}, {"GET", "/test.events/activity"},
+		{"GET", "/actions/options?server_id=first"}, {"POST", "/test.events/actions/report"},
 		{"POST", "/preview"}, {"POST", ""}, {"PUT", "/test.events/package"},
 		{"PUT", "/test.events/configuration"}, {"POST", "/test.events/rollback"},
 		{"POST", "/test.events/enable"}, {"POST", "/test.events/disable"},
@@ -92,7 +93,7 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 
 	archive := zip.NewWriter(&data)
 	for name, content := range map[string]string{
-		"manifest.json": `{"schema":1,"id":"test.events","name":"Events","description":"Report power events","version":"1.0.0","author":"Example","api_version":1,"permissions":["events.power","http"],"network":{"hosts":["events.example.com"]},"settings":[{"key":"token","type":"secret","required":true}]}`,
+		"manifest.json": `{"schema":1,"id":"test.events","name":"Events","description":"Report power events","version":"1.0.0","author":"Example","api_version":1,"permissions":["events.power","http"],"actions":[{"id":"report","name":"Report","triggers":["manual","schedule"]}],"network":{"hosts":["events.example.com"]},"settings":[{"key":"token","type":"secret","required":true}]}`,
 		// One memory page and a handle() export that returns success.
 		"plugin.wasm": "\x00asm\x01\x00\x00\x00\x01\x05\x01\x60\x00\x01\x7f\x03\x02\x01\x00\x05\x04\x01\x01\x01\x01" +
 			"\x07\x13\x02\x06memory\x02\x00\x06handle\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b",
@@ -216,6 +217,35 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	enabled := withPluginRevision(admin, view.Revision)
 	expectAccess(t, enabled, "DELETE", path, "", http.StatusConflict)
 
+	options := base + "/actions/options?server_id="
+	expectAccess(t, admin, "GET", base+"/actions/options", "", http.StatusBadRequest)
+	response = request(admin, "GET", options+server.ID, "")
+
+	var choices []repository.PluginActions
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &choices) != nil || len(choices) != 1 ||
+		choices[0].PluginDigest != view.Digest || len(choices[0].Actions) != 1 || choices[0].Actions[0].ID != "report" ||
+		strings.Contains(response.Body.String(), "token") || strings.Contains(response.Body.String(), "settings") {
+		t.Fatal("missing action or private configuration in server choices", response.Code)
+	}
+
+	body := fmt.Sprintf(`{"server_id":%q}`, server.ID)
+	expectAccess(t, enabled, "POST", path+"/actions/"+secret, body, http.StatusConflict)
+
+	if event := assertAuditOutcome(t, f, "plugin.run", audit.Failed, "plugin:test.events"); event.Target != "plugin:test.events" {
+		t.Fatal("rejected action retained unverified request details")
+	}
+
+	expectAccess(t, admin, "POST", path+"/actions/report", body, http.StatusBadRequest)
+	expectAccess(t, reviewed, "POST", path+"/actions/report", body, http.StatusConflict)
+	expectAccess(t, enabled, "POST", path+"/actions/report", `{"server_id":"unassigned"}`, http.StatusConflict)
+	expectAccess(t, enabled, "POST", path+"/actions/report", body, http.StatusAccepted)
+
+	var queued database.PluginRun
+	if err := f.db.ORM().Where("server_id = ?", server.ID).Take(&queued).Error; err != nil ||
+		queued.Type != "manual.report" || queued.State != plugins.RunPending || queued.ActionUserID == 0 || queued.ScheduleRunID != "" {
+		t.Fatal("manual action did not queue under the administrator", err)
+	}
+
 	// A live edit preserves a concurrent delivery failure. The response must
 	// contain the caller's translation, not the stored diagnostic key.
 	const diagnostic = "plugin.execution_failed"
@@ -288,6 +318,18 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 
 	if !slices.Equal(targets, []string{"plugin:test.events", "plugin:test.events"}) {
 		t.Fatal("expected only the plugin ID for both configuration saves")
+	}
+
+	runID, ok := strings.CutPrefix(queued.EventID, "action:")
+	if !ok || runID == "" {
+		t.Fatal("missing manual invocation ID", queued.EventID)
+	}
+
+	target := "plugin:test.events action:report server:" + server.ID + " run:" + runID
+
+	event := assertAuditOutcome(t, f, "plugin.run", audit.Accepted, target)
+	if event.Target != target || event.UserID == nil || *event.UserID != queued.ActionUserID {
+		t.Fatal("audit record did not identify the queued invocation and its administrator")
 	}
 
 	for _, action := range []audit.Action{"plugin.install", "plugin.enable", "plugin.disable", "plugin.remove"} {

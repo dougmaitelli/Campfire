@@ -10,6 +10,64 @@ import (
 	"campfire/internal/campfire/plugins"
 )
 
+func TestPluginActionUpgradePreservesPendingEventsAndSchedules(t *testing.T) {
+	db, _, source := integrationStore(t)
+	ctx := t.Context()
+	store := repository.NewPluginRepository(db.ORM())
+	savePlugin(t, store, installPlugin(t, store, "test.events", "first"), plugins.Enabled)
+	publishPluginEvent(t, db, gameFact("first", "waiting"))
+
+	def := database.Schedule{ID: "existing", ServerID: "first", Action: "restart", Enabled: true, NextRunAt: 12345}
+	if err := repository.NewActivityRepository(db.ORM()).SaveSchedule(ctx, &def, true); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, q := range []string{
+		"DROP INDEX idx_schedule_runs_schedule_state",
+		"CREATE INDEX idx_schedule_runs_schedule_id ON schedule_runs(schedule_id)",
+		"ALTER TABLE schedules DROP COLUMN revision",
+	} {
+		if err := db.ORM().Exec(q).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, column := range []string{
+		"schedules DROP COLUMN plugin_id", "schedules DROP COLUMN plugin_digest", "schedules DROP COLUMN plugin_action", "schedules DROP COLUMN plugin_manual",
+		"schedule_runs DROP COLUMN plugin_id", "schedule_runs DROP COLUMN plugin_digest", "schedule_runs DROP COLUMN plugin_action",
+		"plugin_runs DROP COLUMN action_user_id", "plugin_runs DROP COLUMN schedule_run_id",
+	} {
+		if err := db.ORM().Exec("ALTER TABLE " + column).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := db.ORM().Exec("UPDATE schema_migrations SET version = 24").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := database.Open(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = upgraded.Close() })
+
+	got, err := repository.NewActivityRepository(upgraded.ORM()).Schedule(ctx, def.ID)
+	if err != nil || got.Revision <= 0 || got.Action != def.Action || got.NextRunAt != def.NextRunAt || !got.Enabled || got.PluginID != "" {
+		t.Fatal("migration changed existing schedule", got, err)
+	}
+
+	work := claimPlugin(t, repository.NewPluginRepository(upgraded.ORM()))
+	if _, ok := work.Trigger.(*plugins.EventTrigger); !ok || work.Type != "player.joined" {
+		t.Fatal("pending event was not recoverable", work)
+	}
+}
+
 func TestPluginUpgradePreservesIntegrationsAndLimitsInstallations(t *testing.T) {
 	db, _, source := integrationStore(t)
 

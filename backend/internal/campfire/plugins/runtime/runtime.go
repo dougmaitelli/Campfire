@@ -44,7 +44,7 @@ type sandbox struct {
 	headers     http.Header
 	headerBytes uint32
 	attempted   bool
-	sendErr     error
+	hostErr     error
 }
 
 func (s *sandbox) run(ctx context.Context, wasm []byte, execute bool) error {
@@ -93,11 +93,10 @@ func (s *sandbox) run(ctx context.Context, wasm []byte, execute bool) error {
 	}
 
 	result, err := handle.Call(ctx)
-	// A guest cannot turn a rejected or ambiguous request into success, or
-	// trigger automatic redelivery by trapping after a successful request.
+	// Host decisions take precedence over the guest result, including traps.
 	switch {
-	case s.sendErr != nil:
-		return s.sendErr
+	case s.hostErr != nil:
+		return s.hostErr
 	case err == nil && ctx.Err() == nil && result[0] == 0:
 		return nil
 	case s.attempted:

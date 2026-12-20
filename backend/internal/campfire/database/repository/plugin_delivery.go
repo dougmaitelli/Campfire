@@ -58,7 +58,7 @@ func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, bool, erro
 		// A revoked grant is not an execution failure, even on the last attempt.
 		trigger, _, err := recoverPluginTrigger(tx, row)
 		if errors.Is(err, plugins.ErrConflict) {
-			return cancelPluginRuns(tx.Model(&row), now)
+			return cancelPluginRuns(tx, tx.Where("id = ?", row.ID), now)
 		}
 
 		if err != nil {
@@ -110,7 +110,8 @@ func pluginLease(tx *gorm.DB, w plugins.Work, now int64) *gorm.DB {
 // execution to the original grant token, including after removal and re-add.
 func authorizedPlugin(tx *gorm.DB, w plugins.Work) *gorm.DB {
 	lease := pluginLease(tx, w, time.Now().Unix()).Select("1").
-		Where("plugin_runs.digest = plugins.digest AND plugin_runs.grant_token = g.token")
+		Where("plugin_runs.digest = plugins.digest AND plugin_runs.grant_token = g.token").
+		Where(pluginRunAuthority(tx))
 
 	return pluginGrants(tx).Where("plugins.id = ? AND g.server_id = ? AND EXISTS (?)", w.PluginID, w.ServerID, lease)
 }
@@ -184,7 +185,7 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, state plu
 		now := time.Now().Unix()
 
 		var row database.PluginRun
-		if err := pluginLease(tx, w, now).Select("id", "plugin_id", "state", "attempts").Limit(1).Find(&row).Error; err != nil {
+		if err := pluginLease(tx, w, now).Select("id", "plugin_id", "state", "attempts", "schedule_run_id").Limit(1).Find(&row).Error; err != nil {
 			return err
 		}
 
@@ -214,7 +215,11 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, state plu
 // Recovery and live workers must commit the terminal result, failure streak
 // and any resulting suspension together. A retry is not a terminal result.
 func finishPluginRun(tx *gorm.DB, row *database.PluginRun, state plugins.RunState, message string, now int64) (bool, error) {
-	if err := updatePluginRun(tx, row.ID, state, message, now, 0); err != nil || state == plugins.RunCancelled {
+	if err := updatePluginRun(tx, row.ID, state, message, now, 0); err != nil {
+		return false, err
+	}
+
+	if err := finishPluginExecution(tx, row.ScheduleRunID, state, message, now); err != nil || state == plugins.RunCancelled {
 		return false, err
 	}
 

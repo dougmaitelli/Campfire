@@ -166,8 +166,10 @@ export function canAccessPage(
 ): boolean {
   return (
     !routeRegistry[page].adminOnly ||
-    (canPerformPlatform(session, "administration") &&
-      (page !== "plugins" || !session?.view_as))
+    canPerformPlatform(
+      session,
+      page === "plugins" ? "managePlugins" : "administration",
+    )
   );
 }
 

@@ -70,7 +70,12 @@ test("deleting a console snippet expects 200 JSON, not a login page or a pending
 });
 
 test("an operation retry requires a 202 receipt tied to the original attempt", async () => {
-  const receipt = { id: "new", retry_of: "old", state: "running" };
+  const receipt = {
+    id: "new",
+    trigger: "manual",
+    retry_of: "old",
+    state: "running",
+  };
   vi.spyOn(globalThis, "fetch")
     .mockResolvedValueOnce(Response.json(receipt))
     .mockResolvedValueOnce(
@@ -84,7 +89,11 @@ test("an operation retry requires a 202 receipt tied to the original attempt", a
   await expect(retryExecution("old")).resolves.toEqual(receipt);
 });
 
-test.each([{}, { id: "foreign", server_id: "other" }])(
+test.each([
+  {},
+  { id: "foreign", server_id: "other", revision: 1 },
+  { id: "unversioned", server_id: "game" },
+])(
   "the wizard does not enable an unconfirmed initial backup schedule (%j)",
   async (reply) => {
     const fetch = vi
@@ -104,7 +113,7 @@ test.each([{}, { id: "foreign", server_id: "other" }])(
       }),
     ).rejects.toThrow("Unexpected activity response");
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(attempt.id).toBeUndefined();
+    expect(attempt.schedule).toBeUndefined();
     expect(attempt.draft?.enabled).toBe(false);
   },
 );

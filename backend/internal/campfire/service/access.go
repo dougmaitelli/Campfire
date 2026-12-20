@@ -20,6 +20,7 @@ import (
 // Principal is derived from persisted credentials, never from client-supplied roles.
 type Principal struct {
 	recentAuthUntil   int64
+	viewAs            bool
 	Language          string               `json:"language,omitempty"`
 	APITokenID        int64                `json:"api_token_id,omitempty"`
 	TokenScopes       []model.PermissionID `json:"-"`
@@ -52,6 +53,11 @@ func PrincipalFromSession(session database.UserSession) Principal {
 // Allows checks a platform action against the user's permissions and token scopes.
 func (p Principal) Allows(action model.PermissionID) bool {
 	return p.tokenAllows(action) && (p.Admin || slices.Contains(p.Permissions, action))
+}
+
+// CanManagePlugins requires an administrator's own browser session, even for reads.
+func (p Principal) CanManagePlugins() bool {
+	return p.UserID > 0 && p.Admin && p.RoleID == database.AdminRole && p.APITokenID == 0 && p.ScopeLimit == nil && !p.viewAs
 }
 
 // CanManageIntegrations centralizes the admin and unrestricted-token boundary.
@@ -247,7 +253,10 @@ func (s *AccessService) ViewAsPrincipal(ctx context.Context, actor Principal, us
 		return Principal{}, err
 	}
 
-	return s.EffectivePrincipal(ctx, PrincipalFromSession(database.UserSession{UserID: user.ID, User: user}))
+	principal := PrincipalFromSession(database.UserSession{UserID: user.ID, User: user})
+	principal.viewAs = true
+
+	return s.EffectivePrincipal(ctx, principal)
 }
 
 // SaveRole permits platform creation grants or server-scoped actions, never custom admin bypasses.

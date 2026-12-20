@@ -62,6 +62,7 @@ export enum ServerAction {
   Status = "status",
   Logs = "logs",
   Command = "command",
+  Plugin = "plugin",
   Metrics = "metrics",
   Backup = "backup",
   Restore = "restore",
@@ -73,6 +74,7 @@ export type LifecycleAction = Exclude<
   | ServerAction.Status
   | ServerAction.Logs
   | ServerAction.Command
+  | ServerAction.Plugin
   | ServerAction.Metrics
   | ServerAction.Transfer
 >;
@@ -84,6 +86,7 @@ export const ScheduleAction = {
   Kill: ServerAction.Kill,
   Backup: ServerAction.Backup,
   Command: ServerAction.Command,
+  Plugin: ServerAction.Plugin,
 } as const;
 export type ScheduleAction =
   (typeof ScheduleAction)[keyof typeof ScheduleAction];

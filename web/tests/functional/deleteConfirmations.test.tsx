@@ -55,6 +55,7 @@ const resources: Record<string, unknown> = {
   "/api/v1/schedules": [
     {
       id: "restart",
+      revision: 1,
       name: "Planned restart",
       action: ScheduleAction.Restart,
       server_id: "world",

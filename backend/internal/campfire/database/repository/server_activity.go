@@ -97,7 +97,9 @@ func NewServerActivityRepository(db *gorm.DB) *ServerActivityRepository {
 }
 
 func activityOperations(query *gorm.DB, access ServerActivityAccess) *gorm.DB {
-	query = query.Where("((schedule_id = '' AND ?) OR (schedule_id <> '' AND ?))", access.ManualOperations, access.ScheduledOperations)
+	// Plugin activity belongs to the admin-only plugin and schedule histories.
+	query = query.Where("action <> ?", database.ScheduleActionPlugin).
+		Where("((schedule_id = '' AND ?) OR (schedule_id <> '' AND ?))", access.ManualOperations, access.ScheduledOperations)
 	if !access.Backups {
 		query = query.Where("action NOT IN ?", []model.ServerAction{model.ServerActionBackup, model.ServerActionRestore})
 	}

@@ -50,11 +50,15 @@ type PluginRun struct {
 	Digest     string `gorm:"type:text;not null"`
 	ServerID   string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:2"`
 	GrantToken string `gorm:"type:text;not null"`
-	EventID    string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:3"`
-	Type       string `gorm:"type:text;not null"`
-	Payload    []byte
-	State      plugins.RunState `gorm:"type:text;not null;index:plugin_queue,priority:2;index:plugin_due,priority:1"`
-	Attempts   int              `gorm:"not null"`
+	// Events have no initiating administrator. Actions retain their authority
+	// and optional execution link independently of schedule definition changes.
+	ActionUserID  int64  `gorm:"not null;default:0"`
+	ScheduleRunID string `gorm:"type:text;not null;default:''"`
+	EventID       string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:3"`
+	Type          string `gorm:"type:text;not null"`
+	Payload       []byte
+	State         plugins.RunState `gorm:"type:text;not null;index:plugin_queue,priority:2;index:plugin_due,priority:1"`
+	Attempts      int              `gorm:"not null"`
 	// Revision identifies an attempt for operator actions without exposing its worker lease.
 	Revision      string `gorm:"type:text;not null"`
 	Lease         string `gorm:"type:text;not null"`

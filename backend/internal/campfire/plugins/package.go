@@ -96,7 +96,16 @@ func decodeManifest(data []byte, m *Manifest) bool {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 
-	return d.Decode(m) == nil && m.Valid()
+	if d.Decode(m) != nil || !m.Valid() {
+		return false
+	}
+
+	// An action may need no capabilities. Keep the approval list an array.
+	if m.Permissions == nil {
+		m.Permissions = []string{}
+	}
+
+	return true
 }
 
 // encoding/json otherwise silently merges duplicate fields and accepts case

@@ -88,11 +88,13 @@ Only a signed-in administrator using a browser session can use these routes. Cam
 
 For every write under `/plugins/{id}`, send `X-Plugin-Revision` with the opaque `revision` from the plugin view you reviewed. **Retry and resolve** use the `revision` from the activity run instead. Each execution attempt gets a new revision, even when a manual retry reuses the run ID. A missing header returns `400`; a stale decision returns `409`. Reload and review the changes before submitting again. Do not automatically substitute the latest revision.
 
-Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a multipart form or a JSON string. Preview the same bytes before installing or updating. Review the manifest's `permissions`, `network.hosts`, settings and subscriptions; compare them with the installed manifest before replacing a package. Preview does not install the plugin or grant access.
+Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a multipart form or a JSON string. Preview the same bytes before installing or updating. Review the manifest's `permissions`, `network.hosts`, settings, subscriptions and actions; compare them with the installed manifest before replacing a package. Preview does not install the plugin or grant access.
 
 | Method and path                             | Request                                       | Result                                                                      |
 | ------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
 | `GET /plugins`                              | —                                             | Array of plugin summaries.                                                  |
+| `GET /plugins/actions/options`              | `server_id`                                   | Enabled plugins with actions granted to this server.                        |
+| `POST /plugins/{id}/actions/{actionID}`     | `{"server_id":"example-survival"}`            | `202`. Queue a manual action. No response body.                             |
 | `POST /plugins/preview`                     | ZIP                                           | Validated manifest.                                                         |
 | `POST /plugins`                             | ZIP                                           | `201` plugin view, `installed` and not running.                             |
 | `GET /plugins/{id}`                         | —                                             | Plugin view for the manifest ID, for example `community.telegram`.          |
@@ -107,6 +109,10 @@ Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a mult
 | `POST /plugins/{id}/activity/{run}/resolve` | `{"delivered":true}` or `{"delivered":false}` | `204`. Record the verified outcome of an uncertain delivery.                |
 
 `GET /plugins` returns summaries with `id`, `name`, `version`, `revision`, `state`, `server_count`, `failures`, `updated_at` and an optional `error`. Use `GET /plugins/{id}` for the full view. A new revision means the reviewed configuration may be stale; delivery status can change without a new revision.
+
+Action options contain `plugin_id`, `plugin_name`, `plugin_digest` and the manifest's [actions](/Campfire/plugin-development/#named-actions). Use `schedule` actions with the [schedules API](/Campfire/api/automation/#plugin-actions). For a direct `manual` action, review the plugin view and send its `revision` header as above. A `202` means accepted, not completed. Check plugin activity for `manual.<actionID>` or `schedule.<actionID>` runs. The `event_id` for an action is `action:` followed by its invocation ID.
+
+For an accepted direct action, the `plugin.run` audit record identifies the administrator and has the target `plugin:<id> action:<actionID> server:<serverID> run:<invocationID>`. Match `run:<invocationID>` to `event_id` `action:<invocationID>` in Plugin Activity, not to the numeric run `id`.
 
 A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_manifest` describes the rollback package, including its subscription filters and setting definitions, not old configuration values. Disable an enabled plugin before replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
 

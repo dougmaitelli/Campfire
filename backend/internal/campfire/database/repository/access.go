@@ -314,7 +314,7 @@ func (r *AccessRepository) DeleteUser(ctx context.Context, id int64) error {
 			}
 		}
 
-		if err := tx.Model(&database.Schedule{}).Where("run_as_user_id = ?", id).Update("enabled", false).Error; err != nil {
+		if err := pauseSchedules(tx.Where("run_as_user_id = ?", id)); err != nil {
 			return err
 		}
 

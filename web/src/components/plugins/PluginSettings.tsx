@@ -183,7 +183,13 @@ export function PluginSettings({
       }}
     >
       {plugin.state === "enabled" && (
-        <InlineMessage tone="info">{t("plugins.liveSettings")}</InlineMessage>
+        <InlineMessage tone="info">
+          {t(
+            plugin.manifest.actions?.length
+              ? "plugins.liveActionSettings"
+              : "plugins.liveSettings",
+          )}
+        </InlineMessage>
       )}
       <Fieldset className="form-stack" disabled={busy}>
         {plugin.manifest.settings?.map((setting) => (
@@ -196,7 +202,13 @@ export function PluginSettings({
         ))}
         <Fieldset className="form-stack form-stack-compact" disabled={conflict}>
           <legend>{t("common.servers")}</legend>
-          <p className="field-help">{t("plugins.scopeHelp")}</p>
+          <p className="field-help">
+            {t(
+              plugin.manifest.actions?.length
+                ? "plugins.actionScopeHelp"
+                : "plugins.scopeHelp",
+            )}
+          </p>
           {servers.length === 0 && (
             <p className="field-help">{t("plugins.noServers")}</p>
           )}

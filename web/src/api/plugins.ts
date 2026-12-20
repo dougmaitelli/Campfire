@@ -29,6 +29,21 @@ export interface PluginSetting {
   required?: boolean;
 }
 
+export interface PluginAction {
+  id: string;
+  name: string;
+  description?: string;
+  triggers: ("schedule" | "manual")[];
+  suggested_cron?: string;
+}
+
+export interface PluginActionOptions {
+  plugin_id: string;
+  plugin_name: string;
+  plugin_digest: string;
+  actions: PluginAction[];
+}
+
 export interface PluginManifest {
   schema: number;
   id: string;
@@ -37,7 +52,8 @@ export interface PluginManifest {
   description: string;
   author: string;
   api_version: number;
-  permissions: PluginPermission[];
+  permissions: PluginPermission[] | null;
+  actions?: PluginAction[] | null;
   network?: { hosts?: string[] | null };
   settings?: PluginSetting[] | null;
   subscriptions?: ServerIntegrationInput["subscriptions"] | null;
@@ -106,6 +122,39 @@ export async function getPlugin(id: string, signal: AbortSignal) {
   return readJSON<Plugin>(await apiFetch(pluginURL(id), { signal }));
 }
 
+export async function listScheduledPlugins(
+  serverID: string,
+  signal: AbortSignal,
+) {
+  const options = await readJSONArray<PluginActionOptions>(
+    await apiFetch(
+      `${base}/actions/options?server_id=${encodeURIComponent(serverID)}`,
+      { signal },
+    ),
+  );
+  return options.flatMap((plugin) => {
+    const actions = plugin.actions.filter(({ triggers }) =>
+      triggers.includes("schedule"),
+    );
+    return actions.length ? [{ ...plugin, actions }] : [];
+  });
+}
+
+export async function runPluginAction(
+  plugin: Plugin,
+  actionID: string,
+  serverID: string,
+) {
+  await expectStatus(
+    await apiJSON(
+      `${pluginURL(plugin.manifest.id)}/actions/${encodeURIComponent(actionID)}`,
+      { server_id: serverID },
+      { headers: revisionHeaders(plugin) },
+    ),
+    202,
+  );
+}
+
 export async function listPluginServers(signal: AbortSignal) {
   const servers = await listServers(readSignal(signal));
   return servers.filter((server) => !server.deletion_pending);
@@ -166,7 +215,7 @@ export async function enablePlugin(plugin: Plugin) {
       `${pluginURL(manifest.id)}/enable`,
       {
         digest,
-        permissions: manifest.permissions,
+        permissions: manifest.permissions ?? [],
         hosts: manifest.network?.hosts ?? [],
       },
       { headers: revisionHeaders(plugin) },

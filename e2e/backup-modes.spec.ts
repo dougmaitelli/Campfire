@@ -138,6 +138,11 @@ test("backup schedules retain their explicit type", async ({ page }) => {
   await screenshot(page, "schedule-backup-mode.png", drawer);
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "schedule-backup-mode-mobile.png", drawer);
+  const action = drawer.getByRole("combobox", { name: "Action", exact: true });
+  for (const name of ["Restart", "Backup"]) {
+    await action.click();
+    await page.getByRole("option", { name, exact: true }).click();
+  }
   const response = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/v1/schedules") &&

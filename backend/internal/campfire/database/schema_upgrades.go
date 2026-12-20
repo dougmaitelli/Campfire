@@ -41,6 +41,8 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 		return ensureTables(tx, &Plugin{}, &PluginGrant{}, &PluginRun{}, &PluginValue{})
 	},
 	24: func(tx *gorm.DB) error { return ensureTables(tx, &PluginSecretCleanup{}) },
+	25: migratePluginActions,
+	26: migrateScheduleRevisions,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1
@@ -148,6 +150,39 @@ func migrateStatusPageBindings(tx *gorm.DB) error {
 	}
 
 	return tx.Migrator().CreateIndex(&ServerIntegration{}, "StatusPageID")
+}
+
+func migratePluginActions(tx *gorm.DB) error {
+	if err := ensureColumns(tx, &Schedule{}, "PluginID", "PluginAction", "PluginDigest", "PluginManual"); err != nil {
+		return err
+	}
+
+	if err := ensureColumns(tx, &ScheduleRun{}, "PluginID", "PluginAction", "PluginDigest"); err != nil {
+		return err
+	}
+
+	return ensureColumns(tx, &PluginRun{}, "ActionUserID", "ScheduleRunID")
+}
+
+func migrateScheduleRevisions(tx *gorm.DB) error {
+	if err := ensureColumns(tx, &Schedule{}, "Revision"); err != nil {
+		return err
+	}
+
+	// The leading schedule ID still covers history lookups. Including state
+	// lets due polling check for active attempts without scanning past runs.
+	m := tx.Migrator()
+	if !m.HasIndex(&ScheduleRun{}, "idx_schedule_runs_schedule_state") {
+		if err := m.CreateIndex(&ScheduleRun{}, "idx_schedule_runs_schedule_state"); err != nil {
+			return err
+		}
+	}
+
+	if m.HasIndex(&ScheduleRun{}, "idx_schedule_runs_schedule_id") {
+		return m.DropIndex(&ScheduleRun{}, "idx_schedule_runs_schedule_id")
+	}
+
+	return nil
 }
 
 func migrateScheduleBackupPresets(tx *gorm.DB) error {

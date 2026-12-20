@@ -38,11 +38,13 @@ func TestSavedataSchedulesValidateDeclarationsAndKeepModeOnRetry(t *testing.T) {
 	}
 
 	item.Name = "Updated save-data schedule"
-	if _, err := s.Save(ctx, principal, item, false); err != nil {
+
+	item, err = s.Save(ctx, principal, item, false)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	run, err := s.Store.ClaimSchedule(ctx, item.ID, time.Now(), &principal.UserID)
+	run, err := s.Store.ClaimSchedule(ctx, item.ID, time.Now(), &repository.ScheduleActor{UserID: principal.UserID, Revision: item.Revision})
 	if err != nil || run.BackupMode != model.BackupModeSavedata || !run.BackupStopServer {
 		t.Fatal("schedule did not capture its backup mode", run, err)
 	}
@@ -138,7 +140,9 @@ func TestBackupScheduleStopOptionUpdates(t *testing.T) {
 		item.Action = action
 
 		item.BackupStopServer = action != model.ServerActionBackup
-		if _, err := s.Save(t.Context(), principal, item, false); err != nil {
+
+		item, err = s.Save(t.Context(), principal, item, false)
+		if err != nil {
 			t.Fatal(err)
 		}
 

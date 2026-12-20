@@ -15,6 +15,7 @@ import (
 	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
@@ -101,6 +102,175 @@ func TestSchedulePreviewUsesConfiguredClock(t *testing.T) {
 				t.Fatalf("preview at %s: run %d = %d, want %d", now, i, got, want)
 			}
 		}
+	}
+}
+
+func reviewedSchedule(handler http.Handler, revision int64) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("If-Match", fmt.Sprintf(`"%d"`, revision))
+		handler.ServeHTTP(w, r)
+	})
+}
+
+func TestPluginSchedulesRequireOwnAdministratorSession(t *testing.T) {
+	f := newAccessFixtureWithAudit(t, true)
+	owner, ordinary := f.user("schedule-owner", database.UserRole)
+	other, editor := f.user("schedule-admin", database.AdminRole)
+	_, preview := previewAs(t, f.admin, other.ID)
+	_, token := createTestAPIToken(t, f.admin, `["*"]`)
+	bearer := bearerAPI(f.panel, token)
+
+	_, _, input := serverFixture(t, f.admin)
+	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var server model.Server
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &server) != nil {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	if err := f.auth.Access().TransferOwner(t.Context(), server.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	store := repository.NewPluginRepository(f.db.ORM())
+
+	pkg := plugins.Installation{
+		Manifest: plugins.Manifest{
+			ID: "example.report", Schema: 1, APIVersion: 1, Name: "Reports", Version: "1.0.0",
+			Actions: []plugins.Action{
+				{ID: "report", Name: "Report", Triggers: []plugins.ActionMode{plugins.ActionSchedule, plugins.ActionManual}},
+				{ID: "publish", Name: "Publish", Triggers: []plugins.ActionMode{plugins.ActionSchedule, plugins.ActionManual}},
+			},
+		},
+		Generation: "installed", State: plugins.Installed, Digest: strings.Repeat("a", 64), ModuleDigest: strings.Repeat("b", 64),
+		ServerIDs: []string{server.ID}, Settings: map[string]string{}, Secrets: map[string]string{},
+	}
+	if err := store.Create(t.Context(), pkg); err != nil {
+		t.Fatal(err)
+	}
+
+	pkg.Generation, pkg.State = "approved", plugins.Enabled
+	if _, err := store.Save(t.Context(), &pkg, "installed"); err != nil {
+		t.Fatal(err)
+	}
+
+	const path = "/api/v1/schedules"
+
+	body := fmt.Sprintf(`{"server_id":%q,"name":"Daily report","action":"plugin","plugin_id":%q,"plugin_action":"report","plugin_digest":%q,"cron_expression":"0 4 * * *"}`, server.ID, pkg.Manifest.ID, pkg.Digest)
+	power := fmt.Sprintf(`{"server_id":%q,"name":"Restart","action":"restart","cron_expression":"0 4 * * *"}`, server.ID)
+
+	for _, extra := range []string{`"only_when_running":true`, `"command":"list"`, `"backup_mode":"full"`, `"backup_stop_server":true`, `"initial_backup":true`} {
+		expectAccess(t, f.admin, "POST", path, strings.TrimSuffix(body, "}")+","+extra+"}", http.StatusBadRequest)
+	}
+
+	for _, key := range []string{"plugin_id", "plugin_action", "plugin_digest"} {
+		expectAccess(t, f.admin, "POST", path, strings.TrimSuffix(power, "}")+`,"`+key+`":"unexpected"}`, http.StatusBadRequest)
+	}
+
+	response = request(f.admin, "POST", path, body)
+
+	var item database.Schedule
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &item) != nil ||
+		item.PluginID != pkg.Manifest.ID || item.PluginAction != "report" || item.PluginDigest != pkg.Digest || !item.PluginManual || item.BackupMode != model.BackupModeFull {
+		t.Fatal("missing approved schedule target", response.Code, response.Body)
+	}
+
+	resource := path + "/" + item.ID
+	stale := reviewedSchedule(f.admin, item.Revision)
+	expectAccess(t, stale, "PUT", resource, power, http.StatusBadRequest)
+
+	// Another administrator retargets the same paused schedule while the first
+	// still has its old action on screen. No stale operation may assume ownership.
+	replacement := strings.Replace(body, `"plugin_action":"report"`, `"plugin_action":"publish"`, 1)
+	response = request(reviewedSchedule(editor, item.Revision), "PUT", resource, replacement)
+
+	var edited database.Schedule
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &edited) != nil ||
+		edited.Revision == item.Revision || edited.PluginAction != "publish" || edited.RunAsUserID != other.ID || edited.BackupMode != item.BackupMode {
+		t.Fatal("action change did not advance the reviewed definition", response.Code, response.Body)
+	}
+
+	expectAccess(t, stale, "PUT", resource, body, http.StatusPreconditionFailed)
+	expectAccess(t, stale, "PATCH", resource, `{"enabled":true}`, http.StatusPreconditionFailed)
+	expectAccess(t, stale, "POST", resource+"/run", "", http.StatusPreconditionFailed)
+	expectAccess(t, stale, "DELETE", resource, "", http.StatusPreconditionFailed)
+
+	for _, values := range [][]string{{""}, {"*"}, {"2"}, {`W/"2"`}, {`"0"`}, {`"02"`}, {`"2","1"`}, {`"2"`, `"1"`}, {`"9223372036854775808"`}} {
+		invalid := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, value := range values {
+				r.Header.Add("If-Match", value)
+			}
+
+			f.admin.ServeHTTP(w, r)
+		})
+		expectAccess(t, invalid, "POST", resource+"/run", "", http.StatusBadRequest)
+	}
+
+	invalid := reviewedSchedule(f.admin, 0)
+	expectAccess(t, invalid, "PUT", resource, body, http.StatusBadRequest)
+	expectAccess(t, invalid, "PATCH", resource, `{"enabled":true}`, http.StatusBadRequest)
+	expectAccess(t, invalid, "DELETE", resource, "", http.StatusBadRequest)
+
+	response = request(reviewedSchedule(f.admin, edited.Revision), "PATCH", resource, `{"enabled":true}`)
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &item) != nil || !item.Enabled ||
+		item.Revision == edited.Revision || item.PluginAction != "publish" {
+		t.Fatal("toggle did not return the new revision", response.Code, response.Body)
+	}
+
+	current := reviewedSchedule(f.admin, item.Revision)
+	expectAccess(t, reviewedSchedule(f.admin, edited.Revision), "POST", resource+"/run", "", http.StatusPreconditionFailed)
+	expectAccess(t, f.admin, "POST", "/api/v1/servers/"+server.ID+"/actions", `{"action":"plugin"}`, http.StatusBadRequest)
+
+	calls := f.runtime.calls.Load()
+	response = request(current, "POST", resource+"/run", "")
+
+	var run database.ScheduleRun
+	if response.Code != http.StatusAccepted || json.Unmarshal(response.Body.Bytes(), &run) != nil || run.State != "running" ||
+		run.Trigger != "manual" || run.PluginID != item.PluginID || run.PluginAction != item.PluginAction || run.PluginDigest != pkg.Digest || f.runtime.calls.Load() != calls {
+		t.Fatal("Run now did not return the queued panel action", response.Code, response.Body)
+	}
+
+	var queued database.PluginRun
+	if err := f.db.ORM().Take(&queued, "plugin_id = ?", pkg.Manifest.ID).Error; err != nil || queued.Type != "manual.publish" {
+		t.Fatal("Run now did not use the manual trigger", queued, err)
+	}
+
+	history := path + "/executions?schedule_id=" + item.ID
+	retry := path + "/executions/" + run.ID + "/retry"
+	expectAccess(t, f.admin, "POST", retry, "", http.StatusBadRequest)
+
+	for _, handler := range []http.Handler{ordinary, bearer, preview} {
+		response = request(handler, "GET", path+"?server_id="+server.ID, "")
+		if response.Code != http.StatusOK || response.Body.String() != "[]\n" {
+			t.Fatal("plugin definition leaked", response.Code, response.Body)
+		}
+
+		response = request(handler, "GET", history, "")
+		if response.Code != http.StatusOK || !emptyPage(response.Body.Bytes()) {
+			t.Fatal("plugin history or count leaked", response.Code, response.Body)
+		}
+
+		expectAccess(t, handler, "POST", path, body, http.StatusForbidden)
+		expectAccess(t, handler, "PUT", resource, body, http.StatusForbidden)
+		expectAccess(t, handler, "PUT", resource, power, http.StatusForbidden)
+		expectAccess(t, handler, "PATCH", resource, `{"enabled":false}`, http.StatusForbidden)
+		expectAccess(t, handler, "POST", resource+"/run", "", http.StatusForbidden)
+		expectAccess(t, handler, "POST", retry, "", http.StatusForbidden)
+		expectAccess(t, handler, "DELETE", resource, "", http.StatusForbidden)
+	}
+
+	response = request(f.admin, "GET", path, "")
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), item.PluginDigest) {
+		t.Fatal("administrator lost plugin definition", response.Code, response.Body)
+	}
+
+	expectAccess(t, current, "DELETE", resource, "", http.StatusNoContent)
+
+	response = request(f.admin, "GET", history, "")
+
+	var runs []database.ScheduleRun
+	if response.Code != http.StatusOK || unmarshalPageItems(response.Body.Bytes(), &runs) != nil || len(runs) != 1 || runs[0].ID != run.ID || runs[0].Trigger != "manual" {
+		t.Fatal("administrator lost retained plugin history", response.Code, response.Body)
 	}
 }
 
@@ -202,8 +372,19 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 	expectAccess(t, operatorHandler, "PATCH", "/api/v1/schedules/"+schedule.ID, `{"enabled":false}`, http.StatusForbidden)
 	expectAccess(t, ownerHandler, "PATCH", "/api/v1/schedules/"+schedule.ID, `{}`, http.StatusBadRequest)
 
+	initial := reviewedSchedule(ownerHandler, schedule.Revision)
+	_, secret := createTestAPIToken(t, ownerHandler, `["*"]`)
+	integration := bearerAPI(panel.Handler(), secret)
+	resource := "/api/v1/schedules/" + schedule.ID
+
+	// Integrations may operate by ID without fetching revisions between calls.
+	response = request(integration, "PUT", resource, strings.Replace(body, "Nightly", "Morning", 1))
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &schedule) != nil || schedule.Name != "Morning" {
+		t.Fatal("unconditional edit failed", response.Code, response.Body)
+	}
+
 	for _, enabled := range []bool{false, true} {
-		response = request(ownerHandler, "PATCH", "/api/v1/schedules/"+schedule.ID, fmt.Sprintf(`{"enabled":%t}`, enabled))
+		response = request(integration, "PATCH", resource, fmt.Sprintf(`{"enabled":%t}`, enabled))
 		if response.Code != http.StatusOK || strings.Contains(response.Body.String(), command) {
 			t.Fatal("toggle failed or exposed the command", response.Code, response.Body)
 		}
@@ -212,11 +393,18 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 		if err != nil || saved.Enabled != enabled || saved.Command != command || saved.Name != schedule.Name || saved.CronExpression != schedule.CronExpression || saved.OnlyWhenRunning != schedule.OnlyWhenRunning || saved.TimeZone != schedule.TimeZone {
 			t.Fatal("toggle modified unrelated schedule settings", saved, err)
 		}
+
+		if saved.Revision == schedule.Revision {
+			t.Fatal("toggle kept the old revision")
+		}
+
+		schedule = saved
 	}
 
 	expectAccess(t, operatorHandler, "POST", "/api/v1/schedules/"+schedule.ID+"/run", "", http.StatusForbidden)
 	expectAccess(t, operatorHandler, "GET", "/api/v1/audit", "", http.StatusForbidden)
-	expectAccess(t, ownerHandler, "POST", "/api/v1/schedules/"+schedule.ID+"/run", "", http.StatusAccepted)
+	expectAccess(t, initial, "POST", "/api/v1/schedules/"+schedule.ID+"/run", "", http.StatusPreconditionFailed)
+	expectAccess(t, integration, "POST", resource+"/run", "", http.StatusAccepted)
 
 	deadline := time.Now().Add(5 * time.Second)
 
@@ -232,7 +420,7 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 		}
 
 		if len(runs) == 1 && runs[0].State == "succeeded" {
-			if runs[0].UserID != owner.ID || runs[0].Content != "" {
+			if runs[0].UserID != owner.ID || runs[0].Content != "" || runs[0].Trigger != "manual" {
 				t.Fatal("execution actor or redaction failed")
 			}
 
@@ -277,6 +465,8 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 			t.Fatal("history did not honor its schedule filter", response.Body)
 		}
 	}
+
+	expectAccess(t, integration, "DELETE", resource, "", http.StatusNoContent)
 
 	const password = "private-password-for-new-account A1!"
 	expectAccess(t, admin, "POST", "/api/v1/users", `{"username":"created","email":"created@example.test","password":"`+password+`","role_id":3}`, http.StatusCreated)

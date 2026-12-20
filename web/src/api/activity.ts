@@ -8,6 +8,7 @@ import {
 import i18n from "../i18n";
 import { isEnumValue } from "../utils/validation";
 import {
+  APIError,
   apiDelete,
   apiFetch,
   apiJSON,
@@ -18,7 +19,16 @@ import {
 import { type User } from "./access";
 import { readPage, pageQuery } from "./pagination";
 
-export interface Schedule {
+export interface PluginTarget {
+  plugin_id: string;
+  plugin_action: string;
+  plugin_digest: string;
+}
+
+export interface Schedule extends Partial<PluginTarget> {
+  revision: number;
+  plugin_manual?: boolean;
+  plugin_unavailable?: boolean;
   backup_stop_server?: boolean;
   backup_mode?: BackupMode;
   id: string;
@@ -35,7 +45,7 @@ export interface Schedule {
   created_at: number;
 }
 
-export interface ScheduleInput {
+export interface ScheduleInput extends Partial<PluginTarget> {
   initial_backup?: boolean;
   backup_stop_server?: boolean;
   backup_mode?: BackupMode;
@@ -49,12 +59,13 @@ export interface ScheduleInput {
   only_when_running: boolean;
   enabled: boolean;
 }
-export interface Execution {
+export interface Execution extends Partial<PluginTarget> {
   backup_stop_server?: boolean;
   backup_mode?: BackupMode;
   id: string;
   schedule_id: string;
   retry_of: string;
+  trigger: "manual" | "schedule";
   recurring: boolean;
   server_id: string;
   server_name: string;
@@ -132,41 +143,56 @@ export async function previewSchedule(
   return body.next_runs;
 }
 
+type ScheduleVersion = Pick<Schedule, "id" | "revision">;
+
+function scheduleHeaders({ revision }: ScheduleVersion) {
+  return { "If-Match": `"${revision}"` };
+}
+
+export function isScheduleConflict(cause: unknown) {
+  return cause instanceof APIError && cause.status === 412;
+}
+
 export async function saveSchedule(
   input: ScheduleInput,
-  id?: string,
+  current?: ScheduleVersion | null,
 ): Promise<Schedule> {
   const response = await apiJSON(
-    `/api/v1/schedules${id ? `/${encodeURIComponent(id)}` : ""}`,
+    current
+      ? `/api/v1/schedules/${encodeURIComponent(current.id)}`
+      : "/api/v1/schedules",
     input,
-    { method: id ? "PUT" : "POST" },
+    current ? { method: "PUT", headers: scheduleHeaders(current) } : {},
   );
   const schedule = await readJSON<Schedule | null>(response);
   if (
     typeof schedule?.id !== "string" ||
     !schedule.id.trim() ||
-    (id !== undefined && schedule.id !== id) ||
+    !Number.isSafeInteger(schedule.revision) ||
+    (current && schedule.id !== current.id) ||
     schedule.server_id !== input.server_id
   )
     throw new Error(i18n.t("activity.unexpectedActivityResponse"));
   return schedule;
 }
-export async function deleteSchedule(id: string) {
-  await apiDelete(`/api/v1/schedules/${encodeURIComponent(id)}`);
+export async function deleteSchedule(current: ScheduleVersion) {
+  await apiDelete(`/api/v1/schedules/${encodeURIComponent(current.id)}`, {
+    headers: scheduleHeaders(current),
+  });
 }
 
 export async function setScheduleEnabled(
-  id: string,
+  current: ScheduleVersion,
   enabled: boolean,
 ): Promise<Schedule> {
   const schedule = await readJSON<Schedule | null>(
     await apiJSON(
-      `/api/v1/schedules/${encodeURIComponent(id)}`,
+      `/api/v1/schedules/${encodeURIComponent(current.id)}`,
       { enabled },
-      { method: "PATCH" },
+      { method: "PATCH", headers: scheduleHeaders(current) },
     ),
   );
-  if (schedule?.id !== id)
+  if (schedule?.id !== current.id || !Number.isSafeInteger(schedule.revision))
     throw new Error(i18n.t("activity.unexpectedActivityResponse"));
   return schedule;
 }
@@ -189,12 +215,12 @@ async function readExecutionReceipt(
   return receipt;
 }
 
-export async function runSchedule(id: string) {
+export async function runSchedule(current: ScheduleVersion) {
   const response = await apiFetch(
-    `/api/v1/schedules/${encodeURIComponent(id)}/run`,
-    { method: "POST" },
+    `/api/v1/schedules/${encodeURIComponent(current.id)}/run`,
+    { method: "POST", headers: scheduleHeaders(current) },
   );
-  await readExecutionReceipt(response, "schedule_id", id);
+  await readExecutionReceipt(response, "schedule_id", current.id);
 }
 export async function retryExecution(id: string): Promise<Execution> {
   return readExecutionReceipt(

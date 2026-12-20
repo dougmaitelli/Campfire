@@ -4,7 +4,7 @@ import {
   transferOwner,
   type AccessGrant,
 } from "../api/access";
-import type { ScheduleInput } from "../api/activity";
+import { isScheduleConflict, type ScheduleInput } from "../api/activity";
 import { publishBackupImport } from "../api/backupImports";
 import { saveBackupPolicy, type BackupPolicy } from "../api/backups";
 import { createServerCopy } from "../api/copies";
@@ -115,7 +115,9 @@ async function persistConfiguration(
 
 export function useServerWizardSave(onSaved: (server: Server) => void) {
   const [createdServer, setCreatedServer] = useState<Server | null>(null);
-  const [scheduleSaved, setScheduleSaved] = useState(false);
+  const [scheduleStatus, setScheduleStatus] = useState<
+    "draft" | "saved" | "conflict"
+  >("draft");
   const scheduleAttempt = useRef<InitialBackupAttempt>({});
   const publishedBackup = useRef<string | null>(null);
 
@@ -127,7 +129,7 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
     // inventory, report which setting failed, and leave the wizard open to retry.
     async function saveSetting<T>(
       run: () => Promise<T>,
-      message: (detail: string) => string,
+      message: (detail: string, cause: unknown) => string,
       fallback = "",
     ) {
       try {
@@ -135,7 +137,7 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
       } catch (cause) {
         onSaved(saved);
         throw new Error(
-          message(cause instanceof Error ? cause.message : fallback),
+          message(cause instanceof Error ? cause.message : fallback, cause),
           { cause },
         );
       }
@@ -145,7 +147,7 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
       setCreatedServer(saved);
       if (request.draft.ports.some((port) => port.allocateOnCreate))
         request.onPortsAllocated(saved.ports);
-      if (!scheduleSaved) {
+      if (scheduleStatus === "draft") {
         await saveSetting(
           () =>
             syncInitialBackupSchedule(
@@ -161,9 +163,15 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
                 only_when_running: false,
               },
             ),
-          (cause) => i18n.t("backupAutomation.saveFailed", { cause }),
+          (detail, cause) => {
+            if (isScheduleConflict(cause)) {
+              setScheduleStatus("conflict");
+              return i18n.t("backupAutomation.changed");
+            }
+            return i18n.t("backupAutomation.saveFailed", { cause: detail });
+          },
         );
-        setScheduleSaved(schedule !== null);
+        if (schedule) setScheduleStatus("saved");
       }
     }
     if (target.kind !== "copy" && policy)
@@ -213,5 +221,5 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
     onSaved(saved);
   }
 
-  return { save, createdServer, scheduleSaved };
+  return { save, createdServer, scheduleStatus };
 }

@@ -30,7 +30,7 @@ func (a *API) WithPlugins(s *service.PluginService) *API {
 func (a *API) pluginAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := currentUser(r)
-		if !p.Admin || p.APITokenID != 0 {
+		if !p.CanManagePlugins() {
 			writeError(w, repository.ErrAccessDenied)
 			return
 		}
@@ -75,6 +75,47 @@ func (a *API) listPlugins(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, items)
+}
+
+func (a *API) pluginActions(w http.ResponseWriter, r *http.Request) {
+	server := r.URL.Query().Get("server_id")
+	if server == "" {
+		writeError(w, plugins.ErrInvalid)
+		return
+	}
+
+	items, err := a.plugins.Actions(r.Context(), server)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (a *API) runPluginAction(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		ServerID string `json:"server_id"`
+	}
+	if !decodeRequest(w, r, &input, 1024) {
+		return
+	}
+
+	if input.ServerID == "" {
+		writeError(w, plugins.ErrInvalid)
+		return
+	}
+
+	id, action := r.PathValue("id"), r.PathValue("actionID")
+
+	runID, err := a.plugins.RunAction(r.Context(), currentUser(r), id, r.Header.Get(pluginRevision), input.ServerID, action)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	auditTarget(r, "plugin:"+id+" action:"+action+" server:"+input.ServerID+" run:"+runID)
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (a *API) getPlugin(w http.ResponseWriter, r *http.Request) {

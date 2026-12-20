@@ -41,7 +41,11 @@ function clockTime(hour: number, minute: number, locale: string) {
     .join("");
 }
 
-export function formatCronSchedule(expression: string, action: string): string {
+export function formatCronSchedule(
+  expression: string,
+  action: string,
+  namedAction = false,
+): string {
   const normalized = expression.trim().replace(/\s+/g, " ");
   const fallback = () => i18n.t("scheduleNames.recurring", { action });
   if (normalized.split(" ").length !== 5) return fallback();
@@ -53,13 +57,15 @@ export function formatCronSchedule(expression: string, action: string): string {
       use24HourTimeFormat: true,
       throwExceptionOnParseError: true,
     });
-    const daily = /^(\d+) (\d+) \* \* \*$/.exec(normalized);
+    // Plugin names are free-form phrases. Append the localized time rather
+    // than prefixing them like built-in operations (e.g. "Daily Daily report").
+    const daily = !namedAction && /^(\d+) (\d+) \* \* \*$/.exec(normalized);
     if (daily)
       return i18n.t("scheduleNames.daily", {
         action,
         time: clockTime(Number(daily[2]), Number(daily[1]), locale),
       });
-    if (normalized === "0 * * * *")
+    if (!namedAction && normalized === "0 * * * *")
       return i18n.t("scheduleNames.hourly", { action });
     if (!tag) return fallback();
     const localized = description.replace(

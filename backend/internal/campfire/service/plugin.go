@@ -376,6 +376,20 @@ func (s *PluginService) Remove(ctx context.Context, id, revision string) error {
 	return nil
 }
 
+// Actions lists reviewed actions available for the selected server.
+func (s *PluginService) Actions(ctx context.Context, server string) ([]repository.PluginActions, error) {
+	return s.store.Actions(ctx, server)
+}
+
+// RunAction queues a single manual invocation and returns its invocation ID.
+func (s *PluginService) RunAction(ctx context.Context, principal Principal, id, revision, server, action string) (string, error) {
+	if !principal.CanManagePlugins() {
+		return "", repository.ErrAccessDenied
+	}
+
+	return s.store.RunAction(ctx, id, revision, server, action, principal.UserID)
+}
+
 // Activity returns sanitized execution outcomes, never event bodies or settings.
 func (s *PluginService) Activity(ctx context.Context, id string, p pagination.Request) (pagination.Page[plugins.Run], error) {
 	return s.store.Activity(ctx, id, p)

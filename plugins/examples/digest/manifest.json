@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "examples.digest",
+  "name": "Backup digest",
+  "version": "1.0.0",
+  "description": "Remember successful backups per server and publish the latest event ID to ntfy on request or on a schedule.",
+  "author": "Examples",
+  "api_version": 1,
+  "permissions": ["events.backups", "storage", "http"],
+  "network": { "hosts": ["ntfy.sh"] },
+  "subscriptions": [
+    { "category": "backup", "rules": [{ "type": "backup.succeeded" }] }
+  ],
+  "actions": [
+    {
+      "id": "report",
+      "name": "Send backup digest",
+      "description": "Publish this server's last observed successful backup event ID or report that none has been observed.",
+      "triggers": ["schedule", "manual"],
+      "suggested_cron": "0 8 * * *"
+    }
+  ],
+  "settings": [
+    {
+      "key": "topic",
+      "type": "string",
+      "label": "Private ntfy.sh topic",
+      "description": "Reserve a topic and restrict read and write access before enabling.",
+      "required": true
+    },
+    {
+      "key": "token",
+      "type": "secret",
+      "label": "ntfy.sh access token",
+      "required": true
+    }
+  ]
+}

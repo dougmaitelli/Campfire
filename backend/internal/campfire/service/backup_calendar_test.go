@@ -1,12 +1,14 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/shared/model"
 )
 
@@ -20,8 +22,37 @@ func TestInitialBackupScheduleIsIdempotent(t *testing.T) {
 	}
 
 	again, err := s.Save(t.Context(), actor, input, true)
-	if err != nil || again.ID != schedule.ID {
+	if err != nil || again.ID != schedule.ID || again.Revision != 1 {
 		t.Fatal(again, err)
+	}
+
+	renamed := input
+	renamed.Name = "Different draft"
+
+	if _, err := s.Save(t.Context(), actor, renamed, true); !errors.Is(err, repository.ErrScheduleChanged) {
+		t.Fatalf("different draft name: %v", err)
+	}
+
+	limited := actor
+	limited.APITokenID = 99
+	limited.TokenScopes = accessperm.Expand([]model.PermissionID{accessperm.ServerSchedulesManage, accessperm.ServerBackupsCreate})
+
+	if _, err := s.Save(t.Context(), limited, input, true); !errors.Is(err, repository.ErrScheduleChanged) {
+		t.Fatalf("different token scopes: %v", err)
+	}
+
+	// An intervening save owns the next revision even if the fields still match.
+	edit := input
+	edit.InitialBackup = false
+	edit.ID, edit.Revision = schedule.ID, schedule.Revision
+
+	updated, err := s.Save(t.Context(), actor, edit, false)
+	if err != nil || updated.Revision <= schedule.Revision {
+		t.Fatal(updated, err)
+	}
+
+	if _, err := s.Save(t.Context(), actor, input, true); !errors.Is(err, repository.ErrScheduleChanged) {
+		t.Fatalf("replay after intervening save: %v", err)
 	}
 }
 

@@ -1,10 +1,10 @@
 ---
 title: Panel plugins
-description: Install, approve, update, and troubleshoot event notification plugins.
+description: Install, approve, schedule, and troubleshoot panel plugins.
 ---
 
-A panel plugin receives selected server events and can send notifications to an
-approved destination. It runs in Campfire, not on Spark or inside a game. You don't
+A panel plugin can receive selected server events, run on a schedule or respond
+to a manual request. It runs in Campfire, not on Spark or inside a game. You don't
 need to restart the panel. Discord and Apprise continue to work independently.
 
 ## Install and approve
@@ -15,7 +15,7 @@ from the account menu.
 1. Obtain a `.campfire-plugin` package from a source you trust. Check its origin
    and checksum independently. The package name, author, and description are
    supplied by the publisher, not verified identities.
-2. Preview the package and review its version, permissions, and network hosts.
+2. Preview the package and review its version, actions, permissions and network hosts.
    Installation alone does not run the plugin.
 3. Configure the settings and select specific servers. Creating another server
    does not grant access to it. Secret fields are write-only. The panel accepts
@@ -25,16 +25,32 @@ from the account menu.
 
 You can change server assignments, settings and credentials while the plugin is
 enabled. Saving grants access to the selected servers immediately. Removing a
-server assignment cancels its queued events without interrupting other servers.
+server assignment cancels its queued work without interrupting other servers.
 Starting server deletion removes the assignment even if deletion needs a retry.
 Requests already sent may still arrive. With no servers selected, the plugin
 stays enabled but receives no events.
 
-Settings and credentials are shared across all assigned servers. Queued events
+Settings and credentials are shared across all assigned servers. Queued runs
 use the settings in effect when execution starts, so changing a destination can
-redirect pending messages. Disable the plugin first to discard queued events.
+redirect pending messages. Disable the plugin first to discard queued work.
 
-### Telegram example
+## Run an action
+
+A plugin author chooses the events the plugin understands and declares any
+named actions. Enabling a plugin grants its event subscriptions immediately,
+but it never creates a schedule. An action can support either or both modes:
+
+- **Manual:** open the enabled plugin, select an assigned server and run the
+  action. Check **Activity** for the result. This does not create a schedule.
+- **Scheduled:** use [Schedules](/Campfire/schedules/#plugin-actions) to choose a
+  server, action and time. A suggested time is optional. Only an action that
+  also supports manual runs offers **Run now** on its schedule.
+
+For example, the [backup digest](/Campfire/plugin-development/#named-actions)
+remembers successful backup events as they arrive. Schedule **Send backup digest**
+to report the last one each morning without starting a backup.
+
+## Telegram example
 
 [Build the reference package](/Campfire/plugin-development/) and install it.
 Create a bot with Telegram's **BotFather** and enter its token without a `bot`
@@ -54,7 +70,7 @@ separate messages. Rotate the token with BotFather if it is exposed.
 | `events.backups` | Backup and restore outcomes, not archive contents                              |
 | `events.game`    | Published game event text and fields, not uploaded media                       |
 | `events.alerts`  | Console alert summaries and authored guidance, not raw log lines or evidence   |
-| `servers.read`   | The event server's ID, name, and last observed state                           |
+| `servers.read`   | The selected server's ID, name, and last observed state                        |
 | `storage`        | Private persistent key/value data for this installation                        |
 | `http`           | One HTTPS GET, POST, or PUT per execution to an explicitly approved host       |
 
@@ -74,7 +90,9 @@ inject browser code. Network requests exclude private addresses and redirects.
 
 Disable a plugin to stop new work and cancel pending work. An external request
 already in flight may still arrive. Check unconfirmed deliveries before changing
-packages. Events missed while disabled are not replayed.
+packages. Events missed while disabled are not replayed. Disabling or suspending
+a plugin pauses its schedules. Removing one server assignment pauses only that
+server's schedules. Re-enabling a plugin never automatically resumes schedules.
 
 Upload a newer version with the same ID. Compare permissions and destinations,
 then recheck the settings and approve it before use. Campfire retains one previous
@@ -87,8 +105,9 @@ Back up data before changing versions; an older version might not understand dat
 written by a newer one.
 
 Removal deletes all managed versions of that plugin ID, settings, credentials,
-storage, and plugin activity.
-It does not erase the administrator audit history or retract sent messages.
+storage, plugin activity and schedule definitions.
+It does not erase schedule execution history or administrator audit history,
+or retract sent messages.
 Revoke unused credentials with the provider as well.
 
 ## Delivery and recovery

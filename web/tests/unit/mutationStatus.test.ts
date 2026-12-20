@@ -2,8 +2,12 @@ import { describe, expect, test, vi } from "vitest";
 import { deleteRole, deleteUser, saveAccessGrants } from "../../src/api/access";
 import {
   deleteSchedule,
+  previewSchedule,
+  retryExecution,
   runSchedule,
+  saveSchedule,
   setScheduleEnabled,
+  type ScheduleInput,
 } from "../../src/api/activity";
 import {
   beginBackupImport,
@@ -15,10 +19,17 @@ import { deleteServer, syncServerConfiguration } from "../../src/api/servers";
 import { deleteSpark, updateSparkClient } from "../../src/api/sparks";
 import { changeJob } from "../../src/api/jobs";
 import { beginTransfer } from "../../src/api/transfers";
-import { JobAction } from "../../src/contracts/domains";
+import { JobAction, ScheduleAction } from "../../src/contracts/domains";
 
 const access = "/api/v1/servers/game/access";
-const receipt = { id: "run-1", schedule_id: "nightly", state: "running" };
+const nightly = { id: "nightly", revision: 19 };
+const once = { id: "once", revision: 3 };
+const receipt = {
+  id: "run-1",
+  schedule_id: "nightly",
+  trigger: "manual",
+  state: "running",
+};
 
 function respond(response: Response) {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
@@ -39,7 +50,7 @@ describe.each([
   { name: "user", remove: () => deleteUser(1) },
   { name: "role", remove: () => deleteRole(2) },
   { name: "grant", remove: () => saveAccessGrants(access, [], [4]) },
-  { name: "schedule", remove: () => deleteSchedule("nightly") },
+  { name: "schedule", remove: () => deleteSchedule(nightly) },
   { name: "backup import", remove: () => cancelBackupImport("token") },
   { name: "Ember", remove: () => deleteEmber("game") },
   { name: "server", remove: () => deleteServer("game") },
@@ -61,24 +72,78 @@ test("a JSON acknowledgement with HTTP 202 does not confirm deletion", async () 
   await expect(deleteUser(1)).rejects.toThrow("Expected HTTP 204");
 });
 
+test("only writes to an existing schedule send its quoted revision", async () => {
+  const input: ScheduleInput = {
+    name: "Nightly",
+    server_id: "game",
+    action: ScheduleAction.Restart,
+    command: "",
+    cron_expression: "0 3 * * *",
+    time_zone: "UTC",
+    only_when_running: false,
+    enabled: true,
+  };
+  const created = { ...input, ...nightly };
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ next_runs: [1, 2, 3] }))
+    .mockResolvedValueOnce(Response.json(created, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ ...created, revision: 20 }))
+    .mockResolvedValueOnce(Response.json({ ...created, revision: 21 }))
+    .mockResolvedValueOnce(Response.json(receipt, { status: 202 }))
+    .mockResolvedValueOnce(
+      Response.json(
+        { ...receipt, id: "run-2", retry_of: receipt.id },
+        { status: 202 },
+      ),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await previewSchedule(
+    input.cron_expression,
+    "UTC",
+    new AbortController().signal,
+  );
+  const first = await saveSchedule(input);
+  const edited = await saveSchedule({ ...input, name: "Evening" }, first);
+  const paused = await setScheduleEnabled(edited, false);
+  await runSchedule(paused);
+  await retryExecution(receipt.id);
+  await deleteSchedule(paused);
+  expect(
+    fetch.mock.calls.map(([url, init]) => [
+      url,
+      init?.method,
+      new Headers(init?.headers).get("If-Match"),
+    ]),
+  ).toEqual([
+    ["/api/v1/schedules/preview", "POST", null],
+    ["/api/v1/schedules", "POST", null],
+    ["/api/v1/schedules/nightly", "PUT", '"19"'],
+    ["/api/v1/schedules/nightly", "PATCH", '"20"'],
+    ["/api/v1/schedules/nightly/run", "POST", '"21"'],
+    ["/api/v1/schedules/executions/run-1/retry", "POST", null],
+    ["/api/v1/schedules/nightly", "DELETE", '"21"'],
+  ]);
+});
+
 test("enabling a one-off schedule accepts its already-disabled state after dispatch", async () => {
-  respond(Response.json({ id: "once", enabled: false }));
-  await expect(setScheduleEnabled("once", true)).resolves.toMatchObject({
+  respond(Response.json({ ...once, revision: 4, enabled: false }));
+  await expect(setScheduleEnabled(once, true)).resolves.toMatchObject({
     id: "once",
     enabled: false,
   });
 });
 
 test("toggling a schedule rejects a receipt for another schedule", async () => {
-  respond(Response.json({ id: "other", enabled: true }));
-  await expect(setScheduleEnabled("once", true)).rejects.toThrow(
+  respond(Response.json({ id: "other", revision: 4, enabled: true }));
+  await expect(setScheduleEnabled(once, true)).rejects.toThrow(
     "Unexpected activity response",
   );
 });
 
 test("running a schedule accepts an HTTP 202 receipt for that schedule", async () => {
   respond(Response.json(receipt, { status: 202 }));
-  await expect(runSchedule("nightly")).resolves.toBeUndefined();
+  await expect(runSchedule(nightly)).resolves.toBeUndefined();
 });
 
 test.each([
@@ -88,13 +153,13 @@ test.each([
   "running a schedule rejects an HTTP 200 %s",
   async (_, response) => {
     respond(response());
-    await expect(runSchedule("nightly")).rejects.toThrow("Expected HTTP 202");
+    await expect(runSchedule(nightly)).rejects.toThrow("Expected HTTP 202");
   },
 );
 
 test("running a schedule rejects an HTTP 202 login page", async () => {
   respond(loginPage(202));
-  await expect(runSchedule("nightly")).rejects.toThrow("Expected JSON");
+  await expect(runSchedule(nightly)).rejects.toThrow("Expected JSON");
 });
 
 test.each([
@@ -105,14 +170,14 @@ test.each([
   ["unknown state", { ...receipt, state: "invalid" }],
 ] as const)("running a schedule rejects a 202 receipt: %s", async (_, body) => {
   respond(Response.json(body, { status: 202 }));
-  await expect(runSchedule("nightly")).rejects.toThrow(
+  await expect(runSchedule(nightly)).rejects.toThrow(
     "Unexpected activity response",
   );
 });
 
 test.each([
   ["delete", () => deleteUser(1)],
-  ["run", () => runSchedule("nightly")],
+  ["run", () => runSchedule(nightly)],
 ] as const)("%s preserves the backend failure", async (_, mutate) => {
   respond(
     Response.json(

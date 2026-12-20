@@ -63,10 +63,12 @@ test-plugin-sdk:
 	trap 'rm -rf "$$out"' EXIT; \
 	export CAMPFIRE_TELEGRAM_PACKAGE="$$out/telegram.campfire-plugin"; \
 	export CAMPFIRE_BACKUP_PACKAGE="$$out/backup.campfire-plugin"; \
+	export CAMPFIRE_DIGEST_PACKAGE="$$out/digest.campfire-plugin"; \
 	plugins/build.sh plugins/examples/telegram "$$CAMPFIRE_TELEGRAM_PACKAGE"; \
 	plugins/build.sh plugins/examples/backup "$$CAMPFIRE_BACKUP_PACKAGE"; \
+	plugins/build.sh plugins/examples/digest "$$CAMPFIRE_DIGEST_PACKAGE"; \
 	node --test plugins/examples/telegram/telegram.test.mjs; \
-	go -C backend test -tags=pluginsdk -count=1 -run '^Test(Telegram|Backup)Package$$' ./internal/campfire/plugins/runtime
+	go -C backend test -tags=pluginsdk -count=1 -run '^Test(Telegram|Backup|Digest)Package$$' ./internal/campfire/plugins/runtime
 
 # Requires an existing disposable PostgreSQL database with CREATE SCHEMA access.
 test-postgres:

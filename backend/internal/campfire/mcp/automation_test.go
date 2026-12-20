@@ -108,6 +108,8 @@ func TestCreateScheduleRejectsUnsafeOrAmbiguousRequests(t *testing.T) {
 		extra  map[string]any
 	}{
 		{"command", true, true, nil}, {"kill", true, true, nil},
+		{"plugin", true, true, nil},
+		{"restart", true, true, map[string]any{"plugin_action": "notify"}},
 		{"stop", false, true, nil}, {"backup", true, false, nil},
 		{"backup", false, true, map[string]any{"backup_stop_server": true}},
 		{"restart", true, true, map[string]any{"command": "hidden"}},

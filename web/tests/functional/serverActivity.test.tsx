@@ -146,6 +146,7 @@ const operation = {
   id: "old",
   schedule_id: "",
   retry_of: "",
+  trigger: "manual",
   recurring: false,
   server_id: "game",
   server_name: "Test",

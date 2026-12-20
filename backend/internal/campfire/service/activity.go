@@ -80,7 +80,9 @@ func (s *ActivityService) Start(ctx context.Context) error {
 			}
 
 			for _, run := range runs {
-				s.launch(ctx, run)
+				if s.reserve(run.ServerID) {
+					s.run(ctx, run)
+				}
 			}
 
 			schedules, err := s.Store.DueAfter(ctx, time.Now(), after)
@@ -98,33 +100,7 @@ func (s *ActivityService) Start(ctx context.Context) error {
 			}
 
 			for _, item := range schedules {
-				if !s.available(ctx, item.ServerID) {
-					continue
-				}
-
-				s.mu.Lock()
-				if s.active[item.ServerID] || len(s.active) >= 4 {
-					s.mu.Unlock()
-					continue
-				}
-
-				s.active[item.ServerID] = true
-				s.mu.Unlock()
-
-				run, err := s.Store.ClaimSchedule(ctx, item.ID, time.Now(), nil)
-				if err != nil {
-					s.mu.Lock()
-					delete(s.active, item.ServerID)
-					s.mu.Unlock()
-
-					if !errors.Is(err, repository.ErrAccessConflict) && !errors.Is(err, repository.ErrAccessNotFound) && ctx.Err() == nil {
-						slog.Error("claim scheduled execution", "error", err)
-					}
-
-					continue
-				}
-
-				s.run(ctx, run)
+				s.dispatchDue(ctx, item)
 			}
 
 			select {
@@ -136,6 +112,32 @@ func (s *ActivityService) Start(ctx context.Context) error {
 	}()
 
 	return nil
+}
+
+func (s *ActivityService) dispatchDue(ctx context.Context, item database.Schedule) {
+	// Plugin claims enqueue work transactionally. They neither need a Spark
+	// nor occupy a dispatch slot while the panel worker owns the attempt.
+	plugin := item.Action == database.ScheduleActionPlugin
+	if !plugin && (!s.available(ctx, item.ServerID) || !s.reserve(item.ServerID)) {
+		return
+	}
+
+	run, err := s.Store.ClaimSchedule(ctx, item.ID, time.Now(), nil)
+	if err != nil {
+		if !plugin {
+			s.release(item.ServerID)
+		}
+
+		if !errors.Is(err, repository.ErrAccessConflict) && !errors.Is(err, repository.ErrAccessNotFound) && ctx.Err() == nil {
+			slog.Error("claim scheduled execution", "error", err)
+		}
+
+		return
+	}
+
+	if !plugin {
+		s.run(ctx, run)
+	}
 }
 
 // available leaves definitions pending while the assigned Spark cannot accept work.
@@ -150,23 +152,30 @@ func (s *ActivityService) available(ctx context.Context, serverID string) bool {
 	return err == nil && !node.Disabled && (s.deployment.Sparks.connectivity == nil || node.Connected)
 }
 
-func (s *ActivityService) launch(ctx context.Context, run database.ScheduleRun) {
+func (s *ActivityService) reserve(serverID string) bool {
 	s.mu.Lock()
-	if s.active[run.ServerID] || len(s.active) >= 4 {
-		s.mu.Unlock()
-		return
+	defer s.mu.Unlock()
+
+	if s.active[serverID] || len(s.active) >= 4 {
+		return false
 	}
 
-	s.active[run.ServerID] = true
+	s.active[serverID] = true
+
+	return true
+}
+
+func (s *ActivityService) release(serverID string) {
+	s.mu.Lock()
+	delete(s.active, serverID)
 	s.mu.Unlock()
-	s.run(ctx, run)
 }
 
 func (s *ActivityService) run(ctx context.Context, run database.ScheduleRun) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		defer func() { s.mu.Lock(); delete(s.active, run.ServerID); s.mu.Unlock() }()
+		defer s.release(run.ServerID)
 
 		if err := s.process(ctx, run); err != nil && ctx.Err() == nil {
 			slog.Error("process execution", "run", run.ID, "error", err)
@@ -225,9 +234,9 @@ func (s *ActivityService) Save(ctx context.Context, principal Principal, item da
 		return database.Schedule{}, err
 	}
 
-	server, err := s.deployment.Servers.Get(ctx, item.ServerID)
-	if err != nil {
-		return database.Schedule{}, err
+	plugin := item.Action == database.ScheduleActionPlugin
+	if plugin && !principal.CanManagePlugins() {
+		return database.Schedule{}, repository.ErrAccessDenied
 	}
 
 	if item.InitialBackup && (!create || item.Action != model.ServerActionBackup) {
@@ -245,11 +254,20 @@ func (s *ActivityService) Save(ctx context.Context, principal Principal, item da
 			return database.Schedule{}, err
 		}
 
-		if old.ServerID != item.ServerID {
+		wasPlugin := old.Action == database.ScheduleActionPlugin
+		if wasPlugin && !principal.CanManagePlugins() {
+			return database.Schedule{}, repository.ErrAccessDenied
+		}
+
+		if old.ServerID != item.ServerID || wasPlugin != plugin {
 			return database.Schedule{}, repository.ErrAccessInput
 		}
 
-		item.CreatedAt = old.CreatedAt
+		if item.Revision != 0 && item.Revision != old.Revision {
+			return database.Schedule{}, repository.ErrScheduleChanged
+		}
+
+		item.Revision, item.CreatedAt = old.Revision, old.CreatedAt
 		if item.Action == model.ServerActionCommand && old.Action == model.ServerActionCommand && item.Command == "" {
 			item.Command = old.Command
 		}
@@ -280,38 +298,23 @@ func (s *ActivityService) Save(ctx context.Context, principal Principal, item da
 		item.NextRunAt = next[0]
 	}
 
-	if !slices.Contains([]model.ServerAction{model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup, model.ServerActionCommand}, item.Action) {
-		return database.Schedule{}, repository.ErrAccessInput
-	}
-
-	if item.Action == model.ServerActionCommand {
-		if !server.ConsoleCommands {
-			return database.Schedule{}, errConsoleCommandsUnsupported
-		}
-
-		if strings.TrimSpace(item.Command) == "" || len(item.Command) > 4096 || strings.ContainsAny(item.Command, "\r\n\x00") {
+	if plugin {
+		if item.PluginID == "" || item.PluginAction == "" || item.PluginDigest == "" || item.OnlyWhenRunning ||
+			item.Command != "" || item.BackupMode != "" || item.BackupStopServer || item.InitialServerID != nil {
 			return database.Schedule{}, repository.ErrAccessInput
 		}
-	} else {
-		item.Command = ""
+	} else if err := s.validateSparkSchedule(ctx, principal, &item); err != nil {
+		return database.Schedule{}, err
 	}
 
-	item.RunAsUserID, item.Username = principal.UserID, principal.Username
-	if item.Action == model.ServerActionBackup {
-		item.BackupMode = item.BackupMode.Normalized()
-		if _, err := s.deployment.backupOptions(ctx, item.ServerID, item.BackupMode); err != nil {
-			return database.Schedule{}, err
-		}
-	} else {
+	if item.Action != model.ServerActionBackup {
 		item.BackupMode = model.BackupModeFull
 		item.BackupStopServer = false
 	}
 
-	if err := s.authorize(ctx, principal, item.ServerID, accessperm.Action(item.Action)); err != nil {
-		return database.Schedule{}, err
-	}
-
+	item.RunAsUserID, item.Username = principal.UserID, principal.Username
 	item.AuthorizationScopes = principal.TokenScopes
+
 	if err := s.Store.SaveSchedule(ctx, &item, create); err != nil {
 		return database.Schedule{}, err
 	}
@@ -319,18 +322,73 @@ func (s *ActivityService) Save(ctx context.Context, principal Principal, item da
 	return item, nil
 }
 
-// SetEnabled changes a schedule's enabled state with the same authority as editing it.
-func (s *ActivityService) SetEnabled(ctx context.Context, principal Principal, id string, enabled bool) (database.Schedule, error) {
+func (s *ActivityService) validateSparkSchedule(ctx context.Context, principal Principal, item *database.Schedule) error {
+	if item.PluginID != "" || item.PluginAction != "" || item.PluginDigest != "" || item.PluginManual {
+		return repository.ErrAccessInput
+	}
+
+	if !slices.Contains([]model.ServerAction{model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup, model.ServerActionCommand}, item.Action) {
+		return repository.ErrAccessInput
+	}
+
+	server, err := s.deployment.Servers.Get(ctx, item.ServerID)
+	if err != nil {
+		return err
+	}
+
+	if item.Action == model.ServerActionCommand {
+		if !server.ConsoleCommands {
+			return errConsoleCommandsUnsupported
+		}
+
+		if strings.TrimSpace(item.Command) == "" || len(item.Command) > 4096 || strings.ContainsAny(item.Command, "\r\n\x00") {
+			return repository.ErrAccessInput
+		}
+	} else {
+		item.Command = ""
+	}
+
+	if item.Action == model.ServerActionBackup {
+		item.BackupMode = item.BackupMode.Normalized()
+		if _, err := s.deployment.backupOptions(ctx, item.ServerID, item.BackupMode); err != nil {
+			return err
+		}
+	}
+
+	return s.authorize(ctx, principal, item.ServerID, accessperm.Action(item.Action))
+}
+
+func (s *ActivityService) authorizedSchedule(ctx context.Context, principal Principal, id string, revision int64, required model.PermissionID) (database.Schedule, error) {
 	item, err := s.Store.Schedule(ctx, id)
 	if err != nil {
 		return database.Schedule{}, err
 	}
 
-	if err := s.authorize(ctx, principal, item.ServerID, accessperm.ServerSchedulesManage); err != nil {
+	if err := s.authorize(ctx, principal, item.ServerID, required); err != nil {
 		return database.Schedule{}, err
 	}
 
-	if err := s.authorize(ctx, principal, item.ServerID, accessperm.Action(item.Action)); err != nil {
+	if item.Action == database.ScheduleActionPlugin {
+		if !principal.CanManagePlugins() {
+			return database.Schedule{}, repository.ErrAccessDenied
+		}
+	} else if err := s.authorize(ctx, principal, item.ServerID, accessperm.Action(item.Action)); err != nil {
+		return database.Schedule{}, err
+	}
+
+	// Even without a client precondition, the repository must only mutate
+	// the exact definition whose action and permissions we just checked.
+	if revision != 0 && item.Revision != revision {
+		return database.Schedule{}, repository.ErrScheduleChanged
+	}
+
+	return item, nil
+}
+
+// SetEnabled changes a schedule's enabled state with the same authority as editing it.
+func (s *ActivityService) SetEnabled(ctx context.Context, principal Principal, id string, revision int64, enabled bool) (database.Schedule, error) {
+	item, err := s.authorizedSchedule(ctx, principal, id, revision, accessperm.ServerSchedulesManage)
+	if err != nil {
 		return database.Schedule{}, err
 	}
 
@@ -345,45 +403,37 @@ func (s *ActivityService) SetEnabled(ctx context.Context, principal Principal, i
 		}
 	}
 
-	return s.Store.SetScheduleEnabled(ctx, id, item.ServerID, enabled, principal.UserID, principal.TokenScopes)
+	return s.Store.SetScheduleEnabled(ctx, id, enabled, repository.ScheduleActor{UserID: principal.UserID, Revision: item.Revision, Scopes: principal.TokenScopes})
 }
 
 // Remove stops future recurrences while retaining execution and audit history.
-func (s *ActivityService) Remove(ctx context.Context, principal Principal, id string) error {
-	item, err := s.Store.Schedule(ctx, id)
+func (s *ActivityService) Remove(ctx context.Context, principal Principal, id string, revision int64) error {
+	item, err := s.authorizedSchedule(ctx, principal, id, revision, accessperm.ServerSchedulesManage)
 	if err != nil {
 		return err
 	}
 
-	if err := s.authorize(ctx, principal, item.ServerID, accessperm.ServerSchedulesManage); err != nil {
-		return err
-	}
-
-	if err := s.authorize(ctx, principal, item.ServerID, accessperm.Action(item.Action)); err != nil {
-		return err
-	}
-
-	return s.Store.DeleteSchedule(ctx, id)
+	return s.Store.DeleteSchedule(ctx, id, item.Revision)
 }
 
-// RunNow starts an immediate attempt using the current saved definition.
-func (s *ActivityService) RunNow(ctx context.Context, principal Principal, id string) (database.ScheduleRun, error) {
-	item, err := s.Store.Schedule(ctx, id)
+// RunNow uses the latest authorized definition unless a specific revision is requested.
+func (s *ActivityService) RunNow(ctx context.Context, principal Principal, id string, revision int64) (database.ScheduleRun, error) {
+	item, err := s.authorizedSchedule(ctx, principal, id, revision, accessperm.ServerSchedulesRun)
 	if err != nil {
 		return database.ScheduleRun{}, err
 	}
 
-	if err := s.authorize(ctx, principal, item.ServerID, accessperm.ServerSchedulesRun); err != nil {
-		return database.ScheduleRun{}, err
+	if item.Action == database.ScheduleActionPlugin && !item.PluginManual {
+		return database.ScheduleRun{}, repository.ErrAccessDenied
 	}
 
-	if err := s.authorize(ctx, principal, item.ServerID, accessperm.Action(item.Action)); err != nil {
-		return database.ScheduleRun{}, err
-	}
-
-	run, err := s.Store.ClaimSchedule(ctx, id, time.Now(), &principal.UserID, principal.TokenScopes)
+	run, err := s.Store.ClaimSchedule(ctx, id, time.Now(), &repository.ScheduleActor{UserID: principal.UserID, Revision: item.Revision, Scopes: principal.TokenScopes})
 	if err != nil {
 		return database.ScheduleRun{}, err
+	}
+
+	if run.Action == database.ScheduleActionPlugin {
+		return run, nil
 	}
 
 	if err := s.process(ctx, run); err != nil {
@@ -433,6 +483,14 @@ func (s *ActivityService) Retry(ctx context.Context, principal Principal, id str
 	old, err := s.Store.Run(ctx, id)
 	if err != nil {
 		return database.ScheduleRun{}, err
+	}
+
+	if old.Action == database.ScheduleActionPlugin {
+		if !principal.CanManagePlugins() {
+			return database.ScheduleRun{}, repository.ErrAccessDenied
+		}
+
+		return database.ScheduleRun{}, repository.ErrAccessInput
 	}
 
 	if err := s.authorize(ctx, principal, old.ServerID, accessperm.Action(old.Action)); err != nil {

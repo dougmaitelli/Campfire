@@ -191,6 +191,30 @@ describe("UI permission policy", () => {
     },
   );
 
+  it("limits plugin schedules to actual admins and Run now to manual triggers", () => {
+    const subject = server(
+      Permission.ServerSchedulesManage,
+      Permission.ServerSchedulesRun,
+      Permission.ServerOperate,
+    );
+    const action = ServerAction.Plugin;
+    for (const principal of [
+      { admin: false },
+      { admin: true, view_as: viewAs },
+    ]) {
+      expect(canManageSchedule(subject, action, principal)).toBe(false);
+      expect(canRunSchedule(subject, action, principal, true)).toBe(false);
+    }
+    const admin = { admin: true };
+    expect(canManageSchedule(subject, action, admin)).toBe(true);
+    expect(canManageSchedule(server(), action, admin)).toBe(false);
+    expect(canRunSchedule(subject, action, admin)).toBe(false);
+    expect(canRunSchedule(subject, action, admin, true)).toBe(true);
+    expect(canRunSchedule(server(), action, admin, true)).toBe(false);
+    expect(canPerformServerAction(subject, action)).toBe(false);
+    expect(canRetryExecution(subject, action, true)).toBe(false);
+  });
+
   it("requires schedule authority and authority for the actual scheduled action", () => {
     const creator = server(
       Permission.ServerSchedulesManage,

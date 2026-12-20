@@ -19,6 +19,13 @@ Paths are relative to `/api/v1`. Schedules describe future work, executions reco
 | `GET /schedules/executions`                | `server.schedules.read` per server or authorized platform access         | Page of visible executions. Filter by `server_id` or `schedule_id`.                                                        |
 | `POST /schedules/executions/{runID}/retry` | Action permission, plus `server.schedules.run` for a scheduled execution | Create another attempt for an eligible failed or interrupted execution. Returns `202` with the new run.                    |
 
+`If-Match` is optional for **edit, enable, disable, delete and run now**:
+
+- **Omit it** to use the latest saved definition. For example, an integration can call `POST /schedules/{scheduleID}/run` by ID without fetching the schedule first. This can run an action another user has changed since you last read it.
+- **Send it** to require a specific `revision`, for example `If-Match: "3"`. You can reuse the revision returned by a previous list, create or update request. The Campfire UI always sends it. A stale revision returns `412 Precondition Failed`. A malformed header, including an empty value, wildcard or multiple tags, returns `400 Bad Request`.
+
+Both modes check permissions. If the schedule changes between authorization and the operation, the request fails with `412` rather than using an unchecked definition. Review the current schedule before retrying. Saving edits or changing the enabled state advances the revision; advancing a recurring schedule's next run does not.
+
 For example, this `POST /schedules` body creates a **disabled** daily restart. Substitute an actual server ID. To inspect the timing first, send just `cron_expression` and `time_zone` to the preview endpoint.
 
 ```json
@@ -33,9 +40,33 @@ For example, this `POST /schedules` body creates a **disabled** daily restart. S
 }
 ```
 
-Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, and `command`. A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules. On backup schedule creation, `initial_backup: true` makes wizard retries idempotent for that server; it does not create a separate kind of automation. Scheduled work retains the author's token scopes and rechecks account access at dispatch. See [schedule syntax and execution behavior](/Campfire/schedules/).
+Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, and `command`. A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules. Scheduled work retains the author's token scopes and rechecks account access at dispatch. See [schedule syntax and execution behavior](/Campfire/schedules/).
 
-Use the returned run `id` to identify the attempt in execution history. Inspect `state`, `message`, `started_at`, and `finished_at`. Terminal states include `succeeded`, `failed`, `interrupted`, `cancelled`, and `skipped`.
+On backup schedule creation, `initial_backup: true` lets the server wizard retry a lost create response. Repeating the same request returns the original schedule only while its definition is unchanged. A different request or an intervening edit returns `412`; review the schedule instead of retrying the write.
+
+Use the returned run `id` to identify the attempt in execution history. `trigger` is `manual` for **Run now** and explicit retries, or `schedule` for automatic one-time and recurring runs. Inspect `state`, `message`, `started_at`, and `finished_at`. Terminal states include `succeeded`, `failed`, `interrupted`, `cancelled`, and `skipped`.
+
+### Plugin actions
+
+Only an administrator's own browser session can view or manage plugin schedules and their executions. Use `GET /plugins/actions/options?server_id=…` from the [plugins API](/Campfire/api/administration/#plugins) and select an action with `schedule` in `triggers`. Use the matching `plugin_digest` and the action's `id` for `plugin_action`. For example:
+
+```json
+{
+  "server_id": "example-survival",
+  "name": "Daily backup digest",
+  "action": "plugin",
+  "plugin_id": "examples.digest",
+  "plugin_action": "report",
+  "plugin_digest": "<approved package digest>",
+  "cron_expression": "0 8 * * *",
+  "time_zone": "UTC",
+  "enabled": true
+}
+```
+
+Omit command, backup and running-state options. An edit cannot convert a server operation into a plugin action or vice versa. Review and save again after changing the package. `plugin_manual: true` means the action supports `/run`. `plugin_unavailable: true` means the approved package is no longer enabled or assigned to this server. Pausing a schedule alone does not block manual runs.
+
+A `running` execution includes time spent waiting for a worker and automatic retries. Match the execution `id` to `action:<id>` in plugin activity. Skipped occurrences were never queued. Retry failed deliveries through plugin activity, not the schedule retry endpoint.
 
 ## Copies, transfers, and jobs
 

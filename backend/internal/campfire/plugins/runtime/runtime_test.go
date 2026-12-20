@@ -365,4 +365,30 @@ func TestSandboxReadGrantsAndBuffers(t *testing.T) {
 	if n <= 0 || json.Unmarshal(mem.Bytes[256:256+n], &e) != nil || e.ID != event.ID || e.SourceKey != "" {
 		t.Fatal("invalid event projection")
 	}
+
+	if read("trigger.kind", 8) != 5 || string(mem.Bytes[256:261]) != "event" || read("action.id", 16) != -2 {
+		t.Fatal("event exposed action inputs or lost its trigger kind")
+	}
+
+	action := &plugins.ActionTrigger{ActionID: "report", Server: event.ServerID, RunID: "run-one", Mode: plugins.ActionManual}
+	s.Trigger = action
+
+	if read("event", 1024) != -2 || read("event.id", 16) != -2 || read("action.schedule_id", 16) != -2 || read("server.name", 16) != -2 {
+		t.Fatal("standalone action exposed unrelated data")
+	}
+
+	if read("action.run_id", 2) != 7 || string(mem.Bytes[256:261]) != "event" {
+		t.Fatal("short action read overwrote output")
+	}
+
+	action.ScheduleID = "daily"
+
+	for key, want := range map[string]string{
+		"trigger.kind": "manual", "action.id": "report", "action.server_id": event.ServerID,
+		"action.run_id": "run-one", "action.schedule_id": "daily",
+	} {
+		if n := read(key, 16); n != int32(len(want)) || string(mem.Bytes[256:256+n]) != want {
+			t.Errorf("wrong Run now projection for %s", key)
+		}
+	}
 }

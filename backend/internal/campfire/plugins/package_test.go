@@ -95,6 +95,20 @@ func TestPluginPackageAdmission(t *testing.T) {
 		t.Fatal("host grants authorized an event without an event permission")
 	}
 
+	const actionOnly = `{"schema":1,"id":"example.report","name":"Report","api_version":1,"version":"1.0.0","actions":[{"id":"report","name":"Send report","triggers":["manual"]}]}`
+
+	actionPkg, err := parse(bundle(actionOnly, module, ""))
+	if err != nil || actionPkg.Manifest.Permissions == nil || !actionPkg.Manifest.AllowsAction("report", plugins.ActionManual) || trigger.Matches(actionPkg.Manifest) {
+		t.Fatalf("action-only admission: %+v, %v", actionPkg.Manifest, err)
+	}
+
+	for _, field := range []string{`"scope":"all"`, `"server_id":"oak"`, `"suggested_cron":"0 8 * * *"`, `"triggers":["schedule"]`} {
+		invalid := strings.Replace(actionOnly, `"id":"report"`, `"id":"report",`+field, 1)
+		if _, err := parse(bundle(invalid, module, "")); !errors.Is(err, plugins.ErrInvalid) {
+			t.Errorf("accepted invalid manual action field %s", field)
+		}
+	}
+
 	for _, extra := range []string{"plugin.wasm", "../manifest.json", "dir/config", "icon.png", "arbitrary.js"} {
 		if _, err := parse(bundle(manifest, module, extra)); !errors.Is(err, plugins.ErrInvalid) {
 			t.Errorf("accepted extra member %q", extra)

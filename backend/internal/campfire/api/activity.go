@@ -3,9 +3,11 @@ package api
 import (
 	"net/http"
 	"slices"
+	"strconv"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/execution"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/recurrence"
 	"campfire/internal/shared/model"
@@ -20,8 +22,12 @@ func (a *API) listSchedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	visible := make([]database.Schedule, 0, len(items))
+	visible := items[:0]
 	for _, item := range items {
+		if item.Action == database.ScheduleActionPlugin && !p.CanManagePlugins() {
+			continue
+		}
+
 		permissions, err := a.access.ServerPermissions(r.Context(), p, item.ServerID)
 		if err == nil && slices.Contains(permissions, accessperm.ServerSchedulesRead) {
 			visible = append(visible, item)
@@ -49,11 +55,34 @@ func (a *API) previewSchedule(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"next_runs": next})
 }
 
+// Zero selects the latest definition. A supplied precondition must be one
+// quoted positive revision; never treat an invalid tag as an unconditional write.
+func scheduleRevision(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	tags := r.Header.Values("If-Match")
+	if len(tags) == 0 || r.PathValue("scheduleID") == "" {
+		return 0, true
+	}
+
+	tag := tags[0]
+	if len(tags) == 1 && len(tag) >= 3 && tag[0] == '"' && tag[len(tag)-1] == '"' && tag[1] >= '1' && tag[1] <= '9' {
+		if revision, err := strconv.ParseInt(tag[1:len(tag)-1], 10, 64); err == nil {
+			return revision, true
+		}
+	}
+
+	writeMessage(w, http.StatusBadRequest, localizedError("schedule.invalid_revision"), nil)
+
+	return 0, false
+}
+
 func (a *API) saveSchedule(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ServerID         string             `json:"server_id"`
 		Name             string             `json:"name"`
 		Action           model.ServerAction `json:"action"`
+		PluginID         string             `json:"plugin_id"`
+		PluginAction     string             `json:"plugin_action"`
+		PluginDigest     string             `json:"plugin_digest"`
 		Command          string             `json:"command"`
 		Enabled          bool               `json:"enabled"`
 		OnlyWhenRunning  bool               `json:"only_when_running"`
@@ -68,9 +97,20 @@ func (a *API) saveSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	revision, ok := scheduleRevision(w, r)
+	if !ok {
+		return
+	}
+
 	id := r.PathValue("scheduleID")
 
-	item, err := a.activity.Save(r.Context(), currentUser(r), database.Schedule{InitialBackup: input.InitialBackup, BackupStopServer: input.BackupStopServer, BackupMode: input.BackupMode, ID: id, ServerID: input.ServerID, Name: input.Name, Action: input.Action, Command: input.Command, CronExpression: input.Cron, NextRunAt: input.NextRunAt, TimeZone: input.TimeZone, OnlyWhenRunning: input.OnlyWhenRunning, Enabled: input.Enabled}, id == "")
+	item, err := a.activity.Save(r.Context(), currentUser(r), database.Schedule{
+		ID: id, Revision: revision, ServerID: input.ServerID, Name: input.Name, Action: input.Action, Command: input.Command,
+		PluginID: input.PluginID, PluginAction: input.PluginAction, PluginDigest: input.PluginDigest,
+		InitialBackup: input.InitialBackup, BackupStopServer: input.BackupStopServer, BackupMode: input.BackupMode,
+		CronExpression: input.Cron, NextRunAt: input.NextRunAt, TimeZone: input.TimeZone,
+		OnlyWhenRunning: input.OnlyWhenRunning, Enabled: input.Enabled,
+	}, id == "")
 	if err != nil {
 		writeError(w, err)
 		return
@@ -87,7 +127,12 @@ func (a *API) saveSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) deleteSchedule(w http.ResponseWriter, r *http.Request) {
-	if err := a.activity.Remove(r.Context(), currentUser(r), r.PathValue("scheduleID")); err != nil {
+	revision, ok := scheduleRevision(w, r)
+	if !ok {
+		return
+	}
+
+	if err := a.activity.Remove(r.Context(), currentUser(r), r.PathValue("scheduleID"), revision); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -108,7 +153,12 @@ func (a *API) setScheduleEnabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := a.activity.SetEnabled(r.Context(), currentUser(r), r.PathValue("scheduleID"), *input.Enabled)
+	revision, ok := scheduleRevision(w, r)
+	if !ok {
+		return
+	}
+
+	item, err := a.activity.SetEnabled(r.Context(), currentUser(r), r.PathValue("scheduleID"), revision, *input.Enabled)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -119,13 +169,19 @@ func (a *API) setScheduleEnabled(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) runSchedule(w http.ResponseWriter, r *http.Request) {
-	run, err := a.activity.RunNow(r.Context(), currentUser(r), r.PathValue("scheduleID"))
+	revision, ok := scheduleRevision(w, r)
+	if !ok {
+		return
+	}
+
+	run, err := a.activity.RunNow(r.Context(), currentUser(r), r.PathValue("scheduleID"), revision)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
 	auditTarget(r, "server:"+run.ServerID)
+	run.Trigger = execution.Manual
 	writeJSON(w, http.StatusAccepted, run)
 }
 
@@ -143,7 +199,7 @@ func (a *API) listExecutions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scope := repository.ExecutionAccess{AllServers: all}
+	scope := repository.ExecutionAccess{AllServers: all, IncludePlugins: p.CanManagePlugins()}
 	if !scope.AllServers {
 		servers, err := a.servers.ListVisible(r.Context(), p)
 		if err != nil {
@@ -169,6 +225,19 @@ func (a *API) listExecutions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for i := range items.Items {
+		run := &items.Items[i]
+
+		run.Trigger = execution.Scheduled
+		if run.AuthorizationPermission == accessperm.ServerSchedulesRun || run.RetryOf != "" {
+			run.Trigger = execution.Manual
+		}
+
+		if run.Action == database.ScheduleActionPlugin {
+			run.Message = pluginDiagnostic(w, run.Message)
+		}
+	}
+
 	writeJSON(w, http.StatusOK, items)
 }
 
@@ -180,6 +249,7 @@ func (a *API) retryExecution(w http.ResponseWriter, r *http.Request) {
 	}
 
 	auditTarget(r, "server:"+run.ServerID)
+	run.Trigger = execution.Manual
 	writeJSON(w, http.StatusAccepted, run)
 }
 

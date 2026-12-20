@@ -65,6 +65,7 @@ export function canPerformPlatform(
     | "administration"
     | "assignServerOwner"
     | "manageIntegrations"
+    | "managePlugins"
     | "previewUsers",
 ): boolean {
   switch (operation) {
@@ -73,6 +74,7 @@ export function canPerformPlatform(
       return principal?.admin === true;
     case "previewUsers":
     case "manageIntegrations":
+    case "managePlugins":
       return principal?.admin === true && !principal.view_as;
   }
   return (
@@ -164,22 +166,29 @@ export function canPerformServerAction(
 export function canManageSchedule(
   server: ServerSubject | null | undefined,
   action: ServerAction,
+  principal?: Principal | null,
 ): boolean {
   return (
     canPerformServer(server, "manageSchedules") &&
     isEnumValue(ScheduleAction, action) &&
-    canPerformServerAction(server, action)
+    (action === ScheduleAction.Plugin
+      ? canPerformPlatform(principal, "managePlugins")
+      : canPerformServerAction(server, action))
   );
 }
 
 export function canRunSchedule(
   server: ServerSubject | null | undefined,
   action: ServerAction,
+  principal?: Principal | null,
+  pluginManual = false,
 ): boolean {
   return (
     canPerformServer(server, "runSchedules") &&
     isEnumValue(ScheduleAction, action) &&
-    canPerformServerAction(server, action)
+    (action === ScheduleAction.Plugin
+      ? pluginManual && canPerformPlatform(principal, "managePlugins")
+      : canPerformServerAction(server, action))
   );
 }
 

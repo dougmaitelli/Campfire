@@ -1,17 +1,21 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { setScheduleEnabled, type Schedule } from "../../api/activity";
+import {
+  isScheduleConflict,
+  setScheduleEnabled,
+  type Schedule,
+} from "../../api/activity";
 import { ToggleSwitch } from "../forms/ToggleSwitch";
 
 export function ScheduleToggle({
   schedule,
   disabled = false,
-  onSaved,
+  onRefresh,
   onError,
 }: {
   schedule: Schedule;
   disabled?: boolean;
-  onSaved: (schedule: Schedule) => void;
+  onRefresh: () => Promise<void>;
   onError: (message: string | null) => void;
 }) {
   const { t } = useTranslation();
@@ -23,8 +27,15 @@ export function ScheduleToggle({
     setBusy(true);
     onError(null);
     try {
-      onSaved(await setScheduleEnabled(schedule.id, enabled));
+      await setScheduleEnabled(schedule, enabled);
+      // A delayed PATCH can predate a poll or another row's conflict refresh.
+      await onRefresh();
     } catch (cause) {
+      if (isScheduleConflict(cause)) {
+        onError(t("schedulesPage.changed"));
+        await onRefresh();
+        return;
+      }
       onError(
         cause instanceof Error
           ? cause.message

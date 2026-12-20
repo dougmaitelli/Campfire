@@ -58,7 +58,7 @@ func (m Manifest) Valid() bool {
 		return false
 	}
 
-	if !m.validPermissions() {
+	if !m.validActions() || !m.validPermissions() {
 		return false
 	}
 
@@ -92,7 +92,7 @@ func (m Manifest) Valid() bool {
 }
 
 func (m Manifest) validPermissions() bool {
-	hasTrigger := false
+	hasTrigger := len(m.Actions) != 0
 
 	for i, permission := range m.Permissions {
 		if slices.Contains(m.Permissions[:i], permission) {

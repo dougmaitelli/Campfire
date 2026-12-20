@@ -93,9 +93,7 @@ func (r *pluginRoutes) match(tx *gorm.DB, event serverevents.Event) (int, error)
 	}
 
 	var sizes []pluginQueueSize
-	if err := tx.Model(&database.PluginRun{}).Where("plugin_id IN ?", missing).
-		Select("plugin_id, COUNT(*) AS total, COUNT(CASE WHEN state IN ? THEN 1 END) AS outstanding", plugins.OutstandingStates()).
-		Group("plugin_id").Find(&sizes).Error; err != nil {
+	if err := pluginQueueSizes(tx).Where("plugin_id IN ?", missing).Find(&sizes).Error; err != nil {
 		return 0, err
 	}
 
@@ -115,6 +113,12 @@ func (r *pluginRoutes) match(tx *gorm.DB, event serverevents.Event) (int, error)
 	}
 
 	return count, nil
+}
+
+func pluginQueueSizes(tx *gorm.DB) *gorm.DB {
+	return tx.Model(&database.PluginRun{}).
+		Select("plugin_id, COUNT(*) AS total, COUNT(CASE WHEN state IN ? THEN 1 END) AS outstanding", plugins.OutstandingStates()).
+		Group("plugin_id")
 }
 
 // A slow consumer loses new events at its own limit, never another plugin's
@@ -219,7 +223,11 @@ func recoverPluginTrigger(tx *gorm.DB, row database.PluginRun) (plugins.Trigger,
 	return trigger, target.Generation, nil
 }
 
-func matchingPluginTrigger(row database.PluginRun, manifest plugins.Manifest) *plugins.EventTrigger {
+func matchingPluginTrigger(row database.PluginRun, manifest plugins.Manifest) plugins.Trigger {
+	if row.ActionUserID != 0 {
+		return matchingActionTrigger(row, manifest)
+	}
+
 	var trigger plugins.EventTrigger
 
 	event := &trigger.Event

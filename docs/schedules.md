@@ -19,7 +19,7 @@ saving changes when choosing a time, or use UTC for a fixed reference.
 
 The schedule runs with its owner's current access. Keep the account enabled and
 the required server permissions in place. The panel must be running to dispatch
-scheduled work, and the Spark must be available to execute it.
+scheduled work. Server operations also require an available Spark.
 
 **Only run when the server is running** skips the execution if the game is
 still starting, even if its container is running. The skipped run is recorded
@@ -54,6 +54,37 @@ and six-field expressions are not supported.
 When both day-of-month and day-of-week are restricted, either can match. Use `*`
 for the day field you do not intend to restrict. Review the displayed next run
 after saving, especially for times affected by daylight saving changes.
+
+## Plugin actions
+
+Use your own administrator session. API tokens, **View as**, and server-level
+schedule permissions alone cannot manage or view plugin schedules.
+
+1. [Enable the plugin](/Campfire/plugins/) and assign it to a server.
+2. In **Schedules**, select that server and **Run plugin**. Choose the plugin
+   and a supported action. A plugin can suggest a cron expression; you decide
+   whether to use it.
+3. Choose a one-time execution or a recurrence and time zone. Save the schedule
+   and review the next run.
+
+Actions run on the panel even when Spark is offline. They cannot use **Only run
+when the server is running**. Campfire queues at most one active execution per
+schedule and skips over missed intervals after downtime. If the plugin queue is
+full, that occurrence is marked skipped. Review the execution history and the
+plugin's **Activity** for results. Match the `action:…` identifier in both
+histories before reconciling an uncertain delivery or retrying a confirmed
+failure in plugin activity. These decisions do not rewrite the schedule's
+original outcome.
+
+**Run now** requires the action to support manual invocation. It runs as the
+requesting administrator, not the schedule owner. Pausing or deleting a schedule
+stops future occurrences, not work already queued. Disable the plugin to cancel
+pending work. Requests already sent may still arrive.
+
+If the owner loses administrator access, a due run cannot execute. Disabling
+the plugin, automatic suspension or removing the server assignment pauses
+affected schedules. Restore access before enabling them again. After a package
+change, review and save the action against the approved version before resuming.
 
 ## Check the result
 

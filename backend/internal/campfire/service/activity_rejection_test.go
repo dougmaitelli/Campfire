@@ -69,7 +69,7 @@ func TestUnknownCommandDispatchFailureRemainsInterrupted(t *testing.T) {
 	item := savedSchedule(t, s, owner, model.ServerActionCommand)
 	runtime.fail = true
 
-	run, err := s.RunNow(t.Context(), owner, item.ID)
+	run, err := s.RunNow(t.Context(), owner, item.ID, item.Revision)
 	if err != nil || run.State != execution.Interrupted || run.Message != "Dispatch failed; verify server state before retrying." {
 		t.Fatal("unknown dispatch failure was treated as a definite rejection", run, err)
 	}

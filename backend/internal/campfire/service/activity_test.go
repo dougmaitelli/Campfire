@@ -15,6 +15,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
 )
 
@@ -115,7 +116,7 @@ func TestScheduledExecutionKeepsTokenScopeLimit(t *testing.T) {
 		t.Fatalf("token scheduled an action outside its scope: %v", err)
 	}
 
-	if _, err := s.RunNow(t.Context(), limited, item.ID); !errors.Is(err, repository.ErrAccessDenied) {
+	if _, err := s.RunNow(t.Context(), limited, item.ID, item.Revision); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatalf("manage scope granted immediate execution: %v", err)
 	}
 
@@ -245,7 +246,7 @@ func TestScheduleRunningCondition(t *testing.T) {
 			runtime.status.State = test.state
 			runtime.status.Ready = test.ready
 
-			run, err := s.RunNow(t.Context(), owner, item.ID)
+			run, err := s.RunNow(t.Context(), owner, item.ID, item.Revision)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -286,7 +287,7 @@ func TestScheduleRetryKeepsRunningCondition(t *testing.T) {
 	runtime.status.Ready = true
 	runtime.status.Busy = true
 
-	run, err := s.RunNow(t.Context(), owner, item.ID)
+	run, err := s.RunNow(t.Context(), owner, item.ID, item.Revision)
 	if err != nil || run.State != execution.Failed {
 		t.Fatal(run, err)
 	}
@@ -307,7 +308,7 @@ func TestScheduledMaintenanceWaitsForReadiness(t *testing.T) {
 			item := savedSchedule(t, s, owner, action)
 			runtime.status.State = model.RuntimeStateRunning
 
-			run, err := s.RunNow(t.Context(), owner, item.ID)
+			run, err := s.RunNow(t.Context(), owner, item.ID, item.Revision)
 			if err != nil || run.State != execution.Failed || run.Message != errServerNotReady.Error() || runtime.calls != 0 {
 				t.Fatal("unexpected startup dispatch", run, runtime.calls, err)
 			}
@@ -408,7 +409,7 @@ func TestDueSchedulesHaveNoRunsUntilClaimAndUseCurrentDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.Store.DeleteSchedule(t.Context(), item.ID); err != nil {
+	if err := s.Store.DeleteSchedule(t.Context(), item.ID, item.Revision); err != nil {
 		t.Fatal(err)
 	}
 
@@ -461,6 +462,36 @@ func TestScheduleClaimIsAtomicAndCoalescesMissedOccurrences(t *testing.T) {
 	if err != nil || current.NextRunAt <= now.Unix() {
 		t.Fatal("missed intervals were not coalesced", current, err)
 	}
+
+	other := savedSchedule(t, s, owner, "restart")
+
+	due, err := s.Store.Due(t.Context(), time.Unix(current.NextRunAt, 0))
+	if err != nil || len(due) != 1 || due[0].ID != other.ID {
+		t.Fatal("dispatching schedule should not hide unrelated work", due, err)
+	}
+}
+
+func TestRunNowAdvancesOneOffRevisionOnlyWhenDisabling(t *testing.T) {
+	s, _, _, owner := activityFixture(t)
+	ctx := t.Context()
+
+	item, err := s.Save(ctx, owner, database.Schedule{ServerID: "game", Name: "Once", Action: "command", Command: "save", NextRunAt: time.Now().Add(time.Hour).Unix(), Enabled: true}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, enabled := range []bool{true, false} {
+		if _, err := s.RunNow(ctx, owner, item.ID, item.Revision); err != nil {
+			t.Fatal(err)
+		}
+
+		current, err := s.Store.Schedule(ctx, item.ID)
+		if err != nil || current.Enabled || (current.Revision != item.Revision) != enabled {
+			t.Fatal("Run now changed revision independently of enabled state", item, current, err)
+		}
+
+		item = current
+	}
 }
 
 func TestOneOffScheduleConsumesOnlyItsStartedAttempt(t *testing.T) {
@@ -482,8 +513,8 @@ func TestOneOffScheduleConsumesOnlyItsStartedAttempt(t *testing.T) {
 	}
 
 	current, err := s.Store.Schedule(t.Context(), item.ID)
-	if err != nil || current.Enabled {
-		t.Fatal("one-off remained enabled", current, err)
+	if err != nil || current.Enabled || current.Revision == item.Revision {
+		t.Fatal("one-off did not invalidate its enabled definition", current, err)
 	}
 
 	if _, err := s.Store.ClaimSchedule(t.Context(), item.ID, time.Unix(future+1, 0), nil); !errors.Is(err, repository.ErrAccessConflict) {
@@ -499,6 +530,92 @@ func TestOneOffScheduleConsumesOnlyItsStartedAttempt(t *testing.T) {
 	current.Enabled = true
 	if _, err := s.Save(t.Context(), owner, current, false); err != nil {
 		t.Fatal("could not reschedule completed one-off", err)
+	}
+}
+
+func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
+	ctx := t.Context()
+	s, db, runtime, _ := activityFixture(t)
+	s.deployment.Sparks.connectivity = &activityConnectivity{}
+
+	admin, err := s.principal(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service := NewPluginService(db.ORM(), t.TempDir(), s.deployment)
+	t.Cleanup(service.Close)
+
+	m := plugins.Manifest{
+		ID: "example.report", Schema: 1, APIVersion: 1, Name: "Report", Version: "1.0.0",
+		Permissions: []string{},
+		Actions:     []plugins.Action{{ID: "report", Name: "Report", Triggers: []plugins.ActionMode{plugins.ActionSchedule}}},
+	}
+
+	pkg, err := service.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	configured, err := service.Configure(ctx, m.ID, pkg.Revision, plugins.Config{Digest: pkg.Digest, ServerIDs: []string{"game"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := service.Enable(ctx, m.ID, configured.Revision, plugins.Approval{Digest: pkg.Digest}); err != nil {
+		t.Fatal(err)
+	}
+
+	item, err := s.Save(ctx, admin, database.Schedule{
+		ServerID: "game", Name: "Once", Action: database.ScheduleActionPlugin, Enabled: true,
+		PluginID: m.ID, PluginAction: "report", PluginDigest: pkg.Digest, NextRunAt: time.Now().Add(time.Hour).Unix(),
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.RunNow(ctx, admin, item.ID, item.Revision); !errors.Is(err, repository.ErrAccessDenied) {
+		t.Fatalf("schedule-only plugin accepted manual invocation: %v", err)
+	}
+
+	if err := db.ORM().Model(&item).Update("next_run_at", time.Now().Unix()-1).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	s.dispatchDue(ctx, item)
+
+	runs, err := s.Store.ScheduleRuns(ctx, admin.UserID, true, "game", "", item.ID)
+	if err != nil || len(runs) != 1 || runs[0].State != execution.Running || runs[0].UserID != admin.UserID {
+		t.Fatal("offline panel work was not claimed under the administrator", runs, err)
+	}
+
+	var queued database.PluginRun
+	if err := db.ORM().Take(&queued, "plugin_id = ?", m.ID).Error; err != nil || queued.Type != "schedule.report" || queued.State != plugins.RunPending {
+		t.Fatal("one-off did not queue a scheduled action", queued, err)
+	}
+
+	current, err := s.Store.Schedule(ctx, item.ID)
+	if err != nil || current.Enabled {
+		t.Fatal("one-off was not consumed", current, err)
+	}
+
+	// A Spark cannot complete panel work by reporting the same operation ID.
+	if err := s.deployment.recordObservation(ctx, "game", model.RuntimeStatus{OperationID: runs[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.Store.Run(ctx, runs[0].ID)
+	if err != nil || run.State != execution.Running || runtime.calls != 0 {
+		t.Fatal("Spark interfered with a plugin execution", run, err)
+	}
+
+	if progressed, err := service.deliverPlugin(ctx); err != nil || !progressed {
+		t.Fatal("scheduled action was not delivered", err)
+	}
+
+	run, err = s.Store.Run(ctx, runs[0].ID)
+	if err != nil || run.State != execution.Succeeded || runtime.calls != 0 {
+		t.Fatal("panel did not complete the offline action", run, err)
 	}
 }
 
@@ -564,7 +681,7 @@ func TestAttemptRecoveryRetryAndPermissionChecks(t *testing.T) {
 	s, db, runtime, owner := activityFixture(t)
 	item := savedSchedule(t, s, owner, "restart")
 
-	run, err := s.RunNow(t.Context(), owner, item.ID)
+	run, err := s.RunNow(t.Context(), owner, item.ID, item.Revision)
 	if err != nil || run.State != "running" {
 		t.Fatal(run, err)
 	}
@@ -590,7 +707,7 @@ func TestAttemptRecoveryRetryAndPermissionChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.RunNow(t.Context(), operator, item.ID); !errors.Is(err, repository.ErrAccessDenied) {
+	if _, err := s.RunNow(t.Context(), operator, item.ID, item.Revision); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("operator configured a schedule", err)
 	}
 

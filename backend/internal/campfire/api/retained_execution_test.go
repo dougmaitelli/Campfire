@@ -35,7 +35,7 @@ func TestExecutionPagesRetainDeletedServerHistoryWithoutBypassingAuthorization(t
 	for _, run := range []database.ScheduleRun{
 		{ID: "current", ServerID: "current-server", ScheduleID: "current-schedule"},
 		{ID: "retained-1", ServerID: "deleted-server", ScheduleID: "deleted-schedule"},
-		{ID: "retained-2", ServerID: "deleted-server", ScheduleID: "deleted-schedule"},
+		{ID: "retained-2", ServerID: "deleted-server", ScheduleID: "deleted-schedule", AuthorizationPermission: accessperm.ServerSchedulesRun},
 		{ID: "manual", ServerID: "deleted-server"},
 	} {
 		run.CreatedAt = 1
@@ -62,7 +62,7 @@ func TestExecutionPagesRetainDeletedServerHistoryWithoutBypassingAuthorization(t
 		}
 
 		for i, id := range ids {
-			if page.Items[i].ID != id {
+			if page.Items[i].ID != id || (id == "retained-2" && page.Items[i].Trigger != "manual") || (id == "retained-1" && page.Items[i].Trigger != "schedule") {
 				t.Fatal(response.Body)
 			}
 		}

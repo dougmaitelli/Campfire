@@ -112,6 +112,7 @@ export function InspectEmber({ id, onClose }: InspectionProps) {
 }
 
 export function InspectSchedule({ id, onClose }: InspectionProps) {
+  const { session } = useAuthentication();
   const schedules = useCollection(listSchedules);
   const servers = useCollection(listServers);
   const schedule = schedules.items.find((item) => item.id === id);
@@ -127,11 +128,10 @@ export function InspectSchedule({ id, onClose }: InspectionProps) {
     <ScheduleDetailsDrawer
       key={schedule.id}
       schedule={schedule}
+      session={session}
       servers={servers.items}
       onClose={onClose}
-      onSaved={() => {
-        void schedules.refresh();
-      }}
+      onRefresh={schedules.refresh}
     />
   );
 }

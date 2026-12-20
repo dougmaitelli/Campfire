@@ -9,10 +9,18 @@ import { ToggleSwitch } from "../components/forms/ToggleSwitch";
 import { Select } from "../components/forms/Select";
 import { useRef, useState } from "react";
 import type { Server } from "../api/servers";
-import { deleteSchedule, saveSchedule, type Schedule } from "../api/activity";
+import {
+  deleteSchedule,
+  isScheduleConflict,
+  saveSchedule,
+  type Schedule,
+} from "../api/activity";
 import { Drawer } from "../components/layout/Drawer";
 import { DrawerDeleteButton } from "../components/layout/DrawerDeleteButton";
 import { ScheduleTimingFields } from "../components/schedules/ScheduleTimingFields";
+import { SchedulePluginFields } from "../components/schedules/SchedulePluginFields";
+import { useSchedulePlugin } from "../hooks/useSchedulePlugin";
+import type { AuthState } from "../contracts/auth";
 import { oneOffHasPassed, useScheduleTiming } from "../hooks/useScheduleTiming";
 import { CheckboxField } from "../components/forms/CheckboxField";
 import { canManageSchedule } from "../permissions";
@@ -27,14 +35,16 @@ import {
 
 export function ScheduleDrawer({
   schedule,
+  session,
   servers,
   onClose,
-  onSaved,
+  onRefresh,
 }: {
   schedule: Schedule | null;
+  session: AuthState | null;
   servers: Server[];
   onClose: () => void;
-  onSaved: () => void;
+  onRefresh: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const confirmation = useConfirmation();
@@ -47,7 +57,14 @@ export function ScheduleDrawer({
       ScheduleAction.Stop,
       ScheduleAction.Kill,
       ScheduleAction.Command,
-    ].filter((item) => canManageSchedule(selected, item));
+      ScheduleAction.Plugin,
+    ].filter(
+      (item) =>
+        (!schedule ||
+          (item === ScheduleAction.Plugin) ===
+            (schedule.action === ScheduleAction.Plugin)) &&
+        canManageSchedule(selected, item, session),
+    );
   }
   const [serverID, setServerID] = useState(
     schedule?.server_id ?? servers[0]?.id ?? "",
@@ -55,11 +72,17 @@ export function ScheduleDrawer({
   const [customName, setCustomName] = useState<string | null>(
     schedule?.name ?? null,
   );
+  const actions = allowedActions(serverID);
   const [action, setAction] = useState<ScheduleAction | "">(
-    schedule?.action ??
-      allowedActions(schedule?.server_id ?? servers[0]?.id ?? "")[0] ??
-      "",
+    schedule?.action ?? actions[0] ?? "",
   );
+  const isPlugin = action === ScheduleAction.Plugin;
+  const plugin = useSchedulePlugin(
+    isPlugin && actions.includes(action) ? serverID : "",
+    schedule,
+  );
+  const invalidAction =
+    !action || !actions.includes(action) || (isPlugin && !plugin.target);
   const [command, setCommand] = useState("");
   const [backupMode, setBackupMode] = useState<BackupMode>(
     schedule?.backup_mode ?? BackupMode.Full,
@@ -67,9 +90,8 @@ export function ScheduleDrawer({
   const [backupStopServer, setBackupStopServer] = useState(
     schedule?.backup_stop_server ?? false,
   );
-  const savedataAvailable =
-    servers.find((server) => server.id === serverID)?.savedata_available ===
-    true;
+  const server = servers.find((item) => item.id === serverID);
+  const savedataAvailable = server?.savedata_available === true;
   const invalidBackupMode =
     action === ScheduleAction.Backup &&
     backupMode === BackupMode.Savedata &&
@@ -79,8 +101,9 @@ export function ScheduleDrawer({
   const name =
     customName ??
     formatScheduleName({
-      serverName: servers.find((server) => server.id === serverID)?.name ?? "",
+      serverName: server?.name ?? "",
       action,
+      pluginActionName: plugin.action?.name,
       timing: once ? { once, runAt } : { once, expression, timeZone },
     });
   const [enabled, setEnabled] = useState(schedule?.enabled ?? true);
@@ -91,6 +114,26 @@ export function ScheduleDrawer({
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const [deleting, setDeleting] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  function failed(cause: unknown, fallback: string) {
+    if (isScheduleConflict(cause)) {
+      setConflict(true);
+      void onRefresh();
+      return;
+    }
+    setError(cause instanceof Error ? cause.message : fallback);
+  }
+  function changeServer(next: string) {
+    if (next === serverID) return;
+    setServerID(next);
+    setCommand("");
+    setBackupMode(BackupMode.Full);
+    setBackupStopServer(false);
+    setOnlyWhenRunning(false);
+    plugin.selectPlugin("");
+    const available = allowedActions(next);
+    if (!action || !available.includes(action)) setAction(available[0] ?? "");
+  }
   async function remove() {
     if (
       !schedule ||
@@ -113,15 +156,11 @@ export function ScheduleDrawer({
     setBusy(true);
     setError(null);
     try {
-      await deleteSchedule(schedule.id);
-      onSaved();
+      await deleteSchedule(schedule);
+      void onRefresh();
       onClose();
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : i18n.t("scheduleDrawer.unableToDeleteSchedule"),
-      );
+      failed(cause, t("scheduleDrawer.unableToDeleteSchedule"));
     } finally {
       pending.current = false;
       setDeleting(false);
@@ -129,7 +168,7 @@ export function ScheduleDrawer({
     }
   }
   async function submit() {
-    if (pending.current || invalidBackupMode || !timing.valid || action === "")
+    if (pending.current || invalidBackupMode || !timing.valid || invalidAction)
       return;
     if (enabled && oneOffHasPassed(timing)) {
       setError(i18n.t("scheduleDrawer.chooseAFutureDateAndTimeForThisOneOff"));
@@ -147,21 +186,18 @@ export function ScheduleDrawer({
           ...(action === ScheduleAction.Backup
             ? { backup_mode: backupMode, backup_stop_server: backupStopServer }
             : {}),
-          command,
+          ...(isPlugin && plugin.target),
+          command: action === ScheduleAction.Command ? command : "",
           ...timing.input,
           enabled,
-          only_when_running: onlyWhenRunning,
+          only_when_running: !isPlugin && onlyWhenRunning,
         },
-        schedule?.id,
+        schedule,
       );
-      onSaved();
+      void onRefresh();
       onClose();
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : i18n.t("scheduleDrawer.unableToSaveSchedule"),
-      );
+      failed(cause, t("scheduleDrawer.unableToSaveSchedule"));
     } finally {
       pending.current = false;
       setBusy(false);
@@ -194,13 +230,15 @@ export function ScheduleDrawer({
                   }
                 : undefined
             }
-            disabled={busy}
+            disabled={busy || conflict}
             deleting={deleting}
           />
           <Button
             variant="primary"
             disabled={
               busy ||
+              conflict ||
+              invalidAction ||
               invalidBackupMode ||
               !name.trim() ||
               !serverID ||
@@ -222,6 +260,11 @@ export function ScheduleDrawer({
     >
       <div className="panel-content form-stack page-inset">
         {confirmation.dialog}
+        {conflict && (
+          <InlineMessage role="alert">
+            {t("schedulesPage.changed")}
+          </InlineMessage>
+        )}
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
         <FormField label={t("common.name")}>
           <TextInput
@@ -235,15 +278,8 @@ export function ScheduleDrawer({
           <Select
             id="schedule-server"
             value={serverID}
-            disabled={schedule !== null}
-            onValueChange={(selectedValue) => {
-              setServerID(selectedValue);
-              if (
-                action === "" ||
-                !allowedActions(selectedValue).includes(action)
-              )
-                setAction(allowedActions(selectedValue)[0] ?? "");
-            }}
+            disabled={busy || schedule !== null}
+            onValueChange={changeServer}
           >
             {servers.map((server) => (
               <option key={server.id} value={server.id}>
@@ -261,14 +297,26 @@ export function ScheduleDrawer({
           />
         </FormField>
         <FormField label={t("scheduleDrawer.action")}>
-          <Select id="schedule-action" value={action} onValueChange={setAction}>
-            {allowedActions(serverID).map((value) => (
+          <Select
+            id="schedule-action"
+            value={action}
+            disabled={busy || (isPlugin && !!schedule)}
+            onValueChange={setAction}
+          >
+            {actions.map((value) => (
               <option key={value} value={value}>
                 {scheduleActionLabel(value)}
               </option>
             ))}
           </Select>
         </FormField>
+        {isPlugin && (
+          <SchedulePluginFields
+            selection={plugin}
+            disabled={busy}
+            onUseCron={once ? undefined : timing.setExpression}
+          />
+        )}
         {action === ScheduleAction.Backup && (
           <>
             <BackupModeField
@@ -308,22 +356,31 @@ export function ScheduleDrawer({
             </FormField>
           </>
         )}
+        {isPlugin && (
+          <p className="field-help">{t("scheduleDrawer.pluginHelp")}</p>
+        )}
         <ScheduleTimingFields timing={timing} disabled={busy} />
-        <CheckboxField
-          checked={onlyWhenRunning}
-          disabled={busy}
-          onChange={(event) => setOnlyWhenRunning(event.target.checked)}
-        >
-          {t("scheduleDrawer.onlyRunWhenTheServerIsRunning")}
-        </CheckboxField>
-        <p className="field-help">
-          {t("scheduleDrawer.skipThisRunIfTheServerIsStoppedOtherwiseAttempt")}
-        </p>
-        <p className="field-help">
-          {t(
-            "scheduleDrawer.workStaysPendingWhileItsSparkIsOfflineMissedRecurring",
-          )}
-        </p>
+        {!isPlugin && (
+          <>
+            <CheckboxField
+              checked={onlyWhenRunning}
+              disabled={busy}
+              onChange={(event) => setOnlyWhenRunning(event.target.checked)}
+            >
+              {t("scheduleDrawer.onlyRunWhenTheServerIsRunning")}
+            </CheckboxField>
+            <p className="field-help">
+              {t(
+                "scheduleDrawer.skipThisRunIfTheServerIsStoppedOtherwiseAttempt",
+              )}
+            </p>
+            <p className="field-help">
+              {t(
+                "scheduleDrawer.workStaysPendingWhileItsSparkIsOfflineMissedRecurring",
+              )}
+            </p>
+          </>
+        )}
       </div>
     </Drawer>
   );

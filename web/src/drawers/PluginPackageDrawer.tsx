@@ -152,9 +152,9 @@ export function PluginPackageDrawer({
         )}
         {target && (
           <>
-            <PluginMetadata manifest={target} />
+            <PluginMetadata manifest={target} current={current} />
             <PluginAccess
-              permissions={target.permissions}
+              permissions={target.permissions ?? []}
               hosts={target.network?.hosts ?? []}
               subscriptions={target.subscriptions}
               current={current}

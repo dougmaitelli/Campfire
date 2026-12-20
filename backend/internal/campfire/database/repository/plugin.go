@@ -291,6 +291,10 @@ func (r *PluginRepository) Remove(ctx context.Context, id, generation string) er
 			return err
 		}
 
+		if err := tx.Where("plugin_id = ?", id).Delete(&database.Schedule{}).Error; err != nil {
+			return err
+		}
+
 		return tx.Where("id = ?", id).Delete(&database.Plugin{}).Error
 	})
 }
@@ -349,7 +353,7 @@ func pluginRetryOptions(tx *gorm.DB, item database.Plugin, runs []plugins.Run) e
 	}
 
 	var rows []database.PluginRun
-	if err := pluginRunGrants(tx).Select("plugin_runs.id, plugin_runs.server_id, plugin_runs.event_id, plugin_runs.type, plugin_runs.payload").
+	if err := pluginRunGrants(tx).Select("plugin_runs.id, plugin_runs.server_id, plugin_runs.event_id, plugin_runs.type, plugin_runs.payload, plugin_runs.action_user_id, plugin_runs.schedule_run_id").
 		Where("plugin_runs.id IN ?", slices.Collect(maps.Keys(failed))).Find(&rows).Error; err != nil || len(rows) == 0 {
 		return err
 	}

@@ -112,6 +112,7 @@ var knownErrors = map[error]errorText{
 	repository.ErrAccessInput:                    localizedError("access.invalid"),
 	repository.ErrEmailRequired:                  localizedError("account.email"),
 	repository.ErrAccessConflict:                 localizedError("access.conflict"),
+	repository.ErrScheduleChanged:                localizedError("schedule.changed"),
 	repository.ErrAccessNotFound:                 localizedError("access.not_found"),
 	repository.ErrLastAdmin:                      localizedError("account.last_admin"),
 	service.ErrAuthRate:                          localizedError("auth.rate"),

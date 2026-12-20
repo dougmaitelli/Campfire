@@ -636,10 +636,14 @@ export function DashboardPage() {
                             !serverInventory.items.some(
                               (server) =>
                                 server.id === schedule.server_id &&
-                                canManageSchedule(server, schedule.action),
+                                canManageSchedule(
+                                  server,
+                                  schedule.action,
+                                  auth.session,
+                                ),
                             )
                           }
-                          onSaved={schedules.upsert}
+                          onRefresh={schedules.refresh}
                           onError={setScheduleError}
                         />
                       </td>
