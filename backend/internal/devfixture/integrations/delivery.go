@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database/repository"
-	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -48,7 +48,7 @@ func DeliveryHandler(db *gorm.DB, now time.Time) http.Handler {
 			return
 		}
 
-		var event core.Event
+		var event serverevents.Event
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&event) != nil || event.Validate() != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return

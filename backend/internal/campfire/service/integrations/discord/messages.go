@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 )
 
 type embedField struct {
@@ -73,7 +73,7 @@ func discordText(value string, limit int) string {
 	return text.String()
 }
 
-func notificationEmbed(serverName string, event integrations.Event, nonce string) messageEmbed {
+func notificationEmbed(serverName string, event serverevents.Event, nonce string) messageEmbed {
 	embed := messageEmbed{Title: discordText(serverName+": "+event.Title, 256), Description: discordText(event.Body, 2000), Timestamp: time.Unix(event.OccurredAt, 0).UTC().Format(time.RFC3339)}
 	embed.Footer.Text = "Campfire notification · " + nonce
 
@@ -85,7 +85,7 @@ func notificationEmbed(serverName string, event integrations.Event, nonce string
 	sort.Strings(keys)
 
 	for _, key := range keys[:min(10, len(keys))] {
-		value, ok := integrations.ScalarText(event.Data[key])
+		value, ok := serverevents.ScalarText(event.Data[key])
 		if !ok || value == "" {
 			continue
 		}
@@ -98,7 +98,7 @@ func notificationEmbed(serverName string, event integrations.Event, nonce string
 
 // SendEvent uses Discord's nonce deduplication for one immediate retry of an
 // ambiguous response. Later recovery searches for the durable footer reference.
-func (c *Client) SendEvent(ctx context.Context, token, channelID, serverName, nonce string, event integrations.Event, attachments ...Attachment) (string, error) {
+func (c *Client) SendEvent(ctx context.Context, token, channelID, serverName, nonce string, event serverevents.Event, attachments ...Attachment) (string, error) {
 	if !ValidID(channelID) || event.Validate() != nil {
 		return "", Problem(validation.New("discord.delivery.invalid_payload"))
 	}

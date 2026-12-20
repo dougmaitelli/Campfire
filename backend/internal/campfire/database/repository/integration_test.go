@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -47,7 +48,7 @@ func integrationStore(t *testing.T) (*database.Database, *repository.Integration
 		t.Fatal(err)
 	}
 
-	binding := integrations.Binding{ID: "binding", IntegrationID: connection.ID, ServerID: "first", DestinationID: "channel", Enabled: true, Subscriptions: []integrations.Subscription{{Category: integrations.GameEvents, Rules: []integrations.EventRule{{Type: "player.joined", Fields: map[string]string{"state": "ready"}}}}}, Card: integrations.CardSettings{Enabled: true, Fields: []string{"players", "fields.invite_code"}}}
+	binding := integrations.Binding{ID: "binding", IntegrationID: connection.ID, ServerID: "first", DestinationID: "channel", Enabled: true, Subscriptions: []serverevents.Subscription{{Category: serverevents.GameEvents, Rules: []serverevents.EventRule{{Type: "player.joined", Fields: map[string]string{"state": "ready"}}}}}, Card: integrations.CardSettings{Enabled: true, Fields: []string{"players", "fields.invite_code"}}}
 	if err := store.CreateBinding(t.Context(), binding); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +171,7 @@ func TestIntegrationMessagesAreImmutableDeduplicatedSnapshots(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	payload := json.RawMessage(`{"title":"Player joined","player":"Alex"}`)
 
-	first, err := store.EnqueueMessage(ctx, "binding", "game:event-1", integrations.GameEvents, payload, now)
+	first, err := store.EnqueueMessage(ctx, "binding", "game:event-1", serverevents.GameEvents, payload, now)
 	if err != nil || first.ID == 0 || first.State != notification.DeliveryPending || first.Attempts != 0 {
 		t.Fatal("outgoing message was not persisted pending", first, err)
 	}
@@ -190,12 +191,12 @@ func TestIntegrationMessagesAreImmutableDeduplicatedSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	replayed, err := store.EnqueueMessage(ctx, binding.ID, first.EventID, integrations.GameEvents, json.RawMessage(`{"title":"Changed"}`), now.Add(time.Hour))
+	replayed, err := store.EnqueueMessage(ctx, binding.ID, first.EventID, serverevents.GameEvents, json.RawMessage(`{"title":"Changed"}`), now.Add(time.Hour))
 	if err != nil || replayed.ID != first.ID || replayed.State != notification.DeliveryDelivered || replayed.Attempts != 2 || replayed.ExternalMessageID != "sent" || replayed.DestinationID != "channel" || string(replayed.Payload) != string(payload) || replayed.CreatedAt != now.Unix() {
 		t.Fatal("replay changed the original message or reset delivery state", replayed, err)
 	}
 
-	next, err := store.EnqueueMessage(ctx, binding.ID, "game:event-2", integrations.GameEvents, payload, now)
+	next, err := store.EnqueueMessage(ctx, binding.ID, "game:event-2", serverevents.GameEvents, payload, now)
 	if err != nil || next.DestinationID != binding.DestinationID {
 		t.Fatal("new message did not snapshot the new destination", next, err)
 	}
@@ -210,7 +211,7 @@ func TestIntegrationMessagesAreImmutableDeduplicatedSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.EnqueueMessage(ctx, binding.ID, "disabled", integrations.GameEvents, payload, now); !errors.Is(err, repository.ErrIntegrationDisabled) {
+	if _, err := store.EnqueueMessage(ctx, binding.ID, "disabled", serverevents.GameEvents, payload, now); !errors.Is(err, repository.ErrIntegrationDisabled) {
 		t.Fatal("disabled connection accepted a new message", err)
 	}
 
@@ -223,7 +224,7 @@ func TestIntegrationMessagesAreImmutableDeduplicatedSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.EnqueueMessage(ctx, binding.ID, "disabled-binding", integrations.GameEvents, payload, now); !errors.Is(err, repository.ErrIntegrationDisabled) {
+	if _, err := store.EnqueueMessage(ctx, binding.ID, "disabled-binding", serverevents.GameEvents, payload, now); !errors.Is(err, repository.ErrIntegrationDisabled) {
 		t.Fatal("disabled binding accepted a new message", err)
 	}
 }
@@ -235,7 +236,7 @@ func TestIntegrationMessagesJoinProducerTransactionsAndSerializeReplays(t *testi
 	aborted := errors.New("abort producer")
 
 	err := database.Transaction(db.ORM().WithContext(ctx), func(tx *gorm.DB) error {
-		if _, err := repository.NewIntegrationRepository(tx).EnqueueMessage(ctx, "binding", "rolled-back", integrations.BackupEvents, payload, time.Now()); err != nil {
+		if _, err := repository.NewIntegrationRepository(tx).EnqueueMessage(ctx, "binding", "rolled-back", serverevents.BackupEvents, payload, time.Now()); err != nil {
 			return err
 		}
 
@@ -253,7 +254,7 @@ func TestIntegrationMessagesJoinProducerTransactionsAndSerializeReplays(t *testi
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if _, err := store.EnqueueMessage(ctx, "binding", "concurrent", integrations.BackupEvents, payload, time.Now()); err != nil {
+			if _, err := store.EnqueueMessage(ctx, "binding", "concurrent", serverevents.BackupEvents, payload, time.Now()); err != nil {
 				t.Error(err)
 			}
 		})
@@ -280,7 +281,7 @@ func TestIntegrationForeignKeysAndCascades(t *testing.T) {
 		t.Fatal("binding accepted an unknown connection", err)
 	}
 
-	message, err := store.EnqueueMessage(ctx, "binding", "event", integrations.PowerEvents, json.RawMessage(`{"state":"running"}`), time.Now())
+	message, err := store.EnqueueMessage(ctx, "binding", "event", serverevents.PowerEvents, json.RawMessage(`{"state":"running"}`), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +338,7 @@ func TestIntegrationInvalidConfigurationCannotEnterStorage(t *testing.T) {
 	}
 
 	for _, payload := range []json.RawMessage{nil, json.RawMessage(`null`), json.RawMessage(`[]`), json.RawMessage(`{"broken"`)} {
-		if _, err := store.EnqueueMessage(ctx, "binding", "invalid", integrations.GameEvents, payload, time.Now()); err == nil {
+		if _, err := store.EnqueueMessage(ctx, "binding", "invalid", serverevents.GameEvents, payload, time.Now()); err == nil {
 			t.Fatal("invalid outgoing payload was persisted", string(payload))
 		}
 	}
@@ -403,7 +404,7 @@ func TestIntegrationReopenPreservesExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	message, err := store.EnqueueMessage(ctx, "persisted-binding", "retained", integrations.PowerEvents, json.RawMessage(`{"state":"stopped"}`), time.Now())
+	message, err := store.EnqueueMessage(ctx, "persisted-binding", "retained", serverevents.PowerEvents, json.RawMessage(`{"state":"stopped"}`), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

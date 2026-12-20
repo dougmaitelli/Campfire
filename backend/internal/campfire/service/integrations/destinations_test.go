@@ -9,6 +9,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverevents"
 	fixture "campfire/internal/devfixture/integrations"
 )
 
@@ -21,12 +22,12 @@ func TestIndependentServerDestinationsScopeRoutingHistoryAndRemoval(t *testing.T
 		t.Fatal(err)
 	}
 
-	public, err := setup.SaveServerSettings(ctx, "first", "", grants, ServerIntegrationInput{Enabled: true, ChannelID: "400", Subscriptions: []core.Subscription{{Category: core.GameEvents, Rules: []core.EventRule{{Type: "game.announcement"}, {Type: "player.joined", Fields: map[string]string{"player": "doug"}}}}}, Card: core.CardSettings{Enabled: true}})
+	public, err := setup.SaveServerSettings(ctx, "first", "", grants, ServerIntegrationInput{Enabled: true, ChannelID: "400", Subscriptions: []serverevents.Subscription{{Category: serverevents.GameEvents, Rules: []serverevents.EventRule{{Type: "game.announcement"}, {Type: "player.joined", Fields: map[string]string{"player": "doug"}}}}}, Card: core.CardSettings{Enabled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	admin, err := setup.SaveServerSettings(ctx, "first", "", grants, ServerIntegrationInput{Enabled: true, ChannelID: "402", Subscriptions: []core.Subscription{{Category: core.BackupEvents}}})
+	admin, err := setup.SaveServerSettings(ctx, "first", "", grants, ServerIntegrationInput{Enabled: true, ChannelID: "402", Subscriptions: []serverevents.Subscription{{Category: serverevents.BackupEvents}}})
 	if err != nil || admin.ID == public.ID {
 		t.Fatal(admin, err)
 	}
@@ -36,11 +37,11 @@ func TestIndependentServerDestinationsScopeRoutingHistoryAndRemoval(t *testing.T
 	}
 
 	store := repository.NewIntegrationRepository(db.ORM())
-	for _, event := range []core.Event{
-		{ID: "game:announcement", ServerID: "first", Category: core.GameEvents, Type: "game.announcement", Title: "Announcement", OccurredAt: time.Now().Unix()},
-		{ID: "game:doug", ServerID: "first", Category: core.GameEvents, Type: "player.joined", Title: "Doug joined", Data: map[string]any{"player": "Doug"}, OccurredAt: time.Now().Unix()},
-		{ID: "game:alex", ServerID: "first", Category: core.GameEvents, Type: "player.joined", Title: "Alex joined", Data: map[string]any{"player": "Alex"}, OccurredAt: time.Now().Unix()},
-		{ID: "operation:backup", ServerID: "first", Category: core.BackupEvents, Type: "backup.succeeded", Title: "Backup complete", OccurredAt: time.Now().Unix()},
+	for _, event := range []serverevents.Event{
+		{ID: "game:announcement", ServerID: "first", Category: serverevents.GameEvents, Type: "game.announcement", Title: "Announcement", OccurredAt: time.Now().Unix()},
+		{ID: "game:doug", ServerID: "first", Category: serverevents.GameEvents, Type: "player.joined", Title: "Doug joined", Data: map[string]any{"player": "Doug"}, OccurredAt: time.Now().Unix()},
+		{ID: "game:alex", ServerID: "first", Category: serverevents.GameEvents, Type: "player.joined", Title: "Alex joined", Data: map[string]any{"player": "Alex"}, OccurredAt: time.Now().Unix()},
+		{ID: "operation:backup", ServerID: "first", Category: serverevents.BackupEvents, Type: "backup.succeeded", Title: "Backup complete", OccurredAt: time.Now().Unix()},
 	} {
 		if err := store.RouteEvent(ctx, event, time.Now()); err != nil {
 			t.Fatal(err)

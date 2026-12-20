@@ -12,12 +12,12 @@ import (
 	"time"
 	"unicode/utf16"
 
-	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 )
 
-func notificationEvent() core.Event {
-	return core.Event{ID: "game:one", ServerID: "server", Category: core.GameEvents, Type: "player.joined", Title: "@everyone **joined**", OccurredAt: time.Now().Unix(), Data: map[string]any{"player": "Alex"}}
+func notificationEvent() serverevents.Event {
+	return serverevents.Event{ID: "game:one", ServerID: "server", Category: serverevents.GameEvents, Type: "player.joined", Title: "@everyone **joined**", OccurredAt: time.Now().Unix(), Data: map[string]any{"player": "Alex"}}
 }
 
 func TestNotificationSendUsesStableNonceSafeMentionsAndBoundedEmbeds(t *testing.T) {

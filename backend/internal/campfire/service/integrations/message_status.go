@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database/repository"
-	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/pagination"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 )
 
-func messageCategories(permissions []model.PermissionID) []core.Category {
-	categories := []core.Category{}
+func messageCategories(permissions []model.PermissionID) []serverevents.Category {
+	categories := []serverevents.Category{}
 
 	for _, source := range NotificationSources() {
 		if slices.Contains(permissions, source.Permission) {

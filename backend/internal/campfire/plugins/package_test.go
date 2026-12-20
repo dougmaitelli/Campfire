@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/plugins"
 	pluginruntime "campfire/internal/campfire/plugins/runtime"
+	"campfire/internal/campfire/serverevents"
 )
 
 func TestPluginPackageAdmission(t *testing.T) {
@@ -56,7 +56,7 @@ func TestPluginPackageAdmission(t *testing.T) {
 		t.Fatal("version comparison", p.Manifest, err)
 	}
 
-	trigger := plugins.EventTrigger{Event: integrations.Event{Category: integrations.GameEvents, Type: "joined", Data: map[string]any{"team": "Blue"}}}
+	trigger := plugins.EventTrigger{Event: serverevents.Event{Category: serverevents.GameEvents, Type: "joined", Data: map[string]any{"team": "Blue"}}}
 	if !trigger.Matches(p.Manifest) {
 		t.Fatal("authorized event did not match")
 	}
@@ -67,7 +67,7 @@ func TestPluginPackageAdmission(t *testing.T) {
 	}
 
 	boundary := "a.b-" + strings.Repeat("0", 60)
-	match := plugins.EventTrigger{Event: integrations.Event{Category: integrations.GameEvents, Type: boundary, Data: map[string]any{boundary: "blue"}}}
+	match := plugins.EventTrigger{Event: serverevents.Event{Category: serverevents.GameEvents, Type: boundary, Data: map[string]any{boundary: "blue"}}}
 
 	for _, selector := range []string{`"type":"` + boundary + `",`, `"type":"",`, ""} {
 		filter := strings.NewReplacer(`"type":"joined",`, selector, "team", boundary).Replace(manifest)
@@ -76,6 +76,14 @@ func TestPluginPackageAdmission(t *testing.T) {
 		if err != nil || !match.Matches(pkg.Manifest) {
 			t.Errorf("64-byte field with selector %q did not match: %v", selector, err)
 		}
+	}
+
+	literal := strings.Replace(manifest, "blue", `bl\\u0000ue`, 1)
+	pkg, err := parse(bundle(literal, module, ""))
+	trigger.Event.Data["team"] = `bl\u0000ue`
+
+	if err != nil || !trigger.Matches(pkg.Manifest) {
+		t.Fatalf("literal backslash in subscription did not match: %v", err)
 	}
 
 	// Host capabilities alone must not subscribe a plugin to every event.
@@ -99,6 +107,7 @@ func TestPluginPackageAdmission(t *testing.T) {
 		{"events.game", "events.power"}, {"events.game", "server.operate"}, {`"http"`, `"events.game"`},
 		{"joined", boundary + "x"}, {"joined", "1joined"}, {"joined", ".joined"},
 		{"team", boundary + "x"}, {"team", "1team"}, {"team", "_team"}, {"team", ""},
+		{"blue", `bl\u0000ue`},
 		{"notify.example.org", "*.example.org"}, {"notify.example.org", "127.0.0.1"}, {"notify.example.org", "user@host.test"},
 		{"Notify", strings.Repeat("a", 64<<10)},
 	} {

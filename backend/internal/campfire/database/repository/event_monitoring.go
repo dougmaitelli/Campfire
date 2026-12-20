@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -27,8 +26,8 @@ func monitoringAlertRecord(event events.MonitoringAlertChanged, at time.Time) da
 	return row
 }
 
-func (*EventPublisher) monitoringAlert(_ context.Context, tx *gorm.DB, event events.Event, at time.Time, _ *EventPublication) (bool, error) {
-	changed, ok := event.(events.MonitoringAlertChanged)
+func (*EventPublisher) monitoringAlert(tx *gorm.DB, pub *publication) (bool, error) {
+	changed, ok := pub.source.(events.MonitoringAlertChanged)
 	if !ok {
 		return false, nil
 	}
@@ -37,7 +36,7 @@ func (*EventPublisher) monitoringAlert(_ context.Context, tx *gorm.DB, event eve
 		return true, ErrAccessInput
 	}
 
-	row := monitoringAlertRecord(changed, at)
+	row := monitoringAlertRecord(changed, pub.at)
 
 	return true, tx.Create(&row).Error
 }

@@ -8,18 +8,8 @@ import (
 	"strings"
 
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/utils"
-)
-
-// Category identifies a Campfire event source, independently of its destination.
-type Category string
-
-// Categories initially cover the existing server event sources.
-const (
-	GameEvents    Category = "game"
-	PowerEvents   Category = "power"
-	ConsoleAlerts Category = "console_alert"
-	BackupEvents  Category = "backup"
 )
 
 // Connection contains public provider configuration and an opaque secret reference.
@@ -33,18 +23,6 @@ type Connection struct {
 	CredentialRef string          `json:"-"`
 	CreatedAt     int64           `json:"created_at"`
 	UpdatedAt     int64           `json:"updated_at"`
-}
-
-// EventRule scopes field conditions to one event type; an empty type matches all.
-type EventRule struct {
-	Type   string            `json:"type"`
-	Fields map[string]string `json:"fields,omitempty"`
-}
-
-// Subscription ORs event rules within one category. No rules includes all events.
-type Subscription struct {
-	Category Category    `json:"category"`
-	Rules    []EventRule `json:"rules,omitempty"`
 }
 
 // CardSettings independently selects whether a card and its optional fields appear.
@@ -62,17 +40,17 @@ type MessageReference struct {
 
 // Binding connects a game server to one provider connection and destination.
 type Binding struct {
-	ID            string           `json:"id"`
-	IntegrationID string           `json:"integration_id"`
-	ServerID      string           `json:"server_id"`
-	StatusPageID  string           `json:"status_page_id,omitempty"`
-	DestinationID string           `json:"destination_id"`
-	Enabled       bool             `json:"enabled"`
-	Subscriptions []Subscription   `json:"subscriptions"`
-	Card          CardSettings     `json:"card"`
-	StatusMessage MessageReference `json:"status_message"`
-	CreatedAt     int64            `json:"created_at"`
-	UpdatedAt     int64            `json:"updated_at"`
+	ID            string                      `json:"id"`
+	IntegrationID string                      `json:"integration_id"`
+	ServerID      string                      `json:"server_id"`
+	StatusPageID  string                      `json:"status_page_id,omitempty"`
+	DestinationID string                      `json:"destination_id"`
+	Enabled       bool                        `json:"enabled"`
+	Subscriptions []serverevents.Subscription `json:"subscriptions"`
+	Card          CardSettings                `json:"card"`
+	StatusMessage MessageReference            `json:"status_message"`
+	CreatedAt     int64                       `json:"created_at"`
+	UpdatedAt     int64                       `json:"updated_at"`
 }
 
 // Message is a durable outgoing message, independent of a personal inbox entry.
@@ -81,7 +59,7 @@ type Message struct {
 	ID                int64                      `json:"id"`
 	BindingID         string                     `json:"binding_id"`
 	EventID           string                     `json:"event_id"`
-	Category          Category                   `json:"category"`
+	Category          serverevents.Category      `json:"category"`
 	DestinationID     string                     `json:"destination_id"`
 	Payload           json.RawMessage            `json:"payload"`
 	State             notification.DeliveryState `json:"state"`
@@ -109,41 +87,11 @@ func (b Binding) Validate() error {
 		return errors.New("invalid integration binding")
 	}
 
-	return ValidateSubscriptions(b.Subscriptions)
-}
-
-// ValidateSubscriptions checks category uniqueness and bounds event filters.
-func ValidateSubscriptions(subscriptions []Subscription) error {
-	seen := make(map[Category]bool, len(subscriptions))
-	for _, subscription := range subscriptions {
-		if !subscription.Category.Valid() || seen[subscription.Category] || len(subscription.Rules) > 128 {
-			return errors.New("invalid integration subscriptions")
-		}
-
-		seen[subscription.Category] = true
-		for _, rule := range subscription.Rules {
-			if rule.Type != "" && !validNames([]string{rule.Type}, 1) || len(rule.Fields) > 32 {
-				return errors.New("invalid integration event rule")
-			}
-
-			for field, value := range rule.Fields {
-				if !utils.IsValidIdentifier(field) || len(field) > 64 || len(value) > 1024 {
-					return errors.New("invalid integration subscription fields")
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
-// Valid accepts the event categories currently understood by Campfire.
-func (c Category) Valid() bool {
-	return c == GameEvents || c == PowerEvents || c == ConsoleAlerts || c == BackupEvents
+	return serverevents.ValidateSubscriptions(b.Subscriptions)
 }
 
 // ValidateMessage bounds an outbox input before it enters a database transaction.
-func ValidateMessage(bindingID, eventID string, category Category, payload json.RawMessage) error {
+func ValidateMessage(bindingID, eventID string, category serverevents.Category, payload json.RawMessage) error {
 	if !validID(bindingID) || !validID(eventID) || !category.Valid() || !validObject(payload, 64<<10) {
 		return errors.New("invalid integration message")
 	}

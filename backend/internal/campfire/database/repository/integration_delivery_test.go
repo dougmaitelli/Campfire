@@ -12,6 +12,7 @@ import (
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
+	"campfire/internal/campfire/serverevents"
 )
 
 func enqueueDelivery(t *testing.T, store *repository.IntegrationRepository, bindingID, eventID string) core.Message {
@@ -22,12 +23,12 @@ func enqueueDelivery(t *testing.T, store *repository.IntegrationRepository, bind
 		t.Fatal(err)
 	}
 
-	payload, err := json.Marshal(core.Event{ID: eventID, ServerID: binding.ServerID, Category: core.GameEvents, Type: "player.joined", Title: "Player joined", OccurredAt: time.Now().Unix(), Data: map[string]any{"state": "ready"}})
+	payload, err := json.Marshal(serverevents.Event{ID: eventID, ServerID: binding.ServerID, Category: serverevents.GameEvents, Type: "player.joined", Title: "Player joined", OccurredAt: time.Now().Unix(), Data: map[string]any{"state": "ready"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	message, err := store.EnqueueMessage(t.Context(), bindingID, eventID, core.GameEvents, payload, time.Now())
+	message, err := store.EnqueueMessage(t.Context(), bindingID, eventID, serverevents.GameEvents, payload, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,21 +190,21 @@ func TestIntegrationStatusAndRetryEnforceCategoryAndDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.EnqueueMessage(t.Context(), "binding", "private", core.ConsoleAlerts, json.RawMessage(`{"title":"private guidance"}`), time.Now()); err != nil {
+	if _, err := store.EnqueueMessage(t.Context(), "binding", "private", serverevents.ConsoleAlerts, json.RawMessage(`{"title":"private guidance"}`), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	items, err := store.MessageStatuses(t.Context(), "binding", []core.Category{core.GameEvents}, 0, "failed")
+	items, err := store.MessageStatuses(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, 0, "failed")
 	if err != nil || len(items) != 1 || !items[0].CanRetry {
 		t.Fatal(items, err)
 	}
 
-	page, err := store.MessageStatusPage(t.Context(), "binding", []core.Category{core.GameEvents}, "failed", pagination.Request{Page: 1, Size: 1})
+	page, err := store.MessageStatusPage(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, "failed", pagination.Request{Page: 1, Size: 1})
 	if err != nil || len(page.Items) != 1 || page.Pagination.TotalItems != 1 || page.Pagination.TotalPages != 1 || !page.Items[0].CanRetry {
 		t.Fatal("numbered delivery history failed", page, err)
 	}
 
-	if err := store.RetryMessage(t.Context(), "binding", message.ID, []core.Category{core.BackupEvents}, time.Now()); !errors.Is(err, repository.ErrIntegrationNotFound) {
+	if err := store.RetryMessage(t.Context(), "binding", message.ID, []serverevents.Category{serverevents.BackupEvents}, time.Now()); !errors.Is(err, repository.ErrIntegrationNotFound) {
 		t.Fatal("source permission bypass", err)
 	}
 
@@ -217,11 +218,11 @@ func TestIntegrationStatusAndRetryEnforceCategoryAndDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.RetryMessage(t.Context(), "binding", message.ID, []core.Category{core.GameEvents}, time.Now()); !errors.Is(err, repository.ErrIntegrationConflict) {
+	if err := store.RetryMessage(t.Context(), "binding", message.ID, []serverevents.Category{serverevents.GameEvents}, time.Now()); !errors.Is(err, repository.ErrIntegrationConflict) {
 		t.Fatal("old channel was retried", err)
 	}
 
-	items, err = store.MessageStatuses(t.Context(), "binding", []core.Category{core.GameEvents}, 0, "failed")
+	items, err = store.MessageStatuses(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, 0, "failed")
 	if err != nil || items[0].CanRetry {
 		t.Fatal("unavailable retry remained visible", items, err)
 	}

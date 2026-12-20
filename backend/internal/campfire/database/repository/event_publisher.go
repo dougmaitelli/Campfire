@@ -7,6 +7,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/serverevents"
 
 	"gorm.io/gorm"
 )
@@ -18,6 +19,15 @@ var ErrUnsupportedEvent = errors.New("unsupported application event")
 // source transaction, they become durable only when that outer transaction commits.
 type EventPublication struct {
 	NotificationID int64
+}
+
+// A publication belongs to one call, even when the publisher batches routes.
+// Handlers share a read-only server snapshot only for supported source facts.
+type publication struct {
+	source events.Event
+	at     time.Time
+	server *serverevents.Event
+	result EventPublication
 }
 
 // EventPublisher runs the explicit application handlers in one transaction.
@@ -51,19 +61,27 @@ func (p *EventPublisher) inTransaction(tx *gorm.DB) *EventPublisher {
 // Publish dispatches one application fact. Any handler failure rolls back every
 // follow-up, including work queued by earlier handlers, and returns no identities.
 func (p *EventPublisher) Publish(ctx context.Context, event events.Event, at time.Time) (EventPublication, error) {
-	publication := EventPublication{}
+	pub := publication{source: event, at: at}
+	if snapshot, ok := serverevents.Project(event, at); ok {
+		if err := snapshot.Validate(); err != nil {
+			return EventPublication{}, err
+		}
+
+		pub.server = &snapshot
+	}
 
 	err := database.Transaction(p.db.WithContext(ctx), func(tx *gorm.DB) error {
-		handlers := []func(context.Context, *gorm.DB, events.Event, time.Time, *EventPublication) (bool, error){
+		handlers := []func(*gorm.DB, *publication) (bool, error){
 			p.monitoringAlert,
 			p.auditEvent,
 			p.panelNotification,
 			p.integrationMessages,
+			p.pluginRuns,
 		}
 		handled := false
 
 		for _, handler := range handlers {
-			accepted, err := handler(ctx, tx, event, at, &publication)
+			accepted, err := handler(tx, &pub)
 			if err != nil {
 				return err
 			}
@@ -81,5 +99,5 @@ func (p *EventPublisher) Publish(ctx context.Context, event events.Event, at tim
 		return EventPublication{}, err
 	}
 
-	return publication, nil
+	return pub.result, nil
 }

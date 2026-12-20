@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 )
 
 // MessageProvider owns authorization, rendering, sending, and receipt recovery.
@@ -216,8 +217,8 @@ func (w *DeliveryWorker) deliver(ctx context.Context, claim repository.Integrati
 	return w.Store.FinishMessage(finish, claim, state, externalID, message, next, now)
 }
 
-func readDeliveryEvent(claim repository.IntegrationClaim) (core.Event, error) {
-	var event core.Event
+func readDeliveryEvent(claim repository.IntegrationClaim) (serverevents.Event, error) {
+	var event serverevents.Event
 	if json.Unmarshal(claim.Payload, &event) != nil || event.Validate() != nil {
 		return event, &core.DeliveryFailure{Message: "The saved notification payload is invalid.", Permanent: true}
 	}

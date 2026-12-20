@@ -10,6 +10,7 @@ import (
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/secretstore"
+	"campfire/internal/campfire/serverevents"
 	service "campfire/internal/campfire/service/integrations"
 	fixture "campfire/internal/devfixture/integrations"
 	"campfire/internal/shared/model"
@@ -36,7 +37,7 @@ func (d *Discord) Seed(ctx context.Context, db *gorm.DB, secretsDirectory string
 
 	_, err = setup.SaveServerSettings(ctx, "survival", "", []model.PermissionID{permissions.ServerView, permissions.ServerConfigure}, service.ServerIntegrationInput{
 		Enabled: true, ChannelID: "400",
-		Subscriptions: []core.Subscription{{Category: core.GameEvents}, {Category: core.PowerEvents}},
+		Subscriptions: []serverevents.Subscription{{Category: serverevents.GameEvents}, {Category: serverevents.PowerEvents}},
 		Card:          core.CardSettings{Enabled: true, Fields: []string{"players", "capacity"}},
 	})
 	if err != nil {

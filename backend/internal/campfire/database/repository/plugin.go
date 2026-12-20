@@ -53,8 +53,17 @@ func pluginRow(item plugins.Installation) database.Plugin {
 // settings, secret references, full manifests or individual grants.
 func (r *PluginRepository) List(ctx context.Context) ([]plugins.Summary, error) {
 	db := r.db.WithContext(ctx)
-	name := jsonText(db, "manifest", "name")
-	version := jsonText(db, "manifest", "version")
+
+	manifest := "manifest"
+	if db.Name() == "postgres" {
+		// JSONB rejects NUL even in unselected legacy subscription fields.
+		// Encode literal backslashes first so a name containing the text
+		// \u0000 survives. Only the read projection changes, not the package.
+		manifest = `replace(replace(manifest, $$\\$$, $$\u005c$$), $$\u0000$$, $$\ufffd$$)`
+	}
+
+	name := jsonText(db, manifest, "name")
+	version := jsonText(db, manifest, "version")
 
 	var items []plugins.Summary
 

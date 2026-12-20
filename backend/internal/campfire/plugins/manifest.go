@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/utils"
 )
@@ -108,7 +108,7 @@ func (m Manifest) validPermissions() bool {
 		}
 	}
 
-	if !hasTrigger || integrations.ValidateSubscriptions(m.Subscriptions) != nil {
+	if !hasTrigger || serverevents.ValidateSubscriptions(m.Subscriptions) != nil {
 		return false
 	}
 

@@ -10,36 +10,36 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
-	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
 )
+
+func enableAlertPlugin(t *testing.T, store *repository.PluginRepository, id string, rules ...serverevents.EventRule) {
+	t.Helper()
+
+	item := plugins.Installation{
+		Manifest: plugins.Manifest{ID: id, Version: "1.0.0", Permissions: []string{"events.alerts"},
+			Subscriptions: []serverevents.Subscription{{Category: serverevents.ConsoleAlerts, Rules: rules}}},
+		Generation: "initial", Digest: "original", ModuleDigest: "wasm", State: plugins.Installed, ServerIDs: []string{"first"},
+	}
+	if err := store.Create(t.Context(), item); err != nil {
+		t.Fatal(err)
+	}
+
+	savePlugin(t, store, item, plugins.Enabled)
+}
 
 func TestLogAlertPluginBatchCapacityAndFilters(t *testing.T) {
 	db, _, _ := integrationStore(t)
 	store := repository.NewPluginRepository(db.ORM())
 	ctx := t.Context()
 
-	subscribe := func(id string, rules ...integrations.EventRule) {
-		t.Helper()
-
-		item := plugins.Installation{
-			Manifest: plugins.Manifest{ID: id, Version: "1.0.0", Permissions: []string{"events.alerts"},
-				Subscriptions: []integrations.Subscription{{Category: integrations.ConsoleAlerts, Rules: rules}}},
-			Generation: "initial", Digest: "original", ModuleDigest: "wasm", State: "installed", ServerIDs: []string{"first"},
-		}
-		if err := store.Create(ctx, item); err != nil {
-			t.Fatal(err)
-		}
-
-		savePlugin(t, store, item, "enabled")
-	}
-
-	subscribe("community.almost")
-	subscribe("community.free")
-	subscribe("community.filtered", integrations.EventRule{Fields: map[string]string{"severity": string(model.LogWarning)}})
+	enableAlertPlugin(t, store, "community.almost")
+	enableAlertPlugin(t, store, "community.free")
+	enableAlertPlugin(t, store, "community.filtered", serverevents.EventRule{Fields: map[string]string{"severity": string(model.LogWarning)}})
 
 	rows := make([]database.PluginRun, 255)
 	for i := range rows {
@@ -98,7 +98,7 @@ func TestLogAlertPluginBatchCapacityAndFilters(t *testing.T) {
 		}
 	}
 
-	if latest := pluginActivity(t, store, "community.almost")[0]; latest.EventID != integrations.ConsoleAlert("first", observation.Alerts[duplicates]).ID {
+	if latest := pluginActivity(t, store, "community.almost")[0]; latest.EventID != serverevents.ConsoleAlert("first", observation.Alerts[duplicates]).ID {
 		t.Fatal("duplicate consumed the last queue slot", latest)
 	}
 }

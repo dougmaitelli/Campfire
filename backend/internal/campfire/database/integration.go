@@ -5,6 +5,7 @@ import (
 
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 )
 
 // Integration stores a provider connection; credentials are referenced, not stored here.
@@ -31,7 +32,7 @@ type ServerIntegration struct {
 	DeletedPageTitle     string                      `gorm:"type:text;not null;default:''"`
 	DestinationID        string                      `gorm:"type:text;not null;uniqueIndex:server_integration_binding,priority:3"`
 	Enabled              bool                        `gorm:"not null;default:false"`
-	Subscriptions        []integrations.Subscription `gorm:"serializer:json;type:text;not null"`
+	Subscriptions        []serverevents.Subscription `gorm:"serializer:json;type:text;not null"`
 	Card                 integrations.CardSettings   `gorm:"serializer:json;type:text;not null"`
 	MessageDestinationID string                      `gorm:"type:text;not null;default:''"`
 	ExternalMessageID    string                      `gorm:"type:text;not null;default:''"`
@@ -47,7 +48,7 @@ type IntegrationMessage struct {
 	Binding           ServerIntegration          `gorm:"foreignKey:BindingID;constraint:OnDelete:CASCADE"`
 	EventID           string                     `gorm:"type:text;not null;uniqueIndex:integration_message_event,priority:2"`
 	SourceKey         string                     `gorm:"type:text;not null;default:'';index"`
-	Category          integrations.Category      `gorm:"type:text;not null;index:integration_message_category_due,priority:1"`
+	Category          serverevents.Category      `gorm:"type:text;not null;index:integration_message_category_due,priority:1"`
 	DestinationID     string                     `gorm:"type:text;not null"`
 	Payload           json.RawMessage            `gorm:"serializer:json;type:text;not null"`
 	State             notification.DeliveryState `gorm:"type:text;not null;index:integration_message_due,priority:1"`

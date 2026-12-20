@@ -16,6 +16,7 @@ import (
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/secretstore"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -221,17 +222,17 @@ func TestServerDiscordIntegrationAPIEnforcesResourceAndSourceGrants(t *testing.T
 		t.Fatal(bindings, err)
 	}
 
-	publicPayload, err := json.Marshal(core.Event{ID: "game:api", ServerID: server.ID, Category: core.GameEvents, Type: "player.joined", Title: "Public game event", OccurredAt: time.Now().Unix(), Data: map[string]any{}})
+	publicPayload, err := json.Marshal(serverevents.Event{ID: "game:api", ServerID: server.ID, Category: serverevents.GameEvents, Type: "player.joined", Title: "Public game event", OccurredAt: time.Now().Unix(), Data: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	game, err := store.EnqueueMessage(t.Context(), bindings[0].ID, "game:api", core.GameEvents, publicPayload, time.Now())
+	game, err := store.EnqueueMessage(t.Context(), bindings[0].ID, "game:api", serverevents.GameEvents, publicPayload, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	private, err := store.EnqueueMessage(t.Context(), bindings[0].ID, "backup:api", core.BackupEvents, json.RawMessage(`{"title":"Private backup event"}`), time.Now())
+	private, err := store.EnqueueMessage(t.Context(), bindings[0].ID, "backup:api", serverevents.BackupEvents, json.RawMessage(`{"title":"Private backup event"}`), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

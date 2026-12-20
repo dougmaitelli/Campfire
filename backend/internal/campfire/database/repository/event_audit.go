@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
 	"net"
@@ -17,17 +16,17 @@ import (
 	"gorm.io/gorm"
 )
 
-func (*EventPublisher) auditEvent(_ context.Context, tx *gorm.DB, event events.Event, at time.Time, _ *EventPublication) (bool, error) {
+func (*EventPublisher) auditEvent(tx *gorm.DB, pub *publication) (bool, error) {
 	var row database.AuditEvent
 
-	switch event := event.(type) {
+	switch event := pub.source.(type) {
 	case events.SparkPortsAllocated:
 		bindings := make([]string, 0, len(event.Added))
 		for _, a := range event.Added {
 			bindings = append(bindings, net.JoinHostPort(a.BindIP, strconv.Itoa(a.Start))+"/"+string(a.Protocol))
 		}
 
-		row = database.AuditEvent{ID: rand.Text(), UserID: &event.UserID, Username: event.Username, APITokenID: event.APITokenID, Action: audit.ResourceAction("spark", "ports.allocate"), Target: "spark:" + event.SparkID + " server:" + event.ServerID + " " + strings.Join(bindings, ", "), Outcome: audit.Succeeded, CreatedAt: at.Unix()}
+		row = database.AuditEvent{ID: rand.Text(), UserID: &event.UserID, Username: event.Username, APITokenID: event.APITokenID, Action: audit.ResourceAction("spark", "ports.allocate"), Target: "spark:" + event.SparkID + " server:" + event.ServerID + " " + strings.Join(bindings, ", "), Outcome: audit.Succeeded, CreatedAt: pub.at.Unix()}
 	case events.OperationFinished:
 		var actorID *int64
 
@@ -42,7 +41,7 @@ func (*EventPublisher) auditEvent(_ context.Context, tx *gorm.DB, event events.E
 			}
 		}
 
-		row = database.AuditEvent{ID: rand.Text(), UserID: actorID, Username: event.Username, Action: audit.ResourceAction("server", string(event.Action)), Target: "server:" + event.ServerID, Outcome: audit.Outcome(event.State), CreatedAt: at.Unix()}
+		row = database.AuditEvent{ID: rand.Text(), UserID: actorID, Username: event.Username, Action: audit.ResourceAction("server", string(event.Action)), Target: "server:" + event.ServerID, Outcome: audit.Outcome(event.State), CreatedAt: pub.at.Unix()}
 	case events.JobStateChanged:
 		var outcome audit.Outcome
 
@@ -57,11 +56,11 @@ func (*EventPublisher) auditEvent(_ context.Context, tx *gorm.DB, event events.E
 			return true, nil
 		}
 
-		row = database.AuditEvent{ID: rand.Text(), Action: audit.ResourceAction("job."+string(event.Type), string(event.Current)), Target: "server:" + event.SourceServerID, Outcome: outcome, CreatedAt: at.Unix()}
+		row = database.AuditEvent{ID: rand.Text(), Action: audit.ResourceAction("job."+string(event.Type), string(event.Current)), Target: "server:" + event.SourceServerID, Outcome: outcome, CreatedAt: pub.at.Unix()}
 	case events.RequestStarted:
-		row = requestAudit(event, at)
+		row = requestAudit(event, pub.at)
 	case events.RequestFinished:
-		row = requestAudit(event.RequestStarted, at)
+		row = requestAudit(event.RequestStarted, pub.at)
 		return true, tx.Model(&database.AuditEvent{}).Where("id = ?", row.ID).Select("UserID", "Username", "APITokenID", "Action", "Target", "Outcome", "Status").Updates(row).Error
 	default:
 		return false, nil

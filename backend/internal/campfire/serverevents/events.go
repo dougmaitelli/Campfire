@@ -1,4 +1,6 @@
-package integrations
+// Package serverevents translates application facts into server snapshots and
+// matches subscriptions without depending on a particular delivery mechanism.
+package serverevents
 
 import (
 	"crypto/sha256"
@@ -6,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,7 +18,7 @@ import (
 	"campfire/internal/shared/model"
 )
 
-// Event is the provider-independent snapshot handed to outgoing integrations.
+// Event is a server snapshot for matching and delivery, not a guest API.
 // Source IDs are namespaced so different producers cannot collide in a binding.
 type Event struct {
 	ID          string                `json:"id"`
@@ -41,25 +44,25 @@ type EventAttachment struct {
 // Validate excludes unbounded or structured data from notification payloads.
 func (e Event) Validate() error {
 	if !events.ValidSourceKey(e.SourceKey) {
-		return errors.New("invalid integration source reference")
+		return errors.New("invalid server source reference")
 	}
 
 	if !validID(e.ID) || !validID(e.ServerID) || !e.Category.Valid() || !model.ValidGameEventType(e.Type) || e.OccurredAt < -62135596800 || e.OccurredAt > 253402300799 || e.Title == "" || len(e.Title) > 1024 || len(e.Body) > 8192 || !utf8.ValidString(e.Title+e.Body) || len(e.Data) > 32 {
-		return errors.New("invalid integration event")
+		return errors.New("invalid server event")
 	}
 
 	for key, value := range e.Data {
 		if !model.ValidGameEventType(key) {
-			return errors.New("invalid integration event field")
+			return errors.New("invalid server event field")
 		}
 
 		if _, ok := ScalarText(value); !ok {
-			return errors.New("invalid integration event value")
+			return errors.New("invalid server event value")
 		}
 	}
 
 	if e.Attachment != nil && (e.Category != GameEvents || e.Attachment.GameEventID < 1 || !e.Attachment.Media.Valid() || e.Attachment.Media.Size < 1) {
-		return errors.New("invalid integration event attachment")
+		return errors.New("invalid server event attachment")
 	}
 
 	return e.FieldLabels.Validate(e.Data)
@@ -81,36 +84,39 @@ func ScalarText(value any) (string, bool) {
 	}
 }
 
-// Matches ORs rule groups; each group ANDs its type and field conditions.
-func (s Subscription) Matches(e Event) bool {
-	if s.Category != e.Category {
-		return false
-	}
-
-	if len(s.Rules) == 0 {
-		return true
-	}
-
-	for _, rule := range s.Rules {
-		if (rule.Type == "" || rule.Type == e.Type) && rule.matchesFields(e.Data) {
-			return true
-		}
-	}
-
-	return false
+func validID(value string) bool {
+	return strings.TrimSpace(value) != "" && len(value) <= 256
 }
 
-func (r EventRule) matchesFields(data map[string]any) bool {
-	for field, expected := range r.Fields {
-		value, exists := data[field]
+// Project selects the facts shared by server event consumers. Each consumer
+// still decides which categories and fields it can deliver.
+func Project(source events.Event, at time.Time) (Event, bool) {
+	switch event := source.(type) {
+	case events.GameEventRecorded:
+		out := GameEvent(event.ServerID, event.Event)
+		out.SourceKey = events.GameEventSourceKey(event.RecordID)
 
-		actual, scalar := ScalarText(value)
-		if !exists || !scalar || expected != "" && !strings.EqualFold(actual, expected) {
-			return false
+		return out, true
+	case events.GameMediaRecorded:
+		return GameMediaEvent(event.ServerID, event.Event, event.RecordID, event.Media), true
+	case events.ConsoleAlertDetected:
+		return ConsoleAlert(event.ServerID, event.Alert), true
+	case events.OperationFinished:
+		return OperationResult(event.ServerID, event.OperationID, event.Action, event.State, event.BackupMode, at)
+	case events.PowerStateChanged:
+		kind := "server." + string(event.Current)
+		if event.Restarted {
+			kind = "server.restarted"
 		}
-	}
 
-	return true
+		return Event{
+			ID: "power:" + strconv.FormatInt(at.Unix(), 10), ServerID: event.ServerID, Category: PowerEvents,
+			Type: kind, Title: "Server state: " + string(event.Current), OccurredAt: at.Unix(),
+			Data: map[string]any{"state": string(event.Current), "previous_state": string(event.Previous)},
+		}, true
+	default:
+		return Event{}, false
+	}
 }
 
 // GameEvent keeps mod identity and data without attaching media bytes or URLs.

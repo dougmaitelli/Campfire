@@ -11,9 +11,9 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/events"
-	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 
 	"gorm.io/driver/sqlite"
@@ -82,6 +82,41 @@ func claimPlugin(t *testing.T, store *repository.PluginRepository) plugins.Work 
 	}
 
 	return *work
+}
+
+func TestPluginInventoryWithLegacyNullFilter(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	store := repository.NewPluginRepository(db.ORM())
+	ctx := t.Context()
+
+	// Seed an installation that predates the package admission check.
+	legacy := plugins.Installation{
+		Manifest: plugins.Manifest{
+			ID: "community.legacy", Name: `Legacy \u0000`, Version: "1.2.3",
+			Permissions: []string{"events.game"},
+			Subscriptions: []serverevents.Subscription{{
+				Category: serverevents.GameEvents,
+				Rules:    []serverevents.EventRule{{Fields: map[string]string{"team": "bl\x00ue"}}},
+			}},
+		},
+		Generation: "initial", Digest: "legacy", ModuleDigest: "wasm", State: plugins.Installed,
+	}
+	if err := store.Create(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+
+	other := installPlugin(t, store, "community.other", "first")
+
+	items, err := store.List(ctx)
+	if err != nil || len(items) != 2 || items[0].ID != legacy.Manifest.ID || items[0].Name != legacy.Manifest.Name ||
+		items[0].Version != legacy.Manifest.Version || items[1].ID != other.Manifest.ID || items[1].ServerCount != 1 {
+		t.Fatal("legacy subscription broke plugin inventory", items, err)
+	}
+
+	got, err := store.Get(ctx, legacy.Manifest.ID)
+	if err != nil || got.Manifest.Subscriptions[0].Rules[0].Fields["team"] != "bl\x00ue" {
+		t.Fatal("inventory changed the stored manifest", got.Manifest, err)
+	}
 }
 
 func TestPluginReadSnapshotDuringScopeChange(t *testing.T) {
@@ -238,7 +273,7 @@ func TestPluginPublisherTransactionFiltersAndIdentity(t *testing.T) {
 	item := installPlugin(t, store, "community.test", "first", "second")
 	publishPluginEvent(t, db, gameFact("first", "disabled"))
 
-	item.Manifest.Subscriptions = []integrations.Subscription{{Category: integrations.GameEvents, Rules: []integrations.EventRule{{Type: "player.joined", Fields: map[string]string{"player": "alex"}}}}}
+	item.Manifest.Subscriptions = []serverevents.Subscription{{Category: serverevents.GameEvents, Rules: []serverevents.EventRule{{Type: "player.joined", Fields: map[string]string{"player": "alex"}}}}}
 
 	item.Manifest.Version, item.Digest, item.Generation = "1.1.0", "filtered", "filter"
 	if _, err := store.Save(ctx, &item, "initial"); err != nil {

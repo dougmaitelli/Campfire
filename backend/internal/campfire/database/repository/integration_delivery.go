@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
+	"campfire/internal/campfire/serverevents"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -176,8 +177,8 @@ func (r *IntegrationRepository) BeginMessageSend(ctx context.Context, claim Inte
 			return ErrIntegrationConflict
 		}
 
-		var event integrations.Event
-		if json.Unmarshal(claim.Payload, &event) != nil || event.ServerID != binding.ServerID || !slices.ContainsFunc(binding.Subscriptions, func(subscription integrations.Subscription) bool { return subscription.Matches(event) }) {
+		var event serverevents.Event
+		if json.Unmarshal(claim.Payload, &event) != nil || event.ServerID != binding.ServerID || !slices.ContainsFunc(binding.Subscriptions, func(subscription serverevents.Subscription) bool { return subscription.Matches(event) }) {
 			return &integrations.DeliveryFailure{Message: "The subscription changed before this notification was sent.", Permanent: true}
 		}
 
@@ -225,7 +226,7 @@ func (r *IntegrationRepository) FinishMessage(ctx context.Context, claim Integra
 // IntegrationMessageStatus excludes payload data, credentials, and provider IDs.
 type IntegrationMessageStatus struct {
 	ID            int64                 `json:"id"`
-	Category      integrations.Category `json:"category"`
+	Category      serverevents.Category `json:"category"`
 	Title         string                `json:"title"`
 	State         string                `json:"state"`
 	Attempts      int                   `json:"attempts"`
@@ -237,17 +238,17 @@ type IntegrationMessageStatus struct {
 }
 
 // MessageStatuses returns bounded status pages without revealing event data.
-func (r *IntegrationRepository) MessageStatuses(ctx context.Context, bindingID string, categories []integrations.Category, before int64, state string) ([]IntegrationMessageStatus, error) {
+func (r *IntegrationRepository) MessageStatuses(ctx context.Context, bindingID string, categories []serverevents.Category, before int64, state string) ([]IntegrationMessageStatus, error) {
 	page, err := r.messageStatusPage(ctx, bindingID, categories, before, state, pagination.Request{Page: 1, Size: 20})
 	return page.Items, err
 }
 
 // MessageStatusPage applies source permissions and delivery-state filters before paging.
-func (r *IntegrationRepository) MessageStatusPage(ctx context.Context, bindingID string, categories []integrations.Category, state string, request pagination.Request) (pagination.Page[IntegrationMessageStatus], error) {
+func (r *IntegrationRepository) MessageStatusPage(ctx context.Context, bindingID string, categories []serverevents.Category, state string, request pagination.Request) (pagination.Page[IntegrationMessageStatus], error) {
 	return r.messageStatusPage(ctx, bindingID, categories, 0, state, request)
 }
 
-func (r *IntegrationRepository) messageStatusPage(ctx context.Context, bindingID string, categories []integrations.Category, before int64, state string, request pagination.Request) (pagination.Page[IntegrationMessageStatus], error) {
+func (r *IntegrationRepository) messageStatusPage(ctx context.Context, bindingID string, categories []serverevents.Category, before int64, state string, request pagination.Request) (pagination.Page[IntegrationMessageStatus], error) {
 	empty := pagination.New[IntegrationMessageStatus](nil, request, 0)
 	if bindingID == "" {
 		return empty, nil
@@ -295,10 +296,10 @@ func (r *IntegrationRepository) messageStatusPage(ctx context.Context, bindingID
 // IntegrationMessageStatusFor shares recovery eligibility between the binding
 // history API and the server Activity details, without repeating provider policy.
 func IntegrationMessageStatusFor(row database.IntegrationMessage, binding integrations.Binding, connection integrations.Connection) IntegrationMessageStatus {
-	var event integrations.Event
+	var event serverevents.Event
 
 	_ = json.Unmarshal(row.Payload, &event)
-	matches := event.Validate() == nil && slices.ContainsFunc(binding.Subscriptions, func(subscription integrations.Subscription) bool { return subscription.Matches(event) })
+	matches := event.Validate() == nil && slices.ContainsFunc(binding.Subscriptions, func(subscription serverevents.Subscription) bool { return subscription.Matches(event) })
 
 	nextAttempt := row.NextAttemptAt
 	if row.State == integrations.MessageClaimed || row.State == integrations.MessageSending || row.State == integrations.MessageReconciling {
@@ -311,7 +312,7 @@ func IntegrationMessageStatusFor(row database.IntegrationMessage, binding integr
 }
 
 // RetryMessage preserves uncertainty and fences retries by source and channel.
-func (r *IntegrationRepository) RetryMessage(ctx context.Context, bindingID string, id int64, categories []integrations.Category, now time.Time) error {
+func (r *IntegrationRepository) RetryMessage(ctx context.Context, bindingID string, id int64, categories []serverevents.Category, now time.Time) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		var row database.IntegrationMessage
 		if err := tx.Where("id = ? AND binding_id = ? AND category IN ?", id, bindingID, categories).Take(&row).Error; err != nil {
@@ -341,8 +342,8 @@ func (r *IntegrationRepository) RetryMessage(ctx context.Context, bindingID stri
 		}
 
 		if integrations.FailedMessage(row.State) {
-			var event integrations.Event
-			if json.Unmarshal(row.Payload, &event) != nil || event.Validate() != nil || !slices.ContainsFunc(binding.Subscriptions, func(subscription integrations.Subscription) bool { return subscription.Matches(event) }) {
+			var event serverevents.Event
+			if json.Unmarshal(row.Payload, &event) != nil || event.Validate() != nil || !slices.ContainsFunc(binding.Subscriptions, func(subscription serverevents.Subscription) bool { return subscription.Matches(event) }) {
 				return ErrIntegrationConflict
 			}
 		}

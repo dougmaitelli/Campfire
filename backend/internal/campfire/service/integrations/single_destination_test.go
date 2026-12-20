@@ -5,6 +5,7 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 )
 
@@ -38,7 +39,7 @@ func (s *DiscordIntegrationService) singleServerSettings(ctx context.Context, se
 		return list.Items[0], nil
 	}
 
-	return ServerIntegrationSettings{Configured: list.Configured, Available: list.Available, GuildName: list.GuildName, Sources: list.Sources, ServerIntegrationInput: ServerIntegrationInput{Subscriptions: []core.Subscription{}, Card: core.CardSettings{Fields: []string{}}}, CardStatus: core.CardStatus{State: "disabled"}}, nil
+	return ServerIntegrationSettings{Configured: list.Configured, Available: list.Available, GuildName: list.GuildName, Sources: list.Sources, ServerIntegrationInput: ServerIntegrationInput{Subscriptions: []serverevents.Subscription{}, Card: core.CardSettings{Fields: []string{}}}, CardStatus: core.CardStatus{State: "disabled"}}, nil
 }
 
 func (s *DiscordIntegrationService) singleServerMessages(ctx context.Context, serverID string, grants []model.PermissionID, before int64, state string) ([]repository.IntegrationMessageStatus, error) {

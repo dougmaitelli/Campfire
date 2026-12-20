@@ -10,8 +10,8 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
-	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 	fixture "campfire/internal/devfixture/integrations"
 	"campfire/internal/shared/model"
 )
@@ -118,7 +118,7 @@ func TestGameMediaExpiredAndOversizedUploadsExplainMissingAttachments(t *testing
 		remote := fixture.NewDiscord()
 		db, setup, store, _ := deliveryService(t, remote.Handler())
 
-		event := core.Event{ID: "media:missing", ServerID: "first", Category: core.GameEvents, Type: "game.capture", Title: "Capture", Data: map[string]any{}, Attachment: &core.EventAttachment{GameEventID: 123, Media: model.GameMedia{ID: "clip", Name: "clip.mp4", ContentType: "video/mp4", Size: size}}}
+		event := serverevents.Event{ID: "media:missing", ServerID: "first", Category: serverevents.GameEvents, Type: "game.capture", Title: "Capture", Data: map[string]any{}, Attachment: &serverevents.EventAttachment{GameEventID: 123, Media: model.GameMedia{ID: "clip", Name: "clip.mp4", ContentType: "video/mp4", Size: size}}}
 		if err := store.RouteEvent(t.Context(), event, time.Now()); err != nil {
 			t.Fatal(err)
 		}

@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	integrationmodel "campfire/internal/campfire/integrations"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/shared/model"
 
@@ -20,27 +21,27 @@ import (
 
 // SourceOption keeps data-source authorization independent of the provider.
 type SourceOption struct {
-	ID         integrationmodel.Category `json:"id"`
-	Permission model.PermissionID        `json:"permission"`
+	ID         serverevents.Category `json:"id"`
+	Permission model.PermissionID    `json:"permission"`
 }
 
 // NotificationSources is the shared policy used by the API and settings editor.
 func NotificationSources() []SourceOption {
 	return []SourceOption{
-		{integrationmodel.GameEvents, accessperm.ServerView},
-		{integrationmodel.PowerEvents, accessperm.ServerView},
-		{integrationmodel.ConsoleAlerts, accessperm.ServerConsoleRead},
-		{integrationmodel.BackupEvents, accessperm.ServerBackupsRead},
+		{serverevents.GameEvents, accessperm.ServerView},
+		{serverevents.PowerEvents, accessperm.ServerView},
+		{serverevents.ConsoleAlerts, accessperm.ServerConsoleRead},
+		{serverevents.BackupEvents, accessperm.ServerBackupsRead},
 	}
 }
 
 // ServerIntegrationInput contains only user-editable binding settings.
 type ServerIntegrationInput struct {
-	IntegrationID string                          `json:"integration_id"`
-	Enabled       bool                            `json:"enabled"`
-	ChannelID     string                          `json:"channel_id"`
-	Subscriptions []integrationmodel.Subscription `json:"subscriptions"`
-	Card          integrationmodel.CardSettings   `json:"card"`
+	IntegrationID string                        `json:"integration_id"`
+	Enabled       bool                          `json:"enabled"`
+	ChannelID     string                        `json:"channel_id"`
+	Subscriptions []serverevents.Subscription   `json:"subscriptions"`
+	Card          integrationmodel.CardSettings `json:"card"`
 }
 
 // ConnectionOption exposes only the identity needed to select a saved connection.
@@ -133,7 +134,7 @@ func serverSettings(connection integrationmodel.Connection, binding integrationm
 	}
 
 	if result.Subscriptions == nil {
-		result.Subscriptions = []integrationmodel.Subscription{}
+		result.Subscriptions = []serverevents.Subscription{}
 	}
 
 	if result.Card.Fields == nil {

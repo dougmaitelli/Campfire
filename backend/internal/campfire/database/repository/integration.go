@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/events"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -95,7 +96,7 @@ func (r *IntegrationRepository) CreateBinding(ctx context.Context, value integra
 	}
 
 	if value.Subscriptions == nil {
-		value.Subscriptions = []integrations.Subscription{}
+		value.Subscriptions = []serverevents.Subscription{}
 	}
 
 	now := time.Now().Unix()
@@ -112,7 +113,7 @@ func (r *IntegrationRepository) UpdateBinding(ctx context.Context, value integra
 	}
 
 	if value.Subscriptions == nil {
-		value.Subscriptions = []integrations.Subscription{}
+		value.Subscriptions = []serverevents.Subscription{}
 	}
 
 	subscriptions, err := json.Marshal(value.Subscriptions)
@@ -168,7 +169,7 @@ func (r *IntegrationRepository) DeleteBinding(ctx context.Context, id string) er
 // EnqueueMessage snapshots a destination and payload once for a binding/event pair.
 // Replayed events return the original row without resetting its delivery metadata.
 // Subscription matching belongs to the event router; this is the storage primitive.
-func (r *IntegrationRepository) EnqueueMessage(ctx context.Context, bindingID, eventID string, category integrations.Category, payload json.RawMessage, now time.Time) (integrations.Message, error) {
+func (r *IntegrationRepository) EnqueueMessage(ctx context.Context, bindingID, eventID string, category serverevents.Category, payload json.RawMessage, now time.Time) (integrations.Message, error) {
 	if err := integrations.ValidateMessage(bindingID, eventID, category, payload); err != nil {
 		return integrations.Message{}, err
 	}

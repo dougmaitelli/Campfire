@@ -11,8 +11,8 @@ import (
 	"slices"
 	"testing"
 
-	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/serverevents"
 )
 
 // make test-plugin-sdk builds the examples independently of the panel.
@@ -34,8 +34,8 @@ func examplePackage(t *testing.T, variable string) plugins.Package {
 
 func TestBackupPackage(t *testing.T) {
 	pkg := examplePackage(t, "CAMPFIRE_BACKUP_PACKAGE")
-	trigger := &plugins.EventTrigger{Event: integrations.Event{
-		ID: "operation:42", ServerID: "oak", Category: integrations.BackupEvents, Type: "backup.succeeded",
+	trigger := &plugins.EventTrigger{Event: serverevents.Event{
+		ID: "operation:42", ServerID: "oak", Category: serverevents.BackupEvents, Type: "backup.succeeded",
 	}}
 
 	var key, value string
@@ -76,8 +76,8 @@ func TestTelegramPackage(t *testing.T) {
 		}
 	}
 
-	trigger := &plugins.EventTrigger{Event: integrations.Event{
-		ID: "operation:1", ServerID: "oak", Category: integrations.BackupEvents,
+	trigger := &plugins.EventTrigger{Event: serverevents.Event{
+		ID: "operation:1", ServerID: "oak", Category: serverevents.BackupEvents,
 		Type: "backup.succeeded", Title: "Backup succeeded", Body: "Nightly",
 	}}
 	if !trigger.Matches(pkg.Manifest) || !runtimeInvocation().Trigger.Matches(pkg.Manifest) {

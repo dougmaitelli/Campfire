@@ -6,7 +6,7 @@ import (
 	"errors"
 	"slices"
 
-	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 )
 
 // MaxPackageBytes bounds the upload and the sum of uncompressed members.
@@ -34,7 +34,7 @@ type Manifest struct {
 	Permissions   []string                    `json:"permissions"`
 	Network       Network                     `json:"network"`
 	Settings      []Setting                   `json:"settings,omitempty"`
-	Subscriptions []integrations.Subscription `json:"subscriptions,omitempty"`
+	Subscriptions []serverevents.Subscription `json:"subscriptions,omitempty"`
 }
 
 // Network lists exact HTTPS hostnames, not URL prefixes or wildcard domains.

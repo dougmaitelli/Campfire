@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -20,7 +21,7 @@ import (
 func TestServerActivityGroupsGameMediaAndPreservesIndependentRetention(t *testing.T) {
 	db, _ := integrationEventStore(t)
 	store := repository.NewServerActivityRepository(db.ORM())
-	access := repository.ServerActivityAccess{Categories: []integrations.Category{integrations.GameEvents}}
+	access := repository.ServerActivityAccess{Categories: []serverevents.Category{serverevents.GameEvents}}
 	now := time.Now()
 
 	event := model.GameEvent{ID: "capture", Type: "game.capture", Title: "World captured", OccurredAt: now.Add(24 * time.Hour), Data: map[string]any{"player": "Alex"}, FieldLabels: model.GameFieldLabels{"player": "Player name"}}
@@ -358,9 +359,9 @@ func TestNumericFieldFiltersAgreeAcrossHistoryAndSubscriptions(t *testing.T) {
 		t.Run(tc.filter, func(t *testing.T) {
 			fields := map[string]string{"score": tc.filter}
 
-			rule := integrations.Subscription{Category: integrations.GameEvents, Rules: []integrations.EventRule{{Fields: fields}}}
+			rule := serverevents.Subscription{Category: serverevents.GameEvents, Rules: []serverevents.EventRule{{Fields: fields}}}
 			for _, event := range events {
-				if rule.Matches(integrations.GameEvent("first", event)) != (event.ID == tc.want) {
+				if rule.Matches(serverevents.GameEvent("first", event)) != (event.ID == tc.want) {
 					t.Fatalf("subscription mismatch for %s", event.ID)
 				}
 			}
@@ -390,7 +391,7 @@ func TestServerActivityDeliveryStatesMatchIntegrationHistory(t *testing.T) {
 	db, outbox := integrationEventStore(t)
 	ctx, now := t.Context(), time.Now()
 	activity := repository.NewServerActivityRepository(db.ORM())
-	categories := []integrations.Category{integrations.GameEvents}
+	categories := []serverevents.Category{serverevents.GameEvents}
 	access := repository.ServerActivityAccess{Categories: categories}
 
 	event := model.GameEvent{ID: "delivery-states", Type: "game.announcement", Title: "Announcement", OccurredAt: now}
@@ -434,7 +435,7 @@ func TestServerActivityDistinguishesScheduledDeliveryChecks(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 	previous := now.Add(-10 * time.Minute)
 	activity := repository.NewServerActivityRepository(db.ORM())
-	access := repository.ServerActivityAccess{Categories: []integrations.Category{integrations.GameEvents}}
+	access := repository.ServerActivityAccess{Categories: []serverevents.Category{serverevents.GameEvents}}
 
 	event := model.GameEvent{ID: "receipt", Type: "game.announcement", Title: "Announcement", OccurredAt: previous}
 	if err := repository.NewGameEventRepository(db.ORM()).Append(ctx, "node", "first", event, previous, time.Hour, 20); err != nil {

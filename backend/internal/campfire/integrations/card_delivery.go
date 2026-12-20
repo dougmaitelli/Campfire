@@ -1,10 +1,13 @@
 package integrations
 
-import "campfire/internal/campfire/notification"
+import (
+	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
+)
 
 // CardCategory is reserved for singleton control messages, never subscriptions.
 // Card work reuses the outbox table but is excluded from notification delivery.
-const CardCategory Category = "server_card"
+const CardCategory serverevents.Category = "server_card"
 
 // Card phases use existing outbox columns, without changing the wire protocol.
 const (

@@ -15,6 +15,7 @@ import (
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -30,7 +31,7 @@ type ServerActivityAccess struct {
 	Console, Backups, ManualOperations, ScheduledOperations bool
 	ManageIntegrations, ManageNotifications                 bool
 	JobTypes                                                []model.JobType
-	Categories                                              []integrations.Category
+	Categories                                              []serverevents.Category
 }
 
 // ServerActivityFilter keeps source-specific filters explicit in the shared feed.

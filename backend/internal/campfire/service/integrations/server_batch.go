@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/shared/model"
 
@@ -60,8 +61,8 @@ func needsPublishingCheck(previous *core.Binding, next core.Binding) bool {
 		return true
 	}
 
-	return slices.ContainsFunc(next.Subscriptions, func(subscription core.Subscription) bool {
-		return !slices.ContainsFunc(previous.Subscriptions, func(old core.Subscription) bool { return reflect.DeepEqual(subscription, old) })
+	return slices.ContainsFunc(next.Subscriptions, func(subscription serverevents.Subscription) bool {
+		return !slices.ContainsFunc(previous.Subscriptions, func(old serverevents.Subscription) bool { return reflect.DeepEqual(subscription, old) })
 	})
 }
 
@@ -102,7 +103,7 @@ func (s *DiscordIntegrationService) prepareIntegration(ctx context.Context, serv
 
 	result.next = core.Binding{ID: change.ID, IntegrationID: connection.ID, ServerID: serverID, DestinationID: input.ChannelID, Enabled: input.Enabled, Subscriptions: input.Subscriptions, Card: input.Card}
 	if result.next.Subscriptions == nil {
-		result.next.Subscriptions = []core.Subscription{}
+		result.next.Subscriptions = []serverevents.Subscription{}
 	}
 
 	if connection.ID == "" || !discord.ValidID(input.ChannelID) || result.next.Validate() != nil {

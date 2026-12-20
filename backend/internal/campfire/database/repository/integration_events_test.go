@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -26,7 +27,7 @@ func integrationEventStore(t *testing.T) (*database.Database, *repository.Integr
 		t.Fatal(err)
 	}
 
-	binding.Subscriptions = []integrations.Subscription{{Category: integrations.GameEvents}, {Category: integrations.PowerEvents}, {Category: integrations.ConsoleAlerts}, {Category: integrations.BackupEvents}}
+	binding.Subscriptions = []serverevents.Subscription{{Category: serverevents.GameEvents}, {Category: serverevents.PowerEvents}, {Category: serverevents.ConsoleAlerts}, {Category: serverevents.BackupEvents}}
 	if err := store.UpdateBinding(t.Context(), binding); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +58,7 @@ func TestGameMediaRoutingInheritsEventFiltersAndDeduplicatesUploadRetries(t *tes
 		t.Fatal(err)
 	}
 
-	binding.Subscriptions = []integrations.Subscription{{Category: integrations.GameEvents, Rules: []integrations.EventRule{{Type: "game.capture", Fields: map[string]string{"player": "Alex"}}}}}
+	binding.Subscriptions = []serverevents.Subscription{{Category: serverevents.GameEvents, Rules: []serverevents.EventRule{{Type: "game.capture", Fields: map[string]string{"player": "Alex"}}}}}
 	if err := store.UpdateBinding(t.Context(), binding); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestGameMediaRoutingInheritsEventFiltersAndDeduplicatesUploadRetries(t *tes
 		t.Fatal("media ignored event filters or upload deduplication", len(messages))
 	}
 
-	var event integrations.Event
+	var event serverevents.Event
 	if err := json.Unmarshal(messages[1].Payload, &event); err != nil || event.Attachment == nil || event.Attachment.GameEventID < 1 || event.Attachment.Media.ID != "image" || event.Data["player"] != "Alex" || event.FieldLabels["player"] != "Player name" {
 		t.Fatal("media lost its source, metadata or filter fields", event, err)
 	}
@@ -98,15 +99,15 @@ func TestIntegrationRoutingIsProviderIndependentFilteredAndImmutable(t *testing.
 	}
 
 	for _, binding := range []integrations.Binding{
-		{ID: "filtered", IntegrationID: "other", ServerID: "first", DestinationID: "another", Enabled: true, Subscriptions: []integrations.Subscription{{Category: integrations.GameEvents, Rules: []integrations.EventRule{{Type: "player.joined", Fields: map[string]string{"player": "Alex", "ready": "false", "players": "0"}}}}}},
-		{ID: "isolated", IntegrationID: "other", ServerID: "second", DestinationID: "another", Enabled: true, Subscriptions: []integrations.Subscription{{Category: integrations.GameEvents}}},
+		{ID: "filtered", IntegrationID: "other", ServerID: "first", DestinationID: "another", Enabled: true, Subscriptions: []serverevents.Subscription{{Category: serverevents.GameEvents, Rules: []serverevents.EventRule{{Type: "player.joined", Fields: map[string]string{"player": "Alex", "ready": "false", "players": "0"}}}}}},
+		{ID: "isolated", IntegrationID: "other", ServerID: "second", DestinationID: "another", Enabled: true, Subscriptions: []serverevents.Subscription{{Category: serverevents.GameEvents}}},
 	} {
 		if err := store.CreateBinding(ctx, binding); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	event := integrations.Event{ID: "game:one", ServerID: "first", Category: integrations.GameEvents, Type: "player.joined", Title: "Joined", OccurredAt: now.Unix(), Data: map[string]any{"player": "Alex", "ready": false, "players": 0}}
+	event := serverevents.Event{ID: "game:one", ServerID: "first", Category: serverevents.GameEvents, Type: "player.joined", Title: "Joined", OccurredAt: now.Unix(), Data: map[string]any{"player": "Alex", "ready": false, "players": 0}}
 	if err := store.RouteEvent(ctx, event, now); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +183,7 @@ func TestGameIngestionAndIntegrationRoutingCommitTogether(t *testing.T) {
 		t.Fatal("game replay duplicated messages")
 	}
 
-	var queued integrations.Event
+	var queued serverevents.Event
 	if err := json.Unmarshal(outgoingEvents(t, db)[0].Payload, &queued); err != nil || queued.FieldLabels["player"] != "Player name" {
 		t.Fatal("notification lost dictionary labels", queued, err)
 	}
@@ -241,13 +242,13 @@ func TestConfirmedOperationResultsRoutePowerAndBackupsWithoutSecrets(t *testing.
 	for _, check := range []struct {
 		action   model.ServerAction
 		state    execution.State
-		category integrations.Category
+		category serverevents.Category
 	}{
-		{model.ServerActionStart, execution.Succeeded, integrations.PowerEvents},
-		{model.ServerActionRestart, execution.Interrupted, integrations.PowerEvents},
-		{model.ServerActionUpdateRuntime, execution.Failed, integrations.PowerEvents},
-		{model.ServerActionBackup, execution.Succeeded, integrations.BackupEvents},
-		{model.ServerActionRestore, execution.Failed, integrations.BackupEvents},
+		{model.ServerActionStart, execution.Succeeded, serverevents.PowerEvents},
+		{model.ServerActionRestart, execution.Interrupted, serverevents.PowerEvents},
+		{model.ServerActionUpdateRuntime, execution.Failed, serverevents.PowerEvents},
+		{model.ServerActionBackup, execution.Succeeded, serverevents.BackupEvents},
+		{model.ServerActionRestore, execution.Failed, serverevents.BackupEvents},
 	} {
 		run := database.ScheduleRun{ID: string(check.action), ServerID: "first", ServerName: "First", Action: check.action, State: execution.Running, Content: "secret-command", BackupMode: model.BackupModeSavedata, CreatedAt: now.Unix()}
 		if err := store.CreateRun(t.Context(), &run); err != nil {

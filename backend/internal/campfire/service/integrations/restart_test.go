@@ -16,6 +16,7 @@ import (
 	core "campfire/internal/campfire/integrations"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/secretstore"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/campfire/service/integrations/discord"
 	fixture "campfire/internal/devfixture/integrations"
 )
@@ -101,7 +102,7 @@ func TestIntegrationRestartRecoversReceiptsCredentialsAndPendingCleanup(t *testi
 		t.Fatal(err)
 	}
 
-	if _, err := setup.saveSingleServerSettings(t.Context(), "first", accessperm.All(), ServerIntegrationInput{Enabled: true, ChannelID: "400", Subscriptions: []core.Subscription{{Category: core.GameEvents}}, Card: core.CardSettings{Enabled: true, Fields: []string{"players"}}}); err != nil {
+	if _, err := setup.saveSingleServerSettings(t.Context(), "first", accessperm.All(), ServerIntegrationInput{Enabled: true, ChannelID: "400", Subscriptions: []serverevents.Subscription{{Category: serverevents.GameEvents}}, Card: core.CardSettings{Enabled: true, Fields: []string{"players"}}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -139,7 +140,7 @@ func TestIntegrationRestartRecoversReceiptsCredentialsAndPendingCleanup(t *testi
 		t.Fatal("saved encrypted credentials could not be reopened", status, err)
 	}
 
-	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("binding_id = ? AND category = ? AND state = ?", id, core.GameEvents, core.MessageUncertain).Update("next_attempt_at", 1).Error; err != nil {
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("binding_id = ? AND category = ? AND state = ?", id, serverevents.GameEvents, core.MessageUncertain).Update("next_attempt_at", 1).Error; err != nil {
 		t.Fatal(err)
 	}
 

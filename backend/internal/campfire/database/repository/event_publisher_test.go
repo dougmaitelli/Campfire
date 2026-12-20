@@ -14,6 +14,7 @@ import (
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -165,9 +166,11 @@ func TestJobPublicationAuditsLifecycleAndRollsBackItsCheckpoint(t *testing.T) {
 }
 
 func TestApplicationPublicationRollsBackSourceAndEveryFollowUp(t *testing.T) {
-	for _, failedTable := range []string{"notification_recipients", "notification_deliveries", "integration_messages"} {
+	for _, failedTable := range []string{"notification_recipients", "notification_deliveries", "integration_messages", "plugin_runs"} {
 		t.Run(failedTable, func(t *testing.T) {
 			db, _ := integrationEventStore(t)
+			enableAlertPlugin(t, repository.NewPluginRepository(db.ORM()), "community.alerts")
+
 			if err := db.ORM().Create(&database.User{ID: 1, Username: "admin", RoleID: database.AdminRole, CredentialVersion: 1}).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -185,12 +188,12 @@ func TestApplicationPublicationRollsBackSourceAndEveryFollowUp(t *testing.T) {
 			alert := model.DetectedLogAlert{ID: fmt.Sprintf("%064x", 1), RuleKey: fmt.Sprintf("%064x", 2), ExecutionID: fmt.Sprintf("%064x", 3), Phase: model.LogRuntime, Title: "Review configuration", Message: "Check the server settings.", Line: "private-token=never-publish", Severity: model.LogError, DetectedAt: time.Now().Unix()}
 			observation := model.LogObservation{Executions: map[model.LogPhase]string{model.LogRuntime: alert.ExecutionID}, Alerts: []model.DetectedLogAlert{alert}}
 
-			store := repository.NewLogAlertRepository(db.ORM())
-			if err := store.Observe(t.Context(), "node", "first", observation, true); !errors.Is(err, failure) {
+			alerts := repository.NewLogAlertRepository(db.ORM())
+			if err := alerts.Observe(t.Context(), "node", "first", observation, true); !errors.Is(err, failure) {
 				t.Fatal("publication failure was hidden", err)
 			}
 
-			for _, table := range []any{&database.LogAlertIssue{}, &database.Notification{}, &database.NotificationRecipient{}, &database.NotificationDelivery{}, &database.IntegrationMessage{}} {
+			for _, table := range []any{&database.LogAlertIssue{}, &database.Notification{}, &database.NotificationRecipient{}, &database.NotificationDelivery{}, &database.IntegrationMessage{}, &database.PluginRun{}} {
 				var count int64
 				if err := db.ORM().Model(table).Count(&count).Error; err != nil || count != 0 {
 					t.Fatalf("partial publication in %T: %d, %v", table, count, err)
@@ -202,12 +205,12 @@ func TestApplicationPublicationRollsBackSourceAndEveryFollowUp(t *testing.T) {
 			}
 
 			for range 2 {
-				if err := store.Observe(t.Context(), "node", "first", observation, true); err != nil {
+				if err := alerts.Observe(t.Context(), "node", "first", observation, true); err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			for _, table := range []any{&database.LogAlertIssue{}, &database.Notification{}, &database.NotificationRecipient{}, &database.NotificationDelivery{}, &database.IntegrationMessage{}} {
+			for _, table := range []any{&database.LogAlertIssue{}, &database.Notification{}, &database.NotificationRecipient{}, &database.NotificationDelivery{}, &database.IntegrationMessage{}, &database.PluginRun{}} {
 				var count int64
 				if err := db.ORM().Model(table).Count(&count).Error; err != nil || count != 1 {
 					t.Fatalf("recovery duplicated or lost %T: %d, %v", table, count, err)
@@ -219,6 +222,11 @@ func TestApplicationPublicationRollsBackSourceAndEveryFollowUp(t *testing.T) {
 				t.Fatal("unsafe or unlinked panel notification", note, err)
 			}
 
+			var run database.PluginRun
+			if err := db.ORM().First(&run).Error; err != nil || run.EventID != note.SourceKey || strings.Contains(string(run.Payload), "private-token") {
+				t.Fatal("unsafe or unlinked plugin event", run.EventID, err)
+			}
+
 			message := outgoingEvents(t, db)[0]
 			if message.SourceKey != note.SourceKey || strings.Contains(string(message.Payload), "private-token") {
 				t.Fatal("unsafe or unlinked integration notification", message)
@@ -228,7 +236,11 @@ func TestApplicationPublicationRollsBackSourceAndEveryFollowUp(t *testing.T) {
 }
 
 func TestApplicationPublicationPreservesNotificationPolicies(t *testing.T) {
-	db, _ := integrationEventStore(t)
+	db, integrationsStore := integrationEventStore(t)
+	store := repository.NewPluginRepository(db.ORM())
+	item := installPlugin(t, store, "community.game", "first")
+	savePlugin(t, store, item, plugins.Enabled)
+
 	publisher := repository.NewEventPublisher(db.ORM(), true)
 	now := time.Now().UTC()
 
@@ -264,6 +276,31 @@ func TestApplicationPublicationPreservesNotificationPolicies(t *testing.T) {
 	var delivery database.NotificationDelivery
 	if err := db.ORM().First(&delivery, "notification_id = ?", note.ID).Error; err != nil || delivery.State != notification.DeliveryPending {
 		t.Fatal("configured Apprise delivery was lost", delivery, err)
+	}
+
+	// The game subscription excludes media, unrelated server facts and inbox
+	// requests, but it must keep working when the integration is disabled.
+	binding, err := integrationsStore.GetBinding(t.Context(), "binding")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	binding.Enabled = false
+	if err := integrationsStore.UpdateBinding(t.Context(), binding); err != nil {
+		t.Fatal(err)
+	}
+
+	game.RecordID++
+	game.Event.ID = "left"
+	game.Event.Type = "player.left"
+
+	if _, err := publisher.Publish(t.Context(), game, now); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := pluginActivity(t, store, item.Manifest.ID)
+	if len(runs) != 2 || runs[0].Type != "player.left" || runs[1].Type != "player.joined" || len(outgoingEvents(t, db)) != 4 {
+		t.Fatal("plugin and integration subscriptions were not isolated", runs)
 	}
 
 	result, err = publisher.Publish(t.Context(), nil, now)

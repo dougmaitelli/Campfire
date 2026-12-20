@@ -14,14 +14,14 @@ import (
 	"github.com/tetratelabs/wazero/experimental"
 	"github.com/tetratelabs/wazero/experimental/wazerotest"
 
-	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/serverevents"
 )
 
 func runtimeInvocation() Invocation {
 	return Invocation{
 		Manifest: plugins.Manifest{Permissions: []string{"events.power"}},
-		Trigger:  &plugins.EventTrigger{Event: integrations.Event{ID: "event-one", ServerID: "server-one", Category: integrations.PowerEvents, Title: "Started"}},
+		Trigger:  &plugins.EventTrigger{Event: serverevents.Event{ID: "event-one", ServerID: "server-one", Category: serverevents.PowerEvents, Title: "Started"}},
 	}
 }
 
@@ -308,7 +308,7 @@ func TestSandboxGuestMemoryAndStorage(t *testing.T) {
 		t.Fatalf("stored %q, err %v", stored, err)
 	}
 
-	in.Trigger = &plugins.EventTrigger{Event: integrations.Event{Category: integrations.PowerEvents, Title: "Other"}}
+	in.Trigger = &plugins.EventTrigger{Event: serverevents.Event{Category: serverevents.PowerEvents, Title: "Other"}}
 	if err := Execute(t.Context(), guest.module(), in); err != nil || stored != "title=Other" {
 		t.Fatalf("second invocation stored %q, err %v", stored, err)
 	}
@@ -316,7 +316,7 @@ func TestSandboxGuestMemoryAndStorage(t *testing.T) {
 
 func TestSandboxReadGrantsAndBuffers(t *testing.T) {
 	s := sandbox{Invocation: runtimeInvocation()}
-	event := integrations.Event{ID: "one", ServerID: "server-one", Category: integrations.PowerEvents, SourceKey: "internal"}
+	event := serverevents.Event{ID: "one", ServerID: "server-one", Category: serverevents.PowerEvents, SourceKey: "internal"}
 	s.Trigger = &plugins.EventTrigger{Event: event}
 	s.Settings = map[string]string{"token": "secret", "foreign": "hidden"}
 	s.Manifest.Settings = []plugins.Setting{{Key: "token"}}
@@ -361,7 +361,7 @@ func TestSandboxReadGrantsAndBuffers(t *testing.T) {
 
 	n := read("event", 1024)
 
-	var e integrations.Event
+	var e serverevents.Event
 	if n <= 0 || json.Unmarshal(mem.Bytes[256:256+n], &e) != nil || e.ID != event.ID || e.SourceKey != "" {
 		t.Fatal("invalid event projection")
 	}

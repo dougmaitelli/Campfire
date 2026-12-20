@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/events"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -27,7 +28,7 @@ type ActivityNotification struct {
 	Severity      string                        `json:"severity,omitempty"`
 	Data          map[string]any                `json:"data,omitempty"`
 	FieldLabels   model.GameFieldLabels         `json:"field_labels,omitempty"`
-	Attachment    *integrations.EventAttachment `json:"attachment,omitempty"`
+	Attachment    *serverevents.EventAttachment `json:"attachment,omitempty"`
 	Attempts      int                           `json:"attempts"`
 	NextAttemptAt int64                         `json:"next_attempt_at"`
 	DeliveredAt   int64                         `json:"delivered_at"`
@@ -198,7 +199,7 @@ func (r *ServerActivityRepository) Details(ctx context.Context, serverID, key st
 
 		status := IntegrationMessageStatusFor(row, binding, connection)
 
-		var event integrations.Event
+		var event serverevents.Event
 
 		_ = json.Unmarshal(row.Payload, &event)
 		details.Notification = &ActivityNotification{BindingID: row.BindingID, MessageID: row.ID, Name: connection.Name, Body: event.Body, Data: event.Data, FieldLabels: event.FieldLabels, Attachment: event.Attachment, Attempts: status.Attempts, NextAttemptAt: status.NextAttemptAt, DeliveredAt: status.DeliveredAt, Error: status.Error, CanRetry: status.CanRetry && access.ManageIntegrations}

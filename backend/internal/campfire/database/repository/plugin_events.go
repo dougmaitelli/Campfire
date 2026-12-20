@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
-	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/campfire/serverevents"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -47,7 +47,20 @@ type pluginRoutes struct {
 	sizes   map[string]pluginQueueSize
 }
 
-func (r *pluginRoutes) match(tx *gorm.DB, event integrations.Event) (int, error) {
+func (p *EventPublisher) pluginRuns(tx *gorm.DB, pub *publication) (bool, error) {
+	if pub.server == nil || pub.server.Attachment != nil {
+		return false, nil
+	}
+
+	routes := p.pluginBatch
+	if routes == nil {
+		routes = &pluginRoutes{}
+	}
+
+	return true, routes.enqueue(tx, *pub.server, pub.at)
+}
+
+func (r *pluginRoutes) match(tx *gorm.DB, event serverevents.Event) (int, error) {
 	if r.server != event.ServerID {
 		*r = pluginRoutes{server: event.ServerID}
 		if err := pluginGrants(tx).Where("g.server_id = ?", event.ServerID).Select("plugins.id, plugins.generation, plugins.digest, plugins.manifest, g.token AS grant_token").Find(&r.targets).Error; err != nil {
@@ -106,11 +119,7 @@ func (r *pluginRoutes) match(tx *gorm.DB, event integrations.Event) (int, error)
 
 // A slow consumer loses new events at its own limit, never another plugin's
 // or a built-in's.
-func (r *pluginRoutes) enqueue(tx *gorm.DB, event integrations.Event, at time.Time) error {
-	if event.Attachment != nil {
-		return nil
-	}
-
+func (r *pluginRoutes) enqueue(tx *gorm.DB, event serverevents.Event, at time.Time) error {
 	count, err := r.match(tx, event)
 	if err != nil || count == 0 {
 		return err
@@ -118,7 +127,7 @@ func (r *pluginRoutes) enqueue(tx *gorm.DB, event integrations.Event, at time.Ti
 
 	// Producer IDs can be reused once game history expires. Bind the plugin
 	// event ID to this occurrence without exposing the source key.
-	if event.Category == integrations.GameEvents {
+	if event.Category == serverevents.GameEvents {
 		id := sha256.Sum256([]byte(event.ID + "\x00" + event.SourceKey))
 		event.ID = "game:" + hex.EncodeToString(id[:])
 	}

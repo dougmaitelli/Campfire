@@ -6,45 +6,62 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
-	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 
 	"gorm.io/gorm"
 )
 
-// RouteEvent atomically matches every enabled provider binding and records one
-// immutable outgoing message per matching binding. It performs no network I/O.
-func (r *IntegrationRepository) RouteEvent(ctx context.Context, event integrations.Event, now time.Time) error {
+func (*EventPublisher) integrationMessages(tx *gorm.DB, pub *publication) (bool, error) {
+	if pub.server == nil {
+		return false, nil
+	}
+
+	return true, routeIntegrationEvent(tx, *pub.server, pub.at)
+}
+
+// RouteEvent routes a standalone snapshot only to integration bindings.
+func (r *IntegrationRepository) RouteEvent(ctx context.Context, event serverevents.Event, now time.Time) error {
 	if err := event.Validate(); err != nil {
 		return err
 	}
 
-	payload, err := json.Marshal(event)
-	if err != nil {
+	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		return routeIntegrationEvent(tx, event, now)
+	})
+}
+
+// Match a validated snapshot inside the caller's transaction. Encode it once,
+// and only if a binding needs an outgoing message.
+func routeIntegrationEvent(tx *gorm.DB, event serverevents.Event, now time.Time) error {
+	var bindings []database.ServerIntegration
+	if err := tx.Joins("JOIN integrations ON integrations.id = server_integrations.integration_id").
+		Where("server_integrations.server_id = ? AND server_integrations.enabled = ? AND integrations.enabled = ?", event.ServerID, true, true).
+		Find(&bindings).Error; err != nil {
 		return err
 	}
 
-	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		var bindings []database.ServerIntegration
-		if err := tx.Joins("JOIN integrations ON integrations.id = server_integrations.integration_id").
-			Where("server_integrations.server_id = ? AND server_integrations.enabled = ? AND integrations.enabled = ?", event.ServerID, true, true).
-			Find(&bindings).Error; err != nil {
-			return err
+	store := NewIntegrationRepository(tx)
+
+	var payload []byte
+
+	for _, binding := range bindings {
+		if !event.MatchesAny(binding.Subscriptions) {
+			continue
 		}
 
-		store := NewIntegrationRepository(tx)
+		if payload == nil {
+			var err error
 
-		for _, binding := range bindings {
-			for _, subscription := range binding.Subscriptions {
-				if subscription.Matches(event) {
-					if _, err := store.EnqueueMessage(ctx, binding.ID, event.ID, event.Category, payload, now); err != nil {
-						return err
-					}
-
-					break
-				}
+			payload, err = json.Marshal(event)
+			if err != nil {
+				return err
 			}
 		}
 
-		return nil
-	})
+		if _, err := store.EnqueueMessage(tx.Statement.Context, binding.ID, event.ID, event.Category, payload, now); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

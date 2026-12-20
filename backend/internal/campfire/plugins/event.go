@@ -3,14 +3,14 @@ package plugins
 import (
 	"encoding/json"
 
-	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 )
 
-var eventPermissions = map[integrations.Category]string{
-	integrations.PowerEvents:   "events.power",
-	integrations.BackupEvents:  "events.backups",
-	integrations.ConsoleAlerts: "events.alerts",
-	integrations.GameEvents:    "events.game",
+var eventPermissions = map[serverevents.Category]string{
+	serverevents.PowerEvents:   "events.power",
+	serverevents.BackupEvents:  "events.backups",
+	serverevents.ConsoleAlerts: "events.alerts",
+	serverevents.GameEvents:    "events.game",
 }
 
 func isEventPermission(permission string) bool {
@@ -26,7 +26,7 @@ func isEventPermission(permission string) bool {
 // EventTrigger projects a committed event for one attempt. Keep the snapshot
 // unchanged while the guest reads individual fields and the full JSON value.
 type EventTrigger struct {
-	Event   integrations.Event
+	Event   serverevents.Event
 	encoded []byte
 }
 
@@ -40,13 +40,7 @@ func (t *EventTrigger) Matches(m Manifest) bool {
 		return false
 	}
 
-	for _, subscription := range m.Subscriptions {
-		if subscription.Matches(t.Event) {
-			return true
-		}
-	}
-
-	return len(m.Subscriptions) == 0
+	return len(m.Subscriptions) == 0 || t.Event.MatchesAny(m.Subscriptions)
 }
 
 // ReadInput exposes the event snapshot and its public text fields.
@@ -58,8 +52,8 @@ func (t *EventTrigger) ReadInput(key string, out []byte) (int, bool) {
 	switch key {
 	case "event":
 		if t.encoded == nil {
-			// Only expose v1 fields. New integration metadata is private by default.
-			data, err := json.Marshal(integrations.Event{
+			// Only expose v1 fields. New server event metadata is private by default.
+			data, err := json.Marshal(serverevents.Event{
 				ID: e.ID, ServerID: e.ServerID, Category: e.Category, Type: e.Type,
 				Title: e.Title, Body: e.Body, OccurredAt: e.OccurredAt,
 				Data: e.Data, FieldLabels: e.FieldLabels,

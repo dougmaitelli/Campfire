@@ -6,7 +6,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
-	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/model"
 )
 
@@ -38,7 +38,7 @@ func TestIntegrationSourceReplayAfterDatabaseReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if messages := outgoingEvents(t, reopened); len(messages) != 1 || messages[0].EventID != integrations.GameEvent("first", event).ID {
+	if messages := outgoingEvents(t, reopened); len(messages) != 1 || messages[0].EventID != serverevents.GameEvent("first", event).ID {
 		t.Fatal("reopen lost source deduplication or pending routing", messages)
 	}
 }

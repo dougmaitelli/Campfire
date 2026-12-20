@@ -1,9 +1,6 @@
 package repository
 
 import (
-	"context"
-	"time"
-
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
 	"campfire/internal/campfire/notification"
@@ -13,14 +10,13 @@ import (
 )
 
 // panelNotification owns which application events create an inbox notification.
-// Game, power, and operation events continue to use only their configured
-// integration subscriptions. Console alerts retain safe, author-written guidance.
-func (p *EventPublisher) panelNotification(_ context.Context, tx *gorm.DB, event events.Event, at time.Time, publication *EventPublication) (bool, error) {
+// Console alerts retain safe, author-written guidance.
+func (p *EventPublisher) panelNotification(tx *gorm.DB, pub *publication) (bool, error) {
 	var item database.Notification
 
-	switch event := event.(type) {
+	switch event := pub.source.(type) {
 	case events.MonitoringAlertChanged:
-		alert := monitoringAlertRecord(event, at)
+		alert := monitoringAlertRecord(event, pub.at)
 		item = database.Notification{Message: event.Message, SourceKey: "monitoring_alert:" + alert.ID, TargetType: alert.TargetType, TargetID: alert.TargetID, Kind: alert.Kind, Severity: alert.Severity, Title: alert.Title, Body: alert.Body, CreatedAt: alert.CreatedAt}
 	case events.ConsoleAlertDetected:
 		severity := notification.SeverityWarning
@@ -28,9 +24,9 @@ func (p *EventPublisher) panelNotification(_ context.Context, tx *gorm.DB, event
 			severity = notification.SeverityFailure
 		}
 
-		item = database.Notification{SourceKey: "console_alert:" + event.Alert.ID, TargetType: notification.TargetServer, TargetID: event.ServerID, Kind: notification.KindAlert, Severity: severity, Title: event.ServerName + ": " + event.Alert.Title, Body: event.Alert.Message, CreatedAt: at.Unix()}
+		item = database.Notification{SourceKey: "console_alert:" + event.Alert.ID, TargetType: notification.TargetServer, TargetID: event.ServerID, Kind: notification.KindAlert, Severity: severity, Title: event.ServerName + ": " + event.Alert.Title, Body: event.Alert.Message, CreatedAt: pub.at.Unix()}
 	case events.NotificationRequested:
-		item = database.Notification{Message: event.Message, ID: event.ID, SourceKey: event.SourceKey, TargetType: event.TargetType, TargetID: event.TargetID, Kind: event.Kind, Severity: event.Severity, Title: event.Title, Body: event.Body, CreatedAt: at.Unix()}
+		item = database.Notification{Message: event.Message, ID: event.ID, SourceKey: event.SourceKey, TargetType: event.TargetType, TargetID: event.TargetID, Kind: event.Kind, Severity: event.Severity, Title: event.Title, Body: event.Body, CreatedAt: pub.at.Unix()}
 	default:
 		return false, nil
 	}
@@ -43,7 +39,7 @@ func (p *EventPublisher) panelNotification(_ context.Context, tx *gorm.DB, event
 		return true, err
 	}
 
-	publication.NotificationID = item.ID
+	pub.result.NotificationID = item.ID
 
 	return true, nil
 }

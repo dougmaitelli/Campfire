@@ -8,6 +8,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverevents"
 	fixture "campfire/internal/devfixture/integrations"
 
 	"gorm.io/gorm"
@@ -164,7 +165,7 @@ func TestIntegrationBatchPreservesServerAndSourceAuthorization(t *testing.T) {
 		t.Fatal("batch removal crossed servers", err)
 	}
 
-	changes.Upserts[0].Settings.Subscriptions = []core.Subscription{{Category: core.BackupEvents}}
+	changes.Upserts[0].Settings.Subscriptions = []serverevents.Subscription{{Category: serverevents.BackupEvents}}
 	if _, err := setup.SaveServerIntegrationChanges(t.Context(), binding.ServerID, []permissions.ID{permissions.ServerView, permissions.ServerConfigure}, changes); !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("batch bypassed source permission", err)
 	}

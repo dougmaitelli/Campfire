@@ -13,6 +13,7 @@ import (
 	integrationmodel "campfire/internal/campfire/integrations"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/secretstore"
+	"campfire/internal/campfire/serverevents"
 	fixture "campfire/internal/devfixture/integrations"
 	"campfire/internal/shared/model"
 )
@@ -69,7 +70,7 @@ func TestRemovingConnectionCascadesBindingsAndRetiresCredentialsOffline(t *testi
 		t.Fatal(bindings, err)
 	}
 
-	if _, err := store.EnqueueMessage(ctx, bindings[0].ID, "game:remove", integrationmodel.GameEvents, json.RawMessage(`{"title":"Pending"}`), time.Now()); err != nil {
+	if _, err := store.EnqueueMessage(ctx, bindings[0].ID, "game:remove", serverevents.GameEvents, json.RawMessage(`{"title":"Pending"}`), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -128,7 +129,7 @@ func TestServerIntegrationSettingsPreserveIdentityAndCanDisableOffline(t *testin
 		t.Fatal(err)
 	}
 
-	input := ServerIntegrationInput{Enabled: true, ChannelID: "400", Subscriptions: []integrationmodel.Subscription{{Category: integrationmodel.GameEvents, Rules: []integrationmodel.EventRule{{Type: "player.joined", Fields: map[string]string{"state": "ready"}}}}}, Card: integrationmodel.CardSettings{Enabled: true, Fields: []string{"players", "field.invite_code"}}}
+	input := ServerIntegrationInput{Enabled: true, ChannelID: "400", Subscriptions: []serverevents.Subscription{{Category: serverevents.GameEvents, Rules: []serverevents.EventRule{{Type: "player.joined", Fields: map[string]string{"state": "ready"}}}}}, Card: integrationmodel.CardSettings{Enabled: true, Fields: []string{"players", "field.invite_code"}}}
 	for _, id := range []string{"first", "second"} {
 		if _, err := setup.saveSingleServerSettings(ctx, id, grants, input); err != nil {
 			t.Fatal("shared channel rejected", err)
@@ -208,8 +209,8 @@ func TestServerIntegrationRequiresConfigurationAndSourcePermissionsBeforeNetwork
 		}
 	}
 
-	for _, category := range []integrationmodel.Category{integrationmodel.ConsoleAlerts, integrationmodel.BackupEvents} {
-		input.Subscriptions = []integrationmodel.Subscription{{Category: category}}
+	for _, category := range []serverevents.Category{serverevents.ConsoleAlerts, serverevents.BackupEvents} {
+		input.Subscriptions = []serverevents.Subscription{{Category: category}}
 		if _, err := setup.saveSingleServerSettings(ctx, "first", minimal, input); !errors.Is(err, repository.ErrAccessDenied) {
 			t.Fatal("source permission bypass", category, err)
 		}
@@ -219,7 +220,7 @@ func TestServerIntegrationRequiresConfigurationAndSourcePermissionsBeforeNetwork
 		t.Fatal("unauthorized request reached Discord")
 	}
 
-	input.Subscriptions = []integrationmodel.Subscription{{Category: integrationmodel.PowerEvents}, {Category: integrationmodel.GameEvents}}
+	input.Subscriptions = []serverevents.Subscription{{Category: serverevents.PowerEvents}, {Category: serverevents.GameEvents}}
 	if _, err := setup.saveSingleServerSettings(ctx, "first", minimal, input); err != nil {
 		t.Fatal("server editor could not configure integration", err)
 	}

@@ -16,6 +16,7 @@ import (
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverevents"
 	fixture "campfire/internal/devfixture/integrations"
 )
 
@@ -51,7 +52,7 @@ func deliveryService(t *testing.T, remote http.Handler) (*database.Database, *Di
 		t.Fatal(err)
 	}
 
-	if _, err := setup.saveSingleServerSettings(t.Context(), "first", accessperm.All(), ServerIntegrationInput{Enabled: true, ChannelID: "400", Subscriptions: []core.Subscription{{Category: core.GameEvents}}}); err != nil {
+	if _, err := setup.saveSingleServerSettings(t.Context(), "first", accessperm.All(), ServerIntegrationInput{Enabled: true, ChannelID: "400", Subscriptions: []serverevents.Subscription{{Category: serverevents.GameEvents}}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -73,7 +74,7 @@ func queueNotification(t *testing.T, db *database.Database, store *repository.In
 		t.Fatal(err)
 	}
 
-	event := core.Event{ID: "game:" + id, ServerID: binding.ServerID, Category: core.GameEvents, Type: "player.joined", Title: "Player joined", OccurredAt: time.Now().Unix(), Data: map[string]any{"player": "Alex"}}
+	event := serverevents.Event{ID: "game:" + id, ServerID: binding.ServerID, Category: serverevents.GameEvents, Type: "player.joined", Title: "Player joined", OccurredAt: time.Now().Unix(), Data: map[string]any{"player": "Alex"}}
 	if err := store.RouteEvent(t.Context(), event, time.Now()); err != nil {
 		t.Fatal(err)
 	}

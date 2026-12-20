@@ -9,6 +9,7 @@ import (
 	"campfire/internal/campfire/database"
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/serverevents"
 )
 
 func TestIntegrationRetentionPreservesWorkAndDeduplication(t *testing.T) {
@@ -17,7 +18,7 @@ func TestIntegrationRetentionPreservesWorkAndDeduplication(t *testing.T) {
 
 	states := []notification.DeliveryState{notification.DeliveryDelivered, notification.DeliveryFailed, notification.DeliveryPending, core.MessageUncertain, core.MessageCredentialsBlocked, core.MessageDestinationBlocked, core.CardReady}
 	for index, state := range states {
-		category := core.GameEvents
+		category := serverevents.GameEvents
 		if state == core.CardReady {
 			category = core.CardCategory
 		}
@@ -47,12 +48,12 @@ func TestIntegrationRetentionPreservesWorkAndDeduplication(t *testing.T) {
 		}
 	}
 
-	replay, err := store.EnqueueMessage(t.Context(), "binding", "retention-0", core.GameEvents, json.RawMessage(`{}`), now)
+	replay, err := store.EnqueueMessage(t.Context(), "binding", "retention-0", serverevents.GameEvents, json.RawMessage(`{}`), now)
 	if err != nil || replay.ID != rows[0].ID || replay.State != core.MessageReceipt {
 		t.Fatal("receipt allowed replay", replay, err)
 	}
 
-	history, err := store.MessageStatuses(t.Context(), "binding", []core.Category{core.GameEvents}, 0, "")
+	history, err := store.MessageStatuses(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, 0, "")
 	if err != nil || len(history) != 4 {
 		t.Fatal("receipts appeared in history", history, err)
 	}
@@ -73,7 +74,7 @@ func TestIntegrationRetentionBoundsHistoryWithEqualTimestamps(t *testing.T) {
 
 	rows := make([]database.IntegrationMessage, 10002)
 	for i := range rows {
-		rows[i] = database.IntegrationMessage{BindingID: "binding", EventID: "limit-" + strconv.Itoa(i), Category: core.GameEvents, DestinationID: "channel", Payload: json.RawMessage(`{}`), State: notification.DeliveryDelivered, CreatedAt: now.Unix()}
+		rows[i] = database.IntegrationMessage{BindingID: "binding", EventID: "limit-" + strconv.Itoa(i), Category: serverevents.GameEvents, DestinationID: "channel", Payload: json.RawMessage(`{}`), State: notification.DeliveryDelivered, CreatedAt: now.Unix()}
 	}
 
 	if err := db.ORM().CreateInBatches(rows, 500).Error; err != nil {
