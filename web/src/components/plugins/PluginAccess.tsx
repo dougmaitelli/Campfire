@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   Plugin,
@@ -5,8 +6,11 @@ import type {
   PluginPermission,
 } from "../../api/plugins";
 import type { Server } from "../../api/servers";
+import { NotificationCategory } from "../../contracts/domains";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
+import { ChangeIndicator } from "../status/ChangeIndicator";
 import { PluginActions } from "./PluginActions";
+import "./plugin-access.css";
 
 export function PluginMetadata({
   manifest,
@@ -33,96 +37,120 @@ export function PluginMetadata({
   );
 }
 
-export function PluginAccess({
-  permissions,
-  hosts,
-  subscriptions,
-  current,
+const categories: Partial<Record<PluginPermission, NotificationCategory>> = {
+  "events.power": NotificationCategory.Power,
+  "events.backups": NotificationCategory.Backup,
+  "events.game": NotificationCategory.Game,
+  "events.alerts": NotificationCategory.ConsoleAlert,
+};
+
+// Without explicit subscriptions, every permitted event category is active.
+function listenedEvents(manifest: PluginManifest) {
+  if (manifest.subscriptions?.length) return manifest.subscriptions;
+  const events: NonNullable<PluginManifest["subscriptions"]> = [];
+  for (const permission of manifest.permissions ?? []) {
+    const category = categories[permission];
+    if (category) events.push({ category });
+  }
+  return events;
+}
+
+function AccessList<T extends string>({
+  label,
+  items,
+  previous,
+  empty,
+  children,
 }: {
-  permissions: PluginPermission[];
-  subscriptions?: PluginManifest["subscriptions"];
-  hosts: string[];
-  current?: PluginManifest | undefined;
+  label: string;
+  items: T[];
+  previous: T[] | undefined;
+  empty: string;
+  children: (item: T) => ReactNode;
 }) {
-  const { t } = useTranslation();
-  const previousHosts = current?.network?.hosts ?? [];
-  function permissionLabel(permission: PluginPermission) {
+  function entry(item: T, change?: "added" | "removed") {
     return (
-      <>
-        <code>{permission}</code> · {t(`plugins.access.${permission}`)}
-      </>
+      <li key={item} data-change={change}>
+        {children(item)}
+        {change && <ChangeIndicator change={change} />}
+      </li>
     );
   }
   return (
+    <DetailItem label={label}>
+      {!items.length && empty}
+      {(items.length > 0 || !!previous?.length) && (
+        <ul className="plugin-access-list" aria-label={label}>
+          {items.map((item) =>
+            entry(
+              item,
+              previous && !previous.includes(item) ? "added" : undefined,
+            ),
+          )}
+          {previous?.map(
+            (item) => !items.includes(item) && entry(item, "removed"),
+          )}
+        </ul>
+      )}
+    </DetailItem>
+  );
+}
+
+export function PluginAccess({
+  manifest,
+  current,
+}: {
+  manifest: PluginManifest;
+  current?: PluginManifest | undefined;
+}) {
+  const { t } = useTranslation();
+  const events = listenedEvents(manifest);
+  return (
     <DetailsList>
-      {permissions.map((permission) => (
-        <DetailItem
-          key={permission}
-          label={t("plugins.permission")}
-          change={
-            current && !current.permissions?.includes(permission)
-              ? "added"
-              : undefined
-          }
-        >
-          {permissionLabel(permission)}
+      <AccessList
+        label={t("plugins.permissions")}
+        items={manifest.permissions ?? []}
+        previous={current && (current.permissions ?? [])}
+        empty={t("plugins.noPermissions")}
+      >
+        {(permission) => (
+          <>
+            <code>{permission}</code> · {t(`plugins.access.${permission}`)}
+          </>
+        )}
+      </AccessList>
+      <AccessList
+        label={t("plugins.allowedHosts")}
+        items={manifest.network?.hosts ?? []}
+        previous={current && (current.network?.hosts ?? [])}
+        empty={t("plugins.noNetwork")}
+      >
+        {(host) => <code>{host}</code>}
+      </AccessList>
+      {events.length > 0 && (
+        <DetailItem label={t("plugins.listensFor")}>
+          <ul
+            className="plugin-access-list"
+            aria-label={t("plugins.listensFor")}
+          >
+            {events.map(({ category, rules }) => (
+              <li key={category}>
+                {t(`serverIntegrations.categories.${category}`)}
+                {rules?.map(({ type, fields }, index) => (
+                  <span className="row-id" key={index}>
+                    {type || t("plugins.anyType")}
+                    {Object.entries(fields ?? {}).map(([key, value]) =>
+                      value === ""
+                        ? ` · ${t("plugins.fieldExists", { field: key })}`
+                        : ` · ${key} = ${value}`,
+                    )}
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
         </DetailItem>
-      ))}
-      {current?.permissions?.map(
-        (permission) =>
-          !permissions.includes(permission) && (
-            <DetailItem
-              key={permission}
-              label={t("plugins.permission")}
-              change="removed"
-            >
-              {permissionLabel(permission)}
-            </DetailItem>
-          ),
       )}
-      {hosts.length === 0 && (
-        <DetailItem label={t("plugins.hosts")}>
-          {t("plugins.noNetwork")}
-        </DetailItem>
-      )}
-      {hosts.map((host) => (
-        <DetailItem
-          key={`host:${host}`}
-          label={t("plugins.hosts")}
-          change={
-            current && !previousHosts.includes(host) ? "added" : undefined
-          }
-        >
-          <code>{host}</code>
-        </DetailItem>
-      ))}
-      {previousHosts.map(
-        (host) =>
-          !hosts.includes(host) && (
-            <DetailItem
-              key={`host:${host}`}
-              label={t("plugins.hosts")}
-              change="removed"
-            >
-              <code>{host}</code>
-            </DetailItem>
-          ),
-      )}
-      {subscriptions?.map(({ category, rules }) => (
-        <DetailItem key={category} label={t("plugins.filters")}>
-          {t(`serverIntegrations.categories.${category}`)}
-          {rules?.map(({ type, fields }, index) => (
-            <span className="row-id" key={index}>
-              {type || t("plugins.anyType")}
-              {Object.entries(fields ?? {}).map(([key, value]) =>
-                value === ""
-                  ? ` · ${t("plugins.fieldExists", { field: key })}`
-                  : ` · ${key} = ${value}`,
-              )}
-            </span>
-          ))}
-        </DetailItem>
-      ))}
     </DetailsList>
   );
 }
@@ -137,11 +165,7 @@ export function PluginApproval({
   const { manifest } = plugin;
   return (
     <>
-      <PluginAccess
-        permissions={manifest.permissions ?? []}
-        hosts={manifest.network?.hosts ?? []}
-        subscriptions={manifest.subscriptions}
-      />
+      <PluginAccess manifest={manifest} />
       {!!manifest.actions?.length && (
         <DetailsList>
           <PluginActions manifest={manifest} />

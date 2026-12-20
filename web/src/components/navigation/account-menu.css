@@ -95,7 +95,7 @@
 
 .account-trigger:hover:not(:disabled),
 .account-logout:hover:not(:disabled),
-.account-dropdown :is(button, a):hover {
+.account-dropdown button:hover {
   background: var(--surface-hover);
 }
 
@@ -119,7 +119,7 @@
   background: var(--appearance-popup-background, var(--surface));
   box-shadow: var(--appearance-popup-shadow, 0 8px 24px var(--popover-shadow));
 
-  & :is(button, a) {
+  & button {
     display: flex;
     align-items: center;
     gap: 10px;

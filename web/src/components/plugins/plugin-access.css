@@ -1,0 +1,16 @@
+.plugin-access-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-inline-start: 18px;
+
+  & li::marker {
+    color: var(--muted);
+  }
+
+  & li[data-change] {
+    padding: 6px 8px;
+    border-inline-start: 2px solid var(--accent-border);
+    background: var(--accent-subtle);
+  }
+}

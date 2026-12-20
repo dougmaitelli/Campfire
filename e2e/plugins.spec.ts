@@ -87,11 +87,7 @@ function packageFile(manifest: object, success: boolean) {
 
 async function openInventory(page: Page) {
   await login(page);
-  await page.getByRole("button", { name: /Account options for/ }).click();
-  await page.getByRole("link", { name: "Plugins", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Plugins" }),
-  ).toBeVisible();
+  await openScreen(page, "plugins", "Plugins");
   await expect(page.getByText("No plugins installed")).toBeVisible();
 }
 
@@ -145,8 +141,15 @@ test("review a package, configure scoped access, retry a failure, update, roll b
     install.getByRole("button", { name: "Install plugin" }),
   ).toBeDisabled();
   await upload.setInputFiles(pluginFile());
-  await expect(install.getByText("events.example.com")).toBeVisible();
-  await expect(install.getByText("events.game")).toBeVisible();
+  await expect(
+    install.getByRole("list", { name: "Allowed HTTPS hosts" }),
+  ).toContainText("events.example.com");
+  await expect(
+    install.getByRole("list", { name: "Events it listens to" }),
+  ).toContainText("player.joined");
+  await expect(
+    install.getByRole("list", { name: "Permissions" }).getByRole("listitem"),
+  ).toHaveText([/events\.game/, /http/]);
   await install.getByRole("button", { name: "Install plugin" }).click();
   await expect(drawer.getByText("Installed", { exact: true })).toBeVisible();
   await tab("Permissions").click();
@@ -247,7 +250,14 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await update.getByLabel("Plugin package").setInputFiles(pluginFile(true));
   await expect(update.getByText("Added", { exact: true })).toHaveCount(2);
   await expect(update.getByText("Removed", { exact: true })).toHaveCount(1);
-  await expect(update).toContainText("alerts.example.com");
+  const hosts = update.getByRole("list", { name: "Allowed HTTPS hosts" });
+  await expect(hosts.getByRole("listitem")).toHaveText([
+    /alerts\.example\.com.*Added/,
+    /events\.example\.com.*Removed/,
+  ]);
+  await expect(
+    update.getByRole("list", { name: "Events it listens to" }),
+  ).toHaveText("Game events");
   await screenshot(page, "plugins-update.png", update);
   await update.getByRole("button", { name: "Update plugin" }).click();
   await expect(drawer.getByText("1.1.0", { exact: true })).toBeVisible();
@@ -674,7 +684,6 @@ test("non-administrators cannot open the plugin inventory by link or URL", async
   page,
 }) => {
   await login(page, "viewer");
-  await page.getByRole("button", { name: /Account options for/ }).click();
   await expect(
     page.getByRole("link", { name: "Plugins", exact: true }),
   ).toHaveCount(0);

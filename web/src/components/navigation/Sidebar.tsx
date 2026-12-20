@@ -75,7 +75,6 @@ export function Sidebar({
           .filter(
             (item) =>
               item.id !== "notifications" &&
-              item.id !== "plugins" &&
               canAccessPage(auth.session, item.id),
           )
           .map((item) => (
@@ -91,7 +90,7 @@ export function Sidebar({
             </a>
           ))}
       </nav>
-      <AccountMenu onNavigate={onNavigate} />
+      <AccountMenu />
     </aside>
   );
 }

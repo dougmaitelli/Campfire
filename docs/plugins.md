@@ -10,7 +10,7 @@ need to restart the panel. Discord and Apprise continue to work independently.
 ## Install and approve
 
 Use an administrator session, not an API token or **View as**. Open **Plugins**
-from the account menu.
+from the sidebar.
 
 1. Obtain a `.campfire-plugin` package from a source you trust. Check its origin
    and checksum independently. The package name, author, and description are

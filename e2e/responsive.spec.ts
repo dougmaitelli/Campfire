@@ -124,11 +124,22 @@ test("mobile navigation supports dismissal, account controls and desktop resizin
   await navigation
     .getByRole("button", { name: "Account options for Developer", exact: true })
     .click();
+  const plugins = navigation.getByRole("link", {
+    name: "Plugins",
+    exact: true,
+  });
+  await expect(plugins).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(navigation).toBeVisible();
   await expect(
     navigation.getByRole("button", { name: "My profile", exact: true }),
   ).toBeHidden();
+  await plugins.click();
+  await expect(navigation).toBeHidden();
+  await expect(
+    page.getByRole("heading", { name: "Plugins", level: 1 }),
+  ).toBeVisible();
+  await toggle.click();
   await navigation
     .getByRole("button", { name: "Account options for Developer", exact: true })
     .click();
