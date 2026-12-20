@@ -21,7 +21,6 @@ func TestFrontendRoutingAndCacheBoundaries(t *testing.T) {
 		"icons/app-192.png":          {Data: []byte("\x89PNG\r\n\x1a\n")},
 		"icons/apple-touch-icon.png": {Data: []byte("\x89PNG\r\n\x1a\n")},
 		"brand/campfire.svg":         {Data: []byte("<svg></svg>")},
-		"install-spark.sh":           {Data: []byte("#!/usr/bin/env bash\nset -euo pipefail\n")},
 	}
 	handler := HandlerFromFS(api.New(nil, nil, nil).Handler(), files)
 
@@ -45,7 +44,6 @@ func TestFrontendRoutingAndCacheBoundaries(t *testing.T) {
 		{"GET", "/icons/missing.png", 404, "", ""},
 		{"GET", "/service-worker.js", 200, "addEventListener", "no-cache"},
 		{"GET", "/brand/campfire.svg", 200, "<svg>", "no-cache"},
-		{"GET", "/install-spark.sh", 200, "#!/usr/bin/env bash", "no-cache"},
 		{"GET", "/assets/missing.js", 404, "", ""},
 		{"GET", "/assets/missing", 404, "", ""},
 		{"GET", "/assets", 404, "", ""},

@@ -57,7 +57,7 @@ func viewAsTarget(r *http.Request, session database.UserSession) int64 {
 }
 
 func (a *API) setViewAsCookie(w http.ResponseWriter, r *http.Request, session database.UserSession, id int64) {
-	cookie := &http.Cookie{Name: viewAsCookie, Path: "/api", HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(a.origin, "https://"), SameSite: http.SameSiteStrictMode, Expires: time.Unix(session.ExpiresAt, 0)}
+	cookie := &http.Cookie{Name: viewAsCookie, Path: "/api", HttpOnly: true, Secure: r.TLS != nil || a.origin.HTTPSHost != "", SameSite: http.SameSiteStrictMode, Expires: time.Unix(session.ExpiresAt, 0)}
 	if id == 0 {
 		cookie.MaxAge = -1
 		cookie.Expires = time.Unix(1, 0)

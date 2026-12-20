@@ -4,6 +4,11 @@ title: Security and storage
 
 Campfire can control game processes and modify game data. Protect browser access with HTTPS and grant users only the permissions they need. Treat imported game images and installation scripts as executable code to review before running.
 
+Use [direct HTTP](/Campfire/getting-started/#lan-access) only on a trusted LAN.
+Anyone on the network path can read credentials, cookies, and enrollment tokens
+or modify the panel's responses. Spark connections use TLS independently of
+the browser connection.
+
 The supplied panel container runs as UID/GID `10001`, with a read-only root filesystem, dropped capabilities, and no Docker socket. Spark runs with the privileges needed to manage Docker and game file ownership. Keep its state on the Docker execution host, and protect both panel and Spark identity files.
 
 For filesystem requirements, hard game-data limits, and host capacity planning,

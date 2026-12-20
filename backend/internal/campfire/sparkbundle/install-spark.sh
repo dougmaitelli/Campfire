@@ -4,29 +4,26 @@ set -euo pipefail
 umask 077
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-panel= token= ca_file= ca_base64= source=
+panel= token= ca_file=
 while (($#)); do
   case "$1" in
-    --panel|--token|--ca-file|--ca-base64|--source)
+    --panel|--token|--ca-file)
       (($# >= 2)) || fail "Missing value for $1"
       case "$1" in
         --panel) panel=$2 ;;
-        --source) source=$2 ;;
         --token) token=$2 ;;
         --ca-file) ca_file=$2 ;;
-        --ca-base64) ca_base64=$2 ;;
       esac
       shift 2 ;;
     *) fail "Unknown option: $1" ;;
   esac
 done
-[[ $panel =~ ^https://[^[:space:]]+$ ]] || fail "An HTTPS agent address is required."
-[[ $source =~ ^https://[^[:space:]]+$ ]] || fail "An HTTPS panel download address is required (--source)."
+panel=${panel%/}
+[[ $panel =~ ^https://([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$ ]] || fail "An HTTPS agent address without a path is required."
 [[ $token =~ ^[A-Za-z0-9]+$ && ${#token} -le 256 ]] || fail "A valid enrollment token is required."
-[[ -z $ca_file || -z $ca_base64 ]] || fail "Use either --ca-file or --ca-base64."
-[[ ${#ca_base64} -le 65536 ]] || fail "The panel CA certificate is too large."
+[[ -z $ca_file || $ca_file == /* ]] || fail "The agent CA file must have an absolute path."
 missing=()
-for tool in curl tar sha256sum install systemctl systemd-run docker uname mktemp chmod rm grep sed base64; do
+for tool in curl tar sha256sum install systemctl systemd-run docker uname mktemp chmod rm grep sed; do
   if ! command -v "$tool" >/dev/null; then missing+=("$tool"); fi
 done
 if ((${#missing[@]})); then
@@ -42,7 +39,14 @@ case "$(uname -m)" in
   *) fail "Supported CPU architectures: amd64 and arm64." ;;
 esac
 [[ -d /run/systemd/system ]] || fail "This installer requires a running systemd host."
-[[ -z $ca_file || -f $ca_file ]] || fail "The panel CA certificate file does not exist."
+source=$panel/spark/downloads
+curl_args=(-q --globoff --fail --silent --show-error --proto =https --proto-redir =https --location --max-redirs 0 --connect-timeout 15)
+if [[ -n $ca_file ]]; then
+  [[ -f $ca_file && -r $ca_file && -s $ca_file ]] || fail "Cannot read the agent CA file."
+  # Spark saves this file with its identity. Never store a server private key.
+  if grep -q -- 'PRIVATE KEY-----' "$ca_file"; then fail "Use only the public CA certificate."; fi
+  curl_args+=(--cacert "$ca_file")
+fi
 
 stage=$(mktemp -d)
 restart_previous=false
@@ -51,16 +55,11 @@ cleanup() {
   if $restart_previous; then systemctl start spark.service || true; fi
 }
 trap cleanup EXIT
-if [[ -n $ca_base64 ]]; then
-  ca_file=$stage/panel-ca.pem
-  printf '%s' "$ca_base64" | base64 --decode > "$ca_file" || fail "Invalid panel CA certificate encoding."
-  [[ -s $ca_file ]] || fail "The panel CA certificate is empty."
-fi
-version=$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 "$source/version") || fail "Could not read the panel's bundled Spark version."
+version=$(curl "${curl_args[@]}" --max-time 60 "$source/version") || fail "Could not read the panel's bundled Spark version."
 [[ $version =~ ^[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$ ]] || fail "The panel returned an invalid Spark version."
 archive=spark_linux_${arch}.tar.gz
 for asset in "$archive" "$archive.sha256"; do
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 600 "$source/$version/$asset" --output "$stage/$asset" || fail "Could not download the panel's Spark package ($asset). Regenerate the command if Campfire was upgraded."
+  curl "${curl_args[@]}" --max-time 600 "$source/$version/$asset" --output "$stage/$asset" || fail "Could not download the panel's Spark package ($asset). Regenerate the command if Campfire was upgraded."
 done
 (
   cd "$stage"

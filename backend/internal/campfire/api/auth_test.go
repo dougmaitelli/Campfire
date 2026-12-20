@@ -68,7 +68,7 @@ func authFixture(t *testing.T, origin string) (*service.AuthService, http.Handle
 	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
 	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
 	sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil)
-	handler := api.New(sparks, embers, servers).WithAuthentication(auth, origin).Handler()
+	handler := api.New(sparks, embers, servers).WithAuthentication(auth, testOrigin(t, origin)).Handler()
 
 	return auth, handler, token
 }
@@ -299,6 +299,32 @@ func TestAuthenticationFailsClosedAndRejectsCrossSiteLogin(t *testing.T) {
 
 	if response.Code != http.StatusUnsupportedMediaType {
 		t.Fatal("simple cross-site form accepted", response.Code)
+	}
+}
+
+func TestPrivateHTTPRequiresMatchingOriginAndCSRF(t *testing.T) {
+	const origin = "http://192.168.1.50:8080"
+
+	_, handler, token := authFixture(t, origin)
+
+	state, cookie := readAuthResponse(t, authRequest(handler, "POST", "/api/v1/auth/setup", setupBody(t, token), nil, "", origin))
+	if cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/api" {
+		t.Fatal("unexpected LAN session cookie attributes")
+	}
+
+	for _, tc := range []struct {
+		origin, csrf string
+		status       int
+	}{
+		{"http://192.168.1.50:8081", state.CSRF, http.StatusForbidden},
+		{"http://192.168.1.51:8080", state.CSRF, http.StatusForbidden},
+		{origin, "", http.StatusForbidden},
+		{origin, state.CSRF, http.StatusNoContent},
+	} {
+		response := authRequest(handler, "POST", "/api/v1/auth/logout", "", cookie, tc.csrf, tc.origin)
+		if response.Code != tc.status {
+			t.Errorf("logout from %s: got %d, want %d", tc.origin, response.Code, tc.status)
+		}
 	}
 }
 

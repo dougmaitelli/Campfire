@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import "./copyable-text.css";
 
@@ -20,23 +20,38 @@ export function CopyableText({
   className?: string;
 }) {
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
-  const [failedValue, setFailedValue] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    value: string;
+    showFullValue: boolean;
+  } | null>(null);
+  const displayed = useRef<HTMLSpanElement>(null);
+  const fullValue = useRef<HTMLElement>(null);
   const copied = copiedValue === value;
-  const failed = failedValue === value;
+  const failed = failure?.value === value;
   const label = copied ? copiedLabel : copyLabel;
+  useEffect(() => {
+    if (failure?.value !== value) return;
+    const text = fullValue.current ?? displayed.current;
+    if (text) window.getSelection()?.selectAllChildren(text);
+  }, [failure, value]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedValue(value);
-      setFailedValue(null);
+      setFailure(null);
     } catch {
       setCopiedValue(null);
-      setFailedValue(value);
+      setFailure({
+        value,
+        showFullValue: displayed.current?.textContent !== value,
+      });
     }
   }
   return (
     <span className={["copyable-text", className].filter(Boolean).join(" ")}>
-      <span className="copyable-text-value">{children ?? value}</span>
+      <span className="copyable-text-value" ref={displayed}>
+        {children ?? value}
+      </span>
       <button
         type="button"
         className="copyable-text-button"
@@ -56,6 +71,14 @@ export function CopyableText({
         role="status"
       >
         {failed ? failedLabel : copied ? copiedLabel : ""}
+        {failed && failure.showFullValue && (
+          <>
+            <br />
+            <code ref={fullValue} className="copyable-text-value">
+              {value}
+            </code>
+          </>
+        )}
       </span>
     </span>
   );

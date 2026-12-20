@@ -87,6 +87,19 @@ func loadAuthority(path, name string) (*Authority, error) {
 		return nil, err
 	}
 
+	authority, err := parseAuthority(path, data)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := authority.Refresh(); err != nil {
+		return nil, err
+	}
+
+	return authority, nil
+}
+
+func parseAuthority(path string, data []byte) (*Authority, error) {
 	if err := agentidentity.CheckPermissions(path); err != nil {
 		return nil, err
 	}
@@ -116,12 +129,7 @@ func loadAuthority(path, name string) (*Authority, error) {
 		return nil, errors.New("invalid Spark authority")
 	}
 
-	authority := &Authority{path: path, certificate: certificate, key: key, pem: stored.Certificate}
-	if err := authority.Refresh(); err != nil {
-		return nil, err
-	}
-
-	return authority, nil
+	return &Authority{path: path, certificate: certificate, key: key, pem: stored.Certificate}, nil
 }
 
 // PEM returns the current public signing certificate without exposing shared memory.

@@ -2,7 +2,7 @@
 title: Settings reference
 ---
 
-Every panel setting below supports both an environment variable and a CLI flag.
+Panel settings support both an environment variable and a CLI flag.
 Precedence is explicit CLI flag, then environment value, then built-in default.
 For boolean flags, use `--flag=true` or `--flag=false` (a bare flag means `true`).
 Deployment files may set values different from the binary defaults listed here. See the
@@ -13,10 +13,18 @@ for a configuration template.
 
 | Setting               | CLI flag       | Purpose                                                         |
 | --------------------- | -------------- | --------------------------------------------------------------- |
-| `CAMPFIRE_PUBLIC_URL` | `--public-url` | Browser-visible HTTPS origin                                    |
+| `CAMPFIRE_PUBLIC_URL` | `--public-url` | Browser origin: HTTPS or trusted LAN HTTP by private IP         |
 | `CAMPFIRE_LISTEN`     | `--listen`     | Browser and API listen address; binary default `127.0.0.1:8080` |
 | `CAMPFIRE_DATABASE`   | `--database`   | SQLite file path or PostgreSQL connection URL                   |
 | `CAMPFIRE_DATA`       | `--data-dir`   | Persistent panel identities, certificates, and SFTP host key    |
+
+Use the exact origin users open, including any nonstandard port, without a path.
+For [direct LAN access](/Campfire/getting-started/#lan-access), use an RFC 1918
+IPv4 address or IPv6 unique local address, for example `http://192.168.1.50:8080`
+or `http://[fd12:3456::50]:8080`. HTTP hostnames are not supported for LAN
+access. HTTP does not protect credentials or sessions. Use
+[HTTPS](/Campfire/reverse-proxy/) for untrusted networks, OIDC, Web Push, and
+remote MCP.
 
 SQLite is the default. To use PostgreSQL, create a dedicated database and set
 `CAMPFIRE_DATABASE` to its connection URL. Keep `CAMPFIRE_DATA` persistent with
@@ -105,6 +113,15 @@ These settings configure the panel's listener for Spark agents, not browser acce
 | `CAMPFIRE_AGENT_PUBLIC_URL` | `--agent-public-url` | Spark connection URL when different from the default hostname and port                                                      |
 | `CAMPFIRE_AGENT_TLS_CERT`   | `--agent-tls-cert`   | Custom server certificate path; provide together with the private key instead of using automatically generated certificates |
 | `CAMPFIRE_AGENT_TLS_KEY`    | `--agent-tls-key`    | Private key for the custom Spark-listener certificate                                                                       |
+
+The default agent URL uses the host from `CAMPFIRE_PUBLIC_URL` with **HTTPS**
+and port `8443`, even for HTTP panels. Override `CAMPFIRE_AGENT_PUBLIC_URL`
+if Sparks use a different address. Keep this URL stable for enrolled Sparks.
+
+If Campfire generates the agent TLS certificates, `campfire agent-ca` prints
+the public CA certificate in PEM format. Run it on the panel host with the
+panel's data directory, or use `docker compose exec -T campfire campfire agent-ca`
+with Compose.
 
 ## Authentication
 
@@ -198,8 +215,16 @@ These settings apply to the Spark process, not the panel. See
 
 ## Optional Compose settings
 
-The base Compose example uses the container image's defaults and only forwards
-`CAMPFIRE_PUBLIC_URL` from `.env`. Add optional settings to the service's
+Compose reads these host port mappings from `.env`. They are not panel flags:
+
+- `CAMPFIRE_HTTP_BIND` (default `127.0.0.1`) and `CAMPFIRE_HTTP_PORT` (default `8080`) publish the browser port. Prefer a specific LAN IP for direct access. `0.0.0.0` publishes on all IPv4 interfaces; never use it as the browser URL.
+- `CAMPFIRE_AGENT_BIND` (default `0.0.0.0`) and `CAMPFIRE_AGENT_PORT` (default `8443`) publish the TLS listener. If you change the external port, set `CAMPFIRE_AGENT_PUBLIC_URL` too.
+
+The base Compose file forwards `CAMPFIRE_PUBLIC_URL` and the optional
+`CAMPFIRE_AGENT_PUBLIC_URL` from `.env` to the panel. Leave the latter empty
+to derive the agent address from the browser origin. Before [switching to HTTPS](/Campfire/reverse-proxy/#switch-from-lan-http-to-https),
+set it to the current agent URL so existing Sparks keep using the same IP.
+Add other panel settings to the service's
 `environment` section, either in `compose.yaml` or in a `compose.override.yaml`
 beside it. Compose automatically merges that override when you run
 `docker compose up -d`.

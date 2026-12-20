@@ -85,7 +85,7 @@ func (a *API) requestPrincipal(r *http.Request) (service.Principal, error) {
 }
 
 func (a *API) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires int64) {
-	cookie := &http.Cookie{Name: sessionCookie, Value: token, Path: "/api", HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(a.origin, "https://"), SameSite: http.SameSiteStrictMode, MaxAge: int(expires - time.Now().Unix()), Expires: time.Unix(expires, 0)}
+	cookie := &http.Cookie{Name: sessionCookie, Value: token, Path: "/api", HttpOnly: true, Secure: r.TLS != nil || a.origin.HTTPSHost != "", SameSite: http.SameSiteStrictMode, MaxAge: int(expires - time.Now().Unix()), Expires: time.Unix(expires, 0)}
 	if token == "" || cookie.MaxAge <= 0 {
 		cookie.MaxAge = -1
 		cookie.Expires = time.Unix(1, 0)
@@ -138,7 +138,7 @@ func (a *API) authenticate(policy authPolicy, next http.Handler) http.Handler {
 
 		unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
 		if unsafe {
-			expected := a.origin
+			expected := a.origin.URL
 			if expected == "" {
 				scheme := "http"
 				if r.TLS != nil {

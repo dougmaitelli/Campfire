@@ -11,6 +11,7 @@ import (
 
 	"campfire/internal/campfire/agents"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/panelorigin"
 	"campfire/internal/campfire/service"
 	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -35,7 +36,7 @@ type API struct {
 	jobs           *repository.JobRepository
 	auth           *service.AuthService
 	access         *service.AccessService
-	origin         string
+	origin         panelorigin.Origin
 	oidc           *service.OIDCService
 	activity       *service.ActivityService
 	serverActivity *repository.ServerActivityRepository
@@ -87,7 +88,7 @@ func (a *API) WithServerActivity(store *repository.ServerActivityRepository) *AP
 func (a *API) WithOIDC(provider *service.OIDCService) *API { a.oidc = provider; return a }
 
 // WithAuthentication enables the mandatory administrator boundary for all panel routes.
-func (a *API) WithAuthentication(auth *service.AuthService, origin string) *API {
+func (a *API) WithAuthentication(auth *service.AuthService, origin panelorigin.Origin) *API {
 	a.auth = auth
 	if auth != nil {
 		a.access = auth.Access()

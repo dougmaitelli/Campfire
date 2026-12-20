@@ -169,7 +169,7 @@ func TestToolPanicIsIsolated(t *testing.T) {
 }
 
 func TestLoopbackWithReverseProxy(t *testing.T) {
-	server := httptest.NewServer(Handler(http.NotFoundHandler(), "https://panel.example.com"))
+	server := httptest.NewServer(Handler(http.NotFoundHandler(), "panel.example.com"))
 	defer server.Close()
 
 	for _, tc := range []struct {

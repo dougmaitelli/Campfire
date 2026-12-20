@@ -19,6 +19,7 @@ import (
 	"campfire/internal/shared/agentidentity"
 )
 
+const serverCAFile = "agent-https-authority.json"
 const serverCertificateLifetime = 365 * 24 * time.Hour
 const serverCertificateRenewBefore = 30 * 24 * time.Hour
 
@@ -30,6 +31,24 @@ type ServerTLS struct {
 	authority   *Authority
 	hosts       []string
 	certificate *tls.Certificate
+}
+
+// ReadServerCA exports only the public certificate, without creating or
+// renewing an authority when run separately from the panel.
+func ReadServerCA(directory string) ([]byte, error) {
+	path := filepath.Join(directory, serverCAFile)
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	authority, err := parseAuthority(path, data)
+	if err != nil {
+		return nil, err
+	}
+
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: authority.certificate.Raw}), nil
 }
 
 // LoadServerTLS persists private TLS state beside the panel's other identities.
@@ -44,7 +63,7 @@ func LoadServerTLS(directory string, hosts []string) (*ServerTLS, error) {
 		}
 	}
 
-	authority, err := loadAuthority(filepath.Join(directory, "agent-https-authority.json"), "Campfire agent HTTPS authority")
+	authority, err := loadAuthority(filepath.Join(directory, serverCAFile), "Campfire agent HTTPS authority")
 	if err != nil {
 		return nil, err
 	}

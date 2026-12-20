@@ -13,13 +13,12 @@ before generating the time-limited enrollment command.
 
 1. Create a Spark from **Sparks** in the panel.
 2. Open its enrollment helper and check the agent connection URL.
-3. Run the generated command on the game host. It installs Spark and its systemd
-   service and saves the enrolled identity in `/var/lib/spark`.
+3. Run the generated command on the game host. It installs Spark and its
+   systemd service and saves the enrolled identity in `/var/lib/spark`.
 4. Confirm that the Spark is connected, then open the game ports needed by players.
 
 The command contains a single-use token valid for 15 minutes. Generate another
-if it expires. Generated panel certificates are handled by the helper; custom
-private certificates may require a CA file on the host.
+if it expires. Keep the token secret.
 
 Spark connects outbound to the panel's agent TLS listener, normally port `8443`.
 It needs no inbound management port. Game traffic uses the host's allocated game

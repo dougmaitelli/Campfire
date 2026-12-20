@@ -3,9 +3,10 @@ services:
     image: ghcr.io/dougmaitelli/campfire:${CAMPFIRE_VERSION:-latest}
     restart: unless-stopped
     environment:
-      CAMPFIRE_PUBLIC_URL: ${CAMPFIRE_PUBLIC_URL:?Set CAMPFIRE_PUBLIC_URL to your browser HTTPS origin}
+      CAMPFIRE_PUBLIC_URL: ${CAMPFIRE_PUBLIC_URL:?Set CAMPFIRE_PUBLIC_URL to your browser origin}
+      CAMPFIRE_AGENT_PUBLIC_URL: ${CAMPFIRE_AGENT_PUBLIC_URL:-}
     ports:
-      - "127.0.0.1:${CAMPFIRE_HTTP_PORT:-8080}:8080"
+      - "${CAMPFIRE_HTTP_BIND:-127.0.0.1}:${CAMPFIRE_HTTP_PORT:-8080}:8080"
       - "${CAMPFIRE_AGENT_BIND:-0.0.0.0}:${CAMPFIRE_AGENT_PORT:-8443}:8443"
     volumes:
       - campfire-data:/var/lib/campfire

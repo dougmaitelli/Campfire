@@ -36,7 +36,7 @@ func TestOIDCDisabledLocalLoginAllowsInitialSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	handler := api.New(nil, nil, nil).WithAuthentication(auth, "").WithOIDC(provider).Handler()
+	handler := api.New(nil, nil, nil).WithAuthentication(auth, testOrigin(t, "")).WithOIDC(provider).Handler()
 
 	response := request(handler, "GET", "/api/v1/auth/session", "")
 	if !strings.Contains(response.Body.String(), `"setup_required":true`) || !strings.Contains(response.Body.String(), `"local_login":true`) {
@@ -105,7 +105,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	panel := api.New(nil, nil, nil).WithAuthentication(auth, config.PublicURL).WithOIDC(provider)
+	panel := api.New(nil, nil, nil).WithAuthentication(auth, testOrigin(t, config.PublicURL)).WithOIDC(provider)
 	handler := panel.Handler()
 
 	response := request(handler, "GET", "/api/v1/auth/session", "")
@@ -204,7 +204,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	handler = panel.WithAuthentication(auth, config.PublicURL).Handler()
+	handler = panel.WithAuthentication(auth, testOrigin(t, config.PublicURL)).Handler()
 
 	response = request(handler, "GET", "/api/v1/auth/session", "")
 	if !strings.Contains(response.Body.String(), `"local_login":false`) {

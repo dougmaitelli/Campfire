@@ -22,6 +22,7 @@ import (
 	"campfire/internal/campfire/backupstorage"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/panelorigin"
 	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -32,6 +33,8 @@ import (
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/settings"
 )
+
+const defaultAdminListen = "127.0.0.1:8080"
 
 // Run starts the admin API and the dedicated agent TLS listener.
 func Run(ctx context.Context, args []string) error {
@@ -65,6 +68,10 @@ type StartupOptions struct {
 
 // RunWithOptions starts the panel with explicitly supplied process-local dependencies.
 func RunWithOptions(ctx context.Context, args []string, options StartupOptions) error {
+	if len(args) > 0 && args[0] == "agent-ca" {
+		return printAgentCA(args[1:], os.Stdout)
+	}
+
 	if len(args) > 0 && args[0] == "reset-2fa" {
 		return resetTwoFactor(ctx, args[1:])
 	}
@@ -85,13 +92,13 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		return err
 	}
 
-	listen := settings.CampfireListen.String(flags, "127.0.0.1:8080", "browser and API listen address")
-	dbSource := settings.CampfireDatabase.String(flags, "data/panel.db", "SQLite path or PostgreSQL URL")
-	dataDir := settings.CampfireData.String(flags, "", "persistent state directory; defaults beside SQLite or ./data for PostgreSQL")
+	listen := settings.CampfireListen.String(flags, defaultAdminListen, "browser and API listen address")
+	dbSource := registerDatabaseFlag(flags)
+	dataDir := registerDataDirFlag(flags)
 	sftpListen := settings.CampfireSFTPListen.String(flags, "", "optional SFTP listen address")
 	sftpKey := settings.CampfireSFTPHostKey.String(flags, "", "persistent SFTP SSH host key")
 	maxUpload := settings.CampfireMaxUploadMiB.String(flags, "1024", "maximum upload size in MiB")
-	publicURL := settings.CampfirePublicURL.String(flags, "", "browser origin for HTTPS reverse proxies")
+	publicURL := settings.CampfirePublicURL.String(flags, "", "browser origin (HTTPS or direct HTTP on a trusted private IP)")
 	oidcIssuer := settings.CampfireOIDCIssuer.String(flags, "", "optional OIDC issuer URL")
 	oidcClient := settings.CampfireOIDCClientID.String(flags, "", "OIDC client ID")
 	oidcSecret := settings.CampfireOIDCClientSecret.String(flags, "", "OIDC client secret")
@@ -148,12 +155,12 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		return err
 	}
 
-	origin, err := adminOrigin(*listen, *publicURL)
+	origin, err := panelorigin.Parse(*listen, *publicURL)
 	if err != nil {
 		return err
 	}
 
-	endpoint, err := agentPublicAddress(*agentListen, *agentPublicURL, *publicURL)
+	endpoint, err := agentPublicAddress(*agentListen, *agentPublicURL, origin.Hostname)
 	if err != nil {
 		return err
 	}
@@ -266,7 +273,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	services := app.New(db, auth, app.Options{
 		Runtime:        remote,
 		StateDir:       stateDir,
-		PushSubject:    origin,
+		PushSubject:    origin.URL,
 		MaxUploadBytes: maxUploadBytes,
 		BackupStorage:  remoteBackups,
 		QueueExternal:  apprise != nil,

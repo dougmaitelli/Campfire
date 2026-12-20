@@ -128,6 +128,7 @@ func (h *Hub) TLSConfig() *tls.Config {
 // Handler exposes bootstrap enrollment and authenticated agent connections.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /spark/install.sh", sparkbundle.ServeInstaller)
 	mux.Handle("/spark/downloads/", http.StripPrefix("/spark/downloads/", sparkbundle.Handler()))
 	mux.HandleFunc("POST /spark/enroll", h.enroll)
 	mux.HandleFunc("POST /spark/renew", h.renew)

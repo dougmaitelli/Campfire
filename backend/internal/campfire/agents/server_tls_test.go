@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -128,6 +129,24 @@ func TestGeneratedServerTLSHandshake(t *testing.T) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}}
 	t.Cleanup(transport.CloseIdleConnections)
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+
+	// A new host has only the panel CA, not an enrolled client certificate.
+	bootstrap, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/spark/install.sh", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	installer, err := client.Do(bootstrap)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	script, err := io.ReadAll(installer.Body)
+	_ = installer.Body.Close()
+
+	if err != nil || installer.StatusCode != http.StatusOK || !bytes.HasPrefix(script, []byte("#!/usr/bin/env bash\n")) {
+		t.Fatal("a new Spark could not download its installer", installer.Status, err)
+	}
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/spark/connect", nil)
 	if err != nil {

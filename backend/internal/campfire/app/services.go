@@ -7,6 +7,7 @@ import (
 	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/panelorigin"
 	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations"
@@ -117,7 +118,7 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 }
 
 // API exposes the configured services over HTTP, independently of their worker lifecycle.
-func (s *Services) API(origin string) *api.API {
+func (s *Services) API(origin panelorigin.Origin) *api.API {
 	d := s.Deployment
 
 	return api.New(d.Sparks, d.Embers, d.Servers).

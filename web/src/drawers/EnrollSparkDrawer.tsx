@@ -13,6 +13,7 @@ import { SparkConnectionState } from "../components/sparks/SparkConnectionState"
 import {
   sparkInstallCommand,
   validAgentAddress,
+  validCAFile,
 } from "../components/sparks/installCommand";
 
 export function EnrollSparkDrawer({
@@ -32,7 +33,10 @@ export function EnrollSparkDrawer({
     `https://${window.location.hostname}:8443`,
   );
   const [caFile, setCAFile] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "manual" | null>(
+    null,
+  );
+  const commandField = useRef<HTMLTextAreaElement>(null);
   const started = useRef(false);
   const pending = useRef(false);
   const panelEdited = useRef(false);
@@ -40,6 +44,7 @@ export function EnrollSparkDrawer({
   function acceptEnrollment(value: SparkEnrollment) {
     setEnrollment(value);
     if (!panelEdited.current && value.agent_url) setPanel(value.agent_url);
+    if (value.server_ca) setCAFile("");
   }
   useEffect(() => {
     if (started.current || spark.disabled) return;
@@ -60,21 +65,30 @@ export function EnrollSparkDrawer({
       });
   }, [spark.id, spark.disabled]);
   const validPanel = validAgentAddress(panel);
+  const validFile = validCAFile(caFile);
   const command = enrollment
-    ? sparkInstallCommand(
-        window.location.origin,
-        panel,
-        enrollment.token,
-        caFile,
-        enrollment.server_ca,
-      )
+    ? sparkInstallCommand(panel, enrollment.token, caFile, enrollment.server_ca)
     : "";
+
+  async function copyCommand() {
+    const field = commandField.current;
+    if (!field) return;
+    try {
+      await navigator.clipboard.writeText(command);
+      if (field.isConnected && field.value === command) setCopyStatus("copied");
+    } catch {
+      if (!field.isConnected || field.value !== command) return;
+      field.focus();
+      field.select();
+      setCopyStatus("manual");
+    }
+  }
   async function generate() {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError(null);
-    setCopied(false);
+    setCopyStatus(null);
     setEnrollment(null);
     try {
       acceptEnrollment(await createSparkEnrollment(spark.id));
@@ -168,7 +182,7 @@ export function EnrollSparkDrawer({
             onChange={(event) => {
               panelEdited.current = true;
               setPanel(event.target.value);
-              setCopied(false);
+              setCopyStatus(null);
             }}
             aria-invalid={!validPanel}
           />
@@ -176,6 +190,7 @@ export function EnrollSparkDrawer({
         {!busy && !enrollment?.server_ca && (
           <FormField
             label={t("enrollSparkDrawer.privateCAFileOptional")}
+            error={!validFile && t("enrollSparkDrawer.invalidCAFile")}
             description={t(
               "enrollSparkDrawer.forAPrivateHTTPSCertificateEnterTheAbsolutePathTo",
             )}
@@ -184,7 +199,7 @@ export function EnrollSparkDrawer({
               value={caFile}
               onChange={(event) => {
                 setCAFile(event.target.value);
-                setCopied(false);
+                setCopyStatus(null);
               }}
               placeholder={t("enrollSparkDrawer.etcCampfirePanelCaCrt")}
             />
@@ -197,9 +212,21 @@ export function EnrollSparkDrawer({
         )}
         {enrollment && (
           <>
-            <FormField label={t("enrollSparkDrawer.installationCommand")}>
+            <FormField
+              label={t("enrollSparkDrawer.installationCommand")}
+              error={
+                copyStatus === "manual"
+                  ? t(
+                      "enrollSparkDrawer.unableToCopySelectAndCopyTheCommandAbove",
+                    )
+                  : !command && validPanel && validFile
+                    ? t("enrollSparkDrawer.invalidEnrollment")
+                    : null
+              }
+            >
               <Textarea
                 id="spark-install-command"
+                ref={commandField}
                 readOnly
                 value={command}
                 spellCheck={false}
@@ -208,20 +235,9 @@ export function EnrollSparkDrawer({
             <Button
               type="button"
               disabled={!command}
-              onClick={() => {
-                void navigator.clipboard
-                  .writeText(command)
-                  .then(() => setCopied(true))
-                  .catch(() =>
-                    setError(
-                      i18n.t(
-                        "enrollSparkDrawer.unableToCopySelectAndCopyTheCommandAbove",
-                      ),
-                    ),
-                  );
-              }}
+              onClick={() => void copyCommand()}
             >
-              {copied
+              {copyStatus === "copied"
                 ? t("enrollSparkDrawer.copied")
                 : t("enrollSparkDrawer.copyCommand")}
             </Button>

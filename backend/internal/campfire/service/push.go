@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,11 +30,14 @@ type PushService struct {
 // NewPushService loads the panel identity without requiring a working browser provider at startup.
 func NewPushService(store *repository.PushRepository, stateDir, subject string) *PushService {
 	s := &PushService{store: store}
+	if !strings.HasPrefix(subject, "https://") {
+		return s
+	}
 
 	sender, err := webpush.NewSender(stateDir, subject)
 	if err == nil {
 		s.sender = sender
-	} else if subject != "" {
+	} else {
 		slog.Warn("browser push disabled", "error", err)
 	}
 

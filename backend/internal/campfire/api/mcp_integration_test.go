@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
@@ -36,6 +37,46 @@ func (m mcpTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 
 	return m.base.RoundTrip(req)
+}
+
+func TestHTTPPanelRestrictsMCPToLocalDevelopment(t *testing.T) {
+	f := newAccessFixture(t)
+	token, secret := createTestAPIToken(t, f.admin, `["*"]`)
+
+	const body = `{"jsonrpc":"2.0","method":"tools/list","id":1}`
+
+	for _, origin := range []string{"http://192.168.1.50:8080", "http://[fd00::1]:8080"} {
+		panel := api.New(nil, nil, nil).WithAuthentication(f.auth, testOrigin(t, origin)).Handler()
+		for _, client := range []http.Handler{panel, bearerAPI(panel, "invalid"), bearerAPI(panel, secret)} {
+			response := request(client, "POST", "/mcp", body)
+			if response.Code != http.StatusNotFound || response.Header().Get("WWW-Authenticate") != "" {
+				t.Fatalf("%s: disabled MCP returned %d or requested credentials", origin, response.Code)
+			}
+		}
+	}
+
+	var saved database.APIToken
+	if err := f.db.ORM().First(&saved, token.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if saved.LastUsedAt != token.LastUsedAt {
+		t.Fatal("disabled MCP recorded token use")
+	}
+
+	for _, origin := range []string{"http://127.0.0.1:8080", "http://localhost:8080", "http://[::1]:8080", "https://panel.example.com"} {
+		panel := api.New(nil, nil, nil).WithAuthentication(f.auth, testOrigin(t, origin)).Handler()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, origin+"/mcp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+
+		response := httptest.NewRecorder()
+		bearerAPI(panel, secret).ServeHTTP(response, req)
+
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"list_servers"`) {
+			t.Fatalf("%s: expected MCP tools, got %d: %s", origin, response.Code, response.Body)
+		}
+	}
 }
 
 func TestMCPRequiresAPITokenAndSameOrigin(t *testing.T) {

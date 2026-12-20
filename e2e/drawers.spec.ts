@@ -188,7 +188,11 @@ test("confirming Spark re-enrollment warns that the existing credentials are rep
 }) => {
   await page.route("**/api/v1/sparks/mock-europe/enrollment", (route) =>
     route.fulfill({
-      json: { token: "test-enrollment", expires_at: "2026-10-22T12:15:00Z" },
+      json: {
+        token: "testEnrollment",
+        expires_at: "2026-10-22T12:15:00Z",
+        agent_url: "https://192.168.1.50:9443",
+      },
     }),
   );
   await login(page);
@@ -204,4 +208,7 @@ test("confirming Spark re-enrollment warns that the existing credentials are rep
   await expect(
     panel.getByText(/replaces the existing Spark credentials/i),
   ).toBeVisible();
+  await expect(panel.getByLabel("Installation command")).toHaveValue(
+    /https:\/\/192\.168\.1\.50:9443\/spark\/install\.sh/,
+  );
 });

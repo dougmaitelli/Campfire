@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"crypto/tls"
+	"encoding/json"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +17,19 @@ import (
 )
 
 func TestEnrollmentAndClientRenewalWithGeneratedServerTLS(t *testing.T) {
+	for _, tc := range []struct{ host, savedURL, commandURL string }{
+		{"agents.test", "https://Agents.Test:443", "https://agents.test"},
+		{"192.168.1.50", "https://192.168.1.50:8443", "https://192.168.1.50:8443/"},
+		{"fd00::1", "https://[FD00:0:0:0:0:0:0:1]:8443", "https://[fd00::1]:8443"},
+	} {
+		t.Run(tc.host, func(t *testing.T) {
+			t.Parallel()
+			testGeneratedServerTLS(t, tc.host, tc.savedURL, tc.commandURL)
+		})
+	}
+}
+
+func testGeneratedServerTLS(t *testing.T, host, savedURL, commandURL string) {
 	ctx := t.Context()
 	directory := t.TempDir()
 
@@ -35,12 +49,12 @@ func TestEnrollmentAndClientRenewalWithGeneratedServerTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	serverTLS, err := agents.LoadServerTLS(directory, []string{"agents.test"})
+	serverTLS, err := agents.LoadServerTLS(directory, []string{host})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	hub := agents.NewHub(repository.NewEnrollmentRepository(db.ORM()), authority).WithEnrollmentEndpoint("https://agents.test:8443", serverTLS.PEM)
+	hub := agents.NewHub(repository.NewEnrollmentRepository(db.ORM()), authority).WithEnrollmentEndpoint(savedURL, serverTLS.PEM)
 	t.Cleanup(hub.Close)
 	config := hub.TLSConfig()
 	config.GetCertificate = serverTLS.GetCertificate
@@ -57,8 +71,13 @@ func TestEnrollmentAndClientRenewalWithGeneratedServerTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	trust, err := agents.ReadServerCA(directory)
+	if err != nil || string(trust) != enrollment.ServerCA {
+		t.Fatal("independently exported trust does not match enrollment", err)
+	}
+
 	caFile := filepath.Join(directory, "bootstrap-ca.pem")
-	if err := os.WriteFile(caFile, []byte(enrollment.ServerCA), 0600); err != nil {
+	if err := os.WriteFile(caFile, trust, 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -86,9 +105,42 @@ func TestEnrollmentAndClientRenewalWithGeneratedServerTLS(t *testing.T) {
 	if !bytes.Equal(renewed.ServerCA, identity.ServerCA) {
 		t.Fatal("renewal lost server CA trust")
 	}
+
+	replacement, err := hub.CreateEnrollment(ctx, identity.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recovery := Config{DataDir: directory, Token: replacement.Token, EnrollOnly: true, dialContext: listener.dial}
+	for _, other := range []string{"https://different.test", "https://" + net.JoinHostPort(host, "9443"), "http://" + host, commandURL + "/other"} {
+		recovery.PanelURL = other
+		if err := Run(ctx, recovery); err == nil {
+			t.Fatalf("accepted re-enrollment at %s", other)
+		}
+	}
+
+	recovery.PanelURL = commandURL
+	if err := Run(ctx, recovery); err != nil {
+		t.Fatalf("re-enroll saved %s using %s: %v", savedURL, commandURL, err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(directory, "identity.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var updated agentIdentity
+	if err := json.Unmarshal(data, &updated); err != nil {
+		t.Fatal(err)
+	}
+
+	if updated.ID != renewed.ID || updated.PanelURL != savedURL || bytes.Equal(updated.Certificate, renewed.Certificate) {
+		t.Fatal("re-enrollment must rotate credentials without changing the saved Spark or endpoint")
+	}
+
 	// Replacing the public hostname cannot bypass normal hostname verification.
-	identity.PanelURL = "https://unconfigured.test:8443"
-	if _, err := renewAgent(ctx, identity, filepath.Join(directory, "identity.json"), listener.dial); err == nil {
+	updated.PanelURL = "https://unconfigured.test:8443"
+	if _, err := renewAgent(ctx, updated, filepath.Join(directory, "identity.json"), listener.dial); err == nil {
 		t.Fatal("accepted a server with the wrong hostname")
 	}
 }

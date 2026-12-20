@@ -22,7 +22,7 @@ import { CardGrid, LinkCard, Steps } from "@astrojs/starlight/components";
 
 ## Try it in 2 minutes
 
-Run this on a computer with Docker on a trusted network. You'll get a disposable
+Run this on the Docker host on a trusted network. You'll get a disposable
 panel with simulated game hosts, without a domain, TLS certificates, a Spark
 installation, or game downloads.
 
@@ -30,9 +30,8 @@ installation, or game downloads.
 docker run --rm -p 8080:8080 ghcr.io/dougmaitelli/campfire:demo
 ```
 
-Open [http://localhost:8080](http://localhost:8080) or use the
-[Docker host's LAN IP](/Campfire/getting-started/#lan-access) from another
-device (`http://<Docker-host-LAN-IP>:8080`). Sign in as `admin` with
+Open [http://localhost:8080](http://localhost:8080) or use the Docker host's
+LAN IP from another device (`http://<Docker-host-LAN-IP>:8080`). Sign in as `admin` with
 `Campfire-Dev-Password1!`. Open **Creative**, select **Start**, and watch the
 server go from **Stopped** to **Running** in the **Console** tab. Press **Ctrl+C**
 in the terminal to remove the container and discard your changes.
@@ -109,8 +108,9 @@ the people you play with.
 1. **Set up the panel**
 
    Install Campfire with [Docker Compose](/Campfire/getting-started/) or a
-   [Linux binary](/Campfire/binary-installation/). The panel manages accounts,
-   permissions, configuration, and automation.
+   [Linux binary](/Campfire/binary-installation/). Use a private IP on a
+   [trusted LAN](/Campfire/getting-started/#lan-access) or put the panel behind
+   an [HTTPS reverse proxy](/Campfire/reverse-proxy/).
 
 2. **Connect a game host**
 

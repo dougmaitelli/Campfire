@@ -24,11 +24,25 @@ sudo install -m 0600 campfire.env.example /etc/campfire/campfire.env
 sudo install -m 0644 deploy/systemd/campfire.service /etc/systemd/system/
 ```
 
-Edit `/etc/campfire/campfire.env` to set `CAMPFIRE_PUBLIC_URL` to your HTTPS origin.
-Configure an [HTTPS reverse proxy](/Campfire/reverse-proxy/) to forward
-requests to `http://127.0.0.1:8080` without buffering console output.
-Allow Spark hosts to reach TCP `8443` directly or through TCP passthrough.
-Then start the panel:
+Edit `/etc/campfire/campfire.env`. Choose one of the following setups.
+
+**Trusted LAN only:** use the panel host's private IP in both settings. No DNS,
+reverse proxy, or certificates of your own are needed.
+
+```dotenv
+CAMPFIRE_PUBLIC_URL=http://192.168.1.50:8080
+CAMPFIRE_LISTEN=192.168.1.50:8080
+```
+
+Restrict TCP `8080` to trusted devices. Never forward it from the internet.
+
+**HTTPS:** for untrusted networks, internet access, OIDC, Web Push, or remote
+MCP, set `CAMPFIRE_PUBLIC_URL=https://panel.example.com` with your hostname.
+Keep `CAMPFIRE_LISTEN=127.0.0.1:8080` and forward requests there with an
+[HTTPS reverse proxy](/Campfire/reverse-proxy/).
+
+In either setup, allow Spark hosts to reach TCP `8443` directly or through TCP
+passthrough. Campfire generates its own agent TLS certificates. Start the panel:
 
 ```sh
 sudo systemctl daemon-reload
@@ -36,7 +50,7 @@ sudo systemctl enable --now campfire
 sudo journalctl -u campfire -b
 ```
 
-[Check the proxy connection](/Campfire/reverse-proxy/#check-the-connection),
-then use the setup token from the journal to create the first administrator.
+If using HTTPS, [check the proxy connection](/Campfire/reverse-proxy/#check-the-connection).
+Open `CAMPFIRE_PUBLIC_URL` and use the setup token from the journal to create the first administrator.
 The service persists state in `/var/lib/campfire`. Continue with
 [adding a Spark](/Campfire/spark-agent/).

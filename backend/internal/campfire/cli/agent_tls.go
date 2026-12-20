@@ -2,18 +2,54 @@ package cli
 
 import (
 	"errors"
+	"flag"
+	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"net/url"
 	"strconv"
 
+	"campfire/internal/campfire/agents"
 	"campfire/internal/shared/limits"
+	"campfire/internal/shared/settings"
 )
 
 const defaultAgentListen = "0.0.0.0:8443"
 
+func printAgentCA(args []string, output io.Writer) error {
+	flags := flag.NewFlagSet("campfire agent-ca", flag.ContinueOnError)
+	dbSource := registerDatabaseFlag(flags)
+	dataDir := registerDataDirFlag(flags)
+
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+
+		return err
+	}
+
+	if flags.NArg() != 0 {
+		return errors.New("usage: campfire agent-ca [--data-dir PATH]")
+	}
+
+	if settings.CampfireAgentTLSCert.Value("") != "" {
+		return errors.New("custom agent TLS is configured; use the issuing CA for that certificate")
+	}
+
+	certificate, err := agents.ReadServerCA(stateDirectory(*dbSource, *dataDir))
+	if err != nil {
+		return fmt.Errorf("read generated agent CA: %w", err)
+	}
+
+	_, err = output.Write(certificate)
+
+	return err
+}
+
 // agentPublicAddress separates the reachable HTTPS address from the bind address.
-func agentPublicAddress(listen, advertised, panel string) (string, error) {
+func agentPublicAddress(listen, advertised, panelHost string) (string, error) {
 	if listen == "" {
 		return "", nil
 	}
@@ -24,7 +60,7 @@ func agentPublicAddress(listen, advertised, panel string) (string, error) {
 	}
 
 	if number, err := strconv.Atoi(port); err != nil || number < 0 || number > limits.MaxPort {
-		return "", errors.New("agent listener port must be between 0 and 65535")
+		return "", fmt.Errorf("agent listener port must be between 0 and %d", limits.MaxPort)
 	}
 
 	if advertised != "" {
@@ -38,8 +74,8 @@ func agentPublicAddress(listen, advertised, panel string) (string, error) {
 		}
 
 		if target.Port() != "" {
-			if number, err := strconv.Atoi(target.Port()); err != nil || number < 1 || number > limits.MaxPort {
-				return "", errors.New("agent public URL port must be between 1 and 65535")
+			if number, err := strconv.Atoi(target.Port()); err != nil || number < limits.MinPort || number > limits.MaxPort {
+				return "", fmt.Errorf("agent public URL port must be between %d and %d", limits.MinPort, limits.MaxPort)
 			}
 		}
 
@@ -48,13 +84,8 @@ func agentPublicAddress(listen, advertised, panel string) (string, error) {
 		return target.String(), nil
 	}
 
-	if panel != "" {
-		target, err := url.Parse(panel)
-		if err != nil || target.Hostname() == "" {
-			return "", errors.New("cannot derive agent hostname from panel public URL")
-		}
-
-		host = target.Hostname()
+	if panelHost != "" {
+		host = panelHost
 	}
 
 	if ip, err := netip.ParseAddr(host); host == "" || err == nil && ip.IsUnspecified() {

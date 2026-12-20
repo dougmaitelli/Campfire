@@ -215,6 +215,9 @@ administrator's account. Signing out ends the administrator's session.
 
 ## OpenID Connect
 
+For LAN deployments, [switch to HTTPS](/Campfire/reverse-proxy/#switch-from-lan-http-to-https)
+before enabling OpenID Connect.
+
 Configure the provider using the [panel environment example](/Campfire/configuration/)
 and register `PUBLIC_URL/api/v1/auth/oidc/callback` as the callback URL.
 Complete local administrator setup first. Before setting

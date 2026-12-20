@@ -14,6 +14,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/panelorigin"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/settings"
 )
@@ -144,7 +145,7 @@ func TestStartupLogsSetupTokenOnlyBeforeFirstAccount(t *testing.T) {
 	}
 }
 
-func TestAdminOriginRequiresExplicitHTTPSForPublicAccess(t *testing.T) {
+func TestAdminOriginRequiresExplicitOriginForRemoteAccess(t *testing.T) {
 	for _, input := range []struct {
 		listen string
 		url    string
@@ -154,6 +155,19 @@ func TestAdminOriginRequiresExplicitHTTPSForPublicAccess(t *testing.T) {
 		{"[::1]:8080", "", true},
 		{":8080", "", false},
 		{"0.0.0.0:8080", "http://panel.example.com", false},
+		{"0.0.0.0:8080", "http://localhost:8080", false},
+		{"0.0.0.0:8080", "http://127.0.0.1:8080", false},
+		{"0.0.0.0:8080", "http://0.0.0.0:8080", false},
+		{"0.0.0.0:8080", "https://0.0.0.0", false},
+		{"[::]:8080", "https://[::]", false},
+		{"0.0.0.0:8080", "http://203.0.113.8:8080", false},
+		{"0.0.0.0:8080", "http://192.168.1.50:65536", false},
+		{"0.0.0.0:8080", "http://192.168.1.50:0", false},
+		{"0.0.0.0:8080", "http://192.168.1.50:8080", true},
+		{"10.0.0.9:8080", "http://10.0.0.9:8080", true},
+		{"0.0.0.0:8080", "http://172.16.0.5:8080", true},
+		{"[::]:8080", "http://[2001:db8::1]:8080", false},
+		{"[::]:8080", "http://[fd00::1%25eth0]:8080", false},
 		{"127.0.0.1:8080", "http://127.0.0.1:8081", true},
 		{"0.0.0.0:8080", "https://panel.example.com", true},
 		{"127.0.0.1:8080", "https://user:password@panel.example.com", false},
@@ -161,13 +175,17 @@ func TestAdminOriginRequiresExplicitHTTPSForPublicAccess(t *testing.T) {
 		{"127.0.0.1:8080", "https://panel.example.com?query=1", false},
 		{"127.0.0.1:8080", "https://panel.example.com#fragment", false},
 	} {
-		_, err := adminOrigin(input.listen, input.url)
+		_, err := panelorigin.Parse(input.listen, input.url)
 		if (err == nil) != input.valid {
 			t.Errorf("listen %q public URL %q: %v", input.listen, input.url, err)
 		}
 	}
 
-	if origin, err := adminOrigin("127.0.0.1:8080", "https://Panel.Example.com:443/"); err != nil || origin != "https://panel.example.com" {
+	if origin, err := panelorigin.Parse("[::]:8080", "http://[FD00:0::1]:80/"); err != nil || origin.URL != "http://[fd00::1]" {
+		t.Fatal("LAN origin did not match browser normalization", origin, err)
+	}
+
+	if origin, err := panelorigin.Parse("127.0.0.1:8080", "https://Panel.Example.com:443/"); err != nil || origin.URL != "https://panel.example.com" {
 		t.Fatal("public origin did not match browser normalization", origin, err)
 	}
 }

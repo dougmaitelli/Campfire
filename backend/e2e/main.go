@@ -25,6 +25,7 @@ import (
 	"campfire/internal/campfire/app"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/panelorigin"
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/campfire/themes"
@@ -36,7 +37,10 @@ import (
 
 var fixed = time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 
-const origin = "http://127.0.0.1:8099"
+const (
+	listen = "127.0.0.1:8099"
+	origin = "http://" + listen
+)
 
 func must(err error) {
 	if err != nil {
@@ -286,7 +290,13 @@ func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.Handle("/__test/integrations/", integrationfixture.DeliveryHandler(db.ORM(), seedTime))
-	panelAPI := panel.API(origin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(now).Handler()
+
+	publicOrigin, err := panelorigin.Parse(listen, origin)
+	if err != nil {
+		return nil, err
+	}
+
+	panelAPI := panel.API(publicOrigin).WithThemeCatalog(themes.LoadDirectory("config/themes")).WithClock(now).Handler()
 	mux.Handle("/api/", panelAPI)
 	mux.Handle("/mcp", panelAPI)
 	mux.Handle("/", r.files)
@@ -427,7 +437,7 @@ func main() {
 		}
 	}()
 
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:8099")
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listen)
 	must(err)
 
 	var connections sync.WaitGroup

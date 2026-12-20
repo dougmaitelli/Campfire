@@ -13,31 +13,40 @@ cd Campfire
 cp .env.example .env
 ```
 
-Edit `.env` and set your panel's public URL:
+## Networking
+
+Choose one browser address in `.env`. In either setup, allow Spark hosts to
+reach TCP `8443` directly or through TCP passthrough. Campfire generates the
+certificates for this separate TLS connection.
+
+### LAN access
+
+For a trusted LAN, replace `192.168.1.50` with the Docker host's stable private
+IP in both lines. No DNS, reverse proxy, or certificates of your own are needed.
+
+```dotenv
+CAMPFIRE_PUBLIC_URL=http://192.168.1.50:8080
+CAMPFIRE_HTTP_BIND=192.168.1.50
+```
+
+Open `http://192.168.1.50:8080` from another device on the LAN. To use a
+different host port, set `CAMPFIRE_HTTP_PORT` and change the port in the URL.
+Changing the URL alone leaves the port bound to `127.0.0.1`.
+
+Restrict TCP `8080` to trusted devices. Never forward it from the internet.
+
+### HTTPS access
+
+Use HTTPS for untrusted networks, internet access, OpenID Connect, Web Push,
+or remote MCP. Keep the default loopback bind and set your browser origin:
 
 ```dotenv
 CAMPFIRE_PUBLIC_URL=https://panel.example.com
 ```
 
-## Networking
-
 Configure an [HTTPS reverse proxy](/Campfire/reverse-proxy/) to forward
-browser and API traffic to `http://127.0.0.1:8080` without buffering console
-output. If you changed `CAMPFIRE_HTTP_PORT`, use that port instead. Allow
-Spark hosts to reach TCP `8443` directly or through TCP passthrough.
-
-### LAN access
-
-**Docker demo:** Run the [demo command](/Campfire/#try-it-in-2-minutes) on
-the Docker host and open `http://<LAN-IP>:8080` from another device, for example
-`http://192.168.1.50:8080`. Allow TCP `8080` from your trusted LAN only.
-The demo uses HTTP and a public admin password.
-
-**Docker Compose:** `http://<LAN-IP>:8080` will refuse connections by design.
-Compose publishes the unencrypted browser port only on `127.0.0.1` so clients can't bypass HTTPS.
-For a LAN installation, point your panel hostname at the host's LAN IP in local
-DNS and open the **HTTPS hostname** with a certificate your devices trust.
-See the [Caddy example](/Campfire/reverse-proxy/#caddy) for a LAN-only hostname.
+requests to `http://127.0.0.1:8080` without buffering console output.
+You can also [switch from LAN access later](/Campfire/reverse-proxy/#switch-from-lan-http-to-https).
 
 ## Bind mount permissions
 
@@ -64,9 +73,8 @@ docker compose up -d
 docker compose logs campfire
 ```
 
-[Check the proxy connection](/Campfire/reverse-proxy/#check-the-connection).
-
-Open your configured HTTPS URL. On first startup, the logs contain a one-time administrator setup token. Enter it in the setup form with your username, email address, and a password of at least 15 characters. Restarting before setup completes generates a new token. Use the latest startup output.
+If using HTTPS, [check the proxy connection](/Campfire/reverse-proxy/#check-the-connection).
+Open the URL you set in `CAMPFIRE_PUBLIC_URL`. On first startup, the logs contain a one-time administrator setup token. Enter it in the setup form with your username, email address, and a password of at least 15 characters. Restarting before setup completes generates a new token. Use the latest startup output.
 
 The default setup uses SQLite and the container image's built-in settings. For
 OIDC, S3 backups, SFTP, or other customizations, add

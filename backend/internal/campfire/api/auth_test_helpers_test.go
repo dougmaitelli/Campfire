@@ -8,10 +8,22 @@ import (
 	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/panelorigin"
 	"campfire/internal/campfire/service"
 )
 
 const testAdminPassword = "a long test administrator password A1!"
+
+func testOrigin(t *testing.T, publicURL string) panelorigin.Origin {
+	t.Helper()
+
+	origin, err := panelorigin.Parse("127.0.0.1:8080", publicURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return origin
+}
 
 // Existing feature tests use real authentication while focusing on their domain behavior.
 func authenticatedTestAPI(t *testing.T, db *database.Database, panel *api.API) http.Handler {
@@ -46,7 +58,7 @@ func authenticatedTestAPI(t *testing.T, db *database.Database, panel *api.API) h
 		}
 	}
 
-	handler := panel.WithAuthentication(auth, "").Handler()
+	handler := panel.WithAuthentication(auth, panelorigin.Origin{}).Handler()
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: "campfire_session", Value: token})

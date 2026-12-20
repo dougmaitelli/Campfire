@@ -65,7 +65,7 @@ func httpsAuthority(host string) string {
 
 // Handler serves stateless MCP requests. The SDK propagates the authenticated
 // request context, so cached tool definitions contain no credentials.
-func Handler(routes http.Handler, publicOrigin string) http.Handler {
+func Handler(routes http.Handler, httpsHost string) http.Handler {
 	panel := &panelAPI{routes: routes}
 	// Only five booleans form the cache key, never arbitrary client input.
 	servers := make(map[toolOptions]*sdk.Server)
@@ -98,9 +98,7 @@ func Handler(routes http.Handler, publicOrigin string) http.Handler {
 
 	// A reverse proxy can forward its public Host to a loopback listener.
 	// Accept only that extra host; retain SDK rebinding protection otherwise.
-	publicHost, https := strings.CutPrefix(publicOrigin, "https://")
-	if https {
-		publicHost = httpsAuthority(publicHost)
+	if httpsHost != "" {
 		opts.DisableLocalhostProtection = true
 		proxied = sdk.NewStreamableHTTPHandler(serverFor, &opts)
 	}
@@ -115,7 +113,7 @@ func Handler(routes http.Handler, publicOrigin string) http.Handler {
 		}
 
 		handler := direct
-		if https && strings.EqualFold(httpsAuthority(r.Host), publicHost) {
+		if httpsHost != "" && strings.EqualFold(httpsAuthority(r.Host), httpsHost) {
 			handler = proxied
 		}
 

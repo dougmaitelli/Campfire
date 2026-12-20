@@ -46,7 +46,7 @@ agent (`spark`). Every game host runs a Spark, even when the panel and games sha
 one machine. The panel has no Docker dependency.
 
 ```text
-Browser ── HTTPS ──> Campfire panel ──> SQLite or PostgreSQL
+Browser ── HTTP(S) ──> Campfire panel ──> SQLite or PostgreSQL
                          ▲
                          │ Spark-initiated TLS connection
                          │ authenticated with client certificates

@@ -10,13 +10,20 @@ import (
 	"time"
 
 	"campfire/internal/campfire/api"
+	"campfire/internal/campfire/panelorigin"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/limits"
 )
 
 func TestOIDCBrowserBindsSessionPolicyAndInboxToStart(t *testing.T) {
 	auth, oidc, authorize := service.OIDCBrowserFixture(t)
-	handler := api.New(nil, nil, nil).WithAuthentication(auth, "https://panel.example").WithOIDC(oidc).Handler()
+
+	origin, err := panelorigin.Parse("127.0.0.1:8080", "https://panel.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := api.New(nil, nil, nil).WithAuthentication(auth, origin).WithOIDC(oidc).Handler()
 
 	const (
 		unavailable = "/?oidc_error=remembered_authentication_unavailable"

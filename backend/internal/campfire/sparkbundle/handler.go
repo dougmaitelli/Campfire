@@ -2,6 +2,8 @@
 package sparkbundle
 
 import (
+	"bytes"
+	_ "embed"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -11,6 +13,17 @@ import (
 	"campfire/internal/shared/buildinfo"
 	"campfire/internal/shared/protocol"
 )
+
+//go:embed install-spark.sh
+var installer []byte
+
+// ServeInstaller serves the bootstrap script before a Spark has a client identity.
+func ServeInstaller(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	http.ServeContent(w, r, "install-spark.sh", time.Time{}, bytes.NewReader(installer))
+}
 
 // Available reports whether both supported architectures were bundled.
 func Available() bool {

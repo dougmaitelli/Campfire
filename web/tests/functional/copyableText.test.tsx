@@ -43,21 +43,39 @@ test("clipboard failures show manual-copy guidance and can be retried", async ()
   render(<CopyableText value="secret" {...labels} />);
   fireEvent.click(screen.getByRole("button", { name: "Copy text" }));
   await screen.findByText(labels.failedLabel);
-  expect(screen.getByText("secret")).toBeTruthy();
+  expect(window.getSelection()?.toString()).toBe("secret");
   fireEvent.click(screen.getByRole("button", { name: "Copy text" }));
   await screen.findByRole("button", { name: "Copied text" });
   expect(screen.queryByText(labels.failedLabel)).toBeNull();
 });
 
-test("missing clipboard support does not hide the selectable text", async () => {
+test("without clipboard support a token can be copied manually", async () => {
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: undefined,
   });
-  render(<CopyableText value="secret" {...labels} />);
+  render(
+    <CopyableText value="secret" {...labels}>
+      <code>secret</code>
+    </CopyableText>,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Copy text" }));
   await screen.findByText(labels.failedLabel);
-  expect(screen.getByText("secret")).toBeTruthy();
+  expect(window.getSelection()?.toString()).toBe("secret");
+});
+
+test("manual copy selects the full URL without replacing its shorter link", async () => {
+  clipboard(vi.fn().mockRejectedValue(new Error("Denied")));
+  const url = "https://example.com/status/community";
+  render(
+    <CopyableText value={url} {...labels}>
+      <a href="/status/community">/status/community</a>
+    </CopyableText>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Copy text" }));
+  await screen.findByText(url);
+  expect(window.getSelection()?.toString()).toBe(url);
+  expect(screen.getByRole("link").textContent).toBe("/status/community");
 });
 
 test("copy feedback belongs to the current value and disabled controls cannot copy", async () => {

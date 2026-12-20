@@ -18,9 +18,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,8 +83,16 @@ func Run(ctx context.Context, config Config) error {
 			return fmt.Errorf("read agent identity: %w", err)
 		}
 
-		if config.PanelURL != "" && strings.TrimRight(config.PanelURL, "/") != identity.PanelURL {
-			return errors.New("panel URL differs from the saved identity")
+		if config.PanelURL != "" && config.PanelURL != identity.PanelURL {
+			saved, err := panelAuthority(identity.PanelURL)
+			if err != nil {
+				return err
+			}
+
+			requested, err := panelAuthority(config.PanelURL)
+			if err != nil || requested != saved {
+				return errors.New("panel URL differs from the saved identity")
+			}
 		}
 
 		if config.Token != "" {
@@ -271,11 +281,39 @@ agentLoop:
 
 func panelTarget(address string) (*url.URL, error) {
 	target, err := url.Parse(strings.TrimRight(address, "/"))
-	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.RawQuery != "" || target.Fragment != "" || target.Path != "" {
+	if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.ForceQuery || target.RawQuery != "" || strings.Contains(address, "#") || target.Path != "" {
 		return nil, errors.New("panel must be an HTTPS origin, e.g. https://panel.example.com:8443")
 	}
 
 	return target, nil
+}
+
+// The browser normalizes URLs in new installation commands. Compare origins
+// without changing the address stored by an earlier Spark installation.
+func panelAuthority(address string) (string, error) {
+	const defaultHTTPSPort = 443
+
+	target, err := panelTarget(address)
+	if err != nil {
+		return "", err
+	}
+
+	host := target.Hostname()
+	if ip, err := netip.ParseAddr(host); err == nil {
+		host = ip.String()
+	} else {
+		host = strings.ToLower(host)
+	}
+
+	port := uint64(defaultHTTPSPort)
+	if target.Port() != "" {
+		port, err = strconv.ParseUint(target.Port(), 10, 16)
+		if err != nil || port == 0 {
+			return "", errors.New("invalid panel port")
+		}
+	}
+
+	return net.JoinHostPort(host, strconv.FormatUint(port, 10)), nil
 }
 
 func serverTLS(ca []byte) (*tls.Config, error) {

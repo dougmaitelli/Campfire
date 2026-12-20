@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"campfire/internal/campfire/audit"
@@ -16,7 +15,7 @@ import (
 const oidcCookie = "campfire_oidc"
 
 func (a *API) oidcFlowCookie(w http.ResponseWriter, r *http.Request, value string) {
-	cookie := &http.Cookie{Name: oidcCookie, Value: value, Path: "/api/v1/auth/oidc", HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(a.origin, "https://"), SameSite: http.SameSiteLaxMode, MaxAge: 300}
+	cookie := &http.Cookie{Name: oidcCookie, Value: value, Path: "/api/v1/auth/oidc", HttpOnly: true, Secure: r.TLS != nil || a.origin.HTTPSHost != "", SameSite: http.SameSiteLaxMode, MaxAge: 300}
 	if value == "" {
 		cookie.MaxAge = -1
 	}

@@ -112,7 +112,24 @@ cd Campfire
 cp .env.example .env
 ```
 
-Set `CAMPFIRE_PUBLIC_URL` in `.env` to your panel's HTTPS origin. Configure an [HTTPS reverse proxy](https://dougmaitelli.github.io/Campfire/reverse-proxy/) for the panel and allow Spark hosts to reach TCP port `8443` directly.
+For a **trusted LAN**, put the Docker host's private IP in both settings in
+`.env`. No proxy, DNS, or certificates of your own are needed.
+
+```dotenv
+CAMPFIRE_PUBLIC_URL=http://192.168.1.50:8080
+CAMPFIRE_HTTP_BIND=192.168.1.50
+```
+
+Restrict TCP `8080` to the trusted LAN. HTTP exposes passwords, session cookies,
+and tokens to anyone who can intercept traffic. For internet access, untrusted
+networks, OIDC, Web Push, or remote MCP, keep the default `127.0.0.1` bind,
+set `CAMPFIRE_PUBLIC_URL=https://panel.example.com` with your hostname, and use
+an [HTTPS reverse proxy](https://dougmaitelli.github.io/Campfire/reverse-proxy/).
+
+In either setup, allow Spark hosts to reach TCP `8443` for TLS connections.
+Before [switching a LAN panel to HTTPS](https://dougmaitelli.github.io/Campfire/reverse-proxy/#switch-from-lan-http-to-https),
+set `CAMPFIRE_AGENT_PUBLIC_URL=https://192.168.1.50:8443` in `.env` with the
+old IP so existing Sparks keep their address.
 
 ```sh
 docker compose pull
@@ -120,14 +137,18 @@ docker compose up -d
 docker compose logs campfire
 ```
 
-Open your HTTPS URL and create the first administrator using the one-time setup token in the startup logs. Then add a Spark using its generated installation command. On **Embers**, choose **Browse official catalog** from the page actions to review and import a game definition. Use the imported definition to create, install, and start your first server.
+Open `CAMPFIRE_PUBLIC_URL` and create the first administrator using the one-time
+setup token in the startup logs. [Install a Spark](https://dougmaitelli.github.io/Campfire/spark-agent/#install-and-enroll)
+on the game host.
+On **Embers**, choose **Browse official catalog** from the page actions to review
+and import a game definition. Use it to create, install, and start your first server.
 
 See [Docker setup](https://dougmaitelli.github.io/Campfire/getting-started/), [binary installation](https://dougmaitelli.github.io/Campfire/binary-installation/), and [your first server](https://dougmaitelli.github.io/Campfire/first-server/) for the full steps.
 
 ## Configuration and recovery
 
 The example Compose file uses SQLite and the container image's defaults. Only
-the public URL is required in `.env`. Add optional settings for OIDC, S3 storage,
+the public URL is required in `.env`. Add settings for OIDC, S3 storage,
 SFTP, or Apprise through the Compose service's environment; see the
 [configuration guide](https://dougmaitelli.github.io/Campfire/configuration/#optional-compose-settings)
 and [full environment reference](config/campfire.env.example). Values added to
