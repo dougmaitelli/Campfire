@@ -17,7 +17,6 @@ import (
 	"campfire/internal/campfire/plugins"
 	pluginruntime "campfire/internal/campfire/plugins/runtime"
 	"campfire/internal/campfire/secretstore"
-	"campfire/internal/shared/utils"
 
 	"gorm.io/gorm"
 )
@@ -46,28 +45,21 @@ func NewPluginService(db *gorm.DB, stateDir string, deployment *DeploymentServic
 }
 
 func pluginView(item plugins.Installation) plugins.View {
-	return plugins.View{
+	view := plugins.View{
 		Manifest: item.Manifest, Digest: item.Digest, Revision: item.Generation, State: item.State, Error: item.Error,
-		PreviousSettings: item.PreviousManifest.Settings,
-		PreviousVersion:  item.PreviousManifest.Version, PreviousPermissions: item.PreviousManifest.Permissions, PreviousHosts: item.PreviousManifest.Network.Hosts,
 		Settings: item.Settings, ConfiguredSecrets: slices.Sorted(maps.Keys(item.Secrets)), ServerIDs: item.ServerIDs,
 		Failures: item.Failures, UpdatedAt: item.UpdatedAt,
 	}
+	if item.PreviousDigest != "" {
+		view.PreviousManifest = &item.PreviousManifest
+	}
+
+	return view
 }
 
-// List returns inventory without modules, secret values or file references.
-func (s *PluginService) List(ctx context.Context) ([]plugins.View, error) {
-	items, err := s.store.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	views := make([]plugins.View, len(items))
-	for i, item := range items {
-		views[i] = pluginView(item)
-	}
-
-	return views, nil
+// List returns lightweight inventory and live delivery status.
+func (s *PluginService) List(ctx context.Context) ([]plugins.Summary, error) {
+	return s.store.List(ctx)
 }
 
 // Get reads the active package and its public configuration.
@@ -115,7 +107,7 @@ func (s *PluginService) publishModule(ctx context.Context, p plugins.Package, pr
 	if err == nil {
 		if previous == nil {
 			item = plugins.Installation{
-				Manifest: p.Manifest, Digest: p.Digest, ModuleDigest: hash, State: "installed",
+				Manifest: p.Manifest, Digest: p.Digest, ModuleDigest: hash, State: plugins.Installed,
 				Settings: map[string]string{}, Secrets: map[string]string{}, ServerIDs: []string{},
 				Generation: rand.Text(), UpdatedAt: time.Now().Unix(),
 			}
@@ -186,41 +178,11 @@ func (s *PluginService) editable(ctx context.Context, id, revision string) (plug
 		return plugins.Installation{}, err
 	}
 
-	if item.State == "enabled" {
+	if item.State == plugins.Enabled {
 		return plugins.Installation{}, plugins.ErrConflict
 	}
 
 	return item, nil
-}
-
-// Hold the publication lock until the database has decided which references
-// can be removed. Unacknowledged cleanup is safe to repeat after a restart.
-func (s *PluginService) releaseSecrets(dir *os.File) {
-	defer func() { _ = dir.Close() }()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	refs, err := s.store.PendingSecrets(ctx)
-	if err != nil {
-		slog.Warn("could not load pending plugin credential cleanup")
-		return
-	}
-
-	removed := refs[:0]
-	for _, ref := range refs {
-		if s.secrets.Delete(ref) == nil {
-			removed = append(removed, ref)
-		}
-	}
-
-	if len(removed) != len(refs) {
-		slog.Warn("could not remove retired plugin credentials")
-	}
-
-	if len(removed) != 0 && s.store.ForgetSecrets(ctx, removed) != nil {
-		slog.Warn("could not acknowledge plugin credential cleanup")
-	}
 }
 
 func pluginCommitError(id string, err error) error {
@@ -313,7 +275,7 @@ func (s *PluginService) Rollback(ctx context.Context, id, revision string) (plug
 func replacePlugin(item plugins.Installation, m plugins.Manifest, digest, hash string) plugins.Installation {
 	old := item.Manifest
 	item.PreviousManifest, item.PreviousDigest, item.PreviousModuleDigest = old, item.Digest, item.ModuleDigest
-	item.Manifest, item.Digest, item.ModuleDigest, item.State = m, digest, hash, "disabled"
+	item.Manifest, item.Digest, item.ModuleDigest, item.State = m, digest, hash, plugins.Disabled
 	previous := item.Secrets
 	item.Secrets = make(map[string]string)
 	settings := make(map[string]string)
@@ -333,100 +295,6 @@ func replacePlugin(item plugins.Installation, m plugins.Manifest, digest, hash s
 	item.Settings = settings
 
 	return item
-}
-
-// Configure replaces ordinary settings. Only an explicit empty secret clears
-// an existing credential. Never persist a credential as a public setting.
-func (s *PluginService) Configure(ctx context.Context, id, revision string, c plugins.Config) (plugins.View, error) {
-	item, err := s.reviewed(ctx, id, revision)
-	if err != nil {
-		return plugins.View{}, err
-	}
-
-	if item.Digest != c.Digest {
-		return plugins.View{}, plugins.ErrConflict
-	}
-
-	if len(c.ServerIDs) > 256 || len(c.Settings) > len(item.Manifest.Settings) {
-		return plugins.View{}, plugins.ErrInvalid
-	}
-
-	for i, server := range c.ServerIDs {
-		if !utils.IsValidResourceID(server) || slices.Contains(c.ServerIDs[:i], server) {
-			return plugins.View{}, plugins.ErrInvalid
-		}
-	}
-
-	previous := item.Secrets
-	item.Settings = make(map[string]string)
-	item.Secrets = make(map[string]string)
-	item.ServerIDs = c.ServerIDs
-	remaining := len(c.Settings)
-	changesSecrets := false
-
-	for _, field := range item.Manifest.Settings {
-		value, ok := c.Settings[field.Key]
-		if item.State == "enabled" && field.Required && value == "" && (ok || previous[field.Key] == "") {
-			return plugins.View{}, plugins.ErrInvalid
-		}
-
-		if !ok {
-			if ref := previous[field.Key]; ref != "" {
-				item.Secrets[field.Key] = ref
-			}
-
-			continue
-		}
-
-		remaining--
-
-		if field.Type == "secret" && (value != "" || previous[field.Key] != "") {
-			changesSecrets = true
-		}
-
-		if value == "" {
-			continue
-		}
-
-		if !field.Accepts(value) {
-			return plugins.View{}, plugins.ErrInvalid
-		}
-
-		if field.Type != "secret" {
-			item.Settings[field.Key] = value
-		}
-	}
-
-	if remaining != 0 {
-		return plugins.View{}, plugins.ErrInvalid
-	}
-
-	if !changesSecrets {
-		return s.save(ctx, item)
-	}
-
-	dir, err := s.modules.Lock()
-	if err != nil {
-		return plugins.View{}, err
-	}
-	defer s.releaseSecrets(dir)
-
-	track := func(ref string) error { return s.store.TrackSecret(ctx, ref) }
-
-	for _, field := range item.Manifest.Settings {
-		if field.Type != "secret" || c.Settings[field.Key] == "" {
-			continue
-		}
-
-		ref, err := s.secrets.PutTracked(c.Settings[field.Key], track)
-		if err != nil {
-			return plugins.View{}, plugins.ErrUnavailable
-		}
-
-		item.Secrets[field.Key] = ref
-	}
-
-	return s.save(ctx, item)
 }
 
 func sameGrant(expected, approved []string) bool {
@@ -467,36 +335,9 @@ func (s *PluginService) Enable(ctx context.Context, id, revision string, a plugi
 		return plugins.View{}, err
 	}
 
-	item.State = "enabled"
+	item.State = plugins.Enabled
 
 	return s.save(ctx, item)
-}
-
-func (s *PluginService) values(item plugins.Installation) (map[string]string, error) {
-	values := make(map[string]string, len(item.Manifest.Settings))
-	for _, field := range item.Manifest.Settings {
-		value := item.Settings[field.Key]
-		if ref := item.Secrets[field.Key]; ref != "" && field.Type == "secret" {
-			secret, err := s.secrets.Get(ref)
-			if err != nil {
-				return nil, plugins.ErrUnavailable
-			}
-
-			value = secret
-		}
-
-		if value == "" && !field.Required {
-			continue
-		}
-
-		if !field.Accepts(value) {
-			return nil, plugins.ErrInvalid
-		}
-
-		values[field.Key] = value
-	}
-
-	return values, nil
 }
 
 // Disable withdraws grants, fences work and keeps configuration and private data.
@@ -506,7 +347,7 @@ func (s *PluginService) Disable(ctx context.Context, id, revision string) (plugi
 		return plugins.View{}, err
 	}
 
-	item.State = "disabled"
+	item.State = plugins.Disabled
 
 	return s.save(ctx, item)
 }

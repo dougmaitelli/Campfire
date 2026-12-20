@@ -301,7 +301,7 @@ func TestPluginLiveRevocationFencesOldLeaseAndRetry(t *testing.T) {
 			publishPluginEvent(t, db, gameFact("first", "active"))
 			work := claimPlugin(t, store)
 
-			want := "cancelled"
+			want := plugins.RunCancelled
 			if sending {
 				want = "uncertain"
 
@@ -382,7 +382,7 @@ func TestPluginServerDeletionReconcilesOnlyRemovedGrants(t *testing.T) {
 				work = claimPlugin(t, store)
 			}
 
-			want := "cancelled"
+			want := plugins.RunCancelled
 			if sending {
 				want = "uncertain"
 
@@ -545,6 +545,63 @@ func TestPluginServerRemovalRevokesCurrentAndFutureWork(t *testing.T) {
 	}
 }
 
+func TestPluginRetryEligibilityTracksTriggerAndCapacity(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
+	id := item.Manifest.ID
+
+	rows := make([]database.PluginRun, 255)
+	for i := range rows {
+		rows[i] = database.PluginRun{PluginID: id, ServerID: "first", EventID: fmt.Sprint(i), State: plugins.RunUncertain, Revision: fmt.Sprint(i)}
+	}
+
+	if err := db.ORM().CreateInBatches(&rows, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	publishPluginEvent(t, db, gameFact("first", "retry"))
+	work := claimPlugin(t, store)
+
+	if _, err := store.Finish(ctx, work, plugins.RunFailed, "failure", false); err != nil {
+		t.Fatal(err)
+	}
+
+	if run := pluginActivity(t, store, id)[0]; !run.CanRetry || run.RetryBlocked != "" {
+		t.Fatal("available slot did not permit retry", run)
+	}
+
+	publishPluginEvent(t, db, gameFact("first", "last-slot"))
+
+	if run := pluginActivity(t, store, id)[1]; run.CanRetry || run.RetryBlocked != "plugin.queue_full" {
+		t.Fatal("full queue advertised retry", run)
+	}
+
+	if err := store.Retry(ctx, id, work.ID, work.Revision); !errors.Is(err, plugins.ErrQueueFull) {
+		t.Fatal("capacity changed after review", err)
+	}
+
+	if err := store.Resolve(ctx, id, rows[0].ID, rows[0].Revision, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if run := pluginActivity(t, store, id)[1]; !run.CanRetry || run.RetryBlocked != "" {
+		t.Fatal("reconciliation did not release capacity", run)
+	}
+
+	if err := db.ORM().Model(&database.PluginRun{}).Where("id = ?", work.ID).Update("payload", []byte(`{}`)).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if run := pluginActivity(t, store, id)[1]; run.CanRetry || run.RetryBlocked != "plugin.stale_run" {
+		t.Fatal("unrecoverable trigger advertised retry", run)
+	}
+
+	if err := store.Retry(ctx, id, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("unrecoverable trigger was retried", err)
+	}
+}
+
 func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
 	db, _, _ := integrationStore(t)
 	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
@@ -580,7 +637,7 @@ func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
 	for i := range 6 {
 		job := claimPlugin(t, store)
 
-		result := "failed"
+		result := plugins.RunFailed
 		if i == 0 {
 			result = "delivered"
 		}
@@ -601,8 +658,8 @@ func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
 }
 
 func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
-	for _, outcome := range []string{"uncertain", "failed"} {
-		t.Run(outcome, func(t *testing.T) {
+	for _, outcome := range []plugins.RunState{plugins.RunUncertain, plugins.RunFailed} {
+		t.Run(string(outcome), func(t *testing.T) {
 			db, _, _ := integrationStore(t)
 			ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
 

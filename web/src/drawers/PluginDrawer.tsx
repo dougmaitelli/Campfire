@@ -4,32 +4,33 @@ import {
   configurePlugin,
   disablePlugin,
   enablePlugin,
+  getPlugin,
   listPluginServers,
   removePlugin,
   type Plugin,
 } from "../api/plugins";
-import { APIError } from "../api/client";
+import { APIError, API_READ_TIMEOUT_MS } from "../api/client";
 import { Button } from "../components/forms/Button";
-import { ConfirmDialog } from "../components/layout/ConfirmDialog";
 import { ContentState } from "../components/layout/ContentState";
-import { DetailsList, DetailItem } from "../components/layout/DetailsList";
 import { Drawer } from "../components/layout/Drawer";
 import { DrawerDeleteButton } from "../components/layout/DrawerDeleteButton";
 import { Tabs } from "../components/navigation/Tabs";
+import { PluginApproval } from "../components/plugins/PluginAccess";
 import {
-  PluginMetadata,
-  PluginAccess,
-  PluginScope,
-} from "../components/plugins/PluginAccess";
+  PluginActionDialog,
+  type PluginAction,
+} from "../components/plugins/PluginActionDialog";
 import { PluginActivity } from "../components/plugins/PluginActivity";
+import {
+  PluginOverview,
+  type PluginReview,
+} from "../components/plugins/PluginOverview";
 import { PluginSettings } from "../components/plugins/PluginSettings";
-import { PluginStatus } from "../components/plugins/PluginStatus";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { useCollection } from "../hooks/useCollection";
 import { useConfirmation } from "../hooks/useConfirmation";
 import { useNavigationGuard } from "../hooks/useNavigationGuard";
 import { usePluginAction } from "../hooks/usePluginAction";
-import { formattingLocale } from "../i18n";
 import { PluginPackageDrawer } from "./PluginPackageDrawer";
 
 const tabs = ["overview", "settings", "permissions", "activity"] as const;
@@ -38,7 +39,7 @@ type Tab = (typeof tabs)[number];
 export function PluginDrawer({
   plugin,
   conflict,
-  onReload,
+  canReload,
   onConflict,
   onSaved,
   onRemoved,
@@ -46,7 +47,7 @@ export function PluginDrawer({
 }: {
   plugin: Plugin;
   conflict: string | undefined;
-  onReload: (() => void) | undefined;
+  canReload: boolean;
   onConflict: () => Promise<void>;
   onSaved: (plugin: Plugin) => void;
   onRemoved: () => void;
@@ -56,15 +57,18 @@ export function PluginDrawer({
   const id = useId();
   const { manifest, state } = plugin;
   const servers = useCollection(listPluginServers);
-  const currentServers = servers.canConfirmMissing ? servers.items : undefined;
   const { confirm, dialog } = useConfirmation();
   const { busy, error, perform, clearError } = usePluginAction(onConflict);
+  const currentServers =
+    servers.canConfirmMissing && !(busy && conflict)
+      ? servers.items
+      : undefined;
   const blocked = busy || !!conflict;
   const [tab, setTab] = useState<Tab>("overview");
   const [dirty, setDirty] = useState(false);
   const [draftID, setDraftID] = useState(0);
-  const [review, setReview] = useState<"update" | "rollback">();
-  const [action, setAction] = useState<"enable" | "disable" | "delete">();
+  const [review, setReview] = useState<PluginReview>();
+  const [action, setAction] = useState<PluginAction>();
   const enabled = state === "enabled";
   const configured = !manifest.settings?.some(
     ({ key, type, required }) =>
@@ -101,10 +105,15 @@ export function PluginDrawer({
 
   async function reload() {
     if (dirty && !(await confirmDiscard())) return;
-    clearError();
-    // The new revision can grant access to servers created since we opened.
-    void servers.refresh();
-    onReload?.();
+    await perform(async () => {
+      const fresh = await getPlugin(
+        manifest.id,
+        AbortSignal.timeout(API_READ_TIMEOUT_MS),
+      );
+      // The new revision can grant access to servers created since we opened.
+      void servers.refresh();
+      onSaved(fresh);
+    });
   }
 
   async function saveSettings(settings: Record<string, string>, ids: string[]) {
@@ -247,8 +256,10 @@ export function PluginDrawer({
               <div className="panel-content form-stack">
                 {conflict && !action && (
                   <>
-                    <InlineMessage>{conflict}</InlineMessage>
-                    {onReload && (
+                    <InlineMessage>
+                      {conflict} {error}
+                    </InlineMessage>
+                    {canReload && (
                       <div className="form-inline page-inset">
                         <Button disabled={busy} onClick={() => void reload()}>
                           {t("plugins.reload")}
@@ -266,55 +277,11 @@ export function PluginDrawer({
                   </InlineMessage>
                 )}
                 {tab === "overview" && (
-                  <>
-                    {plugin.error && (
-                      <InlineMessage>{plugin.error}</InlineMessage>
-                    )}
-                    <DetailsList>
-                      <DetailItem label={t("common.status")}>
-                        <PluginStatus state={state} />
-                      </DetailItem>
-                      <DetailItem label={t("plugins.failures")}>
-                        {plugin.failures}
-                      </DetailItem>
-                      <DetailItem label={t("plugins.updated")}>
-                        {new Date(plugin.updated_at * 1000).toLocaleString(
-                          formattingLocale(),
-                        )}
-                      </DetailItem>
-                    </DetailsList>
-                    <PluginMetadata manifest={manifest} />
-                    <DetailsList>
-                      <DetailItem label={t("plugins.digest")}>
-                        <code>{plugin.digest}</code>
-                      </DetailItem>
-                      {plugin.previous_version && (
-                        <DetailItem label={t("plugins.previous")}>
-                          {plugin.previous_version}
-                        </DetailItem>
-                      )}
-                    </DetailsList>
-                    {enabled ? (
-                      <p className="field-help">{t("plugins.disableFirst")}</p>
-                    ) : (
-                      <div className="form-inline page-inset">
-                        <Button
-                          disabled={blocked}
-                          onClick={() => setReview("update")}
-                        >
-                          {t("plugins.update")}
-                        </Button>
-                        {plugin.previous_version && (
-                          <Button
-                            disabled={blocked}
-                            onClick={() => setReview("rollback")}
-                          >
-                            {t("plugins.rollback")}
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </>
+                  <PluginOverview
+                    plugin={plugin}
+                    disabled={blocked}
+                    onReview={setReview}
+                  />
                 )}
                 {tab === "settings" && !currentServers && (
                   <ContentState
@@ -344,13 +311,8 @@ export function PluginDrawer({
                     <InlineMessage tone={enabled ? "success" : "info"}>
                       {t(enabled ? "plugins.approved" : "plugins.notApproved")}
                     </InlineMessage>
-                    <PluginAccess
-                      permissions={manifest.permissions}
-                      hosts={manifest.network?.hosts ?? []}
-                      subscriptions={manifest.subscriptions}
-                    />
-                    <PluginScope
-                      ids={plugin.server_ids ?? []}
+                    <PluginApproval
+                      plugin={plugin}
                       servers={currentServers ?? []}
                     />
                     {!configured && (
@@ -362,7 +324,7 @@ export function PluginDrawer({
                 )}
                 {tab === "activity" && !conflict && (
                   <PluginActivity
-                    plugin={plugin}
+                    id={manifest.id}
                     busy={busy}
                     perform={perform}
                   />
@@ -373,25 +335,10 @@ export function PluginDrawer({
         ))}
       </Drawer>
       {action && (
-        <ConfirmDialog
-          title={t(`plugins.${action}Title`)}
-          description={
-            action === "enable"
-              ? t("plugins.approvalHelp", {
-                  id: manifest.id,
-                  version: manifest.version,
-                })
-              : t(`plugins.${action}Help`, { id: manifest.id })
-          }
-          confirmLabel={t(
-            action === "enable"
-              ? "plugins.approve"
-              : action === "disable"
-                ? "plugins.disable"
-                : "common.delete",
-          )}
-          danger={action === "delete"}
-          warning={action !== "delete"}
+        <PluginActionDialog
+          action={action}
+          plugin={plugin}
+          servers={currentServers ?? []}
           busy={busy}
           disabled={!!conflict}
           error={conflict ?? error}
@@ -400,21 +347,7 @@ export function PluginDrawer({
             setAction(undefined);
           }}
           onConfirm={() => void perform(applyAction)}
-        >
-          {action === "enable" && (
-            <>
-              <PluginAccess
-                permissions={manifest.permissions}
-                hosts={manifest.network?.hosts ?? []}
-                subscriptions={manifest.subscriptions}
-              />
-              <PluginScope
-                ids={plugin.server_ids ?? []}
-                servers={currentServers ?? []}
-              />
-            </>
-          )}
-        </ConfirmDialog>
+        />
       )}
       {dialog}
     </>

@@ -43,21 +43,28 @@ export interface PluginManifest {
   subscriptions?: ServerIntegrationInput["subscriptions"] | null;
 }
 
-export interface Plugin {
+interface PluginStatus {
   revision: string;
+  state: "installed" | "enabled" | "disabled" | "faulted";
+  error?: string | undefined;
+  failures: number;
+  updated_at: number;
+}
+
+export interface PluginSummary extends PluginStatus {
+  id: string;
+  name: string;
+  version: string;
+  server_count: number;
+}
+
+export interface Plugin extends PluginStatus {
   manifest: PluginManifest;
   digest: string;
-  state: "installed" | "enabled" | "disabled" | "faulted";
-  previous_version?: string;
-  previous_permissions?: PluginPermission[] | null;
-  previous_hosts?: string[] | null;
-  previous_settings?: PluginSetting[];
+  previous_manifest?: PluginManifest;
   settings: Record<string, string> | null;
   configured_secrets?: string[] | null;
   server_ids?: string[] | null;
-  error?: string;
-  failures: number;
-  updated_at: number;
 }
 
 export interface PluginRun {
@@ -76,6 +83,7 @@ export interface PluginRun {
     | "cancelled";
   attempts: number;
   can_retry: boolean;
+  retry_blocked?: string;
   error?: string;
   created_at: number;
   updated_at: number;
@@ -89,9 +97,13 @@ function readSignal(signal: AbortSignal) {
 }
 
 export async function listPlugins(signal: AbortSignal) {
-  return readJSONArray<Plugin>(
+  return readJSONArray<PluginSummary>(
     await apiFetch(base, { signal: readSignal(signal) }),
   );
+}
+
+export async function getPlugin(id: string, signal: AbortSignal) {
+  return readJSON<Plugin>(await apiFetch(pluginURL(id), { signal }));
 }
 
 export async function listPluginServers(signal: AbortSignal) {

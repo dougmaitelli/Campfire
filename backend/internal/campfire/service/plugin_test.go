@@ -120,7 +120,7 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 	}
 
 	rolled, err := s.Rollback(ctx, m.ID, updated.Revision)
-	if err != nil || rolled.Digest != first.Digest || rolled.State != "disabled" || !slices.Equal(rolled.PreviousHosts, m.Network.Hosts) {
+	if err != nil || rolled.Digest != first.Digest || rolled.State != "disabled" || rolled.PreviousManifest == nil || !slices.Equal(rolled.PreviousManifest.Network.Hosts, m.Network.Hosts) {
 		t.Fatal("incorrect rollback", rolled, err)
 	}
 
@@ -152,7 +152,7 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 	}
 
 	reloaded, err := s.Get(ctx, m.ID)
-	if err != nil || !slices.Equal(reloaded.PreviousSettings, first.Manifest.Settings) || !slices.Equal(updated.PreviousSettings, reloaded.PreviousSettings) {
+	if err != nil || reloaded.PreviousManifest == nil || updated.PreviousManifest == nil || !slices.Equal(reloaded.PreviousManifest.Settings, first.Manifest.Settings) || !slices.Equal(updated.PreviousManifest.Settings, reloaded.PreviousManifest.Settings) {
 		t.Fatal("missing rollback setting definitions", reloaded, err)
 	}
 

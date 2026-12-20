@@ -17,6 +17,7 @@ var (
 	ErrInvalid     = errors.New("invalid plugin package or configuration")
 	ErrScope       = errors.New("selected plugin servers are no longer available")
 	ErrConflict    = errors.New("plugin changed or transition not allowed")
+	ErrQueueFull   = errors.New("plugin delivery queue is full")
 	ErrNotFound    = errors.New("plugin or execution not found")
 	ErrUnavailable = errors.New("plugin service unavailable")
 )
@@ -62,12 +63,13 @@ const (
 	PermissionHTTP       = "http"
 )
 
-// Installation is private persistence data. Only View may cross the HTTP boundary.
+// Installation is private persistence data, including credential references.
 type Installation struct {
 	Manifest, PreviousManifest         Manifest
 	Digest, PreviousDigest             string
 	ModuleDigest, PreviousModuleDigest string
-	State, Error                       string
+	State                              InstallationState
+	Error                              string
 	Settings, Secrets                  map[string]string
 	ServerIDs                          []string
 	Failures                           int
@@ -75,22 +77,32 @@ type Installation struct {
 	Generation                         string
 }
 
+// Summary is the polled inventory projection, without configuration or grants.
+type Summary struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Version     string            `json:"version"`
+	Revision    string            `json:"revision"`
+	State       InstallationState `json:"state"`
+	ServerCount int               `json:"server_count"`
+	Failures    int               `json:"failures"`
+	UpdatedAt   int64             `json:"updated_at"`
+	Error       string            `json:"error,omitempty"`
+}
+
 // View projects the installation for administrators without credential references.
 type View struct {
-	Revision            string            `json:"revision"`
-	Manifest            Manifest          `json:"manifest"`
-	Digest              string            `json:"digest"`
-	State               string            `json:"state"`
-	PreviousVersion     string            `json:"previous_version,omitempty"`
-	PreviousPermissions []string          `json:"previous_permissions,omitempty"`
-	PreviousHosts       []string          `json:"previous_hosts,omitempty"`
-	PreviousSettings    []Setting         `json:"previous_settings,omitempty"`
-	Error               string            `json:"error,omitempty"`
-	Settings            map[string]string `json:"settings"`
-	ConfiguredSecrets   []string          `json:"configured_secrets"`
-	ServerIDs           []string          `json:"server_ids"`
-	Failures            int               `json:"failures"`
-	UpdatedAt           int64             `json:"updated_at"`
+	Revision          string            `json:"revision"`
+	Manifest          Manifest          `json:"manifest"`
+	Digest            string            `json:"digest"`
+	State             InstallationState `json:"state"`
+	PreviousManifest  *Manifest         `json:"previous_manifest,omitempty"`
+	Error             string            `json:"error,omitempty"`
+	Settings          map[string]string `json:"settings"`
+	ConfiguredSecrets []string          `json:"configured_secrets"`
+	ServerIDs         []string          `json:"server_ids"`
+	Failures          int               `json:"failures"`
+	UpdatedAt         int64             `json:"updated_at"`
 }
 
 // Config replaces settings and server scope for a reviewed package digest.
@@ -110,17 +122,18 @@ type Approval struct {
 
 // Run exposes delivery status without the underlying event or worker lease.
 type Run struct {
-	Revision  string `json:"revision"`
-	ID        int64  `json:"id"`
-	ServerID  string `json:"server_id"`
-	EventID   string `json:"event_id"`
-	Type      string `json:"type"`
-	State     string `json:"state"`
-	Error     string `json:"error,omitempty"`
-	Attempts  int    `json:"attempts"`
-	CanRetry  bool   `json:"can_retry"`
-	CreatedAt int64  `json:"created_at"`
-	UpdatedAt int64  `json:"updated_at"`
+	Revision     string   `json:"revision"`
+	ID           int64    `json:"id"`
+	ServerID     string   `json:"server_id"`
+	EventID      string   `json:"event_id"`
+	Type         string   `json:"type"`
+	State        RunState `json:"state"`
+	Error        string   `json:"error,omitempty"`
+	Attempts     int      `json:"attempts"`
+	CanRetry     bool     `json:"can_retry"`
+	RetryBlocked string   `json:"retry_blocked,omitempty"`
+	CreatedAt    int64    `json:"created_at"`
+	UpdatedAt    int64    `json:"updated_at"`
 }
 
 // Trigger binds one attempt's input to its authorization and guest projection.

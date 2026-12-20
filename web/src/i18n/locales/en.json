@@ -242,8 +242,6 @@
     "markFailed": "Mark not delivered",
     "confirmDelivered": "Confirm that the destination received event {{event}} from server {{server}}. Campfire will not retry it.",
     "confirmFailed": "Confirm that the destination did not receive event {{event}} from server {{server}}. This marks it as failed without sending it again.",
-    "enableToRetry": "Enable the plugin to retry.",
-    "staleRun": "Retry unavailable for this package or server scope.",
     "states": {
       "installed": "Installed",
       "enabled": "Enabled",

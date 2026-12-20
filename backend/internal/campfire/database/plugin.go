@@ -5,21 +5,21 @@ import "campfire/internal/campfire/plugins"
 // Plugin holds the configured scope and package metadata, never secret values.
 // A generation identifies one immutable lifecycle/configuration revision.
 type Plugin struct {
-	ID                   string            `gorm:"type:text;primaryKey"`
-	Generation           string            `gorm:"type:text;not null"`
-	State                string            `gorm:"type:text;not null"`
-	Manifest             plugins.Manifest  `gorm:"serializer:json;type:text;not null"`
-	Digest               string            `gorm:"type:text;not null"`
-	ModuleDigest         string            `gorm:"type:text;not null"`
-	PreviousManifest     plugins.Manifest  `gorm:"serializer:json;type:text;not null"`
-	PreviousDigest       string            `gorm:"type:text;not null"`
-	PreviousModuleDigest string            `gorm:"type:text;not null"`
-	Settings             map[string]string `gorm:"serializer:json;type:text;not null"`
-	SecretRefs           map[string]string `gorm:"serializer:json;type:text;not null" json:"-"`
-	Grants               []PluginGrant     `gorm:"foreignKey:PluginID;constraint:OnDelete:CASCADE"`
-	Failures             int               `gorm:"not null"`
-	Error                string            `gorm:"type:text;not null"`
-	UpdatedAt            int64             `gorm:"not null;autoUpdateTime:false"`
+	ID                   string                    `gorm:"type:text;primaryKey"`
+	Generation           string                    `gorm:"type:text;not null"`
+	State                plugins.InstallationState `gorm:"type:text;not null"`
+	Manifest             plugins.Manifest          `gorm:"serializer:json;type:text;not null"`
+	Digest               string                    `gorm:"type:text;not null"`
+	ModuleDigest         string                    `gorm:"type:text;not null"`
+	PreviousManifest     plugins.Manifest          `gorm:"serializer:json;type:text;not null"`
+	PreviousDigest       string                    `gorm:"type:text;not null"`
+	PreviousModuleDigest string                    `gorm:"type:text;not null"`
+	Settings             map[string]string         `gorm:"serializer:json;type:text;not null"`
+	SecretRefs           map[string]string         `gorm:"serializer:json;type:text;not null" json:"-"`
+	Grants               []PluginGrant             `gorm:"foreignKey:PluginID;constraint:OnDelete:CASCADE"`
+	Failures             int                       `gorm:"not null"`
+	Error                string                    `gorm:"type:text;not null"`
+	UpdatedAt            int64                     `gorm:"not null;autoUpdateTime:false"`
 }
 
 // PluginSecretCleanup survives removal of the installation. A new file is
@@ -53,8 +53,8 @@ type PluginRun struct {
 	EventID    string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:3"`
 	Type       string `gorm:"type:text;not null"`
 	Payload    []byte
-	State      string `gorm:"type:text;not null;index:plugin_queue,priority:2;index:plugin_due,priority:1"`
-	Attempts   int    `gorm:"not null"`
+	State      plugins.RunState `gorm:"type:text;not null;index:plugin_queue,priority:2;index:plugin_due,priority:1"`
+	Attempts   int              `gorm:"not null"`
 	// Revision identifies an attempt for operator actions without exposing its worker lease.
 	Revision      string `gorm:"type:text;not null"`
 	Lease         string `gorm:"type:text;not null"`

@@ -10,7 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { API_READ_TIMEOUT_MS } from "../../src/api/client";
-import type { Plugin, PluginRun } from "../../src/api/plugins";
+import type { Plugin, PluginRun, PluginSummary } from "../../src/api/plugins";
 import { ConnectionStatusProvider } from "../../src/components/status/ConnectionStatus";
 import { NotificationCategory } from "../../src/contracts/domains";
 import { PluginsPage } from "../../src/pages/PluginsPage";
@@ -116,6 +116,7 @@ async function open(plugin = installed) {
   const api = {
     inventory: [plugin],
     list: vi.fn<(signal: AbortSignal) => Promise<Response>>(),
+    detail: vi.fn<(signal: AbortSignal) => Response | Promise<Response>>(),
     runs: [] as PluginRun[],
     servers: vi.fn<(signal: AbortSignal) => Response | Promise<Response>>(() =>
       Response.json([
@@ -128,12 +129,28 @@ async function open(plugin = installed) {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method) return api.write(url, init);
     if (url === "/api/v1/plugins") return api.list(init.signal!);
+    if (url === "/api/v1/plugins/relay") return api.detail(init.signal!);
     if (url === "/api/v1/servers") return api.servers(init.signal!);
     if (url.startsWith("/api/v1/plugins/relay/activity?"))
       return Response.json(pageFixture(api.runs));
     throw new Error(`Unexpected request: ${url}`);
   });
-  api.list.mockImplementation(async () => Response.json(api.inventory));
+  api.list.mockImplementation(async () =>
+    Response.json(
+      api.inventory.map((item): PluginSummary => ({
+        id: item.manifest.id,
+        name: item.manifest.name,
+        version: item.manifest.version,
+        server_count: item.server_ids?.length ?? 0,
+        revision: item.revision,
+        state: item.state,
+        failures: item.failures,
+        error: item.error,
+        updated_at: item.updated_at,
+      })),
+    ),
+  );
+  api.detail.mockImplementation(() => Response.json(api.inventory[0]));
   await act(async () => {
     render(
       <ConnectionStatusProvider>
@@ -163,6 +180,25 @@ function expectDraft() {
     "replacement",
   );
 }
+
+test("opening a plugin retries a failed detail read without loading settings on inventory polls", async () => {
+  const api = await open();
+  await click(screen.getByText("Close"));
+  await poll();
+  api.detail.mockReturnValueOnce(
+    Response.json({ error: "Details unavailable" }, { status: 503 }),
+  );
+  await click(button(installed.manifest.name));
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Details unavailable",
+  );
+  expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
+  await click(button("Try again"));
+  draft();
+  await poll();
+  expectDraft();
+  expect(api.detail).toHaveBeenCalledTimes(3);
+});
 
 test("polling preserves drafts across configuration and package changes until an explicit discard", async () => {
   const api = await open();
@@ -546,8 +582,11 @@ test.each(["Update plugin", "Roll back"])(
     ] as const;
     const api = await open({
       ...installed,
-      previous_version: "0.9.0",
-      previous_settings: [...target],
+      previous_manifest: {
+        ...installed.manifest,
+        version: "0.9.0",
+        settings: [...target],
+      },
     });
     await click(button(action));
     if (action === "Update plugin") {
@@ -565,6 +604,9 @@ test.each(["Update plugin", "Roll back"])(
         });
       });
     }
+    expect(
+      screen.getByText(/operation_id: field exists/).textContent,
+    ).toContain("state = running");
     const warning = screen.getByRole("alert").textContent;
     expect(warning).toContain("permanently delete");
     expect(warning).toContain("message, credential");
@@ -580,6 +622,42 @@ test.each(["Update plugin", "Roll back"])(
     ).toBe(installed.revision);
   },
 );
+
+test("a queue that fills after review refreshes activity, not the plugin draft", async () => {
+  const api = await open({ ...installed, state: "enabled" });
+  const failed: PluginRun = {
+    id: 42,
+    revision: "attempt",
+    server_id: "one",
+    event_id: "power-42",
+    type: "power",
+    state: "failed",
+    attempts: 1,
+    can_retry: true,
+    created_at: 1,
+    updated_at: 1,
+  };
+  api.runs = [failed];
+  await click(screen.getByRole("tab", { name: "Activity" }));
+  api.runs = [
+    { ...failed, can_retry: false, retry_blocked: "Queue at capacity" },
+  ];
+  api.write.mockReturnValueOnce(
+    Response.json(
+      { code: "plugin.queue_full", error: "Queue filled after review" },
+      { status: 409 },
+    ),
+  );
+  await click(button("Retry"));
+  expect(screen.getByRole("alert").textContent).toContain("Queue filled");
+  screen.getByText("Queue at capacity");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(api.list).toHaveBeenCalledTimes(1);
+  api.runs = [failed];
+  await poll();
+  expect(button("Retry").disabled).toBe(false);
+  expect(api.write).toHaveBeenCalledTimes(1);
+});
 
 test("live delivery updates do not invalidate the drawer; retry and resolution use the reviewed run revision", async () => {
   const plugin = { ...installed, state: "enabled" } as const;

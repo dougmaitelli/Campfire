@@ -54,6 +54,9 @@ function pluginFile(update = false) {
       ? ["events.game", "http", "storage"]
       : ["events.game", "http"],
     network: { hosts: [update ? "alerts.example.com" : "events.example.com"] },
+    subscriptions: update
+      ? []
+      : [{ category: "game", rules: [{ type: "player.joined" }] }],
     settings: [
       { key: "channel", label: "Channel", type: "string", required: true },
       { key: "token", label: "Access token", type: "secret", required: true },
@@ -326,6 +329,9 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   const rollback = page.getByRole("dialog", { name: "Roll back" });
   await expect(rollback.getByText("Removed", { exact: true })).toHaveCount(2);
   await expect(rollback.getByText("Added", { exact: true })).toHaveCount(1);
+  await expect(
+    rollback.getByText("player.joined", { exact: true }),
+  ).toBeVisible();
   await rollback.getByRole("button", { name: "Roll back" }).click();
   await expect(drawer.getByText("Disabled", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");

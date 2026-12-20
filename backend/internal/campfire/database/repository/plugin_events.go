@@ -20,16 +20,6 @@ const (
 	pluginTrimBatch    = 64
 )
 
-// The same live grant gates enqueue, execution, recovery and guest capabilities.
-func pluginGrants(tx *gorm.DB, server string) *gorm.DB {
-	return tx.Model(&database.Plugin{}).
-		Joins("JOIN plugin_grants g ON g.plugin_id = plugins.id").
-		Joins("JOIN servers s ON s.id = g.server_id").
-		Where("plugins.state = ? AND g.server_id = ? AND s.deletion_pending = ?", "enabled", server, false)
-}
-
-var outstandingPluginStates = []string{"pending", "running", "sending", "uncertain"}
-
 type pluginQueueSize struct {
 	PluginID    string
 	Total       int
@@ -60,7 +50,7 @@ type pluginRoutes struct {
 func (r *pluginRoutes) match(tx *gorm.DB, event integrations.Event) (int, error) {
 	if r.server != event.ServerID {
 		*r = pluginRoutes{server: event.ServerID}
-		if err := pluginGrants(tx, event.ServerID).Select("plugins.id, plugins.generation, plugins.digest, plugins.manifest, g.token AS grant_token").Find(&r.targets).Error; err != nil {
+		if err := pluginGrants(tx).Where("g.server_id = ?", event.ServerID).Select("plugins.id, plugins.generation, plugins.digest, plugins.manifest, g.token AS grant_token").Find(&r.targets).Error; err != nil {
 			return 0, err
 		}
 	}
@@ -91,7 +81,7 @@ func (r *pluginRoutes) match(tx *gorm.DB, event integrations.Event) (int, error)
 
 	var sizes []pluginQueueSize
 	if err := tx.Model(&database.PluginRun{}).Where("plugin_id IN ?", missing).
-		Select("plugin_id, COUNT(*) AS total, COUNT(CASE WHEN state IN ? THEN 1 END) AS outstanding", outstandingPluginStates).
+		Select("plugin_id, COUNT(*) AS total, COUNT(CASE WHEN state IN ? THEN 1 END) AS outstanding", plugins.OutstandingStates()).
 		Group("plugin_id").Find(&sizes).Error; err != nil {
 		return 0, err
 	}
@@ -151,7 +141,7 @@ func (r *pluginRoutes) enqueue(tx *gorm.DB, event integrations.Event, at time.Ti
 		runs = append(runs, queuedPluginRun{PluginRun: database.PluginRun{
 			PluginID: target.ID, Generation: target.Generation, Digest: target.Digest, GrantToken: target.GrantToken,
 			ServerID: event.ServerID, EventID: event.ID, Type: event.Type, Payload: payload,
-			State: "pending", CreatedAt: now, UpdatedAt: now, NextAttemptAt: now,
+			State: plugins.RunPending, CreatedAt: now, UpdatedAt: now, NextAttemptAt: now,
 		}})
 	}
 
@@ -191,7 +181,7 @@ func (r *pluginRoutes) enqueue(tx *gorm.DB, event integrations.Event, at time.Ti
 func trimPluginHistory(tx *gorm.DB, ids []string) error {
 	terminal := tx.Model(&database.PluginRun{}).
 		Select("id, ROW_NUMBER() OVER (PARTITION BY plugin_id ORDER BY updated_at, id) AS position").
-		Where("plugin_id IN ? AND state IN ?", ids, []string{"delivered", "failed", "cancelled"})
+		Where("plugin_id IN ? AND state IN ?", ids, plugins.TerminalStates())
 	old := tx.Table("(?) AS history", terminal).Select("id").Where("position <= ?", pluginTrimBatch)
 
 	return tx.Where("id IN (?)", old).Delete(&database.PluginRun{}).Error
@@ -200,25 +190,33 @@ func trimPluginHistory(tx *gorm.DB, ids []string) error {
 // recoverPluginTrigger is also used for explicit operator retries. A retry can
 // use a fresh approval only for the same package, scope and matching trigger.
 func recoverPluginTrigger(tx *gorm.DB, row database.PluginRun) (plugins.Trigger, string, error) {
-	var trigger plugins.EventTrigger
-
-	event := &trigger.Event
-	if json.Unmarshal(row.Payload, event) != nil || event.ServerID != row.ServerID || event.ID != row.EventID || event.Type != row.Type {
-		return nil, "", plugins.ErrConflict
-	}
-
 	var target database.Plugin
 
-	err := pluginGrants(tx, row.ServerID).Select("plugins.generation, plugins.manifest").
-		Where("plugins.id = ? AND plugins.digest = ? AND g.token = ?", row.PluginID, row.Digest, row.GrantToken).
-		Limit(1).Find(&target).Error
+	err := pluginRunGrants(tx).Select("plugins.generation, plugins.manifest").
+		Where("plugin_runs.id = ?", row.ID).Limit(1).Find(&target).Error
 	if err != nil {
 		return nil, "", err
 	}
 
-	if target.Generation == "" || !trigger.Matches(target.Manifest) {
+	if target.Generation == "" {
 		return nil, "", plugins.ErrConflict
 	}
 
-	return &trigger, target.Generation, nil
+	trigger := matchingPluginTrigger(row, target.Manifest)
+	if trigger == nil {
+		return nil, "", plugins.ErrConflict
+	}
+
+	return trigger, target.Generation, nil
+}
+
+func matchingPluginTrigger(row database.PluginRun, manifest plugins.Manifest) *plugins.EventTrigger {
+	var trigger plugins.EventTrigger
+
+	event := &trigger.Event
+	if json.Unmarshal(row.Payload, event) != nil || event.ServerID != row.ServerID || event.ID != row.EventID || event.Type != row.Type || !trigger.Matches(manifest) {
+		return nil
+	}
+
+	return &trigger
 }

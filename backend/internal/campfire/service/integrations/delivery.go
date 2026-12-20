@@ -55,7 +55,7 @@ func (w *DeliveryWorker) Start(ctx context.Context) {
 
 	for range 4 {
 		w.wg.Go(func() {
-			RunDeliverySlot(ctx, func(ctx context.Context) (bool, error) {
+			RunDeliverySlot(ctx, "integrations", func(ctx context.Context) (bool, error) {
 				claim, err := w.Store.ClaimMessage(ctx, time.Now())
 				if err != nil || claim == nil {
 					return false, err
@@ -69,14 +69,14 @@ func (w *DeliveryWorker) Start(ctx context.Context) {
 
 // RunDeliverySlot drains a durable queue, waiting only when idle or unavailable.
 // Separate slots prevent slow plugin code from occupying built-in provider workers.
-func RunDeliverySlot(ctx context.Context, deliver func(context.Context) (bool, error)) {
+func RunDeliverySlot(ctx context.Context, queue string, deliver func(context.Context) (bool, error)) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 
 	for ctx.Err() == nil {
 		claimed, err := deliver(ctx)
 		if err != nil && ctx.Err() == nil {
-			slog.Error("deliver integration notifications", "error", err)
+			slog.Error("delivery worker failed", "queue", queue, "error", err)
 		}
 
 		if err == nil && claimed {

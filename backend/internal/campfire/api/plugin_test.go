@@ -236,6 +236,33 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 		t.Fatal("live edit returned an untranslated diagnostic", response.Code, view.Error)
 	}
 
+	response = request(admin, "GET", base, "")
+
+	var summaries []plugins.Summary
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &summaries) != nil || len(summaries) != 1 {
+		t.Fatal("invalid plugin inventory", response.Code)
+	}
+
+	summary := summaries[0]
+	if summary.ID != view.Manifest.ID || summary.Name != view.Manifest.Name || summary.Version != view.Manifest.Version ||
+		summary.State != view.State || summary.Revision != view.Revision || summary.ServerCount != 1 || summary.Error != locale.For(locale.English).Text(diagnostic) {
+		t.Fatal("inventory did not reflect the live installation", summary)
+	}
+
+	for _, key := range []string{"manifest", "previous_manifest", "settings", "server_ids", "configured_secrets", "digest"} {
+		if strings.Contains(response.Body.String(), `"`+key+`":`) {
+			t.Fatalf("inventory returned detail field %q", key)
+		}
+	}
+
+	response = request(admin, "GET", path, "")
+
+	var detail plugins.View
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &detail) != nil ||
+		detail.Revision != summary.Revision || !slices.Equal(detail.ServerIDs, view.ServerIDs) || !slices.Equal(detail.ConfiguredSecrets, []string{"token"}) || strings.Contains(response.Body.String(), secret) {
+		t.Fatal("detail did not preserve the reviewed configuration safely", response.Code)
+	}
+
 	response = request(withPluginRevision(admin, view.Revision), "POST", path+"/disable", `{}`)
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.State != "disabled" {
 		t.Fatal("disable failed", response.Code)

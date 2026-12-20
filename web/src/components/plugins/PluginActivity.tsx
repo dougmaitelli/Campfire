@@ -4,7 +4,6 @@ import {
   pluginActivity,
   resolvePluginRun,
   retryPluginRun,
-  type Plugin,
   type PluginRun,
 } from "../../api/plugins";
 import { useConfirmation } from "../../hooks/useConfirmation";
@@ -18,16 +17,15 @@ import { Table } from "../table/Table";
 import { PluginStatus } from "./PluginStatus";
 
 export function PluginActivity({
-  plugin,
+  id,
   busy,
   perform,
 }: {
-  plugin: Plugin;
+  id: string;
   busy: boolean;
   perform: (action: () => Promise<void>) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const { id } = plugin.manifest;
   const confirmation = useConfirmation();
   const navigation = usePagination(`activity_${id}_page`);
   const load = useCallback(
@@ -108,27 +106,24 @@ export function PluginActivity({
                 </span>
                 {run.error && <InlineMessage>{run.error}</InlineMessage>}
                 {run.state === "failed" &&
-                  (run.can_retry && plugin.state === "enabled" ? (
+                  (run.can_retry ? (
                     <Button
                       size="small"
                       disabled={busy}
                       onClick={() =>
                         void perform(async () => {
-                          await retryPluginRun(id, run);
-                          await history.refresh();
+                          try {
+                            await retryPluginRun(id, run);
+                          } finally {
+                            await history.refresh();
+                          }
                         })
                       }
                     >
                       {t("common.retry")}
                     </Button>
                   ) : (
-                    <span className="row-description">
-                      {t(
-                        plugin.state === "enabled"
-                          ? "plugins.staleRun"
-                          : "plugins.enableToRetry",
-                      )}
-                    </span>
+                    <span className="row-description">{run.retry_blocked}</span>
                   ))}
                 {run.state === "uncertain" && (
                   <div className="form-stack form-stack-compact">

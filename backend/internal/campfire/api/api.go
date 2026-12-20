@@ -162,6 +162,8 @@ func writeError(w http.ResponseWriter, err error) {
 		status, err = http.StatusBadRequest, plugins.ErrInvalid
 	case errors.Is(err, plugins.ErrScope):
 		status, err = http.StatusBadRequest, plugins.ErrScope
+	case errors.Is(err, plugins.ErrQueueFull):
+		status, err = http.StatusConflict, plugins.ErrQueueFull
 	case errors.Is(err, plugins.ErrConflict):
 		status, err = http.StatusConflict, plugins.ErrConflict
 	case errors.Is(err, plugins.ErrNotFound):

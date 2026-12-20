@@ -92,7 +92,7 @@ Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a mult
 
 | Method and path                             | Request                                       | Result                                                                      |
 | ------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------- |
-| `GET /plugins`                              | —                                             | Array of plugin views.                                                      |
+| `GET /plugins`                              | —                                             | Array of plugin summaries.                                                  |
 | `POST /plugins/preview`                     | ZIP                                           | Validated manifest.                                                         |
 | `POST /plugins`                             | ZIP                                           | `201` plugin view, `installed` and not running.                             |
 | `GET /plugins/{id}`                         | —                                             | Plugin view for the manifest ID, for example `community.telegram`.          |
@@ -106,7 +106,9 @@ Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a mult
 | `POST /plugins/{id}/activity/{run}/retry`   | `{}`                                          | `204`. Queue a failed run for retry while enabled.                          |
 | `POST /plugins/{id}/activity/{run}/resolve` | `{"delivered":true}` or `{"delivered":false}` | `204`. Record the verified outcome of an uncertain delivery.                |
 
-A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_version`, `previous_permissions`, `previous_hosts` and `previous_settings` (definitions only) describe the rollback package. Disable an enabled plugin before replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
+`GET /plugins` returns summaries with `id`, `name`, `version`, `revision`, `state`, `server_count`, `failures`, `updated_at` and an optional `error`. Use `GET /plugins/{id}` for the full view. A new revision means the reviewed configuration may be stale; delivery status can change without a new revision.
+
+A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_manifest` describes the rollback package, including its subscription filters and setting definitions, not old configuration values. Disable an enabled plugin before replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
 
 **Configuration** requires `digest` from the current view, a `settings` object and an explicit `server_ids` array. Use strings for all setting values, including booleans and integers. Omit a secret key to keep its value, send a new string to replace it, or send `""` to delete it.
 
@@ -132,7 +134,7 @@ Saving while enabled applies the configuration immediately without another appro
 }
 ```
 
-Runs contain `id`, `revision`, `server_id`, `event_id`, `type`, `state`, `attempts`, `can_retry`, `created_at`, `updated_at` and an optional `error`. Timestamps are Unix seconds. Use the run's positive decimal `id` for `{run}` without a sign or leading zeros, not `event_id`. A run can be `pending`, `running`, `sending`, `delivered`, `failed`, `uncertain` or `cancelled`. Check the destination before resolving an `uncertain` delivery. `true` marks it delivered; `false` marks it failed without resending. Retry only when `can_retry` is true: the original package must be enabled with access to the same server.
+Runs contain `id`, `revision`, `server_id`, `event_id`, `type`, `state`, `attempts`, `can_retry`, `created_at`, `updated_at` and an optional `error`. Timestamps are Unix seconds. Use the run's positive decimal `id` for `{run}` without a sign or leading zeros, not `event_id`. A run can be `pending`, `running`, `sending`, `delivered`, `failed`, `uncertain` or `cancelled`. Check the destination before resolving an `uncertain` delivery. `true` marks it delivered; `false` marks it failed without resending. Retry only when `can_retry` is true. The original package must be enabled, the original grant and event must still match, and the queue must have space. For a blocked failure, `retry_blocked` explains why. If the queue fills after you load the page, retry returns `409` (`plugin.queue_full`); refresh activity and wait for capacity before trying again.
 
 For preview, installation and replacement, the panel allows two minutes to receive the package. An upload timeout returns `408` (`plugin.upload_timeout`); an oversized package returns `413` (`plugin.too_large`). Allow three minutes for the full request, including validation. If the connection closes without a response during installation or replacement, check the installed version before retrying.
 

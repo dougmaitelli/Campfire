@@ -347,6 +347,7 @@ func (a *API) pluginActivity(w http.ResponseWriter, r *http.Request) {
 
 	for i := range items.Items {
 		items.Items[i].Error = pluginDiagnostic(w, items.Items[i].Error)
+		items.Items[i].RetryBlocked = pluginDiagnostic(w, items.Items[i].RetryBlocked)
 	}
 
 	writeJSON(w, http.StatusOK, items)

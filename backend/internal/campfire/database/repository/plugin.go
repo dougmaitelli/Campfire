@@ -2,8 +2,8 @@ package repository
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -12,7 +12,6 @@ import (
 	"campfire/internal/campfire/plugins"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // PluginRepository shares the panel's serialized write transactions. No
@@ -50,28 +49,21 @@ func pluginRow(item plugins.Installation) database.Plugin {
 	}
 }
 
-func withPluginScope(tx *gorm.DB) *gorm.DB {
-	return tx.Preload("Grants", func(scope *gorm.DB) *gorm.DB {
-		return scope.Order("position")
-	})
-}
+// List reads the inventory and grant counts in one snapshot without loading
+// settings, secret references, full manifests or individual grants.
+func (r *PluginRepository) List(ctx context.Context) ([]plugins.Summary, error) {
+	db := r.db.WithContext(ctx)
+	name := jsonText(db, "manifest", "name")
+	version := jsonText(db, "manifest", "version")
 
-// List returns the inventory and scopes without loading executable modules.
-func (r *PluginRepository) List(ctx context.Context) ([]plugins.Installation, error) {
-	var rows []database.Plugin
+	var items []plugins.Summary
 
-	if err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		return withPluginScope(tx).Order("id").Find(&rows).Error
-	}); err != nil {
-		return nil, err
-	}
+	err := db.Model(&database.Plugin{}).Select(`id, generation AS revision, state, failures, updated_at, error,
+		` + name + ` AS name, ` + version + ` AS version,
+		(SELECT COUNT(*) FROM plugin_grants g WHERE g.plugin_id = plugins.id) AS server_count`).
+		Order("id").Find(&items).Error
 
-	items := make([]plugins.Installation, len(rows))
-	for i, row := range rows {
-		items[i] = installation(row)
-	}
-
-	return items, nil
+	return items, err
 }
 
 func readPlugin(tx *gorm.DB, id string) (database.Plugin, error) {
@@ -102,7 +94,7 @@ func (r *PluginRepository) Get(ctx context.Context, id string) (plugins.Installa
 
 // Create reserves an installation slot and references a published module.
 func (r *PluginRepository) Create(ctx context.Context, item plugins.Installation) error {
-	if item.State != "installed" || item.Generation == "" || item.Digest == "" || item.ModuleDigest == "" {
+	if item.State != plugins.Installed || item.Generation == "" || item.Digest == "" || item.ModuleDigest == "" {
 		return plugins.ErrInvalid
 	}
 
@@ -221,16 +213,16 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			return plugins.ErrConflict
 		}
 
-		live := current.State == "enabled" && row.State == "enabled"
+		live := current.State == plugins.Enabled && row.State == plugins.Enabled
 		if row.Digest == current.Digest {
-			if current.State == "enabled" && row.State != "enabled" && row.State != "disabled" {
+			if current.State == plugins.Enabled && row.State != plugins.Enabled && row.State != plugins.Disabled {
 				return plugins.ErrConflict
 			}
 
 			row.Manifest, row.ModuleDigest = current.Manifest, current.ModuleDigest
 			row.PreviousManifest, row.PreviousDigest, row.PreviousModuleDigest = current.PreviousManifest, current.PreviousDigest, current.PreviousModuleDigest
 		} else {
-			if current.State == "enabled" || row.State == "enabled" || row.Digest == "" || row.ModuleDigest == "" {
+			if current.State == plugins.Enabled || row.State == plugins.Enabled || row.Digest == "" || row.ModuleDigest == "" {
 				return plugins.ErrConflict
 			}
 
@@ -258,7 +250,7 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			return err
 		}
 
-		if current.State == "enabled" {
+		if current.State == plugins.Enabled {
 			revoked, err = revokePlugin(tx, row.ID, time.Now().Unix(), live)
 			if err != nil {
 				return err
@@ -274,105 +266,6 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 	return revoked, nil
 }
 
-func savePluginScope(tx *gorm.DB, current database.Plugin, item plugins.Installation) error {
-	changed := !slices.EqualFunc(current.Grants, item.ServerIDs, func(grant database.PluginGrant, id string) bool {
-		return grant.ServerID == id
-	})
-	if changed && (current.State == "enabled") != (item.State == "enabled") {
-		return plugins.ErrConflict
-	}
-
-	if !changed && item.State != "enabled" {
-		return nil
-	}
-
-	var count int64
-	if err := tx.Model(&database.Server{}).Where("id IN ? AND deletion_pending = ?", item.ServerIDs, false).Count(&count).Error; err != nil {
-		return err
-	}
-
-	if count != int64(len(item.ServerIDs)) {
-		return plugins.ErrScope
-	}
-
-	if !changed {
-		return nil
-	}
-
-	if err := tx.Where("plugin_id = ?", current.ID).Delete(&database.PluginGrant{}).Error; err != nil || count == 0 {
-		return err
-	}
-
-	tokens := make(map[string]string, len(current.Grants))
-	for _, grant := range current.Grants {
-		tokens[grant.ServerID] = grant.Token
-	}
-
-	grants := make([]database.PluginGrant, len(item.ServerIDs))
-	for i, server := range item.ServerIDs {
-		token := tokens[server]
-		if token == "" {
-			token = rand.Text()
-		}
-
-		grants[i] = database.PluginGrant{PluginID: current.ID, ServerID: server, Token: token, Position: i}
-	}
-
-	return tx.Create(&grants).Error
-}
-
-// Revoke the scope before the destructive RPC. Returning only grants actually
-// removed makes retries idempotent, including the final server deletion.
-func revokeServerPlugins(tx *gorm.DB, server string) error {
-	var grants []database.PluginGrant
-
-	result := tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "plugin_id"}}}).
-		Where("server_id = ?", server).Delete(&grants)
-	if result.Error != nil || len(grants) == 0 {
-		return result.Error
-	}
-
-	now := time.Now().Unix()
-
-	for _, grant := range grants {
-		if err := tx.Model(&database.Plugin{}).Where("id = ?", grant.PluginID).
-			Updates(map[string]any{"generation": rand.Text(), "updated_at": now}).Error; err != nil {
-			return err
-		}
-	}
-
-	return cancelPluginRuns(revocablePluginRuns(tx).Where("server_id = ?", server), now)
-}
-
-func revocablePluginRuns(tx *gorm.DB) *gorm.DB {
-	return tx.Model(&database.PluginRun{}).Where("state IN ?", []string{"pending", "running", "sending"})
-}
-
-// Keep work under uninterrupted grants, even if the server list was reordered.
-// Once sending has started, cancellation cannot prove non-delivery.
-func revokePlugin(tx *gorm.DB, id string, now int64, keepGranted bool) (string, error) {
-	runs := revocablePluginRuns(tx).Where("plugin_id = ?", id)
-	if keepGranted {
-		runs = runs.Where(`NOT EXISTS (SELECT 1 FROM plugin_grants g WHERE g.plugin_id = plugin_runs.plugin_id
-			AND g.server_id = plugin_runs.server_id AND g.token = plugin_runs.grant_token)`)
-	}
-
-	var active database.PluginRun
-	if err := runs.Session(&gorm.Session{}).Select("lease").Where("lease <> ''").Limit(1).Find(&active).Error; err != nil {
-		return "", err
-	}
-
-	return active.Lease, cancelPluginRuns(runs, now)
-}
-
-func cancelPluginRuns(runs *gorm.DB, now int64) error {
-	return runs.Updates(map[string]any{
-		"state":   gorm.Expr("CASE WHEN state = 'sending' THEN 'uncertain' ELSE 'cancelled' END"),
-		"payload": gorm.Expr("CASE WHEN state = 'sending' THEN payload ELSE NULL END"),
-		"lease":   "", "next_attempt_at": 0, "updated_at": now,
-	}).Error
-}
-
 // Remove cascades to versions, grants, work and private storage.
 func (r *PluginRepository) Remove(ctx context.Context, id, generation string) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
@@ -381,7 +274,7 @@ func (r *PluginRepository) Remove(ctx context.Context, id, generation string) er
 			return err
 		}
 
-		if row.Generation != generation || row.State == "enabled" {
+		if row.Generation != generation || row.State == plugins.Enabled {
 			return plugins.ErrConflict
 		}
 
@@ -393,21 +286,90 @@ func (r *PluginRepository) Remove(ctx context.Context, id, generation string) er
 	})
 }
 
-// Activity reports recent runs and whether their original grants still allow retry.
+// Activity checks retry eligibility against the same snapshot as the displayed attempts.
 func (r *PluginRepository) Activity(ctx context.Context, id string, p pagination.Request) (pagination.Page[plugins.Run], error) {
-	tx := r.db.WithContext(ctx)
-	if _, err := readPlugin(tx.Select("id"), id); err != nil {
-		return pagination.Page[plugins.Run]{}, err
+	var page pagination.Page[plugins.Run]
+
+	err := database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		item, err := readPlugin(tx.Select("id", "state", "manifest"), id)
+		if err != nil {
+			return err
+		}
+
+		query := tx.Model(&database.PluginRun{}).Where("plugin_id = ?", id).Order("id DESC").
+			Select("id, revision, server_id, event_id, type, state, error, attempts, created_at, updated_at")
+
+		page, err = pagination.Read[plugins.Run](query, p)
+		if err != nil {
+			return err
+		}
+
+		return pluginRetryOptions(tx, item, page.Items)
+	})
+
+	return page, err
+}
+
+// Only load payloads for failed attempts on this page with a live grant.
+// Neither the payload nor the grant token belongs in the public run model.
+func pluginRetryOptions(tx *gorm.DB, item database.Plugin, runs []plugins.Run) error {
+	var failed map[int64]*plugins.Run
+
+	for i := range runs {
+		run := &runs[i]
+		if run.State != plugins.RunFailed {
+			continue
+		}
+
+		if item.State != plugins.Enabled {
+			run.RetryBlocked = "plugin.enable_to_retry"
+			continue
+		}
+
+		run.RetryBlocked = "plugin.stale_run"
+
+		if failed == nil {
+			failed = make(map[int64]*plugins.Run)
+		}
+
+		failed[run.ID] = run
 	}
 
-	query := tx.Model(&database.PluginRun{}).Where("plugin_id = ?", id).Order("id DESC").
-		Select(`id, revision, server_id, event_id, type, state, error, attempts, created_at, updated_at,
-			state = 'failed' AND EXISTS (
-				SELECT 1 FROM plugins p JOIN plugin_grants g ON g.plugin_id = p.id
-				JOIN servers s ON s.id = g.server_id
-				WHERE p.id = plugin_runs.plugin_id AND p.state = 'enabled' AND p.digest = plugin_runs.digest
-				AND g.server_id = plugin_runs.server_id AND g.token = plugin_runs.grant_token AND NOT s.deletion_pending
-			) AS can_retry`)
+	if len(failed) == 0 {
+		return nil
+	}
 
-	return pagination.Read[plugins.Run](query, p)
+	var rows []database.PluginRun
+	if err := pluginRunGrants(tx).Select("plugin_runs.id, plugin_runs.server_id, plugin_runs.event_id, plugin_runs.type, plugin_runs.payload").
+		Where("plugin_runs.id IN ?", slices.Collect(maps.Keys(failed))).Find(&rows).Error; err != nil || len(rows) == 0 {
+		return err
+	}
+
+	full, err := pluginQueueFull(tx, item.ID)
+	if err != nil {
+		return err
+	}
+
+	for _, row := range rows {
+		if matchingPluginTrigger(row, item.Manifest) == nil {
+			continue
+		}
+
+		run := failed[row.ID]
+		if full {
+			run.RetryBlocked = "plugin.queue_full"
+		} else {
+			run.CanRetry, run.RetryBlocked = true, ""
+		}
+	}
+
+	return nil
+}
+
+func pluginQueueFull(tx *gorm.DB, id string) (bool, error) {
+	var outstanding int64
+
+	err := tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state IN ?", id, plugins.OutstandingStates()).Count(&outstanding).Error
+
+	return outstanding >= pluginQueueLimit, err
 }

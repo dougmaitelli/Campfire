@@ -1,0 +1,187 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"os"
+	"slices"
+	"time"
+
+	"campfire/internal/campfire/plugins"
+	"campfire/internal/shared/utils"
+)
+
+// Configure replaces ordinary settings. Only an explicit empty secret clears
+// an existing credential. Never persist a credential as a public setting.
+func (s *PluginService) Configure(ctx context.Context, id, revision string, c plugins.Config) (plugins.View, error) {
+	item, err := s.reviewed(ctx, id, revision)
+	if err != nil {
+		return plugins.View{}, err
+	}
+
+	if item.Digest != c.Digest {
+		return plugins.View{}, plugins.ErrConflict
+	}
+
+	if len(c.ServerIDs) > 256 || len(c.Settings) > len(item.Manifest.Settings) {
+		return plugins.View{}, plugins.ErrInvalid
+	}
+
+	for i, server := range c.ServerIDs {
+		if !utils.IsValidResourceID(server) || slices.Contains(c.ServerIDs[:i], server) {
+			return plugins.View{}, plugins.ErrInvalid
+		}
+	}
+
+	previous := item.Secrets
+	item.Settings = make(map[string]string)
+	item.Secrets = make(map[string]string)
+	item.ServerIDs = c.ServerIDs
+	remaining := len(c.Settings)
+	changesSecrets := false
+
+	for _, field := range item.Manifest.Settings {
+		value, ok := c.Settings[field.Key]
+		if item.State == plugins.Enabled && field.Required && value == "" && (ok || previous[field.Key] == "") {
+			return plugins.View{}, plugins.ErrInvalid
+		}
+
+		if !ok {
+			if ref := previous[field.Key]; ref != "" {
+				item.Secrets[field.Key] = ref
+			}
+
+			continue
+		}
+
+		remaining--
+
+		if field.Type == "secret" && (value != "" || previous[field.Key] != "") {
+			changesSecrets = true
+		}
+
+		if value == "" {
+			continue
+		}
+
+		if !field.Accepts(value) {
+			return plugins.View{}, plugins.ErrInvalid
+		}
+
+		if field.Type != "secret" {
+			item.Settings[field.Key] = value
+		}
+	}
+
+	if remaining != 0 {
+		return plugins.View{}, plugins.ErrInvalid
+	}
+
+	if !changesSecrets {
+		return s.save(ctx, item)
+	}
+
+	dir, err := s.modules.Lock()
+	if err != nil {
+		return plugins.View{}, err
+	}
+	defer s.releaseSecrets(dir)
+
+	track := func(ref string) error { return s.store.TrackSecret(ctx, ref) }
+
+	for _, field := range item.Manifest.Settings {
+		if field.Type != "secret" || c.Settings[field.Key] == "" {
+			continue
+		}
+
+		ref, err := s.secrets.PutTracked(c.Settings[field.Key], track)
+		if err != nil {
+			return plugins.View{}, plugins.ErrUnavailable
+		}
+
+		item.Secrets[field.Key] = ref
+	}
+
+	return s.save(ctx, item)
+}
+
+func (s *PluginService) values(item plugins.Installation) (map[string]string, error) {
+	values := make(map[string]string, len(item.Manifest.Settings))
+	for _, field := range item.Manifest.Settings {
+		value := item.Settings[field.Key]
+		if ref := item.Secrets[field.Key]; ref != "" && field.Type == "secret" {
+			secret, err := s.secrets.Get(ref)
+			if err != nil {
+				return nil, plugins.ErrUnavailable
+			}
+
+			value = secret
+		}
+
+		if value == "" && !field.Required {
+			continue
+		}
+
+		if !field.Accepts(value) {
+			return nil, plugins.ErrInvalid
+		}
+
+		values[field.Key] = value
+	}
+
+	return values, nil
+}
+
+// Rotation can retire an encrypted file between reading its reference and
+// opening it. Only switch to a new snapshot if the credential references changed.
+func (s *PluginService) invocationSettings(ctx context.Context, w plugins.Work) (plugins.Installation, map[string]string, error) {
+	item, err := s.store.Invocation(ctx, w)
+
+	for err == nil {
+		values, readErr := s.values(item)
+		if !errors.Is(readErr, plugins.ErrUnavailable) {
+			return item, values, readErr
+		}
+
+		previous := item.Secrets
+
+		item, err = s.store.Invocation(ctx, w)
+		if err == nil && maps.Equal(previous, item.Secrets) {
+			return plugins.Installation{}, nil, readErr
+		}
+	}
+
+	return plugins.Installation{}, nil, err
+}
+
+// Hold the publication lock until the database has decided which references
+// can be removed. Unacknowledged cleanup is safe to repeat after a restart.
+func (s *PluginService) releaseSecrets(dir *os.File) {
+	defer func() { _ = dir.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	refs, err := s.store.PendingSecrets(ctx)
+	if err != nil {
+		slog.Warn("could not load pending plugin credential cleanup")
+		return
+	}
+
+	removed := refs[:0]
+	for _, ref := range refs {
+		if s.secrets.Delete(ref) == nil {
+			removed = append(removed, ref)
+		}
+	}
+
+	if len(removed) != len(refs) {
+		slog.Warn("could not remove retired plugin credentials")
+	}
+
+	if len(removed) != 0 && s.store.ForgetSecrets(ctx, removed) != nil {
+		slog.Warn("could not acknowledge plugin credential cleanup")
+	}
+}

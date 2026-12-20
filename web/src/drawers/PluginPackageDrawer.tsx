@@ -49,22 +49,17 @@ export function PluginPackageDrawer({
         ? "plugins.update"
         : "plugins.install",
   );
-  const nextVersion = rollback
-    ? plugin?.previous_version
-    : preview?.manifest.version;
-
-  const nextSettings = rollback
-    ? plugin?.previous_settings
-    : preview?.manifest.settings;
+  const target = rollback ? plugin?.previous_manifest : preview?.manifest;
+  const nextVersion = target?.version;
   const lostKeys =
-    plugin && nextVersion
+    plugin && target
       ? plugin.manifest.settings
           ?.filter(
             ({ key, type }) =>
               (type === "secret"
                 ? plugin.configured_secrets?.includes(key)
                 : plugin.settings && Object.hasOwn(plugin.settings, key)) &&
-              !nextSettings?.some(
+              !target.settings?.some(
                 (field) => field.key === key && field.type === type,
               ),
           )
@@ -155,23 +150,16 @@ export function PluginPackageDrawer({
             {t("plugins.lostSettings", { keys: lostKeys.join(", ") })}
           </InlineMessage>
         )}
-        {preview && (
+        {target && (
           <>
-            <PluginMetadata manifest={preview.manifest} />
+            <PluginMetadata manifest={target} />
             <PluginAccess
-              permissions={preview.manifest.permissions}
-              hosts={preview.manifest.network?.hosts ?? []}
-              subscriptions={preview.manifest.subscriptions}
+              permissions={target.permissions}
+              hosts={target.network?.hosts ?? []}
+              subscriptions={target.subscriptions}
               current={current}
             />
           </>
-        )}
-        {rollback && plugin && (
-          <PluginAccess
-            permissions={plugin.previous_permissions ?? []}
-            hosts={plugin.previous_hosts ?? []}
-            current={plugin.manifest}
-          />
         )}
         {nextVersion && (
           <InlineMessage tone="warning">

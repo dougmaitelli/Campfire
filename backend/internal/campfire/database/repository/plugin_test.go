@@ -35,7 +35,7 @@ func installPlugin(t *testing.T, store *repository.PluginRepository, id string, 
 	return item
 }
 
-func savePlugin(t *testing.T, store *repository.PluginRepository, item plugins.Installation, state string) plugins.Installation {
+func savePlugin(t *testing.T, store *repository.PluginRepository, item plugins.Installation, state plugins.InstallationState) plugins.Installation {
 	t.Helper()
 
 	previous := item.Generation
@@ -85,80 +85,69 @@ func claimPlugin(t *testing.T, store *repository.PluginRepository) plugins.Work 
 }
 
 func TestPluginReadSnapshotDuringScopeChange(t *testing.T) {
-	for _, method := range []string{"get", "list"} {
-		t.Run(method, func(t *testing.T) {
-			db, _, source := integrationStore(t)
-			writer := repository.NewPluginRepository(db.ORM())
-			first := installPlugin(t, writer, "community.test", "first")
-			reader := db.ORM()
+	db, _, source := integrationStore(t)
+	writer := repository.NewPluginRepository(db.ORM())
+	first := installPlugin(t, writer, "community.test", "first")
+	reader := db.ORM()
 
-			if reader.Name() == "sqlite" {
-				// A deferred WAL reader permits a concurrent commit between queries.
-				var err error
+	if reader.Name() == "sqlite" {
+		// A deferred WAL reader permits a concurrent commit between queries.
+		var err error
 
-				reader, err = gorm.Open(sqlite.Open(source))
-				if err != nil {
-					t.Fatal(err)
-				}
+		reader, err = gorm.Open(sqlite.Open(source))
+		if err != nil {
+			t.Fatal(err)
+		}
 
-				pool, err := reader.DB()
-				if err != nil {
-					t.Fatal(err)
-				}
+		pool, err := reader.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
 
-				t.Cleanup(func() { _ = pool.Close() })
-			}
+		t.Cleanup(func() { _ = pool.Close() })
+	}
 
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 
-			changed := false
+	store := repository.NewPluginRepository(reader)
 
-			if err := reader.Callback().Query().Before("gorm:query").Register("test:replace-plugin-scope", func(tx *gorm.DB) {
-				if changed || tx.Statement.Table != "plugin_grants" {
-					return
-				}
+	items, err := store.List(ctx)
+	if err != nil || len(items) != 1 || items[0].Revision != first.Generation || items[0].ServerCount != 1 {
+		t.Fatal("incorrect initial scope summary", items, err)
+	}
 
-				changed = true
-				next := first
-				next.Generation = "second"
-				next.ServerIDs = []string{"second"}
-				next.Settings = map[string]string{"channel": "new"}
-				_, err := writer.Save(ctx, &next, first.Generation)
-				_ = tx.AddError(err)
-			}); err != nil {
-				t.Fatal(err)
-			}
+	changed := false
 
-			store := repository.NewPluginRepository(reader)
-			read := func() plugins.Installation {
-				t.Helper()
+	if err := reader.Callback().Query().Before("gorm:query").Register("test:replace-plugin-scope", func(tx *gorm.DB) {
+		if changed || tx.Statement.Table != "plugin_grants" {
+			return
+		}
 
-				if method == "get" {
-					item, err := store.Get(ctx, first.Manifest.ID)
-					if err != nil {
-						t.Fatal(err)
-					}
+		changed = true
+		next := first
+		next.Generation = "second"
+		next.ServerIDs = []string{"second", "first"}
+		next.Settings = map[string]string{"channel": "new"}
+		_, err := writer.Save(ctx, &next, first.Generation)
+		_ = tx.AddError(err)
+	}); err != nil {
+		t.Fatal(err)
+	}
 
-					return item
-				}
+	got, err := store.Get(ctx, first.Manifest.ID)
+	if err != nil || !changed || got.Generation != first.Generation || got.Settings["channel"] != "public" || !slices.Equal(got.ServerIDs, first.ServerIDs) {
+		t.Fatal("mixed plugin revisions during read", got, err)
+	}
 
-				items, err := store.List(ctx)
-				if err != nil || len(items) != 1 {
-					t.Fatal("lost installation", err)
-				}
+	items, err = store.List(ctx)
+	if err != nil || len(items) != 1 || items[0].Revision != "second" || items[0].ServerCount != 2 {
+		t.Fatal("summary missed committed scope", items, err)
+	}
 
-				return items[0]
-			}
-
-			if got := read(); !changed || got.Generation != first.Generation || got.Settings["channel"] != "public" || !slices.Equal(got.ServerIDs, first.ServerIDs) {
-				t.Fatal("mixed plugin revisions during read", got)
-			}
-
-			if got := read(); got.Generation != "second" || got.Settings["channel"] != "new" || !slices.Equal(got.ServerIDs, []string{"second"}) {
-				t.Fatal("next read missed committed scope", got)
-			}
-		})
+	got, err = store.Get(ctx, first.Manifest.ID)
+	if err != nil || got.Generation != items[0].Revision || got.Settings["channel"] != "new" || !slices.Equal(got.ServerIDs, []string{"second", "first"}) {
+		t.Fatal("next read missed committed scope", got, err)
 	}
 }
 

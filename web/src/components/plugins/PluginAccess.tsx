@@ -1,5 +1,9 @@
 import { useTranslation } from "react-i18next";
-import type { PluginManifest, PluginPermission } from "../../api/plugins";
+import type {
+  Plugin,
+  PluginManifest,
+  PluginPermission,
+} from "../../api/plugins";
 import type { Server } from "../../api/servers";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 
@@ -115,13 +119,27 @@ export function PluginAccess({
   );
 }
 
-export function PluginScope({
-  ids,
+export function PluginApproval({
+  plugin,
   servers,
 }: {
-  ids: string[];
+  plugin: Plugin;
   servers: Server[];
 }) {
+  const { manifest } = plugin;
+  return (
+    <>
+      <PluginAccess
+        permissions={manifest.permissions}
+        hosts={manifest.network?.hosts ?? []}
+        subscriptions={manifest.subscriptions}
+      />
+      <PluginScope ids={plugin.server_ids ?? []} servers={servers} />
+    </>
+  );
+}
+
+function PluginScope({ ids, servers }: { ids: string[]; servers: Server[] }) {
   const { t } = useTranslation();
   return (
     <DetailsList>

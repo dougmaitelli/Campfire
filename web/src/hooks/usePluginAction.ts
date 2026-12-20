@@ -20,6 +20,7 @@ export function usePluginAction(onConflict?: () => Promise<void>) {
       setError(cause instanceof Error ? cause.message : t("plugins.failed"));
       if (
         cause instanceof APIError &&
+        cause.code !== "plugin.queue_full" &&
         (cause.status === 409 || cause.status === 404)
       )
         await onConflict?.();

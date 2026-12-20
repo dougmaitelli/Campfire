@@ -84,7 +84,7 @@ func TestPluginUpgradePreservesIntegrationsAndLimitsInstallations(t *testing.T) 
 		t.Fatal("reopening lost storage or lease", value, err)
 	}
 
-	if all, err := store.List(ctx); err != nil || len(all) != 32 || all[0].Manifest.ID != extra.Manifest.ID {
+	if all, err := store.List(ctx); err != nil || len(all) != 32 || all[0].ID != extra.Manifest.ID {
 		t.Fatal("upgrade or removal lost inventory", len(all), err)
 	}
 }

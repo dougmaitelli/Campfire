@@ -242,8 +242,6 @@
     "markFailed": "Marcar como não entregue",
     "confirmDelivered": "Confirme que o destino recebeu o evento {{event}} do servidor {{server}}. O Campfire não tentará enviá-lo novamente.",
     "confirmFailed": "Confirme que o destino não recebeu o evento {{event}} do servidor {{server}}. O evento será marcado como falha sem ser reenviado.",
-    "enableToRetry": "Ative o plugin para tentar novamente.",
-    "staleRun": "Não é possível tentar novamente com este pacote ou esta seleção de servidores.",
     "states": {
       "installed": "Instalado",
       "enabled": "Ativado",

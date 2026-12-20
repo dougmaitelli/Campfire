@@ -1,7 +1,14 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { listPlugins, type Plugin } from "../api/plugins";
+import {
+  getPlugin,
+  listPlugins,
+  type Plugin,
+  type PluginSummary,
+} from "../api/plugins";
 import { ContentPanel } from "../components/layout/ContentPanel";
+import { ContentState } from "../components/layout/ContentState";
+import { Drawer } from "../components/layout/Drawer";
 import { PageHeader } from "../components/layout/PageHeader";
 import { PluginStatus } from "../components/plugins/PluginStatus";
 import { InlineMessage } from "../components/status/InlineMessage";
@@ -9,29 +16,104 @@ import { Table, TableRow } from "../components/table/Table";
 import { PluginDrawer } from "../drawers/PluginDrawer";
 import { PluginPackageDrawer } from "../drawers/PluginPackageDrawer";
 import { useCollection } from "../hooks/useCollection";
+import { useResourceDetails } from "../hooks/useResourceDetails";
 
-function installation(plugin: Plugin) {
-  return { id: plugin.manifest.id, plugin };
+type Selection = PluginSummary & { view?: Plugin };
+
+function summary(plugin: Plugin): PluginSummary {
+  const { manifest, revision, state, failures, updated_at, error } = plugin;
+  return {
+    id: manifest.id,
+    name: manifest.name,
+    version: manifest.version,
+    server_count: plugin.server_ids?.length ?? 0,
+    revision,
+    state,
+    failures,
+    updated_at,
+    error,
+  };
 }
 
-async function listInstallations(signal: AbortSignal) {
-  return (await listPlugins(signal)).map(installation);
+function PluginDetails({
+  selected,
+  current,
+  onConflict,
+  onSaved,
+  onClose,
+  onRemoved,
+}: {
+  selected: Selection;
+  current: PluginSummary | undefined;
+  onConflict: () => Promise<void>;
+  onSaved: (plugin: Plugin) => void;
+  onClose: () => void;
+  onRemoved: () => void;
+}) {
+  const { t } = useTranslation();
+  // A successful write already returns the reviewed view. Polls only update
+  // current, never the selection that owns the detail read and form draft.
+  const load = useCallback(
+    async (signal: AbortSignal) =>
+      selected.view ?? getPlugin(selected.id, signal),
+    [selected],
+  );
+  const { data, error, refresh } = useResourceDetails(load);
+  const reviewed = selected.view ?? data;
+  if (!reviewed) {
+    return (
+      <Drawer
+        title={selected.name}
+        busy={false}
+        onClose={onClose}
+        footerLeft={null}
+        footerRight={null}
+      >
+        <ContentState
+          resource={t("plugins.plugin")}
+          loading={!error}
+          error={error}
+          onRetry={refresh}
+        />
+      </Drawer>
+    );
+  }
+
+  const stale = current?.revision !== reviewed.revision;
+  const plugin =
+    current && !stale && current !== selected
+      ? {
+          ...reviewed,
+          failures: current.failures,
+          updated_at: current.updated_at,
+          error: current.error,
+        }
+      : reviewed;
+  return (
+    <PluginDrawer
+      plugin={plugin}
+      conflict={
+        stale ? t(current ? "plugins.changed" : "plugins.removed") : undefined
+      }
+      canReload={!!current}
+      onConflict={onConflict}
+      onSaved={onSaved}
+      onClose={onClose}
+      onRemoved={onRemoved}
+    />
+  );
 }
 
 export function PluginsPage() {
   const { t } = useTranslation();
-  const plugins = useCollection(listInstallations, 10000);
-  const [selected, setSelected] = useState<Plugin | null>(null);
+  const plugins = useCollection(listPlugins, 10000);
+  const [selected, setSelected] = useState<Selection | null>(null);
   const [installing, setInstalling] = useState(false);
-  // A poll can refresh delivery status, but cannot replace a reviewed installation.
-  const current =
-    selected &&
-    plugins.items.find(({ id }) => id === selected.manifest.id)?.plugin;
-  const stale = current?.revision !== selected?.revision;
 
   function saved(plugin: Plugin) {
-    plugins.upsert(installation(plugin));
-    setSelected(plugin);
+    const item = summary(plugin);
+    plugins.upsert(item);
+    setSelected({ ...item, view: plugin });
     setInstalling(false);
   }
 
@@ -71,25 +153,23 @@ export function PluginsPage() {
             </tr>
           </thead>
           <tbody>
-            {plugins.items.map(({ id, plugin }) => (
-              <TableRow key={id} onOpen={() => setSelected(plugin)}>
+            {plugins.items.map((plugin) => (
+              <TableRow key={plugin.id} onOpen={() => setSelected(plugin)}>
                 <td>
                   <button
                     type="button"
                     className="table-row-trigger"
                     onClick={() => setSelected(plugin)}
                   >
-                    {plugin.manifest.name}
+                    {plugin.name}
                   </button>
-                  <span className="row-id">{id}</span>
+                  <span className="row-id">{plugin.id}</span>
                 </td>
-                <td>{plugin.manifest.version}</td>
+                <td>{plugin.version}</td>
                 <td>
                   <PluginStatus state={plugin.state} />
                 </td>
-                <td className="table-mobile-hidden">
-                  {plugin.server_ids?.length ?? 0}
-                </td>
+                <td className="table-mobile-hidden">{plugin.server_count}</td>
               </TableRow>
             ))}
           </tbody>
@@ -102,19 +182,15 @@ export function PluginsPage() {
         />
       )}
       {selected && (
-        <PluginDrawer
-          plugin={current && !stale ? current : selected}
-          conflict={
-            stale
-              ? t(current ? "plugins.changed" : "plugins.removed")
-              : undefined
-          }
-          onReload={current ? () => setSelected(current) : undefined}
+        <PluginDetails
+          key={selected.id}
+          selected={selected}
+          current={plugins.items.find(({ id }) => id === selected.id)}
           onConflict={plugins.refresh}
           onSaved={saved}
           onClose={() => setSelected(null)}
           onRemoved={() => {
-            plugins.remove(selected.manifest.id);
+            plugins.remove(selected.id);
             setSelected(null);
           }}
         />
