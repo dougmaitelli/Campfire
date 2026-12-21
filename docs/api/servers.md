@@ -93,6 +93,22 @@ runtime image. Check Docker and Spark storage, then restart Spark to retry.
 Only `stop` and `kill` can supersede pending recovery; either cancels recovery
 and keeps the previous image selected.
 
+## Plugin tabs
+
+Use your own browser session with `server.view`. The plugin must be enabled
+and assigned to this server. The list and document follow the same contract
+as [sidebar pages](/Campfire/api/administration/#plugin-sidebar-pages).
+Send `X-Plugin-Revision` for both the document and context.
+
+| Method and path                                               | Result                                                                   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET /servers/{id}/plugins/pages`                             | List available server tabs.                                              |
+| `GET /servers/{id}/plugins/{pluginID}/pages/{pageID}`         | Tab document as JSON with an `html` field.                               |
+| `GET /servers/{id}/plugins/{pluginID}/pages/{pageID}/context` | Approved [server data](/Campfire/plugin-development/#plugin-pages) only. |
+
+The context route returns `403` without any supported read permission. Opening
+a tab does not authorize [manual actions](#manual-plugin-actions).
+
 ## Manual plugin actions
 
 Both routes require the caller's own browser session and `server.plugins.run`

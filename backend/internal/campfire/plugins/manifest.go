@@ -58,7 +58,7 @@ func (m Manifest) Valid() bool {
 		return false
 	}
 
-	if !m.validActions() || !m.validPermissions() {
+	if !m.validActions() || !m.validPages() || !m.validPermissions() {
 		return false
 	}
 
@@ -100,7 +100,7 @@ func (m Manifest) validPermissions() bool {
 		}
 
 		switch permission {
-		case PermissionHTTP, PermissionStorage, PermissionNotificationsSend, PermissionServerPower, PermissionServerBackup,
+		case PermissionPages, PermissionHTTP, PermissionStorage, PermissionNotificationsSend, PermissionServerPower, PermissionServerBackup,
 			PermissionServerRead, PermissionServerMetrics, PermissionServerGameState, PermissionServerSettings:
 			continue
 		}
@@ -112,7 +112,11 @@ func (m Manifest) validPermissions() bool {
 		hasTrigger = true
 	}
 
-	if !hasTrigger || serverevents.ValidateSubscriptions(m.Subscriptions) != nil {
+	if !hasTrigger && !m.validPageOnlyAccess() {
+		return false
+	}
+
+	if serverevents.ValidateSubscriptions(m.Subscriptions) != nil {
 		return false
 	}
 

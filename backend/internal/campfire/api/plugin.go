@@ -23,6 +23,7 @@ const pluginRevision = "X-Plugin-Revision"
 func (a *API) WithPlugins(s *service.PluginService) *API {
 	a.plugins = s
 	a.pluginUploads = make(chan struct{}, 2)
+	a.pageLoads = make(chan struct{}, 4)
 
 	return a
 }

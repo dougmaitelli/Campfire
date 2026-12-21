@@ -9,8 +9,14 @@ import { Textarea } from "../forms/Textarea";
 import { TextInput } from "../forms/TextInput";
 import { ToggleSwitch } from "../forms/ToggleSwitch";
 import { InlineMessage } from "../status/InlineMessage";
-import { PluginDelegationWarning } from "./PluginAccess";
-import { pluginFields, webhookField, webhookKey } from "./pluginFields";
+import { PluginDelegationWarning, PluginPageWarning } from "./PluginAccess";
+import {
+  hasServerTriggers,
+  pluginFields,
+  usesServerScope,
+  webhookField,
+  webhookKey,
+} from "./pluginFields";
 
 function SettingField({
   setting,
@@ -156,6 +162,8 @@ export function PluginSettings({
 }) {
   const { t } = useTranslation();
   const webhook = webhookField(plugin.manifest);
+  const scoped = usesServerScope(plugin);
+  const { actions, pages } = plugin.manifest;
   const packageFields = plugin.manifest.settings?.map((setting) => (
     <SettingField
       key={setting.key}
@@ -212,10 +220,11 @@ export function PluginSettings({
         if (!busy && !conflict) save(event.currentTarget);
       }}
     >
-      {plugin.state === "enabled" && (
+      <PluginPageWarning manifest={plugin.manifest} />
+      {plugin.state === "enabled" && hasServerTriggers(plugin.manifest) && (
         <InlineMessage tone="info">
           {t(
-            plugin.manifest.actions?.length
+            actions?.length
               ? "plugins.liveActionSettings"
               : "plugins.liveSettings",
           )}
@@ -250,35 +259,42 @@ export function PluginSettings({
         ) : (
           packageFields
         )}
-        <Fieldset className="form-stack form-stack-compact" disabled={conflict}>
-          <legend>{t("common.servers")}</legend>
-          <p className="field-help">
-            {t(
-              plugin.manifest.actions?.length
-                ? "plugins.actionScopeHelp"
-                : "plugins.scopeHelp",
+        {scoped && (
+          <Fieldset
+            className="form-stack form-stack-compact"
+            disabled={conflict}
+          >
+            <legend>{t("common.servers")}</legend>
+            <p className="field-help">
+              {t(
+                pages?.length
+                  ? "plugins.pageScopeHelp"
+                  : actions?.length
+                    ? "plugins.actionScopeHelp"
+                    : "plugins.scopeHelp",
+              )}
+            </p>
+            <PluginDelegationWarning manifest={plugin.manifest} />
+            {servers.length === 0 && (
+              <p className="field-help">{t("plugins.noServers")}</p>
             )}
-          </p>
-          <PluginDelegationWarning manifest={plugin.manifest} />
-          {servers.length === 0 && (
-            <p className="field-help">{t("plugins.noServers")}</p>
-          )}
-          {servers.map(({ id, name }) => (
-            <CheckboxField
-              key={id}
-              name="server"
-              value={id}
-              defaultChecked={plugin.server_ids?.includes(id)}
-            >
-              {name} <span className="row-id">{id}</span>
-            </CheckboxField>
-          ))}
-          {missing?.map((id) => (
-            <InlineMessage key={id} tone="warning">
-              {t("plugins.missingServer", { id })}
-            </InlineMessage>
-          ))}
-        </Fieldset>
+            {servers.map(({ id, name }) => (
+              <CheckboxField
+                key={id}
+                name="server"
+                value={id}
+                defaultChecked={plugin.server_ids?.includes(id)}
+              >
+                {name} <span className="row-id">{id}</span>
+              </CheckboxField>
+            ))}
+            {missing?.map((id) => (
+              <InlineMessage key={id} tone="warning">
+                {t("plugins.missingServer", { id })}
+              </InlineMessage>
+            ))}
+          </Fieldset>
+        )}
       </Fieldset>
     </form>
   );

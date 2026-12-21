@@ -84,6 +84,56 @@ func claimPlugin(t *testing.T, store *repository.PluginRepository) plugins.Work 
 	return *work
 }
 
+func TestPluginPageProjection(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	store := repository.NewPluginRepository(db.ORM())
+	ctx := t.Context()
+	item := plugins.Installation{
+		Manifest: plugins.Manifest{
+			ID: "club.pages", Name: `Club \u0000`, Version: "1.0.0", Permissions: []string{"events.game", plugins.PermissionPages},
+		},
+		Generation: "initial", Digest: "original", ModuleDigest: "wasm", State: plugins.Installed,
+	}
+	item.Manifest.Pages = []plugins.Page{
+		{ID: "welcome", Name: `Welcome "home"`, Location: "sidebar", Entry: "ui/home.html"},
+		{ID: "party", Name: "Party", Location: "server", Entry: "ui/party.html"},
+		{ID: "about", Name: "About", Location: "sidebar", Entry: "ui/about.html"},
+	}
+	// Simulate a subscription saved before NUL validation was introduced.
+	item.Manifest.Subscriptions = []serverevents.Subscription{{
+		Category: serverevents.GameEvents,
+		Rules:    []serverevents.EventRule{{Fields: map[string]string{"team": "a\x00b"}}},
+	}}
+	if err := store.Create(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+
+	withoutApproval := item
+	withoutApproval.Manifest.ID = "club.unapproved"
+	withoutApproval.Manifest.Permissions = []string{"events.game"}
+
+	if err := store.Create(ctx, withoutApproval); err != nil {
+		t.Fatal(err)
+	}
+
+	savePlugin(t, store, withoutApproval, plugins.Enabled)
+	savePlugin(t, store, installPlugin(t, store, "club.other"), plugins.Enabled)
+	item = savePlugin(t, store, item, plugins.Enabled)
+
+	pages, err := store.Pages(ctx, "", 1)
+	if err != nil || len(pages) != 2 || pages[0].ID != "welcome" || pages[1].ID != "about" ||
+		pages[0].Name != item.Manifest.Pages[0].Name || pages[0].PluginName != item.Manifest.Name ||
+		pages[0].Revision != item.Generation || pages[0].PluginID != item.Manifest.ID || pages[0].Location != "sidebar" {
+		t.Fatal("incorrect navigation projection", pages, err)
+	}
+
+	savePlugin(t, store, item, plugins.Disabled)
+
+	if pages, err := store.Pages(ctx, "", 1); err != nil || len(pages) != 0 {
+		t.Fatal("returned pages without approval", pages, err)
+	}
+}
+
 func TestPluginInventoryWithLegacyNullFilter(t *testing.T) {
 	db, _, _ := integrationStore(t)
 	store := repository.NewPluginRepository(db.ORM())

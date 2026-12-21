@@ -1,0 +1,22 @@
+.plugin-page-link {
+  flex-shrink: 0;
+  gap: 8px;
+  overflow-wrap: anywhere;
+
+  & > span {
+    min-width: 0;
+  }
+
+  & small {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  & svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+}

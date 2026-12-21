@@ -2,10 +2,12 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/plugins"
 	pluginruntime "campfire/internal/campfire/plugins/runtime"
 	"campfire/internal/shared/model"
@@ -50,6 +52,78 @@ func publishPluginGameState(t *testing.T, s *PluginService, state *model.GameSta
 	frame := protocol.GameFrame{ServerID: "game", Publication: model.GamePublication{Version: 1, State: state}}
 	if err := s.deployment.gameState.Receive(t.Context(), "node", frame); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPluginPageContextReadPermissions(t *testing.T) {
+	s, _, _ := pluginServerFixture(t)
+	t.Cleanup(s.Close)
+	ctx := t.Context()
+	publishPluginGameState(t, s, &model.GameState{Players: new(0), Fields: map[string]any{"map": "Forest"}})
+
+	for _, tc := range []struct {
+		name, permission string
+	}{
+		{"metrics", plugins.PermissionServerMetrics},
+		{"game_state", plugins.PermissionServerGameState},
+		{"none", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := plugins.Manifest{
+				ID: "club." + tc.name, Name: "Club", Schema: 1, APIVersion: 1, Version: "1.0.0",
+				Permissions: []string{plugins.PermissionPages},
+				Pages:       []plugins.Page{{ID: "stats", Name: "Stats", Entry: "ui/stats.html", Location: "server"}},
+			}
+			if tc.permission != "" {
+				m.Permissions = append(m.Permissions, tc.permission)
+			}
+
+			item := plugins.Installation{
+				Manifest: m, Generation: "initial", Digest: "package", ModuleDigest: "module",
+				State: plugins.Installed, ServerIDs: []string{"game"},
+			}
+			if err := s.store.Create(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+
+			item.State = plugins.Enabled
+			if err := s.saveInstallation(ctx, &item); err != nil {
+				t.Fatal(err)
+			}
+
+			target := repository.PageTarget{PluginID: m.ID, Revision: item.Generation, ServerID: "game", PageID: "stats"}
+
+			info, err := s.PageServer(ctx, Principal{UserID: 2}, target)
+			if tc.permission == "" {
+				if !errors.Is(err, repository.ErrAccessDenied) {
+					t.Fatal("page without a read grant should be denied", err)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			body, err := json.Marshal(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var response map[string]json.RawMessage
+			if err := json.Unmarshal(body, &response); err != nil || len(response) != 1 || response[tc.name] == nil {
+				t.Fatal("expected only the granted snapshot, without server identity", string(body), err)
+			}
+
+			if tc.permission == plugins.PermissionServerMetrics {
+				if info.Metrics == nil || info.Metrics.MemoryBytes == nil || *info.Metrics.MemoryBytes != 55 {
+					t.Fatal("missing current metrics", string(body))
+				}
+			} else if game := info.GameState; game == nil || game.Players == nil || *game.Players != 0 || game.Fields["map"] != "Forest" {
+				t.Fatal("missing player count or custom game field", string(body))
+			}
+		})
 	}
 }
 

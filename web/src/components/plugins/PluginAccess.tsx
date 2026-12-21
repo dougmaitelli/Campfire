@@ -3,15 +3,77 @@ import { useTranslation } from "react-i18next";
 import type {
   Plugin,
   PluginManifest,
+  PluginManifestPage,
   PluginPermission,
 } from "../../api/plugins";
 import type { Server } from "../../api/servers";
 import { NotificationCategory } from "../../contracts/domains";
+import type { ConfigurationChange } from "../../utils/serverConfigurationChanges";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 import { ChangeIndicator } from "../status/ChangeIndicator";
 import { InlineMessage } from "../status/InlineMessage";
 import { PluginActions } from "./PluginActions";
+import { usesServerScope } from "./pluginFields";
 import "./plugin-access.css";
+
+export function PluginPageWarning({ manifest }: { manifest: PluginManifest }) {
+  const { t } = useTranslation();
+  const { pages } = manifest;
+  if (!pages?.length) return null;
+  return (
+    <InlineMessage tone="warning">
+      {t("plugins.pageWarning")}
+      {pages.some((page) => page.location === "sidebar") &&
+        ` ${t("plugins.sidebarAudience")}`}
+      {pages.some((page) => page.location === "server") &&
+        ` ${t("plugins.serverAudience")}`}
+    </InlineMessage>
+  );
+}
+
+function PluginPages({
+  manifest,
+  current,
+}: {
+  manifest: PluginManifest;
+  current?: PluginManifest | undefined;
+}) {
+  const { t } = useTranslation();
+  if (!manifest.pages?.length && !current?.pages?.length) return null;
+  function item(page: PluginManifestPage, change?: ConfigurationChange) {
+    return (
+      <DetailItem
+        key={page.id}
+        label={t(`plugins.pageLocations.${page.location}`)}
+        change={change}
+      >
+        <strong>{page.name}</strong> · <code>{page.id}</code>
+        <div className="row-id">{page.entry}</div>
+      </DetailItem>
+    );
+  }
+  return (
+    <>
+      <PluginPageWarning manifest={manifest} />
+      <DetailsList>
+        {manifest.pages?.map((page) => {
+          const previous = current?.pages?.find(({ id }) => id === page.id);
+          if (!previous) return item(page, current ? "added" : undefined);
+          const changed =
+            page.name !== previous.name ||
+            page.location !== previous.location ||
+            page.entry !== previous.entry;
+          return item(page, changed ? "changed" : undefined);
+        })}
+        {current?.pages?.map(
+          (page) =>
+            !manifest.pages?.some(({ id }) => id === page.id) &&
+            item(page, "removed"),
+        )}
+      </DetailsList>
+    </>
+  );
+}
 
 export function PluginMetadata({
   manifest,
@@ -22,19 +84,22 @@ export function PluginMetadata({
 }) {
   const { t } = useTranslation();
   return (
-    <DetailsList>
-      <DetailItem label={t("plugins.plugin")}>{manifest.name}</DetailItem>
-      <DetailItem label={t("plugins.id")}>{manifest.id}</DetailItem>
-      <DetailItem label={t("plugins.version")}>{manifest.version}</DetailItem>
-      <DetailItem label={t("plugins.author")}>{manifest.author}</DetailItem>
-      <DetailItem label={t("common.description")}>
-        {manifest.description}
-      </DetailItem>
-      <DetailItem label={t("plugins.apiVersion")}>
-        {manifest.api_version}
-      </DetailItem>
-      <PluginActions manifest={manifest} current={current} />
-    </DetailsList>
+    <>
+      <DetailsList>
+        <DetailItem label={t("plugins.plugin")}>{manifest.name}</DetailItem>
+        <DetailItem label={t("plugins.id")}>{manifest.id}</DetailItem>
+        <DetailItem label={t("plugins.version")}>{manifest.version}</DetailItem>
+        <DetailItem label={t("plugins.author")}>{manifest.author}</DetailItem>
+        <DetailItem label={t("common.description")}>
+          {manifest.description}
+        </DetailItem>
+        <DetailItem label={t("plugins.apiVersion")}>
+          {manifest.api_version}
+        </DetailItem>
+        <PluginActions manifest={manifest} current={current} />
+      </DetailsList>
+      <PluginPages manifest={manifest} current={current} />
+    </>
   );
 }
 
@@ -181,6 +246,7 @@ export function PluginApproval({
   const { manifest } = plugin;
   return (
     <>
+      <PluginPages manifest={manifest} />
       <PluginAccess manifest={manifest} />
       {!!manifest.actions?.length && (
         <DetailsList>
@@ -188,18 +254,31 @@ export function PluginApproval({
         </DetailsList>
       )}
       <PluginDelegationWarning manifest={manifest} />
-      <PluginScope ids={plugin.server_ids ?? []} servers={servers} />
+      {usesServerScope(plugin) && (
+        <PluginScope plugin={plugin} servers={servers} />
+      )}
     </>
   );
 }
 
-function PluginScope({ ids, servers }: { ids: string[]; servers: Server[] }) {
+function PluginScope({
+  plugin,
+  servers,
+}: {
+  plugin: Plugin;
+  servers: Server[];
+}) {
   const { t } = useTranslation();
+  const ids = plugin.server_ids ?? [];
   return (
     <DetailsList>
       <DetailItem label={t("common.servers")}>
         {ids.length === 0
-          ? t("plugins.noScope")
+          ? t(
+              plugin.manifest.pages?.length
+                ? "plugins.noPageScope"
+                : "plugins.noScope",
+            )
           : ids.map((id) => {
               const server = servers.find((item) => item.id === id);
               return (

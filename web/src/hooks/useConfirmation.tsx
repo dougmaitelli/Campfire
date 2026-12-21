@@ -13,21 +13,28 @@ type Confirmation = Pick<
 >;
 
 export function useConfirmation() {
-  const [options, setOptions] = useState<Confirmation | null>(null);
+  return useConfirmationFor<Confirmation>((options) => options);
+}
+
+// Keep the request fixed, but derive its labels from the latest render.
+export function useConfirmationFor<T extends object>(
+  describe: (request: T) => Confirmation,
+) {
+  const [request, setRequest] = useState<T | null>(null);
   const pending = useRef<((confirmed: boolean) => void) | null>(null);
 
-  const confirm = useCallback((next: Confirmation): Promise<boolean> => {
+  const confirm = useCallback((next: T): Promise<boolean> => {
     if (pending.current) return Promise.resolve(false);
     return new Promise((resolve) => {
       pending.current = resolve;
-      setOptions(next);
+      setRequest(next);
     });
   }, []);
 
   const finish = useCallback((confirmed: boolean) => {
     const resolve = pending.current;
     pending.current = null;
-    setOptions(null);
+    setRequest(null);
     resolve?.(confirmed);
   }, []);
 
@@ -41,9 +48,9 @@ export function useConfirmation() {
 
   return {
     confirm,
-    dialog: options && (
+    dialog: request && (
       <ConfirmDialog
-        {...options}
+        {...describe(request)}
         busy={false}
         error={null}
         onClose={() => finish(false)}

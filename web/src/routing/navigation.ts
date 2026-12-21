@@ -11,10 +11,15 @@ export const navigation = (Object.keys(routeRegistry) as PageID[]).map(
   }),
 );
 
-export type NavigationItem = (typeof navigation)[number];
+export type NavigationItem =
+  | (typeof navigation)[number]
+  | { id: "extension"; path: string; label: string; icon: "plugins" };
 export type NavigationIcon = NavigationItem["icon"];
 
 export function getCurrentPage(route: string): NavigationItem {
-  const id = route.split("?")[0]!.split("/")[0];
+  const path = route.split("?")[0]!;
+  const id = path.split("/")[0];
+  if (id === "extension")
+    return { id, path, label: i18n.t("plugins.extension"), icon: "plugins" };
   return navigation.find((item) => item.id === id) ?? navigation[0]!;
 }

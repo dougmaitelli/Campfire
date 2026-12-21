@@ -8,6 +8,9 @@ import i18n from "../i18n";
 import { useTranslation } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
 import { NavigationIcon } from "../components/navigation/NavigationIcon";
+import { PluginPageLinks } from "../components/navigation/PluginPageLinks";
+import { PluginPageRoute } from "../routing/PluginPageRoute";
+import { useServerPluginPages } from "../hooks/usePluginPages";
 import { useResourceLinks } from "../routing/useResourceLinks";
 import { Fieldset } from "../components/forms/Fieldset";
 import { RadioField } from "../components/forms/RadioField";
@@ -162,13 +165,19 @@ export function ServerOperationsPage({
   const allowedTabs = Object.entries(tabPermissions)
     .filter(([, permission]) => canPerformServer(server, permission))
     .map(([item]) => item);
-  const activeTab = allowedTabs.includes(tab) ? tab : allowedTabs[0];
+  const pluginPages = useServerPluginPages(
+    canPerformServer(server, "view") ? serverID : null,
+  );
+  const pluginTab = tab.startsWith("plugin:");
+  const activeTab =
+    pluginTab || allowedTabs.includes(tab) ? tab : allowedTabs[0];
   const { maintenanceRetry } = controls;
   const showInstallEmpty =
     controls.install &&
     !status?.busy &&
     !installAttempted &&
     !maintenanceRetry &&
+    !pluginTab &&
     activeTab !== ServerTab.Activity &&
     activeTab !== ServerTab.Backups;
   useEffect(() => {
@@ -431,6 +440,41 @@ export function ServerOperationsPage({
       {loading && (
         <ContentState loading resource={t("serverOperationsPage.server")} />
       )}
+      {server && !showInstallEmpty && monitoring.error && (
+        <InlineMessage tone="info" role="status">
+          {monitoring.error}
+        </InlineMessage>
+      )}
+      {server && (!showInstallEmpty || !!pluginPages?.length) && (
+        <nav
+          className="tab-strip operations-tabs"
+          aria-label={t("serverOperationsPage.serverOperations")}
+        >
+          {(
+            [
+              ["console", t("serverOperationsPage.consoleTab")],
+              ["files", t("serverOperationsPage.filesTab")],
+              ["backups", t("common.backups")],
+              ["activity", t("serverActivity.title")],
+            ] as const
+          )
+            .filter(([item]) => allowedTabs.includes(item))
+            .map(([item, label]) => (
+              <a
+                key={item}
+                href={`#servers/${encodeURIComponent(server.id)}/${item}`}
+                aria-current={activeTab === item ? "page" : undefined}
+              >
+                {label}
+              </a>
+            ))}
+          <PluginPageLinks
+            pages={pluginPages}
+            current={activeTab}
+            serverID={server.id}
+          />
+        </nav>
+      )}
       {server &&
         (showInstallEmpty ? (
           <div className="server-install-empty page-inset">
@@ -446,35 +490,9 @@ export function ServerOperationsPage({
           </div>
         ) : (
           <div className="operations-workspace">
-            {monitoring.error && (
-              <InlineMessage tone="info" role="status">
-                {monitoring.error}
-              </InlineMessage>
-            )}
-            <nav
-              className="tab-strip operations-tabs"
-              aria-label={t("serverOperationsPage.serverOperations")}
-            >
-              {(
-                [
-                  ["console", t("serverOperationsPage.consoleTab")],
-                  ["files", t("serverOperationsPage.filesTab")],
-                  ["backups", t("common.backups")],
-                  ["activity", t("serverActivity.title")],
-                ] as const
-              )
-                .filter(([item]) => allowedTabs.includes(item))
-                .map(([item, label]) => (
-                  <a
-                    key={item}
-                    href={`#servers/${encodeURIComponent(server.id)}/${item}`}
-                    aria-current={activeTab === item ? "page" : undefined}
-                  >
-                    {label}
-                  </a>
-                ))}
-            </nav>
-            {activeTab === "activity" ? (
+            {pluginTab ? (
+              <PluginPageRoute pages={pluginPages} path={tab} server={server} />
+            ) : activeTab === "activity" ? (
               <ServerActivity key={server.id} server={server} />
             ) : activeTab ? (
               <>

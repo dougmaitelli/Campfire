@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Find a party</title>
+    <link rel="stylesheet" href="assets/club.css">
+  </head>
+  <body>
+    <main>
+      <small>GAME CLUB</small>
+      <h1 id="server">Find a party</h1>
+      <p>Post a looking-for-players notice to everyone who can view this server.</p>
+      <button disabled>Invite players</button>
+      <p role="status"></p>
+    </main>
+    <script>
+      const button = document.querySelector("button");
+      const statusLine = document.querySelector("[role=status]");
+      campfire.server.get().then(({ name }) => {
+        document.querySelector("#server").textContent = name;
+        button.disabled = false;
+      }).catch(() => { statusLine.textContent = "Server unavailable."; });
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const queued = await campfire.actions.run("invite");
+          statusLine.textContent = queued ? "Invitation queued." : "Cancelled.";
+        } catch (error) {
+          statusLine.textContent = error.message === "rate_limited"
+            ? "Please wait before trying again."
+            : "Action unavailable. Check your Run plugin actions permission.";
+        } finally {
+          button.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>

@@ -92,6 +92,20 @@
 
 .operations-tabs {
   margin-block: 24px 16px;
+
+  &:has(.plugin-page-link) {
+    flex-wrap: wrap;
+
+    & a {
+      display: flex;
+      flex: 1 0 auto;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
 }
 
 .fieldset.reinstall-options {

@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { crc32 } from "node:zlib";
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import type { Plugin, PluginRun } from "../web/src/api/plugins";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Role } from "../web/src/api/access";
@@ -8,7 +8,7 @@ import { loginWithApi, readAuthenticatedSession } from "./auth";
 import { expect, pageFixture, screenshot, test } from "./fixtures";
 import { login, openScreen } from "./screens";
 
-// Store the two short entries uncompressed, without a native ZIP tool or an SDK build.
+// Store entries uncompressed, without a native ZIP tool or an SDK build.
 function archive(files: Record<string, Buffer>) {
   const entries: Buffer[] = [];
   const directory: Buffer[] = [];
@@ -69,7 +69,11 @@ function pluginFile(update = false) {
   return packageFile(manifest, update);
 }
 
-function packageFile(manifest: object, success: boolean) {
+function packageFile(
+  manifest: object,
+  success: boolean,
+  assets?: Record<string, Buffer>,
+) {
   // Export memory and handle() i32 without imports or network access.
   const wasm = Buffer.from(
     "0061736d010000000105016000017f03020100050401010101" +
@@ -77,16 +81,21 @@ function packageFile(manifest: object, success: boolean) {
       (success ? "000b" : "010b"),
     "hex",
   );
-  return packageWasm(manifest, wasm);
+  return packageWasm(manifest, wasm, assets);
 }
 
-function packageWasm(manifest: object, wasm: Buffer) {
+function packageWasm(
+  manifest: object,
+  wasm: Buffer,
+  assets?: Record<string, Buffer>,
+) {
   return {
     name: "gamefeed.campfire-plugin",
     mimeType: "application/zip",
     buffer: archive({
       "manifest.json": Buffer.from(JSON.stringify(manifest)),
       "plugin.wasm": wasm,
+      ...assets,
     }),
   };
 }
@@ -948,19 +957,19 @@ test("an external package update preserves a draft until reload, and Back discar
   await expect(discard).toHaveCount(0);
 });
 
-test("a server delegate can run newly assigned manual actions without plugin management", async ({
-  page,
-  request,
-  baseURL,
-}) => {
+async function grantSurvivalAccess(
+  request: APIRequestContext,
+  origin: string,
+  permission: "server.view" | "server.plugins.run",
+) {
   const { csrf_token } = await loginWithApi(request);
-  const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
+  const headers = { "X-CSRF-Token": csrf_token, Origin: origin };
   const created = await request.post("/api/v1/roles", {
     headers,
     data: {
-      name: "Report runners",
+      name: "Survival delegates",
       scope: "server",
-      permissions: ["server.plugins.run"],
+      permissions: [permission],
     },
   });
   expect(created.ok()).toBeTruthy();
@@ -970,7 +979,14 @@ test("a server delegate can run newly assigned manual actions without plugin man
     data: { username: "viewer", access_role_id: role.id },
   });
   expect(grant.ok()).toBeTruthy();
+}
 
+test("a server delegate can run newly assigned manual actions without plugin management", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await grantSurvivalAccess(request, baseURL!, "server.plugins.run");
   await openInventory(page);
   const file = packageFile(
     {
@@ -1035,6 +1051,302 @@ test("a server delegate can run newly assigned manual actions without plugin man
       ]);
     })
     .toEqual([["survival", "manual.report", "delivered"]]);
+});
+
+async function installPages(page: Page, news?: string) {
+  await openInventory(page);
+  const file = packageFile(
+    {
+      schema: 1,
+      id: "community.gamefeed",
+      name: "Game feed",
+      version: "1.0.0",
+      api_version: 1,
+      permissions: ["ui.pages", "servers.read"],
+      actions: [
+        {
+          id: "report",
+          name: "Send report",
+          description: "Notify every viewer of this server.",
+          triggers: ["manual"],
+        },
+      ],
+      pages: [
+        {
+          id: "news",
+          name: "Community news",
+          location: "sidebar",
+          entry: "ui/news.html",
+        },
+        {
+          id: "reports",
+          name: "Reports",
+          location: "server",
+          entry: "ui/report.html",
+        },
+      ],
+    },
+    true,
+    {
+      "ui/news.html": Buffer.from(
+        news ??
+          `
+        <link rel="stylesheet" href="theme.css">
+        <small>WEEKLY MEETUP</small>
+        <h1>Welcome to the community</h1>
+        <p id="status">Join us on Friday at 20:00 UTC for our next game night.</p>
+        <button id="leave">Open calendar</button>
+        <script src="news.js"></script>`,
+      ),
+      "ui/theme.css": Buffer.from(
+        `body{background:#122739;color:#eff6ff;font:16px/1.5 system-ui;margin:24px}
+        h1{font-size:22px;margin:8px 0}small{color:#8ddde6;letter-spacing:1px}
+        button{border:0;border-radius:6px;background:#8ddde6;color:#122739;font:bold 14px system-ui;padding:10px 16px}`,
+      ),
+      "ui/news.js": Buffer.from(`
+        (async () => {
+          let isolated = 0;
+          try { void top.document; } catch { isolated++; }
+          try { void localStorage.length; } catch { isolated++; }
+          try { await fetch('/blocked-page-fetch'); } catch { isolated++; }
+          try { await campfire.server.get(); } catch { isolated++; }
+          document.getElementById("status").dataset.checks = campfire.page.id + ": " + isolated;
+          document.getElementById("leave").onclick = () => location.assign("/blocked-page-navigation");
+        })();`),
+      "ui/report.html": Buffer.from(`
+        <link rel="stylesheet" href="./theme.css">
+        <small>WEEKLY REPORT</small>
+        <h1 id="server"></h1>
+        <p>Share this week’s activity with the community.</p>
+        <button>Send report</button><p id="status"></p>
+        <script>
+          const result = document.getElementById('status');
+          campfire.server.get().then(s => {
+            document.getElementById('server').textContent = s.name + ' · ' + s.id;
+          });
+          const request = () => campfire.actions.run('report');
+          const replay = () => request().then(() => "accepted", e => e.message);
+          // Neither clicking the panel tab nor cancelling its native dialog
+          // should authorize another prompt.
+          replay().then(outcome => result.dataset.startup = outcome);
+          document.querySelector('button').onclick = async () => {
+            try {
+              const queued = await request();
+              if (!queued) result.dataset.replay = await replay();
+              result.textContent = queued ? 'Report queued' : 'Cancelled';
+            } catch { result.textContent = 'Not permitted'; }
+          };
+        </script>`),
+    },
+  );
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(file);
+  await expect(install).toContainText("Community news");
+  await expect(install).toContainText("Reports");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await install.getByRole("button", { name: "Install plugin" }).click();
+  const approval = await reviewActionPlugin(page, "Game feed");
+  await expect(approval).toContainText("isolated frame");
+  await expect(approval).toContainText("all signed-in users");
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
+test("bundled plugin sidebar pages are isolated from the panel and external navigation", async ({
+  page,
+}) => {
+  const blocked: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/blocked-page-")) blocked.push(request.url());
+  });
+  await installPages(page);
+  await openScreen(page, "dashboard", "Overview");
+  const link = page.getByRole("link", { name: /Community news/ });
+  await link.click();
+  await expect(page).toHaveURL(/#extension\/community\.gamefeed\/news$/);
+  await expect(link).toHaveAttribute("aria-current", "page");
+  const shell = page.locator('iframe[title="Community news"]');
+  await expect(shell).toHaveAttribute("sandbox", "allow-scripts");
+  const guest = shell.contentFrame().frameLocator("iframe");
+  await expect(guest.locator("#status")).toHaveAttribute(
+    "data-checks",
+    "news: 4",
+  );
+  await expect(guest.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(18, 39, 57)",
+  );
+  await screenshot(page, "plugin-sidebar-page.png");
+  await page.reload();
+  await expect(guest.locator("#status")).toHaveAttribute(
+    "data-checks",
+    "news: 4",
+  );
+  await guest.getByRole("button", { name: "Open calendar" }).click();
+  await expect(
+    page.getByText("This plugin tried to leave its isolated page."),
+  ).toBeVisible();
+  expect(blocked).toEqual([]);
+  await expect(shell).toHaveCount(0);
+});
+
+test("a bundled fragment link scrolls inside the plugin without leaving the panel route", async ({
+  page,
+}) => {
+  await installPages(
+    page,
+    `<a href="#details">View details</a>
+     <div style="height: 150vh"></div>
+     <h2 id="details">Meetup details</h2>`,
+  );
+  await page.goto("/#extension/community.gamefeed/news");
+  const guest = page
+    .frameLocator('iframe[title="Community news"]')
+    .frameLocator("iframe");
+  const target = guest.getByRole("heading", { name: "Meetup details" });
+  await expect(target).toBeAttached();
+  await expect(target).not.toBeInViewport();
+  await guest.getByRole("link", { name: "View details" }).click();
+  await expect(target).toBeInViewport();
+  await expect(page).toHaveURL(/#extension\/community\.gamefeed\/news$/);
+});
+
+test("plugin console tabs bind reads and confirmed actions to one server", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await grantSurvivalAccess(request, baseURL!, "server.view");
+  await installPages(page);
+  await page.goto("/#servers/survival/console");
+  const tab = page.getByRole("link", { name: /Reports.*Game feed/ });
+  await tab.click();
+  await expect(page).toHaveURL(
+    /#servers\/survival\/plugin:community\.gamefeed:reports$/,
+  );
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  const guest = page
+    .frameLocator('iframe[title="Reports"]')
+    .frameLocator("iframe");
+  await expect(guest.locator("#server")).toHaveText(/Survival.* · survival/);
+  await expect(guest.locator("#status")).toHaveAttribute(
+    "data-startup",
+    "unavailable",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "plugin-server-tab-mobile.png");
+  const submissions: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/actions/"))
+      submissions.push(request.url());
+  });
+  const send = guest.getByRole("button", { name: "Send report" });
+  await send.click();
+  const confirmation = page.getByRole("dialog", { name: "Run plugin action" });
+  await expect(confirmation).toContainText("Send report (report)");
+  await expect(confirmation).toContainText(
+    "Notify every viewer of this server.",
+  );
+  await expect(confirmation).toContainText("community.gamefeed");
+  await expect(confirmation).toContainText("(survival)");
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(guest.locator("#status")).toHaveText("Cancelled");
+  await expect(guest.locator("#status")).toHaveAttribute(
+    "data-replay",
+    "unavailable",
+  );
+  await waitForRuns(page);
+  await send.press("Enter");
+  await confirmation.getByRole("button", { name: "Run now" }).click();
+  await expect(guest.locator("#status")).toHaveText("Report queued");
+  await waitForRuns(page, "delivered");
+
+  await page.goto("about:blank");
+  await page.context().clearCookies();
+  await loginWithApi(page.request, "viewer");
+  await page.goto("/#servers/survival/plugin:community.gamefeed:reports");
+  await expect(guest.locator("#server")).toHaveText(/Survival.* · survival/);
+  await send.click();
+  await expect(guest.locator("#status")).toHaveText("Not permitted");
+  await expect(confirmation).toHaveCount(0);
+  expect(submissions).toHaveLength(1);
+});
+
+test("an expired plugin confirmation cannot queue a run and the page can retry", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await installPages(page);
+  await page.goto("/#servers/survival/plugin:community.gamefeed:reports");
+  const guest = page
+    .frameLocator('iframe[title="Reports"]')
+    .frameLocator("iframe");
+  const send = guest.getByRole("button", { name: "Send report" });
+  await send.click();
+  const confirmation = page.getByRole("dialog", { name: "Run plugin action" });
+  await expect(confirmation).toBeVisible();
+  await page.clock.fastForward(61000);
+  await expect(confirmation).toHaveCount(0);
+  await expect(page.getByText(/The plugin page timed out/)).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await page.getByRole("button", { name: /try again/i }).click();
+  await expect(send).toBeVisible();
+  await expect(confirmation).toHaveCount(0);
+  await waitForRuns(page);
+});
+
+test("an open tab follows server renames and drops pending confirmation on revocation", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await installPages(page);
+  await page.goto("/#servers/survival/plugin:community.gamefeed:reports");
+  const guest = page
+    .frameLocator('iframe[title="Reports"]')
+    .frameLocator("iframe");
+  await expect(guest.locator("#server")).toHaveText(/Survival.* · survival/);
+  await guest.getByRole("button", { name: "Send report" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Run plugin action" });
+  await expect(confirmation).toContainText(/Survival.* \(survival\)/);
+  await page.route("**/api/v1/servers/survival", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), name: "New world" },
+    });
+  });
+  await page.clock.fastForward(11000);
+  await expect(confirmation).toContainText("New world (survival)");
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "New world" }),
+  ).toBeVisible();
+  await expect(guest.locator("#status")).toHaveText("Cancelled");
+  await guest.getByRole("button", { name: "Send report" }).click();
+  await expect(confirmation).toContainText("New world (survival)");
+
+  const { csrf_token } = await readAuthenticatedSession(
+    await page.request.get("/api/v1/auth/session"),
+  );
+  const url = "/api/v1/plugins/community.gamefeed";
+  const plugin: Plugin = await (await page.request.get(url)).json();
+  const disabled = await page.request.post(`${url}/disable`, {
+    headers: {
+      "X-CSRF-Token": csrf_token,
+      "X-Plugin-Revision": plugin.revision,
+      Origin: new URL(page.url()).origin,
+    },
+    data: {},
+  });
+  expect(disabled.ok()).toBeTruthy();
+  await page.clock.fastForward(31000);
+  await expect(confirmation).toHaveCount(0);
+  await expect(page.getByText("Plugin page unavailable.")).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await waitForRuns(page);
 });
 
 test("non-administrators cannot open the plugin inventory by link or URL", async ({

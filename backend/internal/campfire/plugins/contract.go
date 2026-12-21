@@ -40,6 +40,7 @@ type Manifest struct {
 	Settings      []Setting                   `json:"settings,omitempty"`
 	Subscriptions []serverevents.Subscription `json:"subscriptions,omitempty"`
 	Actions       []Action                    `json:"actions,omitempty"`
+	Pages         []Page                      `json:"pages,omitempty"`
 }
 
 // Network lists exact HTTPS hostnames, not URL prefixes or wildcard domains.
@@ -72,6 +73,7 @@ const (
 	PermissionStorage           = "storage"
 	PermissionHTTP              = "http"
 	PermissionNotificationsSend = "notifications.send"
+	PermissionPages             = "ui.pages"
 )
 
 // Installation is private persistence data, including credential references.

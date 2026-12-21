@@ -4,6 +4,7 @@ import type { Plugin } from "../../api/plugins";
 import type { Server } from "../../api/servers";
 import { ConfirmDialog } from "../layout/ConfirmDialog";
 import { PluginApproval } from "./PluginAccess";
+import { hasServerTriggers } from "./pluginFields";
 
 export type PluginLifecycleAction = "enable" | "disable" | "delete";
 
@@ -23,22 +24,30 @@ export function PluginActionDialog({
   ...props
 }: Props) {
   const { t } = useTranslation();
-  const { id, version } = plugin.manifest;
-  const webhook = plugin.manifest.actions?.some(({ triggers }) =>
-    triggers.includes("webhook"),
-  );
+  const { manifest } = plugin;
+  const { id, version, actions, pages, settings } = manifest;
+  let description: string;
+  if (action === "enable") {
+    description = t("plugins.approvalHelp", { id, version });
+    if (settings?.length) description += ` ${t("plugins.settingsApproval")}`;
+    if (actions?.some(({ triggers }) => triggers.includes("webhook")))
+      description += ` ${t("plugins.webhookApproval")}`;
+  } else if (action === "disable") {
+    description = t("plugins.disableHelp", { id });
+    if (pages?.length) description += ` ${t("plugins.disablePages")}`;
+    if (hasServerTriggers(manifest)) {
+      description += ` ${t("plugins.disableRuns")}`;
+      if (actions?.some(({ triggers }) => triggers.includes("schedule")))
+        description += ` ${t("plugins.disableSchedules")}`;
+    }
+  } else {
+    description = t("plugins.deleteHelp", { id });
+  }
   return (
     <ConfirmDialog
       {...props}
       title={t(`plugins.${action}Title`)}
-      description={
-        action === "enable"
-          ? t(webhook ? "plugins.webhookApproval" : "plugins.approvalHelp", {
-              id,
-              version,
-            })
-          : t(`plugins.${action}Help`, { id })
-      }
+      description={description}
       confirmLabel={t(
         action === "enable"
           ? "plugins.approve"

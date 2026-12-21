@@ -46,6 +46,7 @@ type API struct {
 	integrations   *integrationservice.DiscordIntegrationService
 	plugins        *service.PluginService
 	pluginUploads  chan struct{}
+	pageLoads      chan struct{}
 	backupImports  *service.BackupRecoveryService
 	statusPages    *service.StatusPageService
 	now            func() time.Time

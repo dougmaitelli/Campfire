@@ -10,6 +10,7 @@ import {
   type Plugin,
 } from "../api/plugins";
 import { APIError, API_READ_TIMEOUT_MS } from "../api/client";
+import type { Server } from "../api/servers";
 import { Button } from "../components/forms/Button";
 import { ContentState } from "../components/layout/ContentState";
 import { Drawer } from "../components/layout/Drawer";
@@ -21,7 +22,10 @@ import {
   type PluginLifecycleAction,
 } from "../components/plugins/PluginActionDialog";
 import { PluginActivity } from "../components/plugins/PluginActivity";
-import { pluginFields } from "../components/plugins/pluginFields";
+import {
+  pluginFields,
+  usesServerScope,
+} from "../components/plugins/pluginFields";
 import { PluginManualRun } from "../components/plugins/PluginManualRun";
 import {
   PluginOverview,
@@ -37,7 +41,13 @@ import { usePluginAction } from "../hooks/usePluginAction";
 import { PluginPackageDrawer } from "./PluginPackageDrawer";
 
 const tabs = ["overview", "settings", "permissions", "activity"] as const;
+const noSettings = ["overview", "permissions", "activity"] as const;
 type Tab = (typeof tabs)[number];
+
+// A package change can make server assignments relevant again. Distinguish
+// an unused scope from a fresh server list, even when that list is empty.
+const unusedScope: Server[] = [];
+const skipServers = () => Promise.resolve(unusedScope);
 
 export function PluginDrawer({
   plugin,
@@ -59,11 +69,15 @@ export function PluginDrawer({
   const { t } = useTranslation();
   const id = useId();
   const { manifest, state } = plugin;
-  const servers = useCollection(listPluginServers);
+  const scoped = usesServerScope(plugin);
+  const visibleTabs = scoped ? tabs : noSettings;
+  const servers = useCollection(scoped ? listPluginServers : skipServers);
   const { confirm, dialog } = useConfirmation();
   const { busy, error, perform, clearError } = usePluginAction(onConflict);
   const currentServers =
-    servers.canConfirmMissing && !(busy && conflict)
+    servers.canConfirmMissing &&
+    (!scoped || servers.items !== unusedScope) &&
+    !(busy && conflict)
       ? servers.items
       : undefined;
   const blocked = busy || !!conflict;
@@ -122,7 +136,9 @@ export function PluginDrawer({
         AbortSignal.timeout(API_READ_TIMEOUT_MS),
       );
       // The new revision can grant access to servers created since we opened.
-      void servers.refresh();
+      const freshScope = usesServerScope(fresh);
+      if (scoped && freshScope) void servers.refresh();
+      if (tab === "settings" && !freshScope) setTab("permissions");
       onSaved(fresh);
     });
   }
@@ -228,9 +244,11 @@ export function PluginDrawer({
             )}
             {tab === "permissions" && !enabled && (
               <>
-                <Button disabled={blocked} onClick={() => setTab("settings")}>
-                  {t("plugins.configure")}
-                </Button>
+                {scoped && (
+                  <Button disabled={blocked} onClick={() => setTab("settings")}>
+                    {t("plugins.configure")}
+                  </Button>
+                )}
                 <Button
                   variant="primary"
                   disabled={blocked || !configured}
@@ -245,7 +263,7 @@ export function PluginDrawer({
       >
         <Tabs<Tab>
           label={manifest.name}
-          items={tabs.map((value) => ({
+          items={visibleTabs.map((value) => ({
             value,
             label: t(`plugins.${value}`),
             id: `${id}-${value}`,
@@ -255,7 +273,7 @@ export function PluginDrawer({
           value={tab}
           onChange={(value) => void leave(value)}
         />
-        {tabs.map((value) => (
+        {visibleTabs.map((value) => (
           <div
             key={value}
             id={`${id}-${value}-panel`}
@@ -347,7 +365,15 @@ export function PluginDrawer({
                 {tab === "permissions" && (
                   <>
                     <InlineMessage tone={enabled ? "success" : "info"}>
-                      {t(enabled ? "plugins.approved" : "plugins.notApproved")}
+                      {t(
+                        manifest.pages?.length
+                          ? enabled
+                            ? "plugins.pagesApproved"
+                            : "plugins.pagesNotApproved"
+                          : enabled
+                            ? "plugins.approved"
+                            : "plugins.notApproved",
+                      )}
                     </InlineMessage>
                     <PluginApproval
                       plugin={plugin}

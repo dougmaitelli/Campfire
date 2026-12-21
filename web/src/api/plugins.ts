@@ -25,6 +25,7 @@ export type PluginPermission =
   | "servers.power"
   | "servers.backup"
   | "notifications.send"
+  | "ui.pages"
   | "storage"
   | "http";
 
@@ -61,6 +62,13 @@ export interface PluginActionOptions {
   actions: PluginAction[];
 }
 
+export interface PluginManifestPage {
+  id: string;
+  name: string;
+  location: "sidebar" | "server";
+  entry: string;
+}
+
 export interface PluginManifest {
   schema: number;
   id: string;
@@ -71,6 +79,7 @@ export interface PluginManifest {
   api_version: number;
   permissions: PluginPermission[] | null;
   actions?: PluginAction[] | null;
+  pages?: PluginManifestPage[] | null;
   network?: { hosts?: string[] | null };
   settings?: PluginSetting[] | null;
   subscriptions?: ServerIntegrationInput["subscriptions"] | null;
@@ -128,7 +137,7 @@ export interface PluginRun {
 
 const base = "/api/v1/plugins";
 const pluginURL = (id: string) => `${base}/${encodeURIComponent(id)}`;
-const serverPluginsURL = (id: string) =>
+export const serverPluginsURL = (id: string) =>
   `/api/v1/servers/${encodeURIComponent(id)}/plugins`;
 
 export function pluginWebhookURL(

@@ -72,19 +72,22 @@ func pluginRow(item plugins.Installation) database.Plugin {
 	}
 }
 
-// List reads the inventory and grant counts in one snapshot without loading
-// settings, secret references, full manifests or individual grants.
-func (r *PluginRepository) List(ctx context.Context) ([]plugins.Summary, error) {
-	db := r.db.WithContext(ctx)
-
-	manifest := "manifest"
+func pluginManifestJSON(db *gorm.DB) string {
 	if db.Name() == "postgres" {
 		// JSONB rejects NUL even in unselected legacy subscription fields.
 		// Encode literal backslashes first so a name containing the text
 		// \u0000 survives. Only the read projection changes, not the package.
-		manifest = `replace(replace(manifest, $$\\$$, $$\u005c$$), $$\u0000$$, $$\ufffd$$)`
+		return `replace(replace(plugins.manifest, $$\\$$, $$\u005c$$), $$\u0000$$, $$\ufffd$$)`
 	}
 
+	return "plugins.manifest"
+}
+
+// List reads the inventory and grant counts in one snapshot without loading
+// settings, secret references, full manifests or individual grants.
+func (r *PluginRepository) List(ctx context.Context) ([]plugins.Summary, error) {
+	db := r.db.WithContext(ctx)
+	manifest := pluginManifestJSON(db)
 	name := jsonText(db, manifest, "name")
 	version := jsonText(db, manifest, "version")
 

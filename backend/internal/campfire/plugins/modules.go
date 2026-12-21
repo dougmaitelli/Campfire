@@ -18,6 +18,11 @@ var ErrModuleUnavailable = fmt.Errorf("%w: plugin module missing or changed", Er
 
 var packageDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+const (
+	moduleFile  = "plugin.wasm"
+	archiveFile = "package.zip"
+)
+
 // ModuleStore is private panel state, not a directory of auto-loaded plugins.
 type ModuleStore struct{ Directory string }
 
@@ -66,6 +71,16 @@ func moduleHash(data []byte) string {
 
 // Read verifies the exact buffer passed to the runtime, not a prior path lookup.
 func (s ModuleStore) Read(id, digest, expected string) ([]byte, error) {
+	return s.readArtifact(id, digest, moduleFile, expected)
+}
+
+// VerifyPages checks the private UI archive against the approved package digest.
+func (s ModuleStore) VerifyPages(id, digest string) error {
+	_, err := s.readArtifact(id, digest, archiveFile, digest)
+	return err
+}
+
+func (s ModuleStore) readArtifact(id, digest, name, expected string) ([]byte, error) {
 	if !pluginID.MatchString(id) || !packageDigest.MatchString(digest) {
 		return nil, ErrModuleUnavailable
 	}
@@ -88,12 +103,16 @@ func (s ModuleStore) Read(id, digest, expected string) ([]byte, error) {
 	}
 	defer func() { _ = version.Close() }()
 
-	fd, err := unix.Openat(int(version.Fd()), "plugin.wasm", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	return readArtifact(version, name, expected)
+}
+
+func readArtifact(version *os.File, name, expected string) ([]byte, error) {
+	fd, err := unix.Openat(int(version.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, ErrModuleUnavailable
 	}
 
-	file := os.NewFile(uintptr(fd), "plugin.wasm")
+	file := os.NewFile(uintptr(fd), name)
 	defer func() { _ = file.Close() }()
 
 	info, err := file.Stat()
@@ -109,11 +128,15 @@ func (s ModuleStore) Read(id, digest, expected string) ([]byte, error) {
 	return data, nil
 }
 
-// Publish returns the module hash and whether this call linked a new file,
+// Publish returns the module hash and whether all files were newly linked,
 // even if a subsequent sync failed. The caller holds Lock through the catalog
 // change and any cleanup; a reused file may belong to another catalog.
 func (s ModuleStore) Publish(root *os.File, p Package) (string, bool, error) {
 	if !pluginID.MatchString(p.Manifest.ID) || !packageDigest.MatchString(p.Digest) || len(p.Module) == 0 || len(p.Module) > MaxPackageBytes {
+		return "", false, ErrInvalid
+	}
+
+	if (len(p.Manifest.Pages) != 0) != (p.archive != nil) || (p.archive != nil && moduleHash(p.archive) != p.Digest) {
 		return "", false, ErrInvalid
 	}
 
@@ -129,40 +152,25 @@ func (s ModuleStore) Publish(root *os.File, p Package) (string, bool, error) {
 	}
 	defer func() { _ = version.Close() }()
 
-	// A crashed writer can leave only this private staging name. The lock
-	// ensures no other writer is using it.
-	parent := int(root.Fd())
-	if err := removePending(parent); err != nil {
-		return "", false, ErrUnavailable
-	}
-
-	fd, err := unix.Openat(parent, ".pending", unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0400)
-	if err != nil {
-		return "", false, ErrUnavailable
-	}
-	defer func() { _ = removePending(parent) }()
-
-	file := os.NewFile(uintptr(fd), ".pending")
-	_, writeErr := file.Write(p.Module)
-	syncErr := file.Sync()
-	closeErr := file.Close()
-
-	if writeErr != nil || syncErr != nil || closeErr != nil {
-		return "", false, ErrUnavailable
-	}
-
 	hash := moduleHash(p.Module)
-	err = unix.Linkat(parent, ".pending", int(version.Fd()), "plugin.wasm", 0)
 
-	created := err == nil
-	if !created {
-		if !errors.Is(err, unix.EEXIST) {
-			return "", false, ErrUnavailable
-		}
+	created, err := publishArtifact(root, version, moduleFile, hash, p.Module)
+	if err != nil {
+		return "", false, err
+	}
 
-		if _, err := s.Read(p.Manifest.ID, p.Digest, hash); err != nil {
+	if p.archive != nil {
+		added, err := publishArtifact(root, version, archiveFile, p.Digest, p.archive)
+		if err != nil {
+			// Do not let version cleanup remove a pre-existing archive.
+			if created {
+				_ = unix.Unlinkat(int(version.Fd()), moduleFile, 0)
+			}
+
 			return "", false, err
 		}
+
+		created = created && added
 	}
 
 	state, err := os.Open(filepath.Dir(s.Directory))
@@ -176,6 +184,42 @@ func (s ModuleStore) Publish(root *os.File, p Package) (string, bool, error) {
 	}
 
 	return hash, created, nil
+}
+
+func publishArtifact(root, version *os.File, name, hash string, data []byte) (bool, error) {
+	// A crashed writer can leave only this private staging name. The lock
+	// ensures no other writer is using it.
+	parent := int(root.Fd())
+	if err := removePending(parent); err != nil {
+		return false, ErrUnavailable
+	}
+
+	fd, err := unix.Openat(parent, ".pending", unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0400)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	defer func() { _ = removePending(parent) }()
+
+	file := os.NewFile(uintptr(fd), ".pending")
+	_, writeErr := file.Write(data)
+	syncErr := file.Sync()
+	closeErr := file.Close()
+
+	if writeErr != nil || syncErr != nil || closeErr != nil {
+		return false, ErrUnavailable
+	}
+
+	err = unix.Linkat(parent, ".pending", int(version.Fd()), name, 0)
+	if errors.Is(err, unix.EEXIST) {
+		_, err := readArtifact(version, name, hash)
+		return false, err
+	}
+
+	if err != nil {
+		return false, ErrUnavailable
+	}
+
+	return true, nil
 }
 
 func removePending(fd int) error {
@@ -258,8 +302,10 @@ func removeVersion(plugin *os.File, digest string) error {
 
 	defer func() { _ = version.Close() }()
 
-	if err := unix.Unlinkat(int(version.Fd()), "plugin.wasm", 0); err != nil && !errors.Is(err, unix.ENOENT) {
-		return err
+	for _, name := range []string{moduleFile, archiveFile} {
+		if err := unix.Unlinkat(int(version.Fd()), name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+			return err
+		}
 	}
 
 	return removeEmptyDir(plugin, digest)

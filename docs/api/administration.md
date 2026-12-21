@@ -82,13 +82,29 @@ All routes in this group require `embers.manage`. Preview and import accept a de
 | `POST /embers/{id}/check-update`    | Send `{}` to check the source and return update information.                                                                                       |
 | `POST /embers/{id}/download-update` | Send `{}` to download a candidate and return its preview for review. Apply it through the replacement endpoint.                                    |
 
+## Plugin sidebar pages
+
+Use your own browser session, not a token or **View as**. No administrator
+permission is needed to open an approved sidebar page.
+
+| Method and path                         | Result                                           |
+| --------------------------------------- | ------------------------------------------------ |
+| `GET /plugin-pages`                     | Enabled sidebar pages, without package contents. |
+| `GET /plugin-pages/{pluginID}/{pageID}` | Selected document as JSON, not executable HTML.  |
+
+Each list item has `plugin_id`, `plugin_name`, `id`, `name`, `location` and
+`revision`. Pass that revision as `X-Plugin-Revision` to read a document.
+A missing, disabled, outdated or mismatched page returns `404`. Never insert
+the returned `html` into a trusted document. See [page isolation](/Campfire/plugin-development/#plugin-pages)
+and [server tabs](/Campfire/api/servers/#plugin-tabs).
+
 ## Plugins
 
 Only a signed-in administrator using a browser session can use these routes. Campfire rejects **View as** sessions and bearer tokens, even with `*`. Include the session's `X-CSRF-Token` on every write, including preview.
 
 For every write under `/plugins/{id}`, send `X-Plugin-Revision` with the opaque `revision` from the plugin view you reviewed. **Retry** uses the `revision` from the activity run instead. Each execution attempt gets a new revision, even when a manual retry reuses the run ID. A missing header returns `400`; a stale decision returns `409`. Reload and review the changes before submitting again. Do not automatically substitute the latest revision.
 
-Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a multipart form or a JSON string. Preview the same bytes before installing or updating. Review the manifest's `permissions`, `network.hosts`, settings, subscriptions and actions; compare them with the installed manifest before replacing a package. Preview does not install the plugin or grant access.
+Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a multipart form or a JSON string. Preview the same bytes before installing or updating. Review the manifest's `permissions`, `network.hosts`, settings, subscriptions, pages and actions; compare them with the installed manifest before replacing a package. Preview does not install the plugin or grant access.
 
 | Method and path                           | Request                            | Result                                                                      |
 | ----------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------- |

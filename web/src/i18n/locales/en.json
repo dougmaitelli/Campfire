@@ -176,6 +176,26 @@
     "emptyHelp": "Install a trusted package to handle server events or run plugin actions.",
     "plugin": "Plugin",
     "id": "Plugin ID",
+    "pageUnavailable": "Plugin page unavailable.",
+    "extension": "Plugin page",
+    "pageAttribution": "Provided by {{plugin}}",
+    "pageActionConfirm": "Run “{{action}}” from {{plugin}} on {{server}}? This action can use the plugin’s saved credentials.",
+    "pageFailure": {
+      "interrupted": "This plugin tried to leave its isolated page.",
+      "timeout": "The plugin page timed out. Try again.",
+      "overloaded": "Campfire stopped this page because it sent too many requests."
+    },
+    "pageLocations": {
+      "sidebar": "Sidebar page",
+      "server": "Server console tab"
+    },
+    "pageWarning": "When someone opens a page, plugin code runs in an isolated frame in their browser. Only approve plugins from authors you trust.",
+    "sidebarAudience": "Sidebar pages are available to all signed-in users, even without assigned servers.",
+    "serverAudience": "Server tabs are available to everyone who can view the assigned servers.",
+    "pageScopeHelp": "The selection applies only to server tabs, events and actions. New servers are not included automatically.",
+    "noPageScope": "No servers selected. Choose servers in Settings to allow server tabs, events or actions.",
+    "pagesApproved": "This plugin is enabled with the access shown below.",
+    "pagesNotApproved": "Review the pages and requested access before enabling this plugin.",
     "action": "Plugin action",
     "choosePlugin": "Choose a plugin",
     "chooseAction": "Choose an action",
@@ -202,7 +222,7 @@
     "webhookKey": "Webhook signing key",
     "webhookKeyHelp": "Use a unique random key (32–4096 UTF-8 bytes). Anyone with this key can trigger all webhook actions on all selected servers. Campfire never shares it with the plugin. Saving a replacement invalidates the old key immediately.",
     "webhookKeyLength": "Use a key between 32 and 4096 UTF-8 bytes.",
-    "webhookApproval": "Allow {{id}} version {{version}} to use the access below. The plugin can read webhook bodies and its saved settings and secrets, but not the webhook signing key.",
+    "webhookApproval": "The plugin can read webhook bodies, but not the webhook signing key.",
     "requestedBy": "Requested by plugin {{id}}",
     "serverAction": {
       "accepted": "Request accepted. Check server activity for the result.",
@@ -264,11 +284,15 @@
     "enable": "Enable plugin",
     "enableTitle": "Enable plugin?",
     "approve": "Approve and enable",
-    "approvalHelp": "Allow {{id}} version {{version}} to use the access below. The plugin can read its saved settings and secrets.",
+    "approvalHelp": "Allow {{id}} version {{version}} to use the access below.",
+    "settingsApproval": "The plugin’s WebAssembly handler can read its saved settings, including any secrets.",
     "disable": "Disable plugin",
     "disableFirst": "Disable the plugin before updating, rolling back or deleting it.",
     "disableTitle": "Disable plugin?",
-    "disableHelp": "Stop runs and pause schedules for {{id}}. Settings and stored data will be kept.",
+    "disableHelp": "Disable {{id}} without deleting its data.",
+    "disablePages": "Plugin pages and tabs will no longer be available.",
+    "disableRuns": "Plugin runs will stop.",
+    "disableSchedules": "Plugin schedules will be paused.",
     "deleteTitle": "Delete plugin?",
     "deleteHelp": "Permanently delete {{id}}, its packages, settings, secrets, saved data, plugin activity and all associated schedule definitions? Schedule execution history and audit records will be retained.",
     "faulted": "Campfire stopped this plugin after repeated failures. Check Activity and correct the problem before enabling it again.",
@@ -310,6 +334,9 @@
       },
       "notifications": {
         "send": "Send inbox notifications that can share data with everyone who can view the server. Browser push alerts do not include the message."
+      },
+      "ui": {
+        "pages": "Run plugin pages in isolated browser frames"
       },
       "storage": "Read and write private plugin data",
       "http": "Send HTTPS requests to the listed hosts"

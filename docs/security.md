@@ -20,5 +20,14 @@ can trigger the installation's webhook actions, including any that request
 power operations (including force stop) or backups if approved. Use dedicated credentials and protect the
 database and panel state together.
 
+Approving [`ui.pages`](/Campfire/plugins/#plugin-pages) lets the publisher run
+browser code inside sandboxed frames. Sidebar pages reach every signed-in user;
+tabs reach viewers of assigned servers. Campfire blocks direct API and network
+fetches, isolates the page from panel storage and requires native confirmation
+for manual actions. Isolation does not make untrusted code safe: pages can
+imitate sign-in prompts, collect information entered into the frame, consume
+browser resources or misrepresent what an action does. Never enter credentials
+there. Approve only code and publishers you trust.
+
 For filesystem requirements, hard game-data limits, and host capacity planning,
 see [Spark disk quotas and host storage](/Campfire/spark-agent/#disk-quotas-and-host-storage).

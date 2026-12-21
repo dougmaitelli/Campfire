@@ -3,11 +3,11 @@ title: Plugin development
 description: Build and test sandboxed event handlers and server actions with TinyGo or another compiler targeting Campfire's WebAssembly API v1.
 ---
 
-A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state, send inbox notifications, make HTTPS requests to approved destinations and request approved power operations or backups. It cannot run commands, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
+A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state, send inbox notifications, make HTTPS requests to approved destinations and request approved power operations or backups. It can also supply [isolated browser pages](#plugin-pages). It cannot run commands or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
 
 ## Build the Telegram example
 
-The [plugins directory](https://github.com/dougmaitelli/Campfire/tree/master/plugins) is a standalone Go module. It contains the [TinyGo SDK](https://github.com/dougmaitelli/Campfire/tree/master/plugins/sdk), a packaging script and three examples. It does not depend on the panel's Go module. You can copy that directory alone to develop plugins.
+The [plugins directory](https://github.com/dougmaitelli/Campfire/tree/master/plugins) is a standalone Go module. It contains the [TinyGo SDK](https://github.com/dougmaitelli/Campfire/tree/master/plugins/sdk), a packaging script and four examples. It does not depend on the panel's Go module. You can copy that directory alone to develop plugins.
 
 From the repository root, use a POSIX shell, Docker and Info-ZIP `zip`:
 
@@ -23,7 +23,7 @@ To test all examples in the full repository, also install Make, Node.js 24 or la
 make test-plugin-sdk
 ```
 
-This builds fresh packages, checks Telegram's requests in Node.js and executes all three packages in Campfire's sandbox. Tests use local captures, not real credentials or network requests.
+This builds fresh packages, checks Telegram's requests in Node.js and executes all four packages in Campfire's sandbox. Tests use local captures, not real credentials or network requests.
 
 To check reproducibility, build to two filenames with the same toolchain and compare them with `cmp`. The script strips debug metadata and fixes ZIP entry order, mode and timestamps. Keep your own code free of build dates and absolute paths.
 
@@ -61,7 +61,7 @@ Build with `plugins/build.sh SOURCE_DIR OUTPUT.campfire-plugin`. Have an adminis
 
 ## Package and manifest
 
-A `.campfire-plugin` is a ZIP with **nonempty regular files at the root**, no encryption, directories, duplicate entries or extra files. Both the archive and the total expanded size must fit 16 MiB.
+A `.campfire-plugin` is a ZIP with **nonempty regular files**, no encryption, directory entries, duplicate entries or extra files. Both the archive and the total expanded size must fit 16 MiB.
 
 | File            | Requirements                                                                                    |
 | --------------- | ----------------------------------------------------------------------------------------------- |
@@ -69,6 +69,7 @@ A `.campfire-plugin` is a ZIP with **nonempty regular files at the root**, no en
 | `plugin.wasm`   | Required; a wasm32 module implementing the API below.                                           |
 | `icon.png`      | Optional; at most 1 MiB and 1,024 pixels on either axis.                                        |
 | `LICENSE`       | Optional; UTF-8 text, at most 128 KiB.                                                          |
+| `ui/…`          | Required for [plugin pages](#plugin-pages) only.                                                |
 
 The SDK packages the optional files if present in the source directory. Never include credentials. The digest identifies the entire archive, not just its executable.
 
@@ -76,7 +77,95 @@ The SDK packages the optional files if present in the source directory. Never in
 - Use a stable `id` of at most 128 bytes, with at least two dot-separated segments. Each begins with a lowercase ASCII letter and continues with lowercase letters, digits, `_` or `-`.
 - Use a numeric `version` such as `1.2.10`. Each of the three parts has one to nine digits, no leading zeros except `0`, and no prerelease or build suffix. An update must keep the ID and increase the version.
 - Supply a nonblank `name` (up to 128 bytes). The `author` (128 bytes) and `description` (1,024 bytes) are optional but recommended. Display text, including setting labels and descriptions, must not contain control or bidirectional control characters.
-- Declare at least one event permission or one named action. You can combine them. List unique `permissions`; use `[]` or omit the list if your actions need no capabilities. With `http`, provide `network.hosts` with 1–16 distinct lowercase DNS names such as `api.telegram.org`, without scheme, wildcard, IP, path, port or trailing dot. Without `http`, omit `network`.
+- Declare at least one event permission, named action or page. You can combine them. List unique `permissions`; use `[]` or omit the list if your actions need no capabilities. With `http`, provide `network.hosts` with 1–16 distinct lowercase DNS names such as `api.telegram.org`, without scheme, wildcard, IP, path, port or trailing dot. Without `http`, omit `network`.
+
+### Plugin pages
+
+The [Game club example](https://github.com/dougmaitelli/Campfire/tree/master/plugins/examples/club)
+adds a sidebar meetup calendar and a server tab for sending an invitation.
+
+```sh
+plugins/build.sh plugins/examples/club .cache/plugins/club.campfire-plugin
+```
+
+Declare `ui.pages` exactly when `pages` is nonempty. For example:
+
+```json
+{
+  "permissions": ["ui.pages", "servers.read"],
+  "pages": [
+    {
+      "id": "meetup",
+      "name": "Game night",
+      "location": "sidebar",
+      "entry": "ui/meetup.html"
+    },
+    {
+      "id": "party",
+      "name": "Find a party",
+      "location": "server",
+      "entry": "ui/party.html"
+    }
+  ]
+}
+```
+
+Declare up to eight pages. Each needs a unique ID following the [action ID rules](#named-actions),
+a nonblank name up to 128 UTF-8 bytes and a bundled HTML entry. Entries can
+be shared. A page-only package still needs a valid `plugin.wasm`; opening a
+page does not execute the module. Without an event or action, omit `settings`
+and request only `ui.pages` plus any of the three server reads below that a
+server tab needs. Sidebar-only packages with no triggers can request only
+`ui.pages`. Settings and secrets are for WebAssembly handlers, never pages.
+
+- `sidebar` is visible to all signed-in users. It has no server context.
+- `server` appears as a tab for viewers of assigned servers. Opening a tab
+  neither grants access to the console stream nor authorizes manual actions.
+
+Put final browser assets in `ui/`, not framework sources. Use up to 64 files,
+4 MiB in total, at most 1 MiB per file and 256 KiB per HTML entry. Paths up
+to 240 bytes use `/` and ASCII letters, digits, `_`, `-` and non-leading dots.
+Every `.html` file must be declared. Use UTF-8 for HTML, JS, CSS and SVG.
+The packager includes nested assets without adding directory entries.
+
+Campfire resolves relative script, stylesheet, icon, image and font preload
+references within `ui/` into data URLs. Use `.js`, `.mjs`, `.css`, `.png`,
+`.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`, `.woff`, `.woff2`, `.ttf`
+or `.otf`. Each resolved document must fit 4 MiB. Bundle imports, fonts and
+other dependencies inside JS and CSS rather than loading them at runtime.
+Inline scripts and styles work. Use fragment links such as `<a href="#details">`
+to jump within the page. Do not use external URLs, URL suffixes on bundled
+assets, `srcset`, `<base>`, embedded frames or `http-equiv`.
+
+Campfire supplies `window.campfire` before your scripts run. `campfire.page`
+identifies the selected page (`id`, `name`, `location`, `plugin_id`).
+On server tabs, the following calls use a private message channel:
+
+- `await campfire.server.get()` returns a snapshot. `servers.read` adds
+  `id`, `name` and the last known `state`; `servers.metrics` adds `metrics`;
+  `servers.game_state` adds `game_state` with player counts and **all** custom
+  fields. Unavailable data is omitted. Concurrent reads share a request;
+  Campfire reuses the result for one second after it completes.
+- `await campfire.server.players()` returns the player count or `null` if
+  missing from the snapshot. Without any supported read permission the read fails.
+- Call `await campfire.actions.run("invite")` from a button click with a
+  declared manual action ID. Each request needs a fresh click inside the page,
+  including after cancellation. Keyboard activation of a button also works.
+  Campfire checks the current user's access and asks for confirmation outside
+  the frame. `true` means queued, not completed; `false` means cancelled.
+
+Calls reject with `unavailable` or `rate_limited` on failure. Limit concurrent
+calls and avoid tight polling. Campfire closes pages that repeatedly exceed
+the message limit or time out during startup or confirmation. Never retry a
+timed-out action automatically: a request already sent may have been accepted.
+
+The panel selects the plugin, server and revision. The page cannot supply its
+own target, read settings or secrets, or access an unrestricted panel API.
+Pages run in opaque-origin sandboxed iframes. The container's content security
+policy blocks remote scripts, fetches, nested network frames and form submissions.
+The WebAssembly `http` permission does not grant browser network access.
+Treat data shown in the page as visible to its audience, and never put
+credentials in bundled assets.
 
 ### Named actions
 

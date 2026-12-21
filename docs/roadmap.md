@@ -33,17 +33,13 @@ also [notify server viewers](/Campfire/plugins/#inbox-notifications) in Campfire
 - [x] **[Delegated actions](/Campfire/plugins/#delegate-manual-actions)** — Grant
       users and roles access to all manual plugin actions on selected servers.
       Power and backup requests also require the caller's normal server permissions.
+- [x] **[Custom pages](/Campfire/plugins/#plugin-pages)** — Open bundled plugin
+      pages in sandboxed iframes from the sidebar.
+- [x] **[Server console tabs](/Campfire/plugins/#plugin-pages)** — Open a plugin
+      iframe for the selected server, with approved server data and confirmed actions.
 
 ### Later: Panel extensions
 
-Plugins will describe their views and fields using a shared format. Campfire
-will render them with native panel components, enforce the viewer’s permissions
-and keep plugin-supplied JavaScript out of the browser.
-
-- [ ] **Custom pages** — Add plugin-defined pages to the sidebar for dedicated
-      views and forms.
-- [ ] **Server console tabs** — Let plugins add tabs that show data and actions
-      for the selected server.
 - [ ] **Form extensions** — Let plugins add fields to existing forms, such as
       server configuration.
 

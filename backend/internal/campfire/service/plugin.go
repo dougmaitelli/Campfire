@@ -265,7 +265,7 @@ func (s *PluginService) Rollback(ctx context.Context, id, revision string) (plug
 	}
 	defer s.releaseSecrets(dir)
 
-	if _, err := s.modules.Read(id, item.PreviousDigest, item.PreviousModuleDigest); err != nil {
+	if err := s.verifyPackage(m, item.PreviousDigest, item.PreviousModuleDigest); err != nil {
 		return plugins.View{}, err
 	}
 
@@ -313,6 +313,18 @@ func sameGrant(expected, approved []string) bool {
 	return true
 }
 
+func (s *PluginService) verifyPackage(m plugins.Manifest, digest, moduleDigest string) error {
+	if _, err := s.modules.Read(m.ID, digest, moduleDigest); err != nil {
+		return err
+	}
+
+	if len(m.Pages) > 0 {
+		return s.modules.VerifyPages(m.ID, digest)
+	}
+
+	return nil
+}
+
 // Enable requires approval of the exact package, permissions and destinations.
 func (s *PluginService) Enable(ctx context.Context, id, revision string, a plugins.Approval) (plugins.View, error) {
 	item, err := s.editable(ctx, id, revision)
@@ -329,7 +341,7 @@ func (s *PluginService) Enable(ctx context.Context, id, revision string, a plugi
 		return plugins.View{}, plugins.ErrInvalid
 	}
 
-	if _, err := s.modules.Read(id, item.Digest, item.ModuleDigest); err != nil {
+	if err := s.verifyPackage(m, item.Digest, item.ModuleDigest); err != nil {
 		return plugins.View{}, err
 	}
 

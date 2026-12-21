@@ -1,0 +1,16 @@
+.plugin-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  & > header:not(.page-header) {
+    margin-bottom: 16px;
+  }
+
+  & iframe {
+    display: block;
+    width: 100%;
+    height: max(360px, 72dvh);
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-control);
+  }
+}

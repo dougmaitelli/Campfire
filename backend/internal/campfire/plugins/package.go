@@ -4,11 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"image/png"
 	"io"
+	"path"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -17,53 +17,35 @@ type Package struct {
 	Manifest Manifest
 	Digest   string
 	Module   []byte
+	archive  []byte // Original, digest-bound ZIP, retained only for page plugins.
 }
 
 // Parse checks archive contents and requires the host to validate the module
-// against its manifest. No package member is extracted to disk.
+// against its manifest. No package member is extracted to disk. The caller
+// must not modify data before publishing the returned package.
 func Parse(ctx context.Context, data []byte, validateModule func(context.Context, []byte, Manifest) error) (Package, error) {
-	if validateModule == nil || len(data) > MaxPackageBytes {
+	if validateModule == nil {
 		return Package{}, ErrInvalid
 	}
 
-	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil || len(z.File) < 2 || len(z.File) > 4 {
-		return Package{}, ErrInvalid
+	files, manifest, err := packageFiles(data)
+	if err != nil {
+		return Package{}, err
 	}
 
-	limits := map[string]uint64{"manifest.json": 64 << 10, "plugin.wasm": MaxPackageBytes, "icon.png": 1 << 20, "LICENSE": 128 << 10}
-	remaining := uint64(MaxPackageBytes)
+	p := Package{Manifest: manifest}
 
-	var p Package
-
-	for _, f := range z.File {
-		if !f.Mode().IsRegular() || f.Flags&1 != 0 || f.UncompressedSize64 == 0 || f.UncompressedSize64 > min(remaining, limits[f.Name]) {
-			return Package{}, ErrInvalid
+	for name, f := range files {
+		if name == "manifest.json" {
+			continue
 		}
 
-		delete(limits, f.Name)
-		remaining -= f.UncompressedSize64
-
-		r, err := f.Open()
+		content, err := readMember(f)
 		if err != nil {
-			return Package{}, ErrInvalid
+			return Package{}, err
 		}
 
-		content := make([]byte, f.UncompressedSize64)
-		_, err = io.ReadFull(r, content)
-
-		var extra [1]byte
-
-		n, end := r.Read(extra[:])
-		if r.Close() != nil || err != nil || n != 0 || end != io.EOF {
-			return Package{}, ErrInvalid
-		}
-
-		switch f.Name {
-		case "manifest.json":
-			if !decodeManifest(content, &p.Manifest) {
-				return Package{}, ErrInvalid
-			}
+		switch name {
 		case "plugin.wasm":
 			p.Module = content
 		case "icon.png":
@@ -75,17 +57,118 @@ func Parse(ctx context.Context, data []byte, validateModule func(context.Context
 			if !utf8.Valid(content) {
 				return Package{}, ErrInvalid
 			}
+		default:
+			if !validPageFile(name, content, files) {
+				return Package{}, ErrInvalid
+			}
 		}
 	}
 
-	if p.Manifest.ID == "" || p.Module == nil || validateModule(ctx, p.Module, p.Manifest) != nil {
+	if validateModule(ctx, p.Module, p.Manifest) != nil {
 		return Package{}, ErrInvalid
 	}
 
-	digest := sha256.Sum256(data)
-	p.Digest = hex.EncodeToString(digest[:])
+	p.Digest = moduleHash(data)
+
+	if len(manifest.Pages) > 0 {
+		p.archive = data
+	}
 
 	return p, nil
+}
+
+// Index bounded, unambiguous members before decompressing any of them. Page
+// reads use the same checks without inflating the module or unrelated assets.
+func packageFiles(data []byte) (map[string]*zip.File, Manifest, error) {
+	if len(data) > MaxPackageBytes {
+		return nil, Manifest{}, ErrInvalid
+	}
+
+	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil || len(z.File) < 2 || len(z.File) > 4+maxPageFiles {
+		return nil, Manifest{}, ErrInvalid
+	}
+
+	limits := map[string]uint64{"manifest.json": 64 << 10, "plugin.wasm": MaxPackageBytes, "icon.png": 1 << 20, "LICENSE": 128 << 10}
+	files := make(map[string]*zip.File, len(z.File))
+	remaining := uint64(MaxPackageBytes)
+	uiRemaining := uint64(maxPageBytes)
+	uiCount := 0
+
+	for _, f := range z.File {
+		limit := limits[f.Name]
+		if strings.HasPrefix(f.Name, "ui/") {
+			uiCount++
+
+			if uiCount > maxPageFiles || !validPagePath(f.Name) || f.UncompressedSize64 > uiRemaining {
+				return nil, Manifest{}, ErrInvalid
+			}
+
+			uiRemaining -= f.UncompressedSize64
+			limit = maxAssetBytes
+
+			if path.Ext(f.Name) == ".html" {
+				limit = maxHTMLBytes
+			}
+		}
+
+		if files[f.Name] != nil || !f.Mode().IsRegular() || f.Flags&1 != 0 || f.UncompressedSize64 == 0 || f.UncompressedSize64 > min(remaining, limit) {
+			return nil, Manifest{}, ErrInvalid
+		}
+
+		remaining -= f.UncompressedSize64
+		files[f.Name] = f
+	}
+
+	if files["manifest.json"] == nil || files["plugin.wasm"] == nil {
+		return nil, Manifest{}, ErrInvalid
+	}
+
+	var manifest Manifest
+
+	raw, err := readMember(files["manifest.json"])
+	if err != nil || !decodeManifest(raw, &manifest) || (uiCount != 0) != (len(manifest.Pages) != 0) {
+		return nil, Manifest{}, ErrInvalid
+	}
+
+	for _, page := range manifest.Pages {
+		if files[page.Entry] == nil {
+			return nil, Manifest{}, ErrInvalid
+		}
+	}
+
+	for name := range files {
+		if path.Ext(name) == ".html" && !manifest.hasPageEntry(name) {
+			return nil, Manifest{}, ErrInvalid
+		}
+
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			if files[dir] != nil {
+				return nil, Manifest{}, ErrInvalid
+			}
+		}
+	}
+
+	return files, manifest, nil
+}
+
+func readMember(f *zip.File) ([]byte, error) {
+	r, err := f.Open()
+	if err != nil {
+		return nil, ErrInvalid
+	}
+
+	content := make([]byte, f.UncompressedSize64)
+	_, err = io.ReadFull(r, content)
+
+	var extra [1]byte
+
+	n, end := r.Read(extra[:])
+	if r.Close() != nil || err != nil || n != 0 || end != io.EOF {
+		return nil, ErrInvalid
+	}
+
+	return content, nil
 }
 
 func decodeManifest(data []byte, m *Manifest) bool {

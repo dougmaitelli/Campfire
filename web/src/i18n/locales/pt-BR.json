@@ -176,6 +176,26 @@
     "emptyHelp": "Instale um pacote confiável para processar eventos dos servidores ou executar ações de plugins.",
     "plugin": "Plugin",
     "id": "ID do plugin",
+    "pageUnavailable": "Página do plugin indisponível.",
+    "extension": "Página do plugin",
+    "pageAttribution": "Fornecida por {{plugin}}",
+    "pageActionConfirm": "Executar “{{action}}” do plugin {{plugin}} em {{server}}? Esta ação pode usar as credenciais salvas do plugin.",
+    "pageFailure": {
+      "interrupted": "Este plugin tentou sair da página isolada.",
+      "timeout": "O tempo de espera da página do plugin se esgotou. Tente novamente.",
+      "overloaded": "O Campfire interrompeu esta página porque ela enviou solicitações demais."
+    },
+    "pageLocations": {
+      "sidebar": "Página na barra lateral",
+      "server": "Aba no console do servidor"
+    },
+    "pageWarning": "Ao abrir uma página, o navegador do usuário executa o código do plugin em um quadro isolado. Aprove apenas plugins de autores em quem você confia.",
+    "sidebarAudience": "As páginas da barra lateral ficam disponíveis para todos os usuários conectados, mesmo sem servidores selecionados.",
+    "serverAudience": "As abas ficam disponíveis para todos que podem visualizar os servidores selecionados.",
+    "pageScopeHelp": "A seleção vale apenas para abas de servidores, eventos e ações. Novos servidores não são incluídos automaticamente.",
+    "noPageScope": "Nenhum servidor selecionado. Escolha servidores em Configurações para permitir abas, eventos ou ações nesses servidores.",
+    "pagesApproved": "Este plugin está ativo com os acessos indicados abaixo.",
+    "pagesNotApproved": "Revise as páginas e os acessos solicitados antes de ativar o plugin.",
     "action": "Ação do plugin",
     "choosePlugin": "Escolha um plugin",
     "chooseAction": "Escolha uma ação",
@@ -202,7 +222,7 @@
     "webhookKey": "Chave de assinatura de webhooks",
     "webhookKeyHelp": "Use uma chave aleatória exclusiva (32 a 4096 bytes em UTF-8). Quem tiver essa chave poderá executar todas as ações de webhook em todos os servidores selecionados. O Campfire não a compartilha com o plugin. Salvar uma nova chave invalida a anterior imediatamente.",
     "webhookKeyLength": "Use uma chave de 32 a 4096 bytes em UTF-8.",
-    "webhookApproval": "Permitir que {{id}} na versão {{version}} use os acessos abaixo. O plugin pode ler o conteúdo dos webhooks, suas configurações e segredos salvos, mas não a chave de assinatura de webhooks.",
+    "webhookApproval": "O plugin pode ler o conteúdo dos webhooks, mas não a chave de assinatura de webhooks.",
     "requestedBy": "Solicitado pelo plugin {{id}}",
     "serverAction": {
       "accepted": "Solicitação aceita. Confira o resultado na atividade do servidor.",
@@ -264,11 +284,15 @@
     "enable": "Ativar plugin",
     "enableTitle": "Ativar plugin?",
     "approve": "Aprovar e ativar",
-    "approvalHelp": "Permitir que {{id}} na versão {{version}} use os acessos abaixo. O plugin pode ler suas configurações e segredos salvos.",
+    "approvalHelp": "Permitir que {{id}} na versão {{version}} use os acessos abaixo.",
+    "settingsApproval": "O código WebAssembly do plugin pode ler suas configurações salvas, inclusive eventuais segredos.",
     "disable": "Desativar plugin",
     "disableFirst": "Desative o plugin antes de atualizar, reverter a versão ou excluí-lo.",
     "disableTitle": "Desativar plugin?",
-    "disableHelp": "Interrompa as execuções e pause os agendamentos de {{id}}. As configurações e os dados armazenados serão mantidos.",
+    "disableHelp": "Desativar {{id}} sem excluir seus dados.",
+    "disablePages": "As páginas e abas do plugin não estarão mais disponíveis.",
+    "disableRuns": "As execuções do plugin serão interrompidas.",
+    "disableSchedules": "Os agendamentos do plugin serão pausados.",
     "deleteTitle": "Excluir plugin?",
     "deleteHelp": "Excluir permanentemente {{id}}, seus pacotes, configurações, segredos, dados salvos, atividades do plugin e todas as definições de agendamentos associados? O histórico de execução dos agendamentos e os registros de auditoria serão mantidos.",
     "faulted": "O Campfire interrompeu este plugin após várias falhas. Confira a aba Atividade e corrija o problema antes de reativá-lo.",
@@ -310,6 +334,9 @@
       },
       "notifications": {
         "send": "Enviar notificações na caixa de entrada que podem compartilhar dados com todos que podem visualizar o servidor. Os alertas push do navegador não incluem a mensagem."
+      },
+      "ui": {
+        "pages": "Executar páginas do plugin em quadros isolados do navegador"
       },
       "storage": "Ler e gravar dados privados do plugin",
       "http": "Enviar solicitações HTTPS aos destinos listados"

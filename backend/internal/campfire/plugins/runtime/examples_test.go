@@ -58,6 +58,22 @@ func TestBackupPackage(t *testing.T) {
 	}
 }
 
+func TestClubPackage(t *testing.T) {
+	pkg := examplePackage(t, "CAMPFIRE_CLUB_PACKAGE")
+	server := ServerInfo{ID: "oak", Name: "Oak Grove"}
+
+	var notice plugins.Notice
+
+	in := Invocation{
+		Manifest: pkg.Manifest, Server: server,
+		Trigger: &plugins.ActionTrigger{ActionID: "invite", Server: server.ID, Mode: plugins.ActionManual, RunID: "abc"},
+		Notify:  func(n plugins.Notice) { notice = n },
+	}
+	if err := Execute(t.Context(), pkg.Module, in); err != nil || notice.Body != "Join the game on Oak Grove." {
+		t.Fatal("club invitation did not identify the selected server", notice, err)
+	}
+}
+
 func TestDigestPackage(t *testing.T) {
 	pkg := examplePackage(t, "CAMPFIRE_DIGEST_PACKAGE")
 	stored := make(map[string][]byte)

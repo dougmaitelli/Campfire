@@ -186,10 +186,13 @@ export function getResourceRoute(kind: ResourceKind) {
 }
 
 export function parseResourceRoute(route: string) {
-  const [page = "", encodedID = "", tab] = route
-    .replace(/^#/, "")
-    .split("?")[0]!
-    .split("/");
+  const parts = route.replace(/^#/, "").split("?")[0]!.split("/");
+  const [page = "", encodedID = "", section] = parts;
+  // A plugin tab must match the whole destination, not just a valid prefix.
+  const tab =
+    section?.startsWith("plugin:") && parts.length > 3
+      ? parts.slice(2).join("/")
+      : section;
   try {
     return { page, id: decodeURIComponent(encodedID), tab };
   } catch {

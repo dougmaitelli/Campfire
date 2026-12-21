@@ -4,8 +4,9 @@ description: Install, approve, schedule, and troubleshoot panel plugins.
 ---
 
 A panel plugin can receive selected server events, run on a schedule or respond
-to a manual request or signed webhook. It runs in Campfire, not on Spark or
-inside a game. You don't need to restart the panel. Discord and Apprise
+to a manual request or signed webhook. A plugin can also add sidebar pages
+and server console tabs. It runs in Campfire, not on Spark or inside a game.
+You don't need to restart the panel. Discord and Apprise
 continue to work independently.
 
 ## Install and approve
@@ -16,7 +17,7 @@ from the sidebar.
 1. Obtain a `.campfire-plugin` package from a source you trust. Check its origin
    and checksum independently. The package name, author, and description are
    supplied by the publisher, not verified identities.
-2. Preview the package and review its version, actions, permissions and network hosts.
+2. Preview the package and review its version, pages, actions, permissions and network hosts.
    Installation alone does not run the plugin.
 3. Configure the settings and select specific servers. Creating another server
    does not grant access to it. Secret fields are write-only. The panel accepts
@@ -34,6 +35,23 @@ stays enabled but receives no events.
 Settings and credentials are shared across all assigned servers. Queued runs
 use the settings in effect when execution starts, so changing a destination can
 redirect pending messages. Disable the plugin first to discard queued work.
+
+## Plugin pages
+
+Review the page names and where they appear before approving `ui.pages`.
+A **sidebar page** is available to all signed-in users, even when no servers
+are selected. A **server tab** is available to anyone who can view that assigned
+server. Use your own session: **View as** and API tokens cannot open pages.
+
+Only opening a page runs its bundled browser code. Campfire identifies the
+plugin above its isolated frame. Treat its contents as third-party software:
+never enter panel credentials there. A page cannot extend Campfire's own forms.
+
+Sidebar pages have no server context. A server tab can read approved information
+about that server and ask you to run one of the plugin's manual actions.
+Campfire shows a separate confirmation with the action, plugin and server.
+The [same permissions and limits](#delegate-manual-actions) apply as in the
+server menu. Cancelling the confirmation does not queue a run.
 
 ## Run an action
 
@@ -137,10 +155,11 @@ separate messages. Rotate the token with BotFather if it is exposed.
 | `servers.backup`     | Request a full backup without stopping the triggering server                   |
 | `notifications.send` | Send inbox messages to everyone with view access to the current server         |
 | `storage`            | Private persistent key/value data for this installation                        |
+| `ui.pages`           | Run bundled browser code in isolated sidebar pages or server tabs              |
 | `http`               | Up to five HTTPS requests (GET, POST or PUT) per run to approved hosts         |
 
 All requested permissions are approved together. Event filters can narrow these
-categories. The plugin can read its declared settings, **including secrets**, and can
+categories. The WebAssembly handler can read its declared settings, **including secrets**, and can
 send data it receives to any approved host. Approval restricts hosts, not accounts,
 paths, or recipients on those hosts. Requests can carry custom headers such as
 `Authorization` and arbitrary body data. Use dedicated credentials and review the
@@ -154,8 +173,9 @@ include player names, invite codes and other private data. Game state is
 unavailable when publishing is disabled or the snapshot has expired.
 
 There is no access to arbitrary files, environment variables, shell commands,
-Spark, the panel database, or other plugins. Plugins cannot inject browser
-code. Network requests exclude private addresses and redirects.
+Spark, the panel database, or other plugins. Page scripts do not run in the
+panel document and cannot read plugin settings or secrets through the page API.
+WebAssembly network requests exclude private addresses and redirects.
 
 ## Server actions
 
@@ -269,7 +289,7 @@ are skipped when the backlog is full or an event exceeds 64 KiB. This is not an
 archival feed.
 
 Back up and restore the database together with two directories in the panel's
-persistent state: `plugins/` (current and rollback WebAssembly files) and
+persistent state: `plugins/` (current and rollback modules and page archives) and
 `plugin-secrets/` (encrypted credentials and their key). The database holds
 manifests, checksums, settings, grants, work, and private plugin data.
 Restoring an older backup can replay work completed after that backup.

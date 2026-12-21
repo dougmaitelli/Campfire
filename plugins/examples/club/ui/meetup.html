@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Game night</title>
+    <link rel="stylesheet" href="assets/club.css">
+  </head>
+  <body>
+    <main>
+      <small>EVERY FRIDAY · 20:00 UTC</small>
+      <h1>Our next meetup</h1>
+      <p id="time"></p>
+      <p>Open a participating server’s Find a party tab to invite other players.</p>
+    </main>
+    <script>
+      const now = new Date();
+      const next = new Date(now);
+      next.setUTCHours(20, 0, 0, 0);
+      next.setUTCDate(next.getUTCDate() + (5 - now.getUTCDay() + 7) % 7);
+      if (next <= now) next.setUTCDate(next.getUTCDate() + 7);
+      document.querySelector("#time").textContent = next.toLocaleString(undefined, {
+        dateStyle: "full", timeStyle: "long",
+      });
+    </script>
+  </body>
+</html>

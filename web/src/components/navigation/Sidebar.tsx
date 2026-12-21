@@ -3,6 +3,8 @@ import { navigation } from "../../routing/navigation";
 import { canAccessPage } from "../../routing/routeRegistry";
 import type { NavigationItem } from "../../routing/navigation";
 import { NavigationIcon } from "./NavigationIcon";
+import { PluginPageLinks } from "./PluginPageLinks";
+import { useSidebarPluginPages } from "../../hooks/usePluginPages";
 import { CampfireMark } from "./CampfireMark";
 import { useAuthentication } from "../../hooks/useAuthentication";
 import { usePanelUpdate } from "../../hooks/usePanelUpdate";
@@ -25,6 +27,7 @@ export function Sidebar({
   const { t } = useTranslation();
   const auth = useAuthentication();
   const availableVersion = usePanelUpdate();
+  const pages = useSidebarPluginPages();
   return (
     <aside className={className ? `sidebar ${className}` : "sidebar"}>
       <div className="sidebar-header">
@@ -89,6 +92,11 @@ export function Sidebar({
               <span>{item.label}</span>
             </a>
           ))}
+        <PluginPageLinks
+          pages={pages}
+          current={page.id === "extension" ? page.path : undefined}
+          onNavigate={onNavigate}
+        />
       </nav>
       <AccountMenu />
     </aside>

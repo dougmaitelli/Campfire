@@ -1,5 +1,7 @@
 import { DevicePushProvider } from "./hooks/useDevicePush";
 import { PanelUpdateProvider } from "./hooks/usePanelUpdate";
+import { SidebarPluginPagesProvider } from "./hooks/usePluginPages";
+import { SidebarPluginRoute } from "./routing/PluginPageRoute";
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { ResourceInspectionProvider } from "./routing/ResourceInspection";
@@ -68,22 +70,27 @@ function ManagementApp() {
   const { t } = useTranslation();
   const page = useCurrentPage();
   const auth = useAuthentication();
-  const { Page } = routeRegistry[page.id];
-  const allowed = canAccessPage(auth.session, page.id);
+  let content;
+  if (page.id === "extension") {
+    content = <SidebarPluginRoute path={page.path} />;
+  } else if (!canAccessPage(auth.session, page.id)) {
+    content = <EmptyPage title={t("app.youDoNotHaveAccessToThisPage")} />;
+  } else {
+    const { Page } = routeRegistry[page.id];
+    content = (
+      <Suspense fallback={<ContentState loading resource={page.label} />}>
+        <Page />
+      </Suspense>
+    );
+  }
 
   return (
     <NotificationsProvider key={auth.session?.user_id}>
-      <ResourceInspectionProvider key={page.id}>
-        <DashboardLayout page={page}>
-          {!allowed ? (
-            <EmptyPage title={t("app.youDoNotHaveAccessToThisPage")} />
-          ) : (
-            <Suspense fallback={<ContentState loading resource={page.label} />}>
-              <Page />
-            </Suspense>
-          )}
-        </DashboardLayout>
-      </ResourceInspectionProvider>
+      <SidebarPluginPagesProvider managing={page.id === "plugins"}>
+        <ResourceInspectionProvider key={page.id}>
+          <DashboardLayout page={page}>{content}</DashboardLayout>
+        </ResourceInspectionProvider>
+      </SidebarPluginPagesProvider>
     </NotificationsProvider>
   );
 }

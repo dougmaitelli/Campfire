@@ -178,7 +178,9 @@ downloading, and schedule viewing.
   [Direct manual actions](/Campfire/plugins/#delegate-manual-actions) require
   `server.plugins.run` on the selected server. Power and backup requests also
   require `server.operate` or `server.backups.create`, respectively. Tokens
-  and **View as** cannot manage plugins or run their actions. Each plugin
+  and **View as** cannot manage plugins, open their pages or run their actions.
+  [Sidebar pages](/Campfire/plugins/#plugin-pages) are for all signed-in users;
+  server tabs require `server.view` on an assigned server. Each plugin
   needs approval for its permissions and network hosts. Administrators grant
   access to individual servers by saving the server selection.
   [Webhook actions](/Campfire/api/administration/#plugin-webhooks) authenticate

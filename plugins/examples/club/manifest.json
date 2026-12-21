@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "api_version": 1,
+  "id": "example.club",
+  "name": "Game club",
+  "version": "1.0.0",
+  "description": "Show the weekly meetup and invite server viewers to play.",
+  "permissions": ["ui.pages", "servers.read", "notifications.send"],
+  "pages": [
+    { "id": "meetup", "name": "Game night", "location": "sidebar", "entry": "ui/meetup.html" },
+    { "id": "party", "name": "Find a party", "location": "server", "entry": "ui/party.html" }
+  ],
+  "actions": [
+    { "id": "invite", "name": "Invite players", "description": "Post a looking-for-players notice to everyone who can view this server.", "triggers": ["manual"] }
+  ]
+}

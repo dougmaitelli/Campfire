@@ -676,6 +676,124 @@ test("approval describes field presence and cannot follow a changed revision wit
   });
 });
 
+const guide = { id: "guide", name: "Camp guide", entry: "ui/index.html" };
+const sidebar: Plugin = {
+  ...installed,
+  manifest: {
+    ...installed.manifest,
+    permissions: ["ui.pages"],
+    subscriptions: [],
+    settings: [],
+    pages: [{ ...guide, location: "sidebar" }],
+  },
+  server_ids: [],
+  settings: {},
+  configured_secrets: [],
+};
+
+test("sidebar-only approval discloses browser code and does not require server assignments", async () => {
+  const api = await open(sidebar);
+  expect(screen.getByText("Camp guide").closest("div")?.textContent).toContain(
+    "Sidebar page",
+  );
+  expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
+  await click(button("Review access"));
+  expect(screen.getByText(/all signed-in users/).textContent).toContain(
+    "isolated frame",
+  );
+  await click(button("Enable plugin"));
+  const dialog = screen.getByRole("dialog", { name: "Enable plugin?" });
+  expect(dialog.textContent).toContain("Camp guide");
+  expect(dialog.textContent).toContain("authors you trust");
+  expect(dialog.textContent).not.toContain("Select servers");
+  expect(dialog.textContent).not.toContain("secrets");
+  api.write.mockReturnValueOnce(
+    Response.json({ ...sidebar, state: "enabled", revision: "approved" }),
+  );
+  await click(button("Approve and enable"));
+  const request = api.write.mock.calls[0]![1];
+  expect(JSON.parse(String(request.body)).permissions).toEqual(["ui.pages"]);
+  await click(button("Disable plugin"));
+  const disable = screen.getByRole("dialog", { name: "Disable plugin?" });
+  expect(disable.textContent).toContain("no longer be available");
+  expect(disable.textContent).not.toMatch(/runs|schedules/i);
+});
+
+test("a plugin with a sidebar and an event handler can configure its handler", async () => {
+  const api = await open({
+    ...sidebar,
+    manifest: {
+      ...sidebar.manifest,
+      permissions: ["ui.pages", "events.power"],
+      settings: [
+        { key: "title", type: "string", label: "Title", required: true },
+      ],
+    },
+  });
+  await click(button("Configure"));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Creative/ }));
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "Summer" },
+  });
+  api.write.mockReturnValueOnce(
+    Response.json({
+      ...api.inventory[0],
+      settings: { title: "Summer" },
+      server_ids: ["two"],
+      revision: "configured",
+    }),
+  );
+  await click(button("Save changes"));
+  const request = api.write.mock.calls[0]![1];
+  expect(JSON.parse(String(request.body))).toMatchObject({
+    settings: { title: "Summer" },
+    server_ids: ["two"],
+  });
+  expect(button("Enable plugin").disabled).toBe(false);
+  await click(button("Enable plugin"));
+  const dialog = screen.getByRole("dialog", { name: "Enable plugin?" });
+  expect(dialog.textContent).toContain("WebAssembly handler");
+  expect(dialog.textContent).toContain("all signed-in users");
+});
+
+test("moving a sidebar page to a server tab changes the reviewed audience and allows assignments", async () => {
+  const api = await open({
+    ...sidebar,
+    manifest: {
+      ...sidebar.manifest,
+      pages: [{ ...guide, location: "server" }],
+    },
+    previous_manifest: { ...sidebar.manifest, version: "0.9.0" },
+  });
+  await click(button("Roll back"));
+  const page = screen.getByText("Camp guide").closest("div");
+  expect(page?.textContent).toContain("Changed");
+  expect(page?.textContent).toContain("Sidebar page");
+  expect(screen.getByText(/all signed-in users/)).toBeTruthy();
+  await click(button("Cancel"));
+  tab("Settings");
+  expect(screen.getByText(/everyone who can view/).textContent).toContain(
+    "assigned servers",
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: /Creative/ }));
+  api.write.mockReturnValueOnce(
+    Response.json({
+      ...api.inventory[0],
+      server_ids: ["two"],
+      revision: "assigned",
+    }),
+  );
+  await click(button("Save changes"));
+  await click(button("Enable plugin"));
+  const dialog = screen.getByRole("dialog", { name: "Enable plugin?" });
+  expect(dialog.textContent).toContain("Server console tab");
+  expect(dialog.textContent).toContain("Creative (two)");
+  expect(dialog.textContent).toContain(
+    "everyone who can view the assigned servers",
+  );
+  expect(dialog.textContent).not.toContain("all signed-in users");
+});
+
 test("a missing required setting named constructor blocks approval", async () => {
   await open({
     ...installed,
