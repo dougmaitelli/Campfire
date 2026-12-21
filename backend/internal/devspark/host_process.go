@@ -569,7 +569,7 @@ func importedFixtureDay(suffix string, boundary time.Time) time.Time {
 		}
 	}
 
-	day := boundary.Truncate(24 * time.Hour)
+	day := boundary.Truncate(limits.Day)
 	prefix := strings.TrimSuffix(devfixture.ConsoleLogs, "\n")
 
 	_, end := fixtureLine(prefix[strings.LastIndexByte(prefix, '\n')+1:], day)

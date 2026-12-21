@@ -144,7 +144,7 @@ func storeNotification(tx *gorm.DB, item *database.Notification, queue bool) err
 			return err
 		}
 
-		if err := enqueuePush(tx, item.ID, time.Now()); err != nil {
+		if err := enqueuePush(tx, item.ID, item.CreatedAt); err != nil {
 			return err
 		}
 	}
@@ -195,6 +195,22 @@ func (r *NotificationRepository) ClearAlert(ctx context.Context, key string) err
 	return r.db.WithContext(ctx).Delete(&database.AlertState{}, "key = ?", key).Error
 }
 
+// Recipients, terminal deliveries and expired push jobs cascade with the message.
+// Keep active deliveries and the inbox rows used for plugin throttling.
+func pruneNotifications(tx *gorm.DB, before, now time.Time, batch int) *gorm.DB {
+	if latest := now.Add(-pluginDuplicateWindow); before.After(latest) {
+		before = latest
+	}
+
+	expired := tx.Model(&database.Notification{}).Select("id").Where("created_at < ?", before.Unix()).
+		Where("NOT EXISTS (SELECT 1 FROM notification_deliveries WHERE notification_id = notifications.id AND state = ?)", notification.DeliveryPending).
+		Where(`NOT EXISTS (SELECT 1 FROM push_jobs WHERE notification_id = notifications.id
+			AND (expires_at > ? OR (lease <> '' AND next_attempt_at > ?)))`, now.Unix(), now.Unix()).
+		Order("created_at").Limit(batch)
+
+	return tx.Where("id IN (?)", expired).Delete(&database.Notification{})
+}
+
 // PruneAlertTargets removes state for targets that were deleted or disabled.
 func (r *NotificationRepository) PruneAlertTargets(ctx context.Context) error {
 	if err := r.db.WithContext(ctx).Where("target_type = ? AND target_id NOT IN (SELECT id FROM sparks WHERE disabled = false)", notification.TargetSpark).Delete(&database.AlertState{}).Error; err != nil {
@@ -204,10 +220,61 @@ func (r *NotificationRepository) PruneAlertTargets(ctx context.Context) error {
 	return r.db.WithContext(ctx).Where("target_type = ? AND target_id NOT IN (SELECT servers.id FROM servers JOIN sparks ON sparks.id = servers.spark_id WHERE sparks.disabled = false)", notification.TargetServer).Delete(&database.AlertState{}).Error
 }
 
+// ExpireDeliveries retires stale work even while providers are disabled. Inspect
+// creation time as well as stored deadlines for jobs queued under older limits.
+func (r *NotificationRepository) ExpireDeliveries(ctx context.Context, now time.Time) (bool, error) {
+	const batch = 500
+
+	db := r.db.WithContext(ctx)
+	cutoff := now.Add(-notification.DeliveryTTL).Unix()
+
+	// Apprise has a single batch worker and no per-item lease. Stop sends at
+	// the deadline, but let a response already received finish committing.
+	settled := now.Add(-notification.DeliveryTTL - notification.SettlementTimeout).Unix()
+
+	var ids []int64
+	if err := db.Model(&database.NotificationDelivery{}).
+		Joins("JOIN notifications n ON n.id = notification_deliveries.notification_id").
+		Where("state = ? AND (n.created_at <= ? OR attempts >= ?)", notification.DeliveryPending, settled, notification.DeliveryAttempts).
+		Limit(batch).Pluck("notification_id", &ids).Error; err != nil {
+		return false, err
+	}
+
+	if len(ids) > 0 {
+		if err := db.Model(&database.NotificationDelivery{}).
+			Where("notification_id IN ? AND state = ?", ids, notification.DeliveryPending).
+			Updates(map[string]any{"state": notification.DeliveryFailed, "next_attempt_at": 0, "error": notification.ExpiredMessage}).Error; err != nil {
+			return false, err
+		}
+	}
+
+	more := len(ids) == batch
+	ids = ids[:0]
+
+	if err := db.Model(&database.PushJob{}).
+		Joins("JOIN notifications n ON n.id = push_jobs.notification_id").
+		Where("lease = '' OR next_attempt_at <= ?", now.Unix()).
+		Where("expires_at <= ? OR n.created_at <= ? OR attempts >= ?", now.Unix(), cutoff, notification.DeliveryAttempts).
+		Limit(batch).Pluck("push_jobs.id", &ids).Error; err != nil {
+		return false, err
+	}
+
+	if len(ids) > 0 {
+		if err := db.Where("lease = '' OR next_attempt_at <= ?", now.Unix()).Delete(&database.PushJob{}, ids).Error; err != nil {
+			return false, err
+		}
+	}
+
+	return more || len(ids) == batch, nil
+}
+
 // DueDeliveries loads a bounded batch; only the single panel delivery worker sends it.
 func (r *NotificationRepository) DueDeliveries(ctx context.Context, now time.Time) ([]database.NotificationDelivery, error) {
 	items := make([]database.NotificationDelivery, 0)
-	err := r.db.WithContext(ctx).Preload("Notification").Where("state = ? AND next_attempt_at <= ?", notification.DeliveryPending, now.Unix()).Order("next_attempt_at, notification_id").Limit(10).Find(&items).Error
+	err := r.db.WithContext(ctx).Joins("Notification").
+		Where("state = ? AND next_attempt_at <= ? AND attempts < ?", notification.DeliveryPending, now.Unix(), notification.DeliveryAttempts).
+		Where(`"Notification".created_at > ?`, now.Add(-notification.DeliveryTTL).Unix()).
+		Order("next_attempt_at, notification_id").Limit(10).Find(&items).Error
 
 	return items, err
 }
@@ -246,7 +313,9 @@ func (r *NotificationRepository) FinishDelivery(ctx context.Context, item databa
 
 	query := r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).
 		Where("notification_id = ? AND state = ? AND attempts = ?", item.NotificationID, notification.DeliveryPending, item.Attempts)
-	item.Attempts++
+	if !out.Skipped {
+		item.Attempts++
+	}
 
 	return query.Select("State", "Attempts", "NextAttemptAt", "Error", "DeliveredAt").Updates(item).Error
 }
@@ -265,15 +334,14 @@ func (r *NotificationRepository) DeliveryCounts(ctx context.Context) (int64, int
 
 // RetryDeliveries explicitly requeues exhausted external deliveries.
 func (r *NotificationRepository) RetryDeliveries(ctx context.Context, now time.Time) error {
-	return requeueFailedDeliveries(r.db.WithContext(ctx), now).Error
+	return r.requeueFailedDeliveries(ctx, r.db.Model(&database.Notification{}), now).Error
 }
 
 // RetryServerDelivery requeues one exhausted delivery belonging to the specified server.
 func (r *NotificationRepository) RetryServerDelivery(ctx context.Context, serverID string, notificationID int64, now time.Time) error {
-	serverNotifications := r.db.Model(&database.Notification{}).Select("id").Where("target_type = ? AND target_id = ?", notification.TargetServer, serverID)
-	query := r.db.WithContext(ctx).Where("notification_id = ? AND notification_id IN (?)", notificationID, serverNotifications)
+	item := r.db.Model(&database.Notification{}).Where("id = ? AND target_type = ? AND target_id = ?", notificationID, notification.TargetServer, serverID)
 
-	result := requeueFailedDeliveries(query, now)
+	result := r.requeueFailedDeliveries(ctx, item, now)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -285,8 +353,10 @@ func (r *NotificationRepository) RetryServerDelivery(ctx context.Context, server
 	return nil
 }
 
-func requeueFailedDeliveries(query *gorm.DB, now time.Time) *gorm.DB {
-	return query.Model(&database.NotificationDelivery{}).Where("state = ?", notification.DeliveryFailed).Updates(map[string]any{
+func (r *NotificationRepository) requeueFailedDeliveries(ctx context.Context, items *gorm.DB, now time.Time) *gorm.DB {
+	live := items.Select("id").Where("created_at > ?", now.Add(-notification.DeliveryTTL).Unix())
+
+	return r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("state = ? AND notification_id IN (?)", notification.DeliveryFailed, live).Updates(map[string]any{
 		"state": notification.DeliveryPending, "attempts": 0, "next_attempt_at": now.Unix(), "delivered_at": 0, "error": "",
 	})
 }

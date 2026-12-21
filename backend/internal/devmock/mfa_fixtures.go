@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
+	"campfire/internal/shared/limits"
 
 	"gorm.io/gorm"
 )
@@ -65,8 +66,8 @@ func seedMFAExamples(ctx context.Context, db *gorm.DB, auth *service.AuthService
 		factor := database.UserMFA{UserID: user.ID, SecretRef: ref, RecoveryHashes: []string{hex.EncodeToString(digest[:])}}
 
 		factor.Devices = []database.MFADevice{
-			{ID: "mock-phone", Name: "Personal phone", SecretRef: ref, CreatedAt: time.Now().Add(-48 * time.Hour).Unix()},
-			{ID: "mock-backup", Name: "Backup tablet", SecretRef: backupRef, CreatedAt: time.Now().Add(-24 * time.Hour).Unix()},
+			{ID: "mock-phone", Name: "Personal phone", SecretRef: ref, CreatedAt: time.Now().Add(-2 * limits.Day).Unix()},
+			{ID: "mock-backup", Name: "Backup tablet", SecretRef: backupRef, CreatedAt: time.Now().Add(-limits.Day).Unix()},
 		}
 		if err := tx.Omit("User").Create(&factor).Error; err != nil {
 			return err

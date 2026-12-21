@@ -291,7 +291,7 @@ func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (
 		g.remote.HoldNextInstall(id)
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.Handle("/__test/integrations/", integrationfixture.DeliveryHandler(db.ORM(), seedTime))
+	mux.Handle("/__test/integrations/", integrationfixture.DeliveryHandler(db.ORM()))
 
 	publicOrigin, err := panelorigin.Parse(listen, origin)
 	if err != nil {

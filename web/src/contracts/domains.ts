@@ -290,6 +290,7 @@ export enum NotificationTarget {
 export enum NotificationKind {
   Backup = "backup",
   Health = "health",
+  Plugin = "plugin",
   Schedule = "schedule",
   Test = "test",
   Alert = "alert",

@@ -259,7 +259,7 @@ func TestRememberedLoginNeedsRecentAuthenticationForMFAEnrollmentAndAdminReset(t
 		t.Fatal("enrollment extended interactive freshness", err)
 	}
 
-	now = now.Add(24 * time.Hour)
+	now = now.Add(limits.Day)
 
 	if _, _, err := auth.Session(t.Context(), token); err != nil {
 		t.Fatal("remembered browser could not return the next day", err)

@@ -124,11 +124,14 @@ records where the operation has a tracked lifecycle.
 ## History retention when upgrading
 
 Audit and completed operation history are retained for **90 days** by default.
-Records older than the configured retention period are eligible for automatic
-deletion. To keep them indefinitely, set both
-`CAMPFIRE_AUDIT_RETENTION_DAYS=0` and `CAMPFIRE_OPERATION_RETENTION_DAYS=0` in the
-panel environment. Before upgrading, check that your retention settings match
-the history you want to preserve. See the
+Inbox notifications, including unread messages, now expire after **30 days**
+by default. Cleanup starts when the panel starts and includes existing messages.
+To keep your full inbox, set `CAMPFIRE_NOTIFICATION_RETENTION_DAYS=0` **before
+upgrading**. The same age limit applies to Apprise and Discord delivery history.
+Discord retains at most 10,000 messages per destination regardless of age.
+To keep audit and completed operation history indefinitely, set
+`CAMPFIRE_AUDIT_RETENTION_DAYS=0` and `CAMPFIRE_OPERATION_RETENTION_DAYS=0`.
+See the
 [settings reference](/Campfire/configuration/#activity-and-game-event-retention).
 
 ## Administrator password recovery

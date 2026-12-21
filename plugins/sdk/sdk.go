@@ -49,6 +49,16 @@ func Put(key string, value []byte) bool {
 	return put(unsafe.StringData(key), uint32(len(key)), unsafe.SliceData(value), uint32(len(value))) == 0
 }
 
+//go:wasmimport campfire notify
+func notify(title *byte, titleLen uint32, body *byte, bodyLen uint32) int32
+
+// Notify stages one plain-text notification for this server's viewers on success.
+// Requires notifications.send. Invalid text or a second call fails the invocation.
+// Title and body must be nonblank and at most 128 and 1024 UTF-8 bytes respectively.
+func Notify(title, body string) bool {
+	return notify(unsafe.StringData(title), uint32(len(title)), unsafe.StringData(body), uint32(len(body))) == 0
+}
+
 //go:wasmimport campfire header
 func header(name *byte, nameLen uint32, value *byte, valueLen uint32) int32
 

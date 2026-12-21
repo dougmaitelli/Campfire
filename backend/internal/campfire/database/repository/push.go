@@ -22,10 +22,7 @@ var (
 	ErrPushEndpointConflict = errors.New("push endpoint already registered to another account")
 )
 
-const (
-	pushLifetime = 24 * time.Hour
-	pushLease    = time.Minute
-)
+const pushLease = time.Minute
 
 // PushRepository persists installed devices and their pending inbox deliveries.
 type PushRepository struct{ db *gorm.DB }
@@ -103,13 +100,18 @@ func (r *PushRepository) Disable(ctx context.Context, userID int64, hash, endpoi
 	})
 }
 
-func enqueuePush(tx *gorm.DB, notificationID int64, now time.Time) error {
+func enqueuePush(tx *gorm.DB, notificationID, createdAt int64) error {
+	expires := notification.DeliveryDeadline(createdAt)
+	if !time.Now().Before(expires) {
+		return nil
+	}
+
 	return tx.Exec(`INSERT INTO push_jobs (notification_id, subscription_id, next_attempt_at, expires_at)
  SELECT nr.notification_id, ps.id, ?, ? FROM notification_recipients nr
  JOIN push_subscriptions ps ON ps.user_id = nr.user_id
  JOIN users ON users.id = nr.user_id AND users.credential_version = ps.credential_version
  WHERE nr.notification_id = ? AND users.disabled = false AND users.deleted_at IS NULL`,
-		now.Unix(), now.Add(pushLifetime).Unix(), notificationID).Error
+		createdAt, expires.Unix(), notificationID).Error
 }
 
 // PushDelivery is a leased send attempt; Finish must present the same lease.
@@ -144,6 +146,11 @@ func (r *PushRepository) Claim(ctx context.Context, now time.Time) (*PushDeliver
 			}
 
 			discarded = true
+
+			if job.ExpiresAt <= now.Unix() || job.Attempts >= notification.DeliveryAttempts {
+				return tx.Delete(&job).Error
+			}
+
 			sub := job.Subscription
 
 			var owner struct {
@@ -161,25 +168,33 @@ func (r *PushRepository) Claim(ctx context.Context, now time.Time) (*PushDeliver
 				return err
 			}
 
-			if job.ExpiresAt <= now.Unix() || job.Attempts >= notification.PushAttempts {
+			admin := owner.RoleID == database.AdminRole
+			access := NotificationAccess{UserID: owner.UserID, Admin: admin, ServerView: true, SparkView: admin || owner.SparkView}
+
+			var item database.Notification
+
+			err = notificationVisible(tx, access).Select("notifications.created_at").Where("notifications.id = ?", job.NotificationID).Take(&item).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return tx.Delete(&job).Error
 			}
 
-			admin := owner.RoleID == database.AdminRole
-
-			var count int64
-			if err := notificationVisible(tx, NotificationAccess{UserID: owner.UserID, Admin: admin, ServerView: true, SparkView: admin || owner.SparkView}).Where("notifications.id = ?", job.NotificationID).Count(&count).Error; err != nil {
+			if err != nil {
 				return err
 			}
 
-			if count == 0 {
+			// Jobs queued before the TTL changed may have a later expiration.
+			expires := min(job.ExpiresAt, notification.DeliveryDeadline(item.CreatedAt).Unix())
+			if expires <= now.Unix() {
 				return tx.Delete(&job).Error
 			}
 
 			discarded = false
-			result = &PushDelivery{ID: job.ID, NotificationID: job.NotificationID, Subscription: webpush.Subscription{Endpoint: sub.Endpoint, Keys: webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth}}, Attempts: job.Attempts + 1, ExpiresAt: time.Unix(job.ExpiresAt, 0), Lease: rand.Text()}
+			result = &PushDelivery{ID: job.ID, NotificationID: job.NotificationID, Subscription: webpush.Subscription{Endpoint: sub.Endpoint, Keys: webpush.Keys{P256dh: sub.P256dh, Auth: sub.Auth}}, Attempts: job.Attempts + 1, ExpiresAt: time.Unix(expires, 0), Lease: rand.Text()}
 
-			return tx.Model(&job).Updates(map[string]any{"lease": result.Lease, "attempts": result.Attempts, "next_attempt_at": now.Add(pushLease).Unix()}).Error
+			return tx.Model(&job).Updates(map[string]any{
+				"lease": result.Lease, "attempts": result.Attempts, "expires_at": expires,
+				"next_attempt_at": min(now.Add(pushLease).Unix(), expires),
+			}).Error
 		})
 		if err != nil {
 			return nil, err
@@ -199,7 +214,7 @@ func (r *PushRepository) Finish(ctx context.Context, d *PushDelivery, retryAt ti
 			return tx.Where("id IN (?)", job.Select("subscription_id")).Delete(&database.PushSubscription{}).Error
 		}
 
-		if retryAt.IsZero() || !retryAt.Before(d.ExpiresAt) || d.Attempts >= notification.PushAttempts {
+		if retryAt.IsZero() || !retryAt.Before(d.ExpiresAt) || d.Attempts >= notification.DeliveryAttempts {
 			return job.Delete(&database.PushJob{}).Error
 		}
 

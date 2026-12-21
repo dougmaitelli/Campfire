@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/pagination"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -32,7 +33,7 @@ func TestGameEventDeduplicationPaginationRetentionAndPlacement(t *testing.T) {
 	var workers sync.WaitGroup
 	for range 10 {
 		workers.Go(func() {
-			if err := store.Append(t.Context(), "node", "game", gameEvent(0, now), now, 30*24*time.Hour, 3); err != nil {
+			if err := store.Append(t.Context(), "node", "game", gameEvent(0, now), now, limits.DefaultGameEventRetention, 3); err != nil {
 				t.Error(err)
 			}
 		})
@@ -41,7 +42,7 @@ func TestGameEventDeduplicationPaginationRetentionAndPlacement(t *testing.T) {
 	workers.Wait()
 
 	for i := 1; i < 5; i++ {
-		if err := store.Append(t.Context(), "node", "game", gameEvent(i, now), now, 30*24*time.Hour, 3); err != nil {
+		if err := store.Append(t.Context(), "node", "game", gameEvent(i, now), now, limits.DefaultGameEventRetention, 3); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,7 +70,7 @@ func TestGameEventDeduplicationPaginationRetentionAndPlacement(t *testing.T) {
 	duplicate := gameEvent(4, now)
 
 	duplicate.Title = "Must not replace original"
-	if err := store.Append(t.Context(), "node", "game", duplicate, now, 30*24*time.Hour, 3); err != nil {
+	if err := store.Append(t.Context(), "node", "game", duplicate, now, limits.DefaultGameEventRetention, 3); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,11 +79,11 @@ func TestGameEventDeduplicationPaginationRetentionAndPlacement(t *testing.T) {
 		t.Fatal("duplicate overwrote retained event", page, err)
 	}
 
-	if err := store.Append(t.Context(), "other", "game", gameEvent(99, now), now, 30*24*time.Hour, 3); !errors.Is(err, repository.ErrGameEventPlacement) {
+	if err := store.Append(t.Context(), "other", "game", gameEvent(99, now), now, limits.DefaultGameEventRetention, 3); !errors.Is(err, repository.ErrGameEventPlacement) {
 		t.Fatal("wrong Spark accepted", err)
 	}
 
-	if err := store.Append(t.Context(), "node", "missing", gameEvent(99, now), now, 30*24*time.Hour, 3); !errors.Is(err, repository.ErrGameEventPlacement) {
+	if err := store.Append(t.Context(), "node", "missing", gameEvent(99, now), now, limits.DefaultGameEventRetention, 3); !errors.Is(err, repository.ErrGameEventPlacement) {
 		t.Fatal("missing server accepted", err)
 	}
 
@@ -120,7 +121,7 @@ func TestGameEventsSurviveDatabaseReopenAndCascadeWithServer(t *testing.T) {
 	event := gameEvent(0, now)
 
 	event.FieldLabels = model.GameFieldLabels{"player": "Player name"}
-	if err := store.Append(t.Context(), "node", "game", event, now, 24*time.Hour, 10); err != nil {
+	if err := store.Append(t.Context(), "node", "game", event, now, limits.Day, 10); err != nil {
 		t.Fatal(err)
 	}
 
@@ -141,7 +142,7 @@ func TestGameEventsSurviveDatabaseReopenAndCascadeWithServer(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	store = repository.NewGameEventRepository(db.ORM())
-	if err := store.Append(t.Context(), "node", "game", gameEvent(0, now), now, 24*time.Hour, 10); err != nil {
+	if err := store.Append(t.Context(), "node", "game", gameEvent(0, now), now, limits.Day, 10); err != nil {
 		t.Fatal(err)
 	}
 
@@ -194,7 +195,7 @@ func TestGameEventSearchAndFieldFiltersBeforePagination(t *testing.T) {
 			event.Title = "Alex announcement"
 		}
 
-		if err := store.Append(t.Context(), "node", "game", event, now, 24*time.Hour, 100); err != nil {
+		if err := store.Append(t.Context(), "node", "game", event, now, limits.Day, 100); err != nil {
 			t.Fatal(err)
 		}
 	}

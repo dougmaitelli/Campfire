@@ -26,7 +26,7 @@ func runtimeInvocation() Invocation {
 }
 
 // Assemble tiny, real modules without requiring a WASM toolchain in panel CI.
-// Type indices: 0 = handle, 1 = read/put, 2 = http.
+// Type indices: 0 = handle, 1 = read/put/header/notify, 2 = http.
 type testGuest struct {
 	imports                   []string
 	table, memory, data, code []byte
@@ -119,6 +119,7 @@ func TestSandboxLinkPolicy(t *testing.T) {
 		"invalid instruction": testGuest{code: []byte{0xff}}.module(),
 		"ungranted network":   guest("http"),
 		"ungranted headers":   guest("header"),
+		"ungranted notice":    guest("notify"),
 		"unbounded table":     testGuest{table: []byte{1, 0x70, 0, 1}, code: returnZero}.module(),
 		"large table":         testGuest{table: []byte{1, 0x70, 1, 1, 0x81, 0x20}, code: returnZero}.module(),
 		"large memory":        testGuest{memory: []byte{1, 0, 0x81, 4}, code: returnZero}.module(),
@@ -133,6 +134,78 @@ func TestSandboxLinkPolicy(t *testing.T) {
 				t.Fatalf("execution returned %v", err)
 			}
 		})
+	}
+}
+
+func TestSandboxNotify(t *testing.T) {
+	in := runtimeInvocation()
+	in.Manifest.Permissions = append(in.Manifest.Permissions, "notifications.send", "storage", "http")
+	in.Manifest.Network.Hosts = []string{"example.org"}
+
+	// notify("Ready", "Started") alongside every other API v1 import.
+	call := []byte{0x41, 0, 0x41, 5, 0x41, 5, 0x41, 7, 0x10, 4}
+	guest := testGuest{imports: []string{"read", "put", "header", "http", "notify"}, data: []byte("ReadyStarted"), code: call}
+
+	if err := ValidateModule(t.Context(), guest.module(), in.Manifest); err != nil {
+		t.Fatal(err)
+	}
+
+	// An unavailable staging callback must fail even if the guest ignores -2.
+	guest.code = append(call, 0x1a, 0x41, 0)
+	if err := Execute(t.Context(), guest.module(), in); !errors.Is(err, ErrFailed) {
+		t.Fatalf("missing callback: %v", err)
+	}
+
+	var notices []plugins.Notice
+
+	in.Notify = func(n plugins.Notice) { notices = append(notices, n) }
+
+	for _, tc := range []struct {
+		name string
+		tail []byte
+		want error
+	}{
+		{"repeated", append(call, 0x1a, 0x41, 0), ErrFailed},
+		{"retry", []byte{0x41, 2}, ErrRetry},
+		{"trap", []byte{0}, ErrFailed},
+	} {
+		guest.code = append(append(call, 0x1a), tc.tail...)
+		if err := Execute(t.Context(), guest.module(), in); !errors.Is(err, tc.want) || len(notices) != 0 {
+			t.Errorf("%s: notices %v, err %v", tc.name, notices, err)
+		}
+	}
+
+	guest.code = append(call, 0x1a, 0x41, 0)
+	guest.data = []byte("ReadyBad\nmsg")
+
+	if err := Execute(t.Context(), guest.module(), in); !errors.Is(err, ErrFailed) || len(notices) != 0 {
+		t.Fatalf("invalid text: notices %v, err %v", notices, err)
+	}
+
+	guest.code = call
+	guest.data = []byte("ReadyStarted")
+
+	if err := Execute(t.Context(), guest.module(), in); err != nil || len(notices) != 1 || notices[0] != (plugins.Notice{Title: "Ready", Body: "Started"}) {
+		t.Fatalf("notices %v, err %v", notices, err)
+	}
+}
+
+func TestNotifyRejectedBuffers(t *testing.T) {
+	mem := wazerotest.NewFixedMemory(65536)
+	mem.WriteString(0, "ReadyStarted")
+	mod := wazerotest.NewModule(mem)
+
+	for _, args := range [][4]uint32{{65535, 5, 5, 7}, {0, 5, 65535, 7}, {0, 5, 5, ^uint32(0)}, {0, 0, 5, 7}} {
+		s := sandbox{Invocation: runtimeInvocation()}
+		s.Notify = func(plugins.Notice) { t.Fatal("staged invalid notice") }
+
+		if got := s.notify(t.Context(), mod, args[0], args[1], args[2], args[3]); got != -2 {
+			t.Errorf("notify%v returned %d", args, got)
+		}
+
+		if got := s.notify(t.Context(), mod, 0, 5, 5, 7); got != -2 {
+			t.Errorf("accepted another call after notify%v failed", args)
+		}
 	}
 }
 

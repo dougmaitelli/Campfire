@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"campfire/internal/shared/agentidentity"
+	"campfire/internal/shared/limits"
 )
 
 func TestAuthorityRenewalPreservesExistingIdentitiesAndReloadsTLS(t *testing.T) {
@@ -52,7 +53,7 @@ func TestAuthorityRenewalPreservesExistingIdentitiesAndReloadsTLS(t *testing.T) 
 	}
 
 	short := *authority.certificate
-	short.NotAfter = time.Now().Add(90 * 24 * time.Hour)
+	short.NotAfter = time.Now().Add(90 * limits.Day)
 
 	der, err := x509.CreateCertificate(rand.Reader, &short, &short, &authority.key.PublicKey, authority.key)
 	if err != nil {
@@ -87,7 +88,7 @@ func TestAuthorityRenewalPreservesExistingIdentitiesAndReloadsTLS(t *testing.T) 
 		t.Fatal("renewal lost the server TLS configuration")
 	}
 
-	when := time.Now().Add(180 * 24 * time.Hour)
+	when := time.Now().Add(180 * limits.Day)
 	if _, err := leaf.Verify(x509.VerifyOptions{Roots: current.ClientCAs, CurrentTime: when, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
 		t.Fatal("existing Spark identity stopped verifying after CA renewal", err)
 	}
@@ -98,7 +99,7 @@ func TestAuthorityRenewalPreservesExistingIdentitiesAndReloadsTLS(t *testing.T) 
 	}
 
 	newKey, err := agentidentity.MarshalKey(reloaded.key)
-	if err != nil || !bytes.Equal(newKey, oldKey) || time.Until(reloaded.certificate.NotAfter) < 9*365*24*time.Hour {
+	if err != nil || !bytes.Equal(newKey, oldKey) || time.Until(reloaded.certificate.NotAfter) < 9*365*limits.Day {
 		t.Fatal("signing key changed or renewal was not persisted", err)
 	}
 }

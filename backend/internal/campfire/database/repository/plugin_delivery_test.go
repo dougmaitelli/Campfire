@@ -72,7 +72,7 @@ func TestPluginExclusiveLeaseAndRecoveryAcrossConnections(t *testing.T) {
 		t.Fatal("interrupted work was not reclaimed", work)
 	}
 
-	if _, err := store.Finish(ctx, old, "delivered", "", false); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := store.Finish(ctx, old, repository.PluginResult{State: plugins.RunDelivered}); !errors.Is(err, plugins.ErrConflict) {
 		t.Fatal("stale worker overwrote the new lease", err)
 	}
 
@@ -113,7 +113,7 @@ func TestPluginExclusiveLeaseAndRecoveryAcrossConnections(t *testing.T) {
 		t.Fatal("interrupted request displaced the next event", job)
 	}
 
-	if _, err := store.Finish(ctx, job, plugins.RunDelivered, "", false); err != nil {
+	if _, err := store.Finish(ctx, job, repository.PluginResult{State: plugins.RunDelivered}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -138,7 +138,7 @@ func TestPluginRetryTargetsOnlyTheReviewedAttempt(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := store.Finish(ctx, work, plugins.RunFailed, "plugin.execution_failed", false); err != nil {
+		if _, err := store.Finish(ctx, work, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.execution_failed"}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -179,7 +179,7 @@ func TestPluginDisableFencesStorageSendAndPendingWork(t *testing.T) {
 	publishPluginEvent(t, db, gameFact("first", "safe"))
 
 	safe := claimPlugin(t, store)
-	if _, err := store.Finish(ctx, safe, plugins.RunFailed, "plugin.execution_failed", false); err != nil {
+	if _, err := store.Finish(ctx, safe, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.execution_failed"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -221,7 +221,7 @@ func TestPluginDisableFencesStorageSendAndPendingWork(t *testing.T) {
 		t.Fatal("old grant wrote storage", err)
 	}
 
-	if _, err := store.Finish(ctx, work, "failed", "", false); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := store.Finish(ctx, work, repository.PluginResult{State: plugins.RunFailed}); !errors.Is(err, plugins.ErrConflict) {
 		t.Fatal("old grant completed a new attempt", err)
 	}
 
@@ -260,7 +260,7 @@ func TestPluginLiveEditKeepsUninterruptedGrants(t *testing.T) {
 	item.ServerIDs = []string{"second", "first"}
 	item = savePlugin(t, store, item, "enabled")
 
-	if _, err := store.Finish(ctx, active, "failed", "failure", false); err != nil {
+	if _, err := store.Finish(ctx, active, repository.PluginResult{State: plugins.RunFailed, Message: "failure"}); err != nil {
 		t.Fatal("unaffected send lost its lease", err)
 	}
 
@@ -364,7 +364,7 @@ func TestPluginServerDeletionReconcilesOnlyRemovedGrants(t *testing.T) {
 			for i := range 4 {
 				publishPluginEvent(t, db, gameFact("first", fmt.Sprint(i)))
 
-				if _, err := store.Finish(ctx, claimPlugin(t, store), "failed", "failure", false); err != nil {
+				if _, err := store.Finish(ctx, claimPlugin(t, store), repository.PluginResult{State: plugins.RunFailed, Message: "failure"}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -469,7 +469,7 @@ func TestPluginDirectServerDeleteRevokesActiveGrant(t *testing.T) {
 		t.Fatal("direct deletion lost the send boundary or cancelled retained work", runs)
 	}
 
-	if _, err := store.Finish(ctx, work, "delivered", "", false); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := store.Finish(ctx, work, repository.PluginResult{State: plugins.RunDelivered}); !errors.Is(err, plugins.ErrConflict) {
 		t.Fatal("revoked worker overwrote a failed send", err)
 	}
 
@@ -507,7 +507,7 @@ func TestPluginServerRemovalRevokesCurrentAndFutureWork(t *testing.T) {
 		t.Fatal("storage readable after revocation", err)
 	}
 
-	if _, err := store.Finish(ctx, work, "failed", "", false); err != nil {
+	if _, err := store.Finish(ctx, work, repository.PluginResult{State: plugins.RunFailed}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -560,7 +560,7 @@ func TestPluginRetryEligibilityTracksTriggerAndCapacity(t *testing.T) {
 	publishPluginEvent(t, db, gameFact("first", "retry"))
 	work := claimPlugin(t, store)
 
-	if _, err := store.Finish(ctx, work, plugins.RunFailed, "failure", false); err != nil {
+	if _, err := store.Finish(ctx, work, repository.PluginResult{State: plugins.RunFailed, Message: "failure"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -583,7 +583,7 @@ func TestPluginRetryEligibilityTracksTriggerAndCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.Finish(ctx, last, plugins.RunFailed, plugins.RequestFailed, true); err != nil {
+	if _, err := store.Finish(ctx, last, repository.PluginResult{State: plugins.RunFailed, Message: plugins.RequestFailed, Retry: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -621,7 +621,7 @@ func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
 			t.Fatal("attempt counter not persisted", job)
 		}
 
-		if suspended, err := store.Finish(ctx, job, "failed", "temporary failure", true); err != nil || suspended {
+		if suspended, err := store.Finish(ctx, job, repository.PluginResult{State: plugins.RunFailed, Message: "temporary failure", Retry: true}); err != nil || suspended {
 			t.Fatal(suspended, err)
 		}
 
@@ -649,7 +649,7 @@ func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
 			result = "delivered"
 		}
 
-		if suspended, err := store.Finish(ctx, job, result, "failure", false); err != nil || suspended != (i == 5) {
+		if suspended, err := store.Finish(ctx, job, repository.PluginResult{State: result, Message: "failure"}); err != nil || suspended != (i == 5) {
 			t.Fatal("suspension ignored consecutive failures", i, suspended, err)
 		}
 	}
@@ -679,7 +679,7 @@ func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
 			for i := range 4 {
 				publishPluginEvent(t, db, gameFact("first", fmt.Sprint(i)))
 
-				if _, err := store.Finish(ctx, claimPlugin(t, store), "failed", "failure", false); err != nil {
+				if _, err := store.Finish(ctx, claimPlugin(t, store), repository.PluginResult{State: plugins.RunFailed, Message: "failure"}); err != nil {
 					t.Fatal(err)
 				}
 			}

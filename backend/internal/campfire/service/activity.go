@@ -59,7 +59,7 @@ func (s *ActivityService) Start(ctx context.Context) error {
 	}
 
 	ctx, s.cancel = context.WithCancel(ctx)
-	if s.Retention.AuditDays > 0 || s.Retention.OperationDays > 0 {
+	if s.Retention != (HistoryRetention{}) {
 		s.wg.Add(1)
 		go s.maintainHistory(ctx)
 	}

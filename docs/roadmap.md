@@ -21,7 +21,8 @@ read access to metrics, game state (including player counts and any published
 game version) and selected non-secret settings for assigned servers. Existing
 plugins should keep working without gaining access to new data or actions.
 Plugins can make up to five HTTPS requests per execution, for example to
-exchange a token and then call an API.
+exchange a token and then call an API. With explicit approval they can
+also [notify server viewers](/Campfire/plugins/#inbox-notifications) in Campfire.
 
 ### Panel interaction
 
@@ -31,8 +32,6 @@ exchange a token and then call an API.
       panel components, without running plugin-supplied browser code.
 - [ ] **Delegated actions** — Let administrators grant other users access to
       specific plugin actions. Check both the user’s access and the plugin’s grants.
-- [ ] **Inbox notifications** — Let plugins send messages to authorized
-      recipients in Campfire, with rate limits and a clear plugin identity.
 
 ### External services and privileged operations
 

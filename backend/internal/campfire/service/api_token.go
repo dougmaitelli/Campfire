@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -65,7 +66,7 @@ func (s *AuthService) CreateAPIToken(ctx context.Context, principal Principal, n
 	raw := "cf_" + authToken()
 	now := s.now()
 
-	token := database.APIToken{UserID: principal.UserID, CredentialVersion: principal.CredentialVersion, Name: name, Hash: tokenHash(raw), Prefix: raw[:11], Scopes: scopes, AllowedIPs: prefixes, CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Duration(days) * 24 * time.Hour).Unix()}
+	token := database.APIToken{UserID: principal.UserID, CredentialVersion: principal.CredentialVersion, Name: name, Hash: tokenHash(raw), Prefix: raw[:11], Scopes: scopes, AllowedIPs: prefixes, CreatedAt: now.Unix(), ExpiresAt: now.Add(time.Duration(days) * limits.Day).Unix()}
 	if err := s.store.CreateAPIToken(ctx, &token, now); err != nil {
 		return database.APIToken{}, "", err
 	}

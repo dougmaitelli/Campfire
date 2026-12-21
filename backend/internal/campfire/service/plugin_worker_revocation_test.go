@@ -75,7 +75,7 @@ func TestPluginWorkerLostStorageAcknowledgementBlocksReplay(t *testing.T) {
 	conn.Statement.ConnPool = lostPluginAckPool{pool}
 	s.store = repository.NewPluginRepository(conn)
 
-	if err := s.invoke(ctx, *work); !errors.Is(err, pluginruntime.ErrUnsafeRetry) {
+	if err := s.invoke(ctx, *work, nil); !errors.Is(err, pluginruntime.ErrUnsafeRetry) {
 		t.Fatal("lost acknowledgement did not prevent replay", err)
 	}
 

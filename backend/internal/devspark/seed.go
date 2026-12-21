@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/devfixture"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -138,7 +139,7 @@ func (inv fixtureInventory) seedInventory(ctx context.Context, tx *gorm.DB, fixt
 
 			record.Logs = devfixture.ConsoleLogs
 
-			record.StartedAt = at.Add(-time.Duration(i+1) * 24 * time.Hour).Unix()
+			record.StartedAt = at.Add(-time.Duration(i+1) * limits.Day).Unix()
 			if fixture.State == model.RuntimeStateStopped {
 				record.StoppedAt = at.Add(-2 * time.Hour).Unix()
 			}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -51,7 +52,7 @@ func (p *panelAPI) serverMetricHistory(ctx context.Context, _ *sdk.CallToolReque
 
 	query := url.Values{}
 
-	if in.From < 0 || in.To < 0 || (in.From > 0 && in.To > 0 && (in.To < in.From || in.To-in.From > 365*86400)) {
+	if in.From < 0 || in.To < 0 || (in.From > 0 && in.To > 0 && (in.To < in.From || in.To-in.From > limits.MaxResourceRetentionDays*limits.DaySeconds)) {
 		return nil, out, errors.New("invalid metric history time window")
 	}
 

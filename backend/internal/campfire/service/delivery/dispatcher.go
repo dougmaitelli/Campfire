@@ -35,12 +35,7 @@ func RunSlot(ctx context.Context, queue string, interval time.Duration, work fun
 	}
 }
 
-// Policy applies to one-based attempts, including the initial send.
-type Policy struct {
-	Attempts int
-	Base     time.Duration
-	Expires  time.Time
-}
+const retryBase = 30 * time.Second
 
 // Result carries only sanitized provider failures. A zero result is acceptance.
 type Result struct {
@@ -64,21 +59,32 @@ func HTTPResult(status int, retryAt time.Time, provider string) Result {
 
 // Dispatch executes one send or receipt check outside the queue transaction.
 // Shutdown interrupts the provider, but the lease owner still settles its result.
-func (p Policy) Dispatch(ctx context.Context, attempt int, send func(context.Context) Result, finish func(context.Context, notification.Outcome) error) error {
-	request, cancel := context.WithTimeout(ctx, time.Minute)
-	result := send(request)
+func Dispatch(ctx context.Context, attempt int, expires time.Time, send func(context.Context) Result, finish func(context.Context, notification.Outcome) error) error {
+	now := time.Now()
+	out := notification.Outcome{At: now, State: notification.DeliveryFailed, Error: notification.ExpiredMessage, Skipped: true}
 
-	cancel()
+	// A batch can age out between claim and dispatch.
+	if now.Before(expires) && attempt <= notification.DeliveryAttempts {
+		deadline := now.Add(time.Minute)
+		if expires.Before(deadline) {
+			deadline = expires
+		}
 
-	outcome := p.outcome(attempt, result, time.Now())
+		request, cancel := context.WithDeadline(ctx, deadline)
+		result := send(request)
 
-	settle, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		cancel()
+
+		out = outcome(attempt, result, time.Now(), expires)
+	}
+
+	settle, stop := context.WithTimeout(context.WithoutCancel(ctx), notification.SettlementTimeout)
 	defer stop()
 
-	return finish(settle, outcome)
+	return finish(settle, out)
 }
 
-func (p Policy) outcome(attempt int, result Result, now time.Time) notification.Outcome {
+func outcome(attempt int, result Result, now, expires time.Time) notification.Outcome {
 	out := notification.Outcome{At: now, State: notification.DeliveryDelivered, Error: result.Error}
 	if result.Error == "" {
 		return out
@@ -86,11 +92,11 @@ func (p Policy) outcome(attempt int, result Result, now time.Time) notification.
 
 	out.State, out.CooldownUntil = notification.DeliveryFailed, result.RetryAt
 
-	if result.Permanent || attempt >= p.Attempts {
+	if result.Permanent || attempt >= notification.DeliveryAttempts {
 		return out
 	}
 
-	next := now.Add(p.Base << (attempt - 1))
+	next := now.Add(retryBase << (attempt - 1))
 	if result.RetryAt.After(next) {
 		next = result.RetryAt
 	}
@@ -100,7 +106,9 @@ func (p Policy) outcome(attempt int, result Result, now time.Time) notification.
 		next = next.Truncate(time.Second).Add(time.Second)
 	}
 
-	if p.Expires.IsZero() || next.Before(p.Expires) {
+	// A retry that cannot fit is not the same as an expired delivery.
+	// Keep the sanitized provider diagnostic for operators.
+	if next.Before(expires) {
 		out.State, out.Next = notification.DeliveryPending, next
 	}
 

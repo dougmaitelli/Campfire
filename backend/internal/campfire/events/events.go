@@ -122,6 +122,15 @@ type PluginSuspended struct {
 
 func (PluginSuspended) applicationEvent() {}
 
+// PluginNotificationRequested is an inbox request, never a subscribable
+// server event. The worker supplies the identities, not the guest.
+type PluginNotificationRequested struct {
+	PluginID, ServerID string
+	Title, Body        string
+}
+
+func (PluginNotificationRequested) applicationEvent() {}
+
 // Notifications
 
 // NotificationRequested preserves the existing inbox/Apprise notification policy

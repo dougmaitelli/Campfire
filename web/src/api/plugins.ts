@@ -21,6 +21,7 @@ export type PluginPermission =
   | "servers.metrics"
   | "servers.game_state"
   | "servers.settings"
+  | "notifications.send"
   | "storage"
   | "http";
 
@@ -97,6 +98,7 @@ export interface PluginRun {
   attempts: number;
   can_retry: boolean;
   retry_blocked?: string;
+  notice_outcome?: "created" | "duplicate" | "rate_limited";
   error?: string;
   created_at: number;
   updated_at: number;

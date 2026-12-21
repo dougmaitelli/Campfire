@@ -7,6 +7,28 @@ description: Configure monitoring alerts, your inbox, and optional Apprise deliv
 all messages read affects only your inbox. Server messages follow your access to
 that server; Spark alerts are reserved for administrators.
 
+## Inbox retention
+
+Campfire keeps read and unread messages for **30 days** by default. This
+applies to every inbox message, including plugin and monitoring notifications.
+Cleanup waits for pending Apprise and device push deliveries. Removing a message
+also removes its inbox receipts and delivery history from server Activity, not
+the original event or messages already sent externally.
+
+Set `CAMPFIRE_NOTIFICATION_RETENTION_DAYS` to change the age limit, or `0`
+to disable age-based cleanup. This setting also applies to Apprise and
+[Discord delivery history](/Campfire/discord/#delivery-history-retention).
+Discord still limits history to 10,000 messages per destination. Restart the
+panel to apply the change. Retention does not extend the delivery deadline.
+
+## Plugin messages
+
+A message marked **Plugin** comes from an [approved panel plugin](/Campfire/plugins/#inbox-notifications),
+not a built-in monitoring check. Campfire prefixes the title with the plugin ID
+and server name. The plugin writes the rest of the title and the message.
+These messages follow server access and device push preferences, not Apprise
+or Discord settings.
+
 ## Monitoring alerts
 
 Campfire monitors servers in the background, including when no browser is open.
@@ -24,6 +46,17 @@ Spark or quota failures. They do not probe game ports. Intentionally stopped
 games do not produce downtime alerts.
 
 ## External delivery
+
+Browser push, Apprise, and one-time Discord messages get **up to four
+attempts**: one initial send and three automatic retries. Temporary failures
+retry after 30 seconds, 1 minute, then 2 minutes. A provider can request a
+longer wait. Permanent failures stop immediately.
+
+Delivery expires **one hour after the notification was created**, even if the
+panel was offline or the destination was disabled. Campfire skips retries that
+would fall at or beyond that deadline. An explicit retry of an eligible failed
+message resets the attempt count, not the deadline. Delivery expiry does not
+delete the inbox message.
 
 ### Push on this device
 
@@ -70,10 +103,9 @@ This is a global operator destination for monitoring messages, not per-user
 routing. Treat URLs containing credentials as secrets. Restart or recreate the
 panel after changing its environment settings.
 
-Administrators can test delivery and inspect or retry failed deliveries from
-Notifications. If Apprise asks Campfire to wait 24 hours or longer before
-retrying, Campfire marks the delivery failed rather than retrying early.
-External delivery failures leave the in-app message intact.
+Administrators can inspect delivery counts, send a test notification, and
+retry unexpired failures through the [notifications API](/Campfire/api/publishing/#notifications).
+For a single server message, use **Retry** in server **Activity** when available.
 
 ### Discord game-server messages
 

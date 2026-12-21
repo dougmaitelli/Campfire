@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/serverevents"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -24,7 +25,7 @@ func TestServerActivityGroupsGameMediaAndPreservesIndependentRetention(t *testin
 	access := repository.ServerActivityAccess{Categories: []serverevents.Category{serverevents.GameEvents}}
 	now := time.Now()
 
-	event := model.GameEvent{ID: "capture", Type: "game.capture", Title: "World captured", OccurredAt: now.Add(24 * time.Hour), Data: map[string]any{"player": "Alex"}, FieldLabels: model.GameFieldLabels{"player": "Player name"}}
+	event := model.GameEvent{ID: "capture", Type: "game.capture", Title: "World captured", OccurredAt: now.Add(limits.Day), Data: map[string]any{"player": "Alex"}, FieldLabels: model.GameFieldLabels{"player": "Player name"}}
 	if err := repository.NewGameEventRepository(db.ORM()).Append(t.Context(), "node", "first", event, now, time.Hour, 20); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +199,7 @@ func TestServerActivityRedactsEvidenceAndRestrictedOperationsBeforeCounting(t *t
 func TestServerActivityUsesStablePanelReceiptForAlerts(t *testing.T) {
 	db, _ := integrationEventStore(t)
 	store := repository.NewServerActivityRepository(db.ORM())
-	alert := model.DetectedLogAlert{ID: strings.Repeat("a", 64), RuleKey: strings.Repeat("b", 64), ExecutionID: strings.Repeat("c", 64), Phase: model.LogRuntime, Title: "Action needed", Message: "Review settings", Severity: model.LogError, DetectedAt: time.Now().Add(24 * time.Hour).Unix()}
+	alert := model.DetectedLogAlert{ID: strings.Repeat("a", 64), RuleKey: strings.Repeat("b", 64), ExecutionID: strings.Repeat("c", 64), Phase: model.LogRuntime, Title: "Action needed", Message: "Review settings", Severity: model.LogError, DetectedAt: time.Now().Add(limits.Day).Unix()}
 	observation := model.LogObservation{Executions: map[model.LogPhase]string{model.LogRuntime: alert.ExecutionID}, Alerts: []model.DetectedLogAlert{alert}}
 	before := time.Now().Unix()
 

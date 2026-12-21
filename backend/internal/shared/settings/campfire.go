@@ -21,8 +21,6 @@ var (
 	CampfireAgentPublicURL          = cliutil.Setting{FlagName: "agent-public-url", EnvironmentName: "CAMPFIRE_AGENT_PUBLIC_URL"}
 	CampfireAgentTLSCert            = cliutil.Setting{FlagName: "agent-tls-cert", EnvironmentName: "CAMPFIRE_AGENT_TLS_CERT"}
 	CampfireAgentTLSKey             = cliutil.Setting{FlagName: "agent-tls-key", EnvironmentName: "CAMPFIRE_AGENT_TLS_KEY"}
-	CampfireAuditRetentionDays      = cliutil.Setting{FlagName: "audit-retention-days", EnvironmentName: "CAMPFIRE_AUDIT_RETENTION_DAYS"}
-	CampfireOperationRetentionDays  = cliutil.Setting{FlagName: "operation-retention-days", EnvironmentName: "CAMPFIRE_OPERATION_RETENTION_DAYS"}
 	CampfireGameEventRetentionDays  = cliutil.Setting{FlagName: "game-event-retention-days", EnvironmentName: "CAMPFIRE_GAME_EVENT_RETENTION_DAYS"}
 	CampfireGameEventLimit          = cliutil.Setting{FlagName: "game-event-limit", EnvironmentName: "CAMPFIRE_GAME_EVENT_LIMIT"}
 	CampfireResourceIntervalSeconds = cliutil.Setting{FlagName: "resource-interval-seconds", EnvironmentName: "CAMPFIRE_RESOURCE_INTERVAL_SECONDS"}
@@ -43,4 +41,8 @@ var (
 	RecoveryPasswordFile            = cliutil.Setting{FlagName: "password-file"}
 	RecoveryUsername                = cliutil.Setting{FlagName: "username"}
 	Version                         = cliutil.Setting{FlagName: "version"}
+
+	CampfireAuditRetentionDays        = cliutil.Setting{FlagName: "audit-retention-days", EnvironmentName: "CAMPFIRE_AUDIT_RETENTION_DAYS"}
+	CampfireOperationRetentionDays    = cliutil.Setting{FlagName: "operation-retention-days", EnvironmentName: "CAMPFIRE_OPERATION_RETENTION_DAYS"}
+	CampfireNotificationRetentionDays = cliutil.Setting{FlagName: "notification-retention-days", EnvironmentName: "CAMPFIRE_NOTIFICATION_RETENTION_DAYS"}
 )

@@ -1,10 +1,33 @@
+import type { Page } from "@playwright/test";
 import { test, expect, screenshot, pageFixture } from "./fixtures";
 import { loginWithApi } from "./auth";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Notification } from "../web/src/api/notifications";
-import type { ActivityPage } from "../web/src/api/serverActivity";
+import type {
+  ActivityDetails,
+  ActivityPage,
+} from "../web/src/api/serverActivity";
 import { login } from "./screens";
 import { ExecutionState, ServerAction } from "../web/src/contracts/domains";
+
+// Keep screenshot dates stable without backdating work in the delivery queue.
+async function freezeActivityDates(page: Page) {
+  const activity = /\/api\/v1\/servers\/survival\/activity[/?]/;
+  await page.route(activity, async (route) => {
+    const request = route.request();
+    if (
+      request.method() !== "GET" ||
+      new URL(request.url()).pathname.endsWith("/filters")
+    )
+      return route.fallback();
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const value = (await response.json()) as ActivityPage | ActivityDetails;
+    for (const entry of "items" in value ? value.items : [value])
+      entry.created_at = 1792670400;
+    await route.fulfill({ response, json: value });
+  });
+}
 
 test("Activity groups a game event with its destination notifications and links both ways", async ({
   page,
@@ -58,6 +81,7 @@ test("Activity groups a game event with its destination notifications and links 
       })
     ).ok(),
   ).toBeTruthy();
+  await freezeActivityDates(page);
   await page.goto("/#servers/survival/activity?search=Morgan");
   const activity = page.getByRole("region", { name: "Activity", exact: true });
   await expect(activity.locator("tbody tr")).toHaveCount(1);
@@ -198,9 +222,10 @@ test("an authorized user can retry one failed notification from Activity", async
       })
     ).ok(),
   ).toBeTruthy();
+  await freezeActivityDates(page);
   await page.route("**/api/v1/servers/survival/activity?*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.searchParams.get("page") !== "2") return route.continue();
+    if (url.searchParams.get("page") !== "2") return route.fallback();
     url.searchParams.set("page", "1");
     const response = await route.fetch({ url: url.toString() });
     const value = (await response.json()) as ActivityPage;

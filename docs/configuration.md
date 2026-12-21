@@ -186,17 +186,19 @@ URLs may contain credentials.
 
 ## Activity and game-event retention
 
-| Setting                              | CLI flag                      | Purpose                                                                                 |
-| ------------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------- |
-| `CAMPFIRE_AUDIT_RETENTION_DAYS`      | `--audit-retention-days`      | Audit-history retention in days; defaults to `90`; `0` keeps indefinitely               |
-| `CAMPFIRE_OPERATION_RETENTION_DAYS`  | `--operation-retention-days`  | Completed operation-history retention in days; defaults to `90`; `0` keeps indefinitely |
-| `CAMPFIRE_GAME_EVENT_RETENTION_DAYS` | `--game-event-retention-days` | Game-event retention in days; defaults to `30`; accepts `1–3650`                        |
-| `CAMPFIRE_GAME_EVENT_LIMIT`          | `--game-event-limit`          | Maximum retained game events per server; defaults to `10000`; accepts `1–100000`        |
+| Setting                                | CLI flag                        | Purpose                                                                                 |
+| -------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------- |
+| `CAMPFIRE_AUDIT_RETENTION_DAYS`        | `--audit-retention-days`        | Audit-history retention in days; defaults to `90`; `0` keeps indefinitely               |
+| `CAMPFIRE_OPERATION_RETENTION_DAYS`    | `--operation-retention-days`    | Completed operation-history retention in days; defaults to `90`; `0` keeps indefinitely |
+| `CAMPFIRE_NOTIFICATION_RETENTION_DAYS` | `--notification-retention-days` | Inbox and delivery history in days; defaults to `30`; `0` disables the age limit        |
+| `CAMPFIRE_GAME_EVENT_RETENTION_DAYS`   | `--game-event-retention-days`   | Game-event retention in days; defaults to `30`; accepts `1–3650`                        |
+| `CAMPFIRE_GAME_EVENT_LIMIT`            | `--game-event-limit`            | Maximum retained game events per server; defaults to `10000`; accepts `1–100000`        |
 
 Records older than the configured retention period are eligible for automatic
-deletion. To retain audit and completed operation history indefinitely, explicitly
-set both `CAMPFIRE_AUDIT_RETENTION_DAYS=0` and
-`CAMPFIRE_OPERATION_RETENTION_DAYS=0`.
+deletion. Set each audit, operation or notification limit independently to
+`0` to disable age-based cleanup, or `1–36500` for a specific age.
+[Inbox cleanup](/Campfire/notifications/#inbox-retention) waits for pending deliveries.
+[Discord history](/Campfire/discord/#delivery-history-retention) still has a per-destination count limit.
 
 ## Spark agent settings
 

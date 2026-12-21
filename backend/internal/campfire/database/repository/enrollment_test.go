@@ -9,6 +9,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -37,7 +38,7 @@ func TestCertificateRenewalOverlapRollbackAndRevocation(t *testing.T) {
 	}
 
 	signingError := errors.New("signing unavailable")
-	if _, err := store.Renew(ctx, "node", "old-hash", time.Now().Add(24*time.Hour), func() ([]byte, string, error) { return nil, "", signingError }); !errors.Is(err, signingError) {
+	if _, err := store.Renew(ctx, "node", "old-hash", time.Now().Add(limits.Day), func() ([]byte, string, error) { return nil, "", signingError }); !errors.Is(err, signingError) {
 		t.Fatal(err)
 	}
 
@@ -47,7 +48,7 @@ func TestCertificateRenewalOverlapRollbackAndRevocation(t *testing.T) {
 
 	certificate := []byte("signed public certificate")
 
-	if _, err := store.Renew(ctx, "node", "old-hash", time.Now().Add(24*time.Hour), func() ([]byte, string, error) { return certificate, "new-hash", nil }); err != nil {
+	if _, err := store.Renew(ctx, "node", "old-hash", time.Now().Add(limits.Day), func() ([]byte, string, error) { return certificate, "new-hash", nil }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,7 +56,7 @@ func TestCertificateRenewalOverlapRollbackAndRevocation(t *testing.T) {
 		t.Fatal("renewal overlap missing")
 	}
 
-	repeated, err := store.Renew(ctx, "node", "old-hash", time.Now().Add(24*time.Hour), func() ([]byte, string, error) { t.Fatal("retry reissued a certificate"); return nil, "", nil })
+	repeated, err := store.Renew(ctx, "node", "old-hash", time.Now().Add(limits.Day), func() ([]byte, string, error) { t.Fatal("retry reissued a certificate"); return nil, "", nil })
 	if err != nil || !bytes.Equal(repeated, certificate) {
 		t.Fatal("lost response could not be recovered", err)
 	}

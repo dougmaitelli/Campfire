@@ -224,6 +224,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "Alert": "alert",
     "Backup": "backup",
     "Health": "health",
+    "Plugin": "plugin",
     "Recovery": "recovery",
     "Schedule": "schedule",
     "Test": "test",

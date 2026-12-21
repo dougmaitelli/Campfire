@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/serverevents"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -174,7 +175,7 @@ func TestGameIngestionAndIntegrationRoutingCommitTogether(t *testing.T) {
 
 	event.FieldLabels = model.GameFieldLabels{"player": "Player name"}
 	for range 2 {
-		if err := store.Append(t.Context(), "node", "first", event, now, 24*time.Hour, 100); err != nil {
+		if err := store.Append(t.Context(), "node", "first", event, now, limits.Day, 100); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -188,7 +189,7 @@ func TestGameIngestionAndIntegrationRoutingCommitTogether(t *testing.T) {
 		t.Fatal("notification lost dictionary labels", queued, err)
 	}
 
-	if err := store.Append(t.Context(), "wrong-node", "first", event, now, 24*time.Hour, 100); !errors.Is(err, repository.ErrGameEventPlacement) {
+	if err := store.Append(t.Context(), "wrong-node", "first", event, now, limits.Day, 100); !errors.Is(err, repository.ErrGameEventPlacement) {
 		t.Fatal("placement fence lost", err)
 	}
 
@@ -203,7 +204,7 @@ func TestGameIngestionAndIntegrationRoutingCommitTogether(t *testing.T) {
 	event.ID = "must-roll-back"
 
 	event.FieldLabels["player"] = "Must roll back"
-	if err := store.Append(t.Context(), "node", "first", event, now, 24*time.Hour, 100); err == nil {
+	if err := store.Append(t.Context(), "node", "first", event, now, limits.Day, 100); err == nil {
 		t.Fatal("queue failure was acknowledged")
 	}
 

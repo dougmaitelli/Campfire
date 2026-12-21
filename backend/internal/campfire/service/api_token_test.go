@@ -11,6 +11,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -90,7 +91,7 @@ func TestAPITokenLifecycleAndAccountRevocation(t *testing.T) {
 		t.Fatal("local login flag disabled API access", err)
 	}
 
-	now = now.Add(24 * time.Hour)
+	now = now.Add(limits.Day)
 
 	if _, err := auth.AuthenticateAPIToken(ctx, raw, "127.0.0.1:1234"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("expired token accepted", err)

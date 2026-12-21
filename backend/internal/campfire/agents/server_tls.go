@@ -17,11 +17,12 @@ import (
 	"time"
 
 	"campfire/internal/shared/agentidentity"
+	"campfire/internal/shared/limits"
 )
 
 const serverCAFile = "agent-https-authority.json"
-const serverCertificateLifetime = 365 * 24 * time.Hour
-const serverCertificateRenewBefore = 30 * 24 * time.Hour
+const serverCertificateLifetime = 365 * limits.Day
+const serverCertificateRenewBefore = 30 * limits.Day
 
 // ServerTLS owns the generated HTTPS certificate and its separate private CA.
 // Its CA authenticates the listener; the Spark authority authenticates clients.

@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -65,7 +66,7 @@ func seedJobExamples(ctx context.Context, db *gorm.DB, now time.Time) error {
 			{id: failedJobExampleID, source: "creative", target: "creative", kind: model.JobTransfer, status: model.JobFailed, step: model.JobCopying, age: 2 * time.Hour, bytes: 256 << 20, total: 1 << 30, port: 25573, error: "Incoming archive checksum mismatch. Retry to copy the archive again."},
 			{id: "mock-completed-copy", source: "survival", target: "modded", kind: model.JobCopy, status: model.JobCompleted, step: model.JobCleanup, age: 4 * time.Hour, bytes: 2 << 30, total: 2 << 30},
 			{id: "mock-cancelled-copy", source: "survival", target: "unavailable", kind: model.JobCopy, status: model.JobCancelled, step: model.JobCopying, age: 8 * time.Hour, bytes: 128 << 20, total: 1 << 30},
-			{id: "mock-local-copy", source: "survival", target: "creative", kind: model.JobCopy, status: model.JobCompleted, step: model.JobCleanup, age: 24 * time.Hour, bytes: 512 << 20, total: 512 << 20},
+			{id: "mock-local-copy", source: "survival", target: "creative", kind: model.JobCopy, status: model.JobCompleted, step: model.JobCleanup, age: limits.Day, bytes: 512 << 20, total: 512 << 20},
 		}
 		for _, example := range examples {
 			source, err := servers.Get(ctx, example.source)

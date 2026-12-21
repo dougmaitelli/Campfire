@@ -205,7 +205,9 @@ test("game activity keeps field filters while paging through a live history", as
   page,
 }) => {
   await login(page);
-  for (let index = 0; index < 23; index++)
+  // Live ingestion can age out the fixed seed events. Supply both pages and
+  // one matching title that the player filter must exclude.
+  for (let index = 0; index < 26; index++)
     expect(
       (
         await page.request.post("/__test/integrations/game-event", {
@@ -215,9 +217,9 @@ test("game activity keeps field filters while paging through a live history", as
             event: {
               id: `page-${index}`,
               type: "game.capture",
-              title: `Alex capture ${index}`,
+              title: `Live capture ${index}`,
               occurred_at: "2026-10-22T12:00:00Z",
-              data: { player: "Alex" },
+              data: { player: index === 25 ? "Riley" : "Morgan" },
               field_labels: { player: "Player name" },
             },
           },
@@ -225,7 +227,7 @@ test("game activity keeps field filters while paging through a live history", as
       ).ok(),
     ).toBeTruthy();
   await page.goto(
-    "/#servers/survival/activity?kind=game&search=Alex&data.player=Alex",
+    "/#servers/survival/activity?kind=game&search=Live+capture&data.player=Morgan",
   );
   const feed = page.getByRole("region", { name: "Activity", exact: true });
   await expect(feed.locator("tbody tr")).toHaveCount(20);
@@ -241,15 +243,15 @@ test("game activity keeps field filters while paging through a live history", as
   });
   await feed.getByRole("button", { name: "Next", exact: true }).click();
   const query = new URL((await request).url()).searchParams;
-  expect(query.get("search")).toBe("Alex");
-  expect(query.get("data.player")).toBe("Alex");
+  expect(query.get("search")).toBe("Live capture");
+  expect(query.get("data.player")).toBe("Morgan");
   await expect(feed.locator("tbody tr")).toHaveCount(5);
   await expect(
     feed.getByRole("button", { name: "Next", exact: true }),
   ).toBeDisabled();
   await expect(
     feed.getByRole("combobox", { name: "Field value", exact: true }),
-  ).toHaveText("Alex");
+  ).toHaveText("Morgan");
   await feed.getByRole("button", { name: "Previous", exact: true }).click();
   await expect(feed.locator("tbody tr")).toHaveCount(20);
 });

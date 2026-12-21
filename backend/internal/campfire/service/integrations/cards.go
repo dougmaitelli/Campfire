@@ -278,7 +278,7 @@ func (w *CardWorker) reconcile(ctx context.Context, claim repository.CardClaim) 
 			}
 		}
 
-		if failure.Permanent || (claim.Attempts >= core.DeliveryAttempts && failure.RetryAfter == 0) {
+		if failure.Permanent || (claim.Attempts >= core.CardAttempts && failure.RetryAfter == 0) {
 			out.Next = time.Time{}
 
 			if !core.FailedMessage(out.State) {

@@ -131,10 +131,13 @@ One unavailable destination does not stop the others. Disabling a destination or
 connection stops new sends, but an in-flight request may still complete.
 
 An unconfirmed notification may already exist in Discord. Campfire searches
-recent history without posting a replacement. After at most eight attempts,
-including receipt checks, the notification is marked failed. If the original
-send may have succeeded, resending is disabled to avoid duplicates. Live cards
-have separate recovery controls.
+recent history without posting a replacement. The [delivery limits](/Campfire/notifications/#external-delivery)
+allow four attempts including receipt checks, within one hour of creation.
+Disabling the connection or a provider cooldown does not extend the deadline.
+Campfire only offers a retry if both the connection and channel cooldowns
+end before that deadline.
+If the original send may have succeeded, resending is disabled to avoid
+duplicates. Live cards have separate recovery controls.
 
 Before deleting a game server or removing its bot from Discord, disable its card,
 save, and wait for the card to disappear so cleanup can finish while access is
@@ -142,13 +145,17 @@ still available.
 
 ### Delivery history retention
 
-Completed or failed notifications are retained for up to 30 days, capped at
-10,000 per destination. Compact deduplication receipts remain for up to 90 days,
-capped at 100,000 per destination. Replaying an event after its receipt expires
-can send it again.
+Completed and failed notifications share the [inbox age limit](/Campfire/notifications/#inbox-retention)
+(`CAMPFIRE_NOTIFICATION_RETENTION_DAYS`, default **30 days**). Each destination
+keeps at most 10,000 messages, even when `0` disables the age limit.
 
-Pending work, automatic receipt checks, permission pauses, and live-card references are
-retained until resolved or the integration is removed.
+When a message leaves history, Campfire keeps a compact deduplication receipt
+for up to 90 days from message creation, capped at 100,000 per destination.
+Replaying an event after its receipt expires can send it again.
+
+Pending messages, receipt checks, and message-specific permission pauses expire
+at the delivery deadline. Provider cooldowns remain in effect. Live-card
+references are retained until resolved or the integration is removed.
 
 ## Rotate a token or disconnect
 

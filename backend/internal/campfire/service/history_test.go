@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/shared/limits"
 )
 
 func TestHistoryRetentionWorkerPreservesSchedulesAndRecentRecovery(t *testing.T) {
@@ -17,7 +18,7 @@ func TestHistoryRetentionWorkerPreservesSchedulesAndRecentRecovery(t *testing.T)
 		t.Fatal(err)
 	}
 
-	old := time.Now().Add(-48 * time.Hour).Unix()
+	old := time.Now().Add(-2 * limits.Day).Unix()
 	for _, item := range []database.ScheduleRun{
 		{ID: "expired", ServerID: "game", State: "succeeded", CreatedAt: old, FinishedAt: old},
 		{ID: "recover", ServerID: "game", State: "dispatching", CreatedAt: old},
@@ -83,8 +84,31 @@ func TestHistoryRetentionWorkerPreservesSchedulesAndRecentRecovery(t *testing.T)
 	s.Close()
 }
 
+func TestHistoryRetentionUsesIndependentInboxAge(t *testing.T) {
+	s, db, _, _ := activityFixture(t)
+	now := time.Now().Truncate(time.Second)
+	expired := database.Notification{Title: "Old", CreatedAt: now.Add(-2 * limits.Day).Unix()}
+	recent := database.Notification{Title: "Current", CreatedAt: now.Add(-12 * time.Hour).Unix()}
+
+	for _, msg := range []*database.Notification{&expired, &recent} {
+		if err := db.ORM().Create(msg).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s.Retention.NotificationDays = 1
+	if _, err := s.pruneHistory(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+
+	var retained []database.Notification
+	if err := db.ORM().Find(&retained).Error; err != nil || len(retained) != 1 || retained[0].ID != recent.ID {
+		t.Fatal("wrong inbox retention", retained, err)
+	}
+}
+
 func TestHistoryRetentionValidation(t *testing.T) {
-	for _, config := range []HistoryRetention{{AuditDays: -1}, {OperationDays: -1}, {AuditDays: 36501}, {OperationDays: 36501}} {
+	for _, config := range []HistoryRetention{{AuditDays: -1}, {OperationDays: -1}, {NotificationDays: -1}, {AuditDays: 36501}, {OperationDays: 36501}, {NotificationDays: 36501}} {
 		if config.Validate() == nil {
 			t.Fatal("invalid history age accepted", config)
 		}

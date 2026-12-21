@@ -8,6 +8,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/serverevents"
 
 	"gorm.io/gorm"
@@ -16,10 +17,10 @@ import (
 // ErrUnsupportedEvent rejects publications with no registered application policy.
 var ErrUnsupportedEvent = errors.New("unsupported application event")
 
-// EventPublication contains identities created by publication handlers. Inside a
-// source transaction, they become durable only when that outer transaction commits.
+// EventPublication reports handler results, durable only after the outer commit.
 type EventPublication struct {
 	NotificationID int64
+	NoticeOutcome  plugins.NoticeOutcome
 }
 
 // A publication belongs to one call, even when the publisher batches routes.

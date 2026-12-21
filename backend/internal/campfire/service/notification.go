@@ -65,13 +65,19 @@ func NewNotificationService(store *repository.NotificationRepository, deployment
 	return &NotificationService{Store: store, Config: DefaultAlertConfig(), deployment: deployment, auth: auth}
 }
 
-// Start validates alert settings and starts the optional external delivery worker.
+// Start validates alert settings and starts the external delivery worker.
 func (s *NotificationService) Start(ctx context.Context) error {
 	if err := s.Config.Validate(); err != nil {
 		return err
 	}
 
 	ctx, s.cancel = context.WithCancel(ctx)
+
+	s.wg.Go(func() {
+		delivery.RunSlot(ctx, "notification-expiry", time.Minute, func(ctx context.Context) (bool, error) {
+			return s.Store.ExpireDeliveries(ctx, time.Now())
+		})
+	})
 
 	if s.Apprise != nil {
 		s.wg.Go(func() {
@@ -172,8 +178,6 @@ func (s *NotificationService) deliver(ctx context.Context) error {
 		return err
 	}
 
-	policy := delivery.Policy{Attempts: limits.DeliveryAttempts, Base: limits.DeliveryRetryBase}
-
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -184,10 +188,9 @@ func (s *NotificationService) deliver(ctx context.Context) error {
 			continue
 		}
 
-		// Bound each wait, including for a manually retried older notification.
-		policy.Expires = time.Now().Add(limits.AppriseRetryHorizon)
+		expires := notification.DeliveryDeadline(item.Notification.CreatedAt)
 
-		err := policy.Dispatch(ctx, item.Attempts+1, func(ctx context.Context) delivery.Result {
+		err := delivery.Dispatch(ctx, item.Attempts+1, expires, func(ctx context.Context) delivery.Result {
 			if prepareErr != nil {
 				return delivery.Result{Error: "recipient language unavailable"}
 			}

@@ -25,10 +25,11 @@ type MessageProvider interface {
 
 // DeliveryWorker runs independent slots over a shared durable queue.
 type DeliveryWorker struct {
-	Store     *repository.IntegrationRepository
-	Providers map[string]MessageProvider
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
+	Store      *repository.IntegrationRepository
+	Providers  map[string]MessageProvider
+	HistoryAge time.Duration
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
 }
 
 // Start runs bounded slots; provider registration is immutable after startup.
@@ -43,7 +44,7 @@ func (w *DeliveryWorker) Start(ctx context.Context) {
 		defer ticker.Stop()
 
 		for {
-			if err := w.Store.PruneMessageHistory(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			if err := w.Store.PruneMessageHistory(ctx, time.Now(), w.HistoryAge); err != nil && ctx.Err() == nil {
 				slog.Error("prune integration notification history", "error", err)
 			}
 
@@ -137,14 +138,14 @@ func providerCooldown(now time.Time, delay time.Duration) time.Time {
 }
 
 func (w *DeliveryWorker) deliver(ctx context.Context, claim repository.IntegrationClaim) error {
-	policy := delivery.Policy{Attempts: core.DeliveryAttempts, Base: 5 * time.Second}
+	expires := notification.DeliveryDeadline(claim.CreatedAt)
 
 	var (
 		receipt string
 		failure *core.DeliveryFailure
 	)
 
-	return policy.Dispatch(ctx, claim.Attempts, func(ctx context.Context) delivery.Result {
+	return delivery.Dispatch(ctx, claim.Attempts, expires, func(ctx context.Context) delivery.Result {
 		id, err := w.sendOrCheck(ctx, claim)
 		if err == nil && id != "" {
 			receipt = id
@@ -157,7 +158,11 @@ func (w *DeliveryWorker) deliver(ctx context.Context, claim repository.Integrati
 
 		failure = deliveryFailure(err)
 
-		return delivery.Result{Error: failure.Message, Permanent: failure.Permanent, RetryAt: providerCooldown(time.Now(), failure.RetryAfter)}
+		// A pause is permanent only if its settings are still current at
+		// settlement. Compute a normal retry in case they changed during HTTP.
+		permanent := failure.Permanent && (!failure.Blocked || claim.Reconcile || failure.Uncertain)
+
+		return delivery.Result{Error: failure.Message, Permanent: permanent, RetryAt: providerCooldown(time.Now(), failure.RetryAfter)}
 	}, func(ctx context.Context, out notification.Outcome) error {
 		if failure != nil {
 			applyProviderFailure(&out, failure, claim.Reconcile)
@@ -201,20 +206,13 @@ func applyProviderFailure(out *notification.Outcome, failure *core.DeliveryFailu
 		return
 	}
 
-	if out.State == notification.DeliveryFailed && (failure.RetryAfter == 0 || failure.Permanent) {
-		if checking {
-			out.State, out.Error = core.MessageUnverified, core.UnverifiedMessage
-		}
-
-		return
-	}
-
 	if checking {
 		out.State = core.MessageUncertain
-		if failure.Global {
-			out.State = core.MessageGlobalUncertain
-		} else if failure.RetryAfter > 0 {
+		if failure.RetryAfter > 0 {
 			out.State = core.MessageLocalUncertain
+			if failure.Global {
+				out.State = core.MessageGlobalUncertain
+			}
 		}
 	} else if failure.RetryAfter > 0 {
 		out.State = core.MessageRateLimited

@@ -47,6 +47,7 @@ type sandbox struct {
 	requests      int
 	requestBytes  uint32
 	responseBytes int64
+	notice        plugins.Notice
 	wrote         bool
 	hostErr       error
 }
@@ -101,6 +102,10 @@ func (s *sandbox) run(ctx context.Context, wasm []byte, execute bool) error {
 	// or temporary failure cannot undo a completed write.
 	switch {
 	case s.hostErr == nil && err == nil && ctx.Err() == nil && result[0] == 0:
+		if s.notice.Title != "" {
+			s.Notify(s.notice)
+		}
+
 		return nil
 	case s.wrote:
 		return ErrUnsafeRetry

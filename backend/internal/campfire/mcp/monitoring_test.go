@@ -9,6 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -40,7 +41,7 @@ func TestMetricsPreserveIndependentSamplesAndUnknowns(t *testing.T) {
 }
 
 func TestMonitoringHistoryPreservesAlignedWindowsAndCoverage(t *testing.T) {
-	coverage := model.EmptyAvailabilityHistory(86400)
+	coverage := model.EmptyAvailabilityHistory(limits.DaySeconds)
 	coverage.Points[1] = model.AvailabilityPoint{OnlineSeconds: 100, OfflineSeconds: 30}
 	client := toolsClient(t, false, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.RequestURI() {
@@ -73,7 +74,7 @@ func TestMonitoringHistoryPreservesAlignedWindowsAndCoverage(t *testing.T) {
 
 	for _, args := range []map[string]any{
 		{"server_id": "game", "limit": 0}, {"server_id": "game", "limit": 1001}, {"server_id": "game", "from": -1},
-		{"server_id": "game", "from": 100, "to": 99}, {"server_id": "game", "from": 1, "to": 365*86400 + 2},
+		{"server_id": "game", "from": 100, "to": 99}, {"server_id": "game", "from": 1, "to": limits.MaxResourceRetentionDays*limits.DaySeconds + 2},
 		{"server_id": "game", "limit": 1}, // panel ignored the requested bound
 	} {
 		if !callTool(t, client, "get_server_metric_history", args).IsError {

@@ -23,7 +23,7 @@ const (
 	MessageGlobalUncertain    notification.DeliveryState = "global_rate_limited_uncertain"
 	MessageCredentialsBlocked notification.DeliveryState = "credentials_blocked"
 	MessageDestinationBlocked notification.DeliveryState = "destination_blocked"
-	DeliveryAttempts                                     = 8
+	CardAttempts                                         = 8
 	DeliveryLease                                        = 2 * time.Minute
 	ExhaustedMessage                                     = "Delivery stopped after repeated unsuccessful attempts."
 	UnverifiedMessage                                    = "Delivery could not be confirmed. The message will not be sent again."

@@ -21,6 +21,7 @@ type Invocation struct {
 	Get        func(string) ([]byte, error)
 	Put        func(string, []byte) error
 	BeforeSend func() error
+	Notify     func(plugins.Notice)
 }
 
 func (s *sandbox) bindHost(ctx context.Context, r wazero.Runtime) error {
@@ -34,6 +35,10 @@ func (s *sandbox) bindHost(ctx context.Context, r wazero.Runtime) error {
 	if s.Manifest.Allows(plugins.PermissionHTTP) {
 		host.NewFunctionBuilder().WithFunc(s.header).Export("header")
 		host.NewFunctionBuilder().WithFunc(s.http).Export("http")
+	}
+
+	if s.Manifest.Allows(plugins.PermissionNotificationsSend) {
+		host.NewFunctionBuilder().WithFunc(s.notify).Export("notify")
 	}
 
 	_, err := host.Instantiate(ctx)
@@ -143,6 +148,40 @@ func readBytes(out, data []byte) int32 {
 	}
 
 	return int32(len(data))
+}
+
+// A rejected call invalidates the invocation even if the guest ignores it.
+func (s *sandbox) notify(ctx context.Context, mod api.Module, titlePtr, titleLen, bodyPtr, bodyLen uint32) int32 {
+	if s.hostErr != nil {
+		return -2
+	}
+
+	s.hostErr = ErrFailed
+	if ctx.Err() != nil || s.Notify == nil || s.notice.Title != "" || titleLen > plugins.MaxNoticeTitleBytes || bodyLen > plugins.MaxNoticeBodyBytes {
+		return -2
+	}
+
+	mem := mod.Memory()
+
+	title, ok := mem.Read(titlePtr, titleLen)
+	if !ok {
+		return -2
+	}
+
+	body, ok := mem.Read(bodyPtr, bodyLen)
+	if !ok {
+		return -2
+	}
+
+	notice := plugins.Notice{Title: string(title), Body: string(body)}
+	if !notice.Valid() {
+		return -2
+	}
+
+	s.notice = notice
+	s.hostErr = nil
+
+	return 0
 }
 
 func (s *sandbox) put(ctx context.Context, mod api.Module, keyPtr, keyLen, valuePtr, valueLen uint32) int32 {

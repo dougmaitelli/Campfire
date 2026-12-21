@@ -141,6 +141,8 @@ Saving while enabled applies the configuration immediately without another appro
 
 Runs contain `id`, `revision`, `server_id`, `event_id`, `type`, `state`, `attempts`, `can_retry`, `created_at`, `updated_at` and an optional `error`. Timestamps are Unix seconds. Use the run's positive decimal `id` for `{run}` without a sign or leading zeros, not `event_id`. A run can be `pending`, `running`, `sending`, `delivered`, `failed` or `cancelled`. `delivered` means the plugin completed successfully. Campfire retries safe transient failures automatically. A failure after a possible write is terminal and cannot be retried.
 
+Successful runs that requested an inbox notification include `notice_outcome`: `created`, `duplicate` or `rate_limited`. The last two mean the message was suppressed. None of these outcomes confirms browser push or that a recipient read the message.
+
 Retry only when `can_retry` is true. The original package must be enabled, the original grant and event must still match, and the queue must have space. For a blocked failure, `retry_blocked` or `error` explains why. If the queue fills after you load the page, retry returns `409` (`plugin.queue_full`); refresh activity and wait for capacity before trying again.
 
 For preview, installation and replacement, the panel allows two minutes to receive the package. An upload timeout returns `408` (`plugin.upload_timeout`); an oversized package returns `413` (`plugin.too_large`). Allow three minutes for the full request, including validation. If the connection closes without a response during installation or replacement, check the installed version before retrying.

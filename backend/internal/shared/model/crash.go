@@ -3,8 +3,9 @@ package model
 import (
 	"encoding/hex"
 	"errors"
-	"time"
 	"unicode/utf8"
+
+	"campfire/internal/shared/limits"
 )
 
 // Crash bounds apply before persistence and transport, independently of readers.
@@ -12,7 +13,7 @@ const (
 	CrashConsoleBytes = 16 << 10
 	CrashReplayLimit  = 8
 	CrashHistoryLimit = 100
-	CrashRetention    = 30 * 24 * time.Hour
+	CrashRetention    = 30 * limits.Day
 )
 
 // CrashReason identifies a supported, evidence-backed cause.

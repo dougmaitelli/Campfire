@@ -16,7 +16,10 @@ import (
 	"time"
 
 	"campfire/internal/shared/agentidentity"
+	"campfire/internal/shared/limits"
 )
+
+const authorityRenewBefore = 365 * limits.Day
 
 // Authority issues client identities for registered Sparks.
 type Authority struct {
@@ -159,7 +162,7 @@ func (a *Authority) Refresh() error {
 }
 
 func (a *Authority) refresh() error {
-	if time.Until(a.certificate.NotAfter) > 365*24*time.Hour {
+	if time.Until(a.certificate.NotAfter) > authorityRenewBefore {
 		return nil
 	}
 

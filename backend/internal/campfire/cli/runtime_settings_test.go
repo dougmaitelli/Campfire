@@ -12,6 +12,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/cliutil"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/settings"
 )
 
@@ -89,7 +90,7 @@ func TestRuntimeFlagsReachServiceConfiguration(t *testing.T) {
 	flags := runtimeTestFlags(t, args...)
 
 	interval, retention, err := resourceHistoryConfig(flags)
-	if err != nil || interval != 30*time.Second || retention != 90*24*time.Hour {
+	if err != nil || interval != 30*time.Second || retention != 90*limits.Day {
 		t.Fatal("resource flags not applied", interval, retention, err)
 	}
 

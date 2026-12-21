@@ -6,11 +6,12 @@ import (
 	"sync"
 	"time"
 
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/validation"
 )
 
-const emberCheckInterval = 24 * time.Hour
+const emberCheckInterval = limits.Day
 
 // EmberUpdateStore persists check results across panel restarts.
 type EmberUpdateStore interface {

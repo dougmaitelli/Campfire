@@ -340,7 +340,7 @@ func TestPluginGameEventIdentitySurvivesRetryButNotProducerIDReuse(t *testing.T)
 	record(now.Add(-2 * time.Hour))
 
 	first := claimPlugin(t, store)
-	if _, err := store.Finish(ctx, first, "failed", "failure", false); err != nil {
+	if _, err := store.Finish(ctx, first, repository.PluginResult{State: plugins.RunFailed, Message: "failure"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -353,7 +353,7 @@ func TestPluginGameEventIdentitySurvivesRetryButNotProducerIDReuse(t *testing.T)
 		t.Fatal("retry changed the event identity", retry)
 	}
 
-	if _, err := store.Finish(ctx, retry, "delivered", "", false); err != nil {
+	if _, err := store.Finish(ctx, retry, repository.PluginResult{State: plugins.RunDelivered}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -430,7 +430,7 @@ func TestPluginRecentFailureSurvivesHistoryTrim(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.Finish(ctx, work, plugins.RunFailed, "plugin.execution_failed", false); err != nil {
+	if _, err := store.Finish(ctx, work, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.execution_failed"}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -17,7 +17,10 @@ import (
 	"time"
 
 	"campfire/internal/shared/agentidentity"
+	"campfire/internal/shared/limits"
 )
+
+const agentCertificateRenewBefore = 30 * limits.Day
 
 func renewalDue(identity agentIdentity) bool {
 	block, _ := pem.Decode(identity.Certificate)
@@ -27,7 +30,7 @@ func renewalDue(identity agentIdentity) bool {
 
 	leaf, err := x509.ParseCertificate(block.Bytes)
 
-	return err != nil || time.Until(leaf.NotAfter) <= 30*24*time.Hour
+	return err != nil || time.Until(leaf.NotAfter) <= agentCertificateRenewBefore
 }
 
 func renewAgent(ctx context.Context, identity agentIdentity, path string, dial func(context.Context, string, string) (net.Conn, error)) (agentIdentity, error) {

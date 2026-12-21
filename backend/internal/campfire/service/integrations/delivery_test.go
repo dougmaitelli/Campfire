@@ -146,7 +146,7 @@ func TestMissingReceiptFailsAutomaticallyWithoutReposting(t *testing.T) {
 
 	id := queueNotification(t, db, store, binding, "unknown")
 
-	for attempt := 1; attempt <= core.DeliveryAttempts; attempt++ {
+	for attempt := 1; attempt <= notification.DeliveryAttempts; attempt++ {
 		if err := setup.delivery.RunOnce(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +156,7 @@ func TestMissingReceiptFailsAutomaticallyWithoutReposting(t *testing.T) {
 			t.Fatal(message, err, posts.Load())
 		}
 
-		if attempt == core.DeliveryAttempts {
+		if attempt == notification.DeliveryAttempts {
 			if message.State != core.MessageUnverified || message.NextAttemptAt != 0 {
 				t.Fatal("receipt lookup did not terminate", message)
 			}
@@ -188,7 +188,7 @@ func TestDeliveryBackoffDoesNotExtendGlobalCooldown(t *testing.T) {
 	db, setup, store, first := deliveryService(t, fixture.DiscordHandler())
 	id := queueNotification(t, db, store, first, "late-retry")
 
-	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Update("attempts", 6).Error; err != nil {
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Update("attempts", 2).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -205,8 +205,8 @@ func TestDeliveryBackoffDoesNotExtendGlobalCooldown(t *testing.T) {
 	}
 
 	row, err := readIntegrationMessage(ctx, db, id)
-	if err != nil || row.NextAttemptAt < before.Add(320*time.Second).Unix() {
-		t.Fatal("seventh attempt lost its individual backoff", row, err)
+	if err != nil || row.NextAttemptAt < before.Add(2*time.Minute).Unix() {
+		t.Fatal("third attempt lost its individual backoff", row, err)
 	}
 
 	binding := cardBinding(t, store, first)
@@ -257,7 +257,7 @@ func TestDeliveryRateLimitDoesNotBypassAttemptLimit(t *testing.T) {
 
 				id := queueNotification(t, db, store, first, "throttled")
 				if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).
-					Updates(map[string]any{"state": initial, "attempts": core.DeliveryAttempts - 1}).Error; err != nil {
+					Updates(map[string]any{"state": initial, "attempts": notification.DeliveryAttempts - 1}).Error; err != nil {
 					t.Fatal(err)
 				}
 
@@ -266,7 +266,7 @@ func TestDeliveryRateLimitDoesNotBypassAttemptLimit(t *testing.T) {
 				}
 
 				row, err := readIntegrationMessage(ctx, db, id)
-				if err != nil || row.State != terminal || row.NextAttemptAt != 0 || row.Attempts != core.DeliveryAttempts {
+				if err != nil || row.State != terminal || row.NextAttemptAt != 0 || row.Attempts != notification.DeliveryAttempts {
 					t.Fatal("last rate limit did not settle immediately", row, err)
 				}
 
@@ -322,6 +322,119 @@ func TestDeliveryRateLimitDoesNotBypassAttemptLimit(t *testing.T) {
 	}
 }
 
+func TestDeliveryExpiryPreservesProviderCooldownAndReceiptSafety(t *testing.T) {
+	for _, initial := range []notification.DeliveryState{notification.DeliveryPending, core.MessageUncertain} {
+		t.Run(string(initial), func(t *testing.T) {
+			ctx := t.Context()
+			db, setup, store, binding := deliveryService(t, fixture.DiscordHandler())
+			id := queueNotification(t, db, store, binding, "throttled")
+
+			if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Update("state", initial).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			setup.delivery.Providers["discord"] = &fakeMessageProvider{
+				check: func(context.Context, repository.IntegrationClaim) error {
+					return &core.DeliveryFailure{Message: "Limited", RetryAfter: 2 * notification.DeliveryTTL}
+				},
+			}
+
+			if err := setup.delivery.RunOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			wantState, wantError := notification.DeliveryFailed, "Limited"
+			if initial == core.MessageUncertain {
+				wantState, wantError = core.MessageUnverified, core.UnverifiedMessage
+			}
+
+			row, err := readIntegrationMessage(ctx, db, id)
+			if err != nil || row.State != wantState || row.Error != wantError || row.NextAttemptAt != 0 || row.Attempts != 1 {
+				t.Fatal("oversized retry-after did not settle the notification", row, err)
+			}
+
+			if err := setup.retrySingleServerMessage(ctx, "first", accessperm.All(), id); !errors.Is(err, repository.ErrIntegrationConflict) {
+				t.Fatal("accepted a retry that cannot outlive the cooldown", err)
+			}
+
+			now := time.Now().Add(notification.DeliveryTTL)
+			if err := store.PruneMessageHistory(ctx, now, 0); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := store.EnqueueMessage(ctx, binding, "fresh", serverevents.GameEvents, row.Payload, now); err != nil {
+				t.Fatal(err)
+			}
+
+			if next, err := store.ClaimMessage(ctx, now); err != nil || next != nil {
+				t.Fatal("expiry discarded the longer provider cooldown", next, err)
+			}
+		})
+	}
+}
+
+func TestDeliveryPreservesPermissionErrorNearDeadline(t *testing.T) {
+	ctx := t.Context()
+	db, setup, store, binding := deliveryService(t, fixture.DiscordHandler())
+	id := queueNotification(t, db, store, binding, "blocked")
+
+	created := time.Now().Add(-notification.DeliveryTTL + 20*time.Second)
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Update("created_at", created.Unix()).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	const reason = "Destination permission denied"
+
+	setup.delivery.Providers["discord"] = &fakeMessageProvider{
+		check: func(context.Context, repository.IntegrationClaim) error {
+			return &core.DeliveryFailure{Message: reason, Permanent: true, Blocked: true}
+		},
+	}
+
+	if err := setup.delivery.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	row, err := readIntegrationMessage(ctx, db, id)
+	if err != nil || row.State != core.MessageDestinationBlocked || row.Error != reason || row.NextAttemptAt != 0 {
+		t.Fatal("backoff obscured a permission failure", row, err)
+	}
+}
+
+func TestDeliveryExpiredClaimDoesNotContactProvider(t *testing.T) {
+	ctx := t.Context()
+	db, setup, store, binding := deliveryService(t, fixture.DiscordHandler())
+	id := queueNotification(t, db, store, binding, "late-check")
+
+	now := time.Now().Add(-notification.DeliveryTTL)
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).
+		Updates(map[string]any{"created_at": now.Unix(), "state": core.MessageUncertain, "next_attempt_at": now.Unix()}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	claim, err := store.ClaimMessage(ctx, now)
+	if err != nil || claim == nil || !claim.Reconcile {
+		t.Fatal(claim, err)
+	}
+
+	setup.delivery.Providers["discord"] = &fakeMessageProvider{
+		check: func(context.Context, repository.IntegrationClaim) error {
+			t.Fatal("contacted provider after the notification expired")
+
+			return nil
+		},
+	}
+
+	if err := setup.delivery.deliver(ctx, *claim); err != nil {
+		t.Fatal(err)
+	}
+
+	row, err := readIntegrationMessage(ctx, db, id)
+	if err != nil || row.State != core.MessageUnverified || row.Error != core.UnverifiedMessage || row.NextAttemptAt != 0 {
+		t.Fatal("expired receipt check became resendable", row, err)
+	}
+}
+
 func TestDeliveryRetriesAreBoundedSanitizedAndExplicitlyRecoverable(t *testing.T) {
 	db, setup, store, binding := deliveryService(t, fixture.DiscordHandler())
 	provider := &fakeMessageProvider{check: func(context.Context, repository.IntegrationClaim) error {
@@ -339,7 +452,7 @@ func TestDeliveryRetriesAreBoundedSanitizedAndExplicitlyRecoverable(t *testing.T
 		t.Fatal(message, err)
 	}
 
-	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Updates(map[string]any{"attempts": core.DeliveryAttempts - 1, "next_attempt_at": time.Now().Unix() - 1}).Error; err != nil {
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Updates(map[string]any{"attempts": notification.DeliveryAttempts - 1, "next_attempt_at": time.Now().Unix() - 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 

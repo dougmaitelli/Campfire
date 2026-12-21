@@ -77,7 +77,10 @@ func upgradeIntegrationCooldowns(tx *gorm.DB) error {
 	}
 
 	// Copy the longest outstanding limit per scope before retiring exhausted
-	// work. A final channel-limited receipt check used the plain uncertain state.
+	// work. Only the old eighth, channel-limited receipt check used the plain
+	// uncertain state; earlier checks carried an individual backoff instead.
+	const legacyReceiptAttempts = 8
+
 	global := []notification.DeliveryState{integrations.MessageGlobalLimited, integrations.MessageGlobalUncertain}
 	local := []notification.DeliveryState{integrations.MessageRateLimited, integrations.MessageLocalUncertain}
 
@@ -89,11 +92,11 @@ func upgradeIntegrationCooldowns(tx *gorm.DB) error {
 		GROUP BY 1, 2
 		ON CONFLICT (integration_id, destination_id) DO UPDATE SET expires_at = excluded.expires_at
 		WHERE excluded.expires_at > integration_cooldowns.expires_at`,
-		global, global, local, integrations.CardCategory, integrations.MessageUncertain, integrations.DeliveryAttempts).Error; err != nil {
+		global, global, local, integrations.CardCategory, integrations.MessageUncertain, legacyReceiptAttempts).Error; err != nil {
 		return err
 	}
 
-	exhausted := tx.Model(&IntegrationMessage{}).Where("category <> ? AND attempts >= ?", integrations.CardCategory, integrations.DeliveryAttempts)
+	exhausted := tx.Model(&IntegrationMessage{}).Where("category <> ? AND attempts >= ?", integrations.CardCategory, notification.DeliveryAttempts)
 	if err := exhausted.Session(&gorm.Session{}).Where("state IN ?", []notification.DeliveryState{integrations.MessageUncertain, integrations.MessageLocalUncertain, integrations.MessageGlobalUncertain}).
 		Updates(map[string]any{"state": integrations.MessageUnverified, "next_attempt_at": 0, "error": integrations.UnverifiedMessage}).Error; err != nil {
 		return err

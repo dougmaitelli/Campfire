@@ -33,7 +33,7 @@ func setupPush(t *testing.T) *pushFixture {
 	}
 
 	for hash, user := range map[string]int64{"first": 1, "second": 1, "other": 2} {
-		f.must(db.ORM().Create(&database.UserSession{Hash: hash, UserID: user, LastSeenAt: f.now.Unix(), ExpiresAt: f.now.Add(48 * time.Hour).Unix()}).Error)
+		f.must(db.ORM().Create(&database.UserSession{Hash: hash, UserID: user, LastSeenAt: f.now.Unix(), ExpiresAt: f.now.Add(2 * limits.Day).Unix()}).Error)
 	}
 
 	return f
@@ -105,7 +105,7 @@ func TestPushRegistrationAndDeviceLifecycle(t *testing.T) {
 	}
 
 	f.must(repository.NewAuthRepository(f.db.ORM()).Revoke(ctx, "second"))
-	f.claim(now.Add(time.Hour), 0)
+	f.claim(now.Add(2*time.Minute), 0)
 	id = f.emit("account", "2")
 	f.claim(now, id)
 }
@@ -122,7 +122,7 @@ func TestPushRetryAndLeaseOwnership(t *testing.T) {
 	current := f.claim(now, id)
 	f.must(f.r.Finish(ctx, old, time.Time{}, true))
 
-	for attempt := 2; attempt <= 8; attempt++ {
+	for attempt := 2; attempt <= notification.DeliveryAttempts; attempt++ {
 		if current.Attempts != attempt {
 			t.Fatal("wrong attempt", current.Attempts)
 		}
@@ -132,7 +132,7 @@ func TestPushRetryAndLeaseOwnership(t *testing.T) {
 		f.claim(now, 0)
 
 		now = next
-		if attempt < 8 {
+		if attempt < notification.DeliveryAttempts {
 			current = f.claim(now, id)
 		}
 	}
@@ -143,6 +143,80 @@ func TestPushRetryAndLeaseOwnership(t *testing.T) {
 	f.emit("account", "1")
 	f.must(f.r.Finish(ctx, current, time.Time{}, true))
 	f.claim(now, 0)
+}
+
+func TestPushLatePublicationKeepsOnlyInbox(t *testing.T) {
+	f := setupPush(t)
+	f.must(f.sub(1, "first", "phone", "a"))
+	f.now = f.now.Add(-notification.DeliveryTTL)
+	id := f.emit("account", "1")
+	db := f.db.ORM()
+	f.must(db.Where("notification_id = ? AND user_id = ?", id, 1).Take(&database.NotificationRecipient{}).Error)
+
+	var jobs int64
+	f.must(db.Model(&database.PushJob{}).Count(&jobs).Error)
+
+	if jobs != 0 {
+		t.Fatal("queued push for an already expired notification")
+	}
+}
+
+func TestPushAbandonedLeasesConsumeAttempts(t *testing.T) {
+	f := setupPush(t)
+	f.must(f.sub(1, "first", "phone", "a"))
+	id := f.emit("account", "1")
+	now := f.now
+
+	for range notification.DeliveryAttempts {
+		f.claim(now, id)
+		now = now.Add(2 * time.Minute)
+	}
+
+	f.claim(now, 0)
+}
+
+func TestPushDeadlineBoundsLeaseRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored time.Duration
+		want   time.Duration
+	}{
+		{"legacy lifetime", limits.Day, notification.DeliveryTTL},
+		{"earlier expiry", 5 * time.Minute, 5 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setupPush(t)
+			f.must(f.sub(1, "first", "phone", "a"))
+			f.now = f.now.Add(-time.Minute).Truncate(time.Second)
+			id := f.emit("account", "1")
+			db := f.db.ORM()
+
+			var job database.PushJob
+			f.must(db.Where("notification_id = ?", id).Take(&job).Error)
+
+			if job.ExpiresAt != f.now.Add(notification.DeliveryTTL).Unix() {
+				t.Fatal("queue lifetime did not start at notification creation")
+			}
+
+			f.must(db.Model(&job).Update("expires_at", f.now.Add(tc.stored).Unix()).Error)
+			expires := f.now.Add(tc.want)
+
+			d := f.claim(expires.Add(-time.Second), id)
+			if !d.ExpiresAt.Equal(expires) {
+				t.Fatalf("provider deadline %v, want %v", d.ExpiresAt, expires)
+			}
+
+			// The last worker crashed; the lease must not outlive the message.
+			f.claim(expires, 0)
+
+			var jobs int64
+			f.must(db.Model(&database.PushJob{}).Count(&jobs).Error)
+
+			if jobs != 0 {
+				t.Fatal("expired lease still queued")
+			}
+		})
+	}
 }
 
 func TestPushRechecksRecipientAndAccount(t *testing.T) {
@@ -266,7 +340,7 @@ func TestPushOutlivesIdleCookieButNeverRenewsLogin(t *testing.T) {
 	f.must(f.sub(1, "second", "laptop", "b"))
 	f.must(f.sub(2, "other", "tablet", "c"))
 	auth := repository.NewAuthRepository(f.db.ORM())
-	now := f.now.Add(12 * time.Hour)
+	now := f.now.Add(time.Minute)
 	// Both absolute and idle expiration prevent cookie use, without stopping
 	// installations. Simulate time passing without sleeping or renewing a login.
 	f.must(f.db.ORM().Model(&database.UserSession{}).Where("hash = ?", "first").Update("expires_at", f.now.Add(-time.Minute).Unix()).Error)

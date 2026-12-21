@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"campfire/internal/shared/agentidentity"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 	"campfire/internal/shared/utils"
@@ -23,7 +24,7 @@ import (
 
 const gameQueueMaximum = 4096
 const gameQueuePerServer = 512
-const gameQueueLifetime = 24 * time.Hour
+const gameQueueLifetime = limits.Day
 
 var errGameQueueFull = errors.New("game event queue is full; retry later with the same event ID")
 var errGameEventConflict = errors.New("event ID is already queued with different content")

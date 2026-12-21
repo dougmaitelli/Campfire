@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/service"
 	"campfire/internal/shared/settings"
 )
 
@@ -12,7 +13,7 @@ func TestResourceHistoryConfiguration(t *testing.T) {
 	t.Setenv(settings.CampfireResourceRetentionDays.EnvironmentName, "30")
 
 	interval, retention, err := resourceHistoryConfig(nil)
-	if err != nil || interval != 10*time.Second || retention != 30*24*time.Hour {
+	if err != nil || interval != 10*time.Second || retention != service.DefaultResourceRetention {
 		t.Fatal(interval, retention, err)
 	}
 

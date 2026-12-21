@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/shared/limits"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -13,6 +14,8 @@ import (
 
 // ErrEnrollment identifies an invalid token or ineligible Spark.
 var ErrEnrollment = errors.New("invalid or expired enrollment")
+
+const certificateRenewalOverlap = 7 * limits.Day
 
 // EnrollmentRepository handles atomic enrollment and certificate authorization.
 type EnrollmentRepository struct{ db *gorm.DB }
@@ -119,7 +122,7 @@ func (r *EnrollmentRepository) Renew(ctx context.Context, id, hash string, expir
 
 		certificate = signed
 
-		return tx.Model(&identity).Updates(map[string]any{"certificate_hash": fingerprint, "certificate": signed, "previous_certificate_hash": hash, "previous_expires_at": min(expires.Unix(), time.Now().Add(7*24*time.Hour).Unix())}).Error
+		return tx.Model(&identity).Updates(map[string]any{"certificate_hash": fingerprint, "certificate": signed, "previous_certificate_hash": hash, "previous_expires_at": min(expires.Unix(), time.Now().Add(certificateRenewalOverlap).Unix())}).Error
 	})
 
 	return certificate, err

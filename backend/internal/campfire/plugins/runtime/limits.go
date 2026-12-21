@@ -10,7 +10,7 @@ import (
 const (
 	memoryPages  = (32 << 20) / 65536
 	tableEntries = 4096
-	maxImports   = 4
+	maxImports   = 5
 )
 
 // Wazero's page limit applies only to linear memory. Its binary decoder can

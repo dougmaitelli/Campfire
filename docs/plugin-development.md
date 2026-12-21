@@ -3,7 +3,7 @@ title: Plugin development
 description: Build and test sandboxed event handlers and server actions with TinyGo or another compiler targeting Campfire's WebAssembly API v1.
 ---
 
-A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state and make HTTPS requests to approved destinations. It cannot run commands, change servers, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
+A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state, send inbox notifications and make HTTPS requests to approved destinations. It cannot run commands, change servers, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
 
 ## Build the Telegram example
 
@@ -139,12 +139,13 @@ All configured values are read as text: `string`, `secret`, `boolean` (`true` or
 
 Any language can target this ABI. Export linear memory as `memory` and a function `handle() -> i32`. Do not include a start section. Each invocation receives fresh memory and no filesystem, environment, sockets, clock, database or other plugins' state. The only available imports are functions from module `campfire`. All arguments and results are `i32`; pointers are offsets in linear memory and lengths are **bytes**, not characters. Text is UTF-8 without a terminator.
 
-| Import   | Arguments                                                             | Permission     |
-| -------- | --------------------------------------------------------------------- | -------------- |
-| `read`   | `keyPtr, keyLen, outPtr, outCap`                                      | Checked by key |
-| `put`    | `keyPtr, keyLen, valuePtr, valueLen`                                  | `storage`      |
-| `header` | `namePtr, nameLen, valuePtr, valueLen`                                | `http`         |
-| `http`   | `method, urlPtr, urlLen, bodyPtr, bodyLen, outPtr, outCap, outLenPtr` | `http`         |
+| Import   | Arguments                                                             | Permission           |
+| -------- | --------------------------------------------------------------------- | -------------------- |
+| `read`   | `keyPtr, keyLen, outPtr, outCap`                                      | Checked by key       |
+| `put`    | `keyPtr, keyLen, valuePtr, valueLen`                                  | `storage`            |
+| `notify` | `titlePtr, titleLen, bodyPtr, bodyLen`                                | `notifications.send` |
+| `header` | `namePtr, nameLen, valuePtr, valueLen`                                | `http`               |
+| `http`   | `method, urlPtr, urlLen, bodyPtr, bodyLen, outPtr, outCap, outLenPtr` | `http`               |
 
 ### Read input
 
@@ -211,6 +212,33 @@ state nor metrics trigger a new request to Spark.
 ### Store state
 
 Pass `put` a **bare** key such as `last_backup`, not `storage.last_backup`. It returns `0` on success or `-1` on failure. Keys are nonempty UTF-8 without NUL, up to 128 bytes. A value may contain up to 64 KiB of binary data; length zero deletes it. Each installation has up to 1,024 keys and 10 MiB of value bytes. Storage is shared across that installation's authorized servers. Include a server identifier in your key design when separating state by server.
+
+### Notify server viewers
+
+Declare `notifications.send` alongside your event permission or named action.
+For example, a handler subscribed to `backup.succeeded` can use:
+
+```go
+func announce() int32 {
+    if !sdk.Notify("Backup complete", "A new restore point is available.") {
+        return sdk.Failed
+    }
+    return sdk.OK
+}
+```
+
+Call `sdk.Notify(title, body)` at most once per invocation. Use nonblank
+UTF-8 plain text without control or bidirectional control characters: up to
+128 bytes for the title and 1,024 for the body. Invalid input or a second
+call returns `false` and fails the invocation. The `notify` import returns
+`0` for a staged message or `-2` on rejection.
+
+`true` means staged, not delivered. Campfire discards the message if the run
+fails or retries. On success it checks the grant again and applies the
+[inbox limits](/Campfire/plugins/#inbox-notifications). Suppressed messages
+are not retried. Campfire adds the plugin ID and server name. Everyone with
+server view access can see the message, so never include secrets or private
+player data. No `http` permission or external service is needed.
 
 ### Send requests and report the outcome
 

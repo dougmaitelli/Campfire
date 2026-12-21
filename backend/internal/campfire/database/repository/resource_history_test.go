@@ -11,6 +11,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/pagination"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -63,7 +64,7 @@ func TestResourceHistoryMonthQueryIsBounded(t *testing.T) {
 
 	const bucketCount = 30 * 24 * 12
 
-	base := time.Now().Truncate(5 * time.Minute).Add(-30 * 24 * time.Hour).Unix()
+	base := time.Now().Truncate(5 * time.Minute).Add(-30 * limits.Day).Unix()
 
 	rows := make([]database.ServerResourceBucket, bucketCount)
 	for i := range rows {
@@ -75,7 +76,7 @@ func TestResourceHistoryMonthQueryIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	points, err := store.History(t.Context(), false, "game", base, base+30*86400, 3*3600, 240)
+	points, err := store.History(t.Context(), false, "game", base, base+30*limits.DaySeconds, 3*3600, 240)
 	if err != nil || len(points) != 240 {
 		t.Fatal("month query did not honor point bound", len(points), err)
 	}
@@ -95,7 +96,7 @@ func TestResourceHistoryMonthQueryIsBounded(t *testing.T) {
 
 func TestResourceHistoryBacklogDoesNotTriggerUnboundedReads(t *testing.T) {
 	db, store := resourceHistoryStore(t)
-	base := time.Now().Truncate(5 * time.Minute).Add(-24 * time.Hour).Unix()
+	base := time.Now().Truncate(5 * time.Minute).Add(-limits.Day).Unix()
 
 	rows := make([]database.ServerResourceSample, 2050)
 	for i := range rows {
@@ -107,15 +108,15 @@ func TestResourceHistoryBacklogDoesNotTriggerUnboundedReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.History(t.Context(), false, "game", base, base+86400, 3600, 24); !errors.Is(err, repository.ErrResourceHistoryPending) {
+	if _, err := store.History(t.Context(), false, "game", base, base+limits.DaySeconds, 3600, 24); !errors.Is(err, repository.ErrResourceHistoryPending) {
 		t.Fatal("request tried to scan uncompacted backlog", err)
 	}
 
-	if err := store.Rollup(t.Context(), base+86400); err != nil {
+	if err := store.Rollup(t.Context(), base+limits.DaySeconds); err != nil {
 		t.Fatal(err)
 	}
 
-	points, err := store.History(t.Context(), false, "game", base, base+86400, 3600, 24)
+	points, err := store.History(t.Context(), false, "game", base, base+limits.DaySeconds, 3600, 24)
 	if err != nil || len(points) == 0 || len(points) > 24 {
 		t.Fatal("rollup job did not recover the backlog", points, err)
 	}

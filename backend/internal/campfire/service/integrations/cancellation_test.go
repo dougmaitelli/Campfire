@@ -95,7 +95,7 @@ func TestCanceledSharedPermissionCheckDoesNotBlockLaterNotifications(t *testing.
 
 	queueNotification(t, db, store, bindingID, "queued-after-restart")
 
-	next, err := store.ClaimMessage(t.Context(), time.Now().Add(time.Hour))
+	next, err := store.ClaimMessage(t.Context(), time.Unix(saved.NextAttemptAt, 0))
 	if err != nil || next == nil {
 		t.Fatal("canceled permission wait blocked the connection", next, err)
 	}

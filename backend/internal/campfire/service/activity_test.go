@@ -16,6 +16,7 @@ import (
 	"campfire/internal/campfire/execution"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -186,7 +187,7 @@ func savedSchedule(t *testing.T, s *ActivityService, p Principal, action model.S
 		t.Fatal(err)
 	}
 
-	item.NextRunAt = time.Now().Add(-72 * time.Hour).Unix()
+	item.NextRunAt = time.Now().Add(-3 * limits.Day).Unix()
 
 	if err := s.Store.SaveSchedule(t.Context(), &item, false); err != nil {
 		t.Fatal(err)

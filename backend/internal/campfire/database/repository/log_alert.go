@@ -7,6 +7,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -15,6 +16,8 @@ import (
 
 // ErrLogAlertNotFound prevents disclosure of another server's issue identity.
 var ErrLogAlertNotFound = errors.New("log alert not found")
+
+const archivedLogAlertRetention = 30 * limits.Day
 
 // LogAlertRepository stores actionable errors and their dismissal state.
 type LogAlertRepository struct{ db *gorm.DB }
@@ -85,7 +88,7 @@ func (r *LogAlertRepository) Observe(ctx context.Context, sparkID, serverID stri
 		}
 
 		// Keep deduplication records for every item still replayable by Spark.
-		query := tx.Where("server_id = ? AND archived = true AND detected_at < ?", serverID, time.Now().Add(-30*24*time.Hour).Unix())
+		query := tx.Where("server_id = ? AND archived = true AND detected_at < ?", serverID, time.Now().Add(-archivedLogAlertRetention).Unix())
 		if len(ids) > 0 {
 			query = query.Where("id NOT IN ?", ids)
 		}

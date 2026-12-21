@@ -61,12 +61,13 @@ func (m Manifest) Allows(permission string) bool {
 
 // Host capabilities grant operations, not permission to start an invocation.
 const (
-	PermissionServerRead      = "servers.read"
-	PermissionServerMetrics   = "servers.metrics"
-	PermissionServerGameState = "servers.game_state"
-	PermissionServerSettings  = "servers.settings"
-	PermissionStorage         = "storage"
-	PermissionHTTP            = "http"
+	PermissionServerRead        = "servers.read"
+	PermissionServerMetrics     = "servers.metrics"
+	PermissionServerGameState   = "servers.game_state"
+	PermissionServerSettings    = "servers.settings"
+	PermissionStorage           = "storage"
+	PermissionHTTP              = "http"
+	PermissionNotificationsSend = "notifications.send"
 )
 
 // Installation is private persistence data, including credential references.
@@ -140,6 +141,8 @@ type Run struct {
 	RetryBlocked string   `json:"retry_blocked,omitempty"`
 	CreatedAt    int64    `json:"created_at"`
 	UpdatedAt    int64    `json:"updated_at"`
+
+	NoticeOutcome NoticeOutcome `json:"notice_outcome,omitempty"`
 }
 
 // Trigger binds one attempt's input to its authorization and guest projection.

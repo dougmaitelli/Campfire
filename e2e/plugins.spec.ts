@@ -75,6 +75,10 @@ function packageFile(manifest: object, success: boolean) {
       (success ? "000b" : "010b"),
     "hex",
   );
+  return packageWasm(manifest, wasm);
+}
+
+function packageWasm(manifest: object, wasm: Buffer) {
   return {
     name: "gamefeed.campfire-plugin",
     mimeType: "application/zip",
@@ -470,6 +474,84 @@ test("server information grants include all game fields without subscribing to e
   await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
   await publish(page, "unexpected");
   await waitForRuns(page);
+});
+
+test("an approved plugin action sends a plain-text notification to the server inbox", async ({
+  page,
+}) => {
+  await openInventory(page);
+  const title = "Daily report";
+  const body = "Players online: <b>3</b> & José";
+  const titleSize = Buffer.byteLength(title);
+  const bodySize = Buffer.byteLength(body);
+  // handle() returns campfire.notify(0, titleSize, titleSize, bodySize).
+  // Both strings fit in one data segment with single-byte lengths and offsets.
+  const wasm = Buffer.concat([
+    Buffer.from(
+      "0061736d01000000010d0260047f7f7f7f017f6000017f" +
+        "0213010863616d7066697265066e6f746966790000" +
+        "03020101050401010101071302066d656d6f727902000668616e646c650001" +
+        "0a0e010c00410041",
+      "hex",
+    ),
+    Buffer.from([titleSize, 0x41, titleSize, 0x41, bodySize, 0x10, 0, 0x0b]),
+    Buffer.from([
+      0x0b,
+      6 + titleSize + bodySize,
+      1,
+      0,
+      0x41,
+      0,
+      0x0b,
+      titleSize + bodySize,
+    ]),
+    Buffer.from(title + body),
+  ]);
+  const file = packageWasm(
+    {
+      schema: 1,
+      id: "community.gamefeed",
+      name: "Game feed",
+      version: "1.0.0",
+      api_version: 1,
+      permissions: ["notifications.send"],
+      actions: [{ id: "report", name: "Send report", triggers: ["manual"] }],
+    },
+    wasm,
+  );
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(file);
+  await install.getByRole("button", { name: "Install plugin" }).click();
+  const approval = await reviewActionPlugin(page, "Game feed");
+  await expect(approval.getByRole("list", { name: "Permissions" })).toHaveText(
+    /notifications\.send.*inbox.*share data with everyone who can view the server/,
+  );
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  await drawer.getByRole("combobox", { name: "Server" }).click();
+  await page.getByRole("option", { name: /Survival/ }).click();
+  await drawer.getByRole("combobox", { name: "Plugin action" }).click();
+  await page.getByRole("option", { name: /Send report/ }).click();
+  const run = drawer.getByRole("button", { name: "Run now" });
+  await run.click();
+  await waitForRuns(page, "delivered");
+  await run.click();
+  await waitForRuns(page, "delivered", "delivered");
+  await drawer.getByRole("tab", { name: "Activity" }).click();
+  await expect(drawer.getByText("Inbox notification created")).toBeVisible();
+  await expect(
+    drawer.getByText("Duplicate notification suppressed"),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await openScreen(page, "notifications", "Notifications");
+  const notice = page.getByRole("article", { name: /community\.gamefeed/ });
+  const heading = notice.getByRole("heading");
+  await expect(heading).toContainText("community.gamefeed");
+  await expect(heading).toContainText("Survival");
+  await expect(heading).toContainText(title);
+  await expect(notice.getByText(body, { exact: true })).toBeVisible();
+  await expect(notice).toContainText("Info · Plugin");
 });
 
 test("named actions run only by their declared triggers on an approved server", async ({

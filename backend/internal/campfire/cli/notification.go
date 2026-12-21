@@ -9,6 +9,7 @@ import (
 
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/cliutil"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/settings"
 )
 
@@ -27,7 +28,7 @@ func notificationConfig(flags *flag.FlagSet) (service.AlertConfig, *service.Appr
 	}
 
 	duration, err := strconv.ParseInt(settingValue(flags, settings.CampfireAlertDurationSeconds, strconv.FormatInt(int64(config.Duration.Seconds()), 10)), 10, 64)
-	if err != nil || duration < 0 || duration > 86400 {
+	if err != nil || duration < 0 || duration > int64(limits.MaxAlertDuration/time.Second) {
 		return config, nil, fmt.Errorf("%s is outside its supported range", settings.CampfireAlertDurationSeconds.EnvironmentName)
 	}
 

@@ -677,6 +677,32 @@ test("a storage write reports execution progress rather than message delivery", 
   expect(row().textContent).toContain("Succeeded");
 });
 
+test("a rate-limited inbox message does not make a successful run retryable", async () => {
+  const api = await open({ ...installed, state: "enabled" });
+  api.runs = [
+    {
+      id: 42,
+      revision: "attempt",
+      server_id: "one",
+      event_id: "power-42",
+      type: "power",
+      state: "delivered",
+      attempts: 1,
+      can_retry: false,
+      notice_outcome: "rate_limited",
+      created_at: 1,
+      updated_at: 2,
+    },
+  ];
+  await click(screen.getByRole("tab", { name: "Activity" }));
+  const row = screen.getByRole("row", { name: /power-42/ });
+  expect(row.textContent).toContain("Succeeded");
+  expect(row.textContent).toContain(
+    "Notification suppressed: rate limit reached",
+  );
+  expect(within(row).queryByRole("button")).toBeNull();
+});
+
 test("a queue that fills after review refreshes activity, not the plugin draft", async () => {
   const api = await open({ ...installed, state: "enabled" });
   const failed: PluginRun = {

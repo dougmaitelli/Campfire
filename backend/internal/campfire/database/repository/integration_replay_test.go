@@ -7,6 +7,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/serverevents"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -19,7 +20,7 @@ func TestIntegrationSourceReplayAfterDatabaseReopen(t *testing.T) {
 	store, now := repository.NewGameEventRepository(db.ORM()), time.Now()
 
 	event := model.GameEvent{ID: "restart-safe", Type: "player.joined", Title: "Joined", OccurredAt: now, Data: map[string]any{"state": "ready"}}
-	if err := store.Append(t.Context(), "node", "first", event, now, 24*time.Hour, 100); err != nil {
+	if err := store.Append(t.Context(), "node", "first", event, now, limits.Day, 100); err != nil {
 		t.Fatal(err)
 	}
 
@@ -34,7 +35,7 @@ func TestIntegrationSourceReplayAfterDatabaseReopen(t *testing.T) {
 
 	t.Cleanup(func() { _ = reopened.Close() })
 
-	if err := repository.NewGameEventRepository(reopened.ORM()).Append(t.Context(), "node", "first", event, now, 24*time.Hour, 100); err != nil {
+	if err := repository.NewGameEventRepository(reopened.ORM()).Append(t.Context(), "node", "first", event, now, limits.Day, 100); err != nil {
 		t.Fatal(err)
 	}
 

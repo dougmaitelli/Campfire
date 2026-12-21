@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/shared/limits"
 
 	"gorm.io/gorm"
 )
@@ -45,7 +46,7 @@ func actionSchedule(t *testing.T) (*database.Database, *repository.PluginReposit
 
 	def := database.Schedule{ID: "daily", Name: "Daily", ServerID: "first", Action: database.ScheduleActionPlugin, RunAsUserID: admin.ID,
 		PluginID: item.Manifest.ID, PluginAction: "report", PluginDigest: item.Digest, Enabled: true,
-		TimeZone: "UTC", CronExpression: "0 8 * * *", NextRunAt: time.Now().Add(-7 * 24 * time.Hour).Unix()}
+		TimeZone: "UTC", CronExpression: "0 8 * * *", NextRunAt: time.Now().Add(-7 * limits.Day).Unix()}
 	if err := activity.SaveSchedule(t.Context(), &def, true); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestPluginScheduleMissedIntervalsOverlapAndRestart(t *testing.T) {
 	}
 
 	next, err := activity.Schedule(ctx, def.ID)
-	if err != nil || next.Revision != def.Revision || next.NextRunAt <= now.Unix() || next.NextRunAt > now.Add(24*time.Hour).Unix() {
+	if err != nil || next.Revision != def.Revision || next.NextRunAt <= now.Unix() || next.NextRunAt > now.Add(limits.Day).Unix() {
 		t.Fatal("missed intervals were not coalesced", next, err)
 	}
 
@@ -92,7 +93,7 @@ func TestPluginScheduleMissedIntervalsOverlapAndRestart(t *testing.T) {
 		t.Fatal("wrong invocation", first)
 	}
 
-	if _, err := store.Finish(ctx, first, plugins.RunFailed, "plugin.temporary_failure", true); err != nil {
+	if _, err := store.Finish(ctx, first, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.temporary_failure", Retry: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -107,7 +108,7 @@ func TestPluginScheduleMissedIntervalsOverlapAndRestart(t *testing.T) {
 		t.Fatal("retry lost occurrence identity", second)
 	}
 
-	if _, err := store.Finish(ctx, second, plugins.RunDelivered, "", false); err != nil {
+	if _, err := store.Finish(ctx, second, repository.PluginResult{State: plugins.RunDelivered}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -179,7 +180,7 @@ func TestPluginScheduleRollbackAndRetryAuthority(t *testing.T) {
 	}
 
 	work := claimPlugin(t, store)
-	if _, err := store.Finish(ctx, work, plugins.RunFailed, "plugin.execution_failed", false); err != nil {
+	if _, err := store.Finish(ctx, work, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.execution_failed"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -222,7 +223,7 @@ func TestPluginScheduleRevokesActorBetweenRequests(t *testing.T) {
 		t.Fatal("a prior send bypassed actor demotion", err)
 	}
 
-	if _, err := store.Finish(ctx, work, plugins.RunCancelled, "", false); err != nil {
+	if _, err := store.Finish(ctx, work, repository.PluginResult{State: plugins.RunCancelled}); err != nil {
 		t.Fatal(err)
 	}
 

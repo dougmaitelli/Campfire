@@ -52,6 +52,18 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	25: migratePluginActions,
 	26: migrateScheduleRevisions,
 	27: migrateDeliveryOutcomes,
+	28: func(tx *gorm.DB) error {
+		if err := ensureColumns(tx, &Notification{}, "PluginID"); err != nil {
+			return err
+		}
+
+		if tx.Migrator().HasIndex(&Notification{}, "notification_plugin_time") {
+			return nil
+		}
+
+		return tx.Migrator().CreateIndex(&Notification{}, "notification_plugin_time")
+	},
+	29: migrateNotificationHistory,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1
@@ -121,6 +133,22 @@ func ensureColumns(tx *gorm.DB, row any, fields ...string) error {
 	}
 
 	return nil
+}
+
+func migrateNotificationHistory(tx *gorm.DB) error {
+	if err := ensureColumns(tx, &PluginRun{}, "NoticeOutcome"); err != nil {
+		return err
+	}
+
+	if err := ensureColumns(tx, &Notification{}, "PluginTitle"); err != nil {
+		return err
+	}
+
+	if tx.Migrator().HasIndex(&Notification{}, "notification_expiry") {
+		return nil
+	}
+
+	return tx.Migrator().CreateIndex(&Notification{}, "notification_expiry")
 }
 
 func migrateMFADevices(tx *gorm.DB) error {

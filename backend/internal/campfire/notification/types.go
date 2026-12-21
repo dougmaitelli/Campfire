@@ -8,19 +8,31 @@ import (
 	"time"
 )
 
-// Outcome is the dispatcher's decision for one completed provider attempt.
+// Outcome is the dispatcher's decision for one queue item. Skipped means
+// the budget ran out before the dispatcher called the provider.
 // Next includes per-item backoff. CooldownUntil is the provider's deadline
 // alone and can still apply to other work after this item is exhausted.
 type Outcome struct {
 	State         DeliveryState
+	Skipped       bool
 	Error         string
 	At            time.Time
 	Next          time.Time
 	CooldownUntil time.Time
 }
 
-// PushAttempts also bounds recovery of abandoned browser push leases.
-const PushAttempts = 8
+// One-shot deliveries share a budget, including the initial send and receipt checks.
+const (
+	DeliveryAttempts  = 4
+	DeliveryTTL       = time.Hour
+	SettlementTimeout = 5 * time.Second
+	ExpiredMessage    = "Notification delivery expired."
+)
+
+// DeliveryDeadline uses the original queue timestamp, never a retry or restart.
+func DeliveryDeadline(createdAt int64) time.Time {
+	return time.Unix(createdAt, 0).Add(DeliveryTTL)
+}
 
 // RetryAfter parses both HTTP forms. A delay larger than uint32 seconds
 // saturates instead of wrapping into an immediate retry.
@@ -62,6 +74,7 @@ const (
 	KindBackup   Kind = "backup"
 	KindHealth   Kind = "health"
 	KindSchedule Kind = "schedule"
+	KindPlugin   Kind = "plugin"
 
 	SeverityInfo    Severity = "info"
 	SeverityWarning Severity = "warning"

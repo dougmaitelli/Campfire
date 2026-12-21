@@ -66,6 +66,8 @@ type PluginRun struct {
 	Error         string `gorm:"type:text;not null"`
 	CreatedAt     int64  `gorm:"not null;autoCreateTime:false"`
 	UpdatedAt     int64  `gorm:"not null;autoUpdateTime:false"`
+
+	NoticeOutcome plugins.NoticeOutcome `gorm:"type:text;not null;default:''"`
 }
 
 // PluginValue is scoped by installation. The covering index lets quota checks

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -288,7 +289,7 @@ func TestBackupAgeRetentionAndExplicitCloudDeletion(t *testing.T) {
 	f, s, remote, _ := backupFixture(t)
 	ctx := context.Background()
 
-	seedBackup(t, f, "old", time.Now().Add(-3*24*time.Hour))
+	seedBackup(t, f, "old", time.Now().Add(-3*limits.Day))
 	seedBackup(t, f, "recent", time.Now())
 
 	p := model.BackupPolicy{Storage: "s3", LocalMaxAgeDays: 1, RemoteMaxAgeDays: 7}

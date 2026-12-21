@@ -38,7 +38,7 @@ func revocationPair(t *testing.T, store *repository.PluginRepository, activity *
 	queueRevocationSchedule(t, activity, def, "backoff")
 
 	pending := claimPlugin(t, store)
-	if _, err := store.Finish(ctx, pending, plugins.RunFailed, "plugin.temporary_failure", true); err != nil {
+	if _, err := store.Finish(ctx, pending, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.temporary_failure", Retry: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -60,7 +60,7 @@ func TestPluginRevocationBatchesLinkedExecutions(t *testing.T) {
 	queueRevocationSchedule(t, activity, def, "failed")
 
 	failed := claimPlugin(t, store)
-	if _, err := store.Finish(ctx, failed, plugins.RunFailed, "plugin.execution_failed", false); err != nil {
+	if _, err := store.Finish(ctx, failed, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.execution_failed"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -165,7 +165,7 @@ func TestPluginRevocationBatchesLinkedExecutions(t *testing.T) {
 		}
 	}
 
-	if _, err := store.Finish(ctx, sending, plugins.RunDelivered, "", false); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := store.Finish(ctx, sending, repository.PluginResult{State: plugins.RunDelivered}); !errors.Is(err, plugins.ErrConflict) {
 		t.Fatal("revoked lease changed the outcome", err)
 	}
 

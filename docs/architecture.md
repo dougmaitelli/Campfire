@@ -259,6 +259,9 @@ Each invocation runs in a fresh WebAssembly sandbox after the queue entry
 commits. Current server grants and approved permissions limit what it can
 read, store or send. There is no plugin code on Spark. Plugin HTTP requests
 can perform arbitrary writes, so the worker does not treat them as notifications.
+An approved [plugin inbox message](/Campfire/plugins/#inbox-notifications)
+commits with the successful run. It uses normal server recipients and browser
+push without generating another event that plugins can subscribe to.
 A failed execution that may already have made a change cannot be replayed.
 The panel stores immutable WebAssembly files on its state volume. The database
 selects the current and rollback versions and holds the SHA-256 checksums used

@@ -107,9 +107,10 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	tlsCert := settings.CampfireAgentTLSCert.String(flags, "", "agent HTTPS certificate")
 	tlsKey := settings.CampfireAgentTLSKey.String(flags, "", "agent HTTPS private key")
 	version := flags.Bool(settings.Version.FlagName, false, "print release version and exit")
-	auditRetention := settings.CampfireAuditRetentionDays.String(flags, "90", "audit record age limit in days; 0 keeps forever")
-	operationRetention := settings.CampfireOperationRetentionDays.String(flags, "90", "completed operation history age limit in days; 0 keeps forever")
-	gameEventRetention := settings.CampfireGameEventRetentionDays.String(flags, strconv.Itoa(int(limits.DefaultGameEventRetention/(24*time.Hour))), "game event retention in days, 1–3650")
+	auditRetention := settings.CampfireAuditRetentionDays.String(flags, strconv.Itoa(limits.DefaultAuditRetentionDays), "audit record age limit in days; 0 keeps forever")
+	operationRetention := settings.CampfireOperationRetentionDays.String(flags, strconv.Itoa(limits.DefaultOperationRetentionDays), "completed operation history age limit in days; 0 keeps forever")
+	notificationRetention := settings.CampfireNotificationRetentionDays.String(flags, strconv.Itoa(limits.DefaultNotificationRetentionDays), "inbox and delivery history age limit in days; 0 disables age-based cleanup")
+	gameEventRetention := settings.CampfireGameEventRetentionDays.String(flags, strconv.Itoa(int(limits.DefaultGameEventRetention/limits.Day)), "game event retention in days, 1–3650")
 	gameEventLimit := settings.CampfireGameEventLimit.String(flags, strconv.Itoa(limits.DefaultGameEventLimit), "retained game events per server, 1–100000")
 
 	registerRuntimeSettings(flags)
@@ -145,7 +146,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		return err
 	}
 
-	retention, err := parseHistoryRetention(*auditRetention, *operationRetention)
+	retention, err := parseHistoryRetention(*auditRetention, *operationRetention, *notificationRetention)
 	if err != nil {
 		return err
 	}
@@ -281,7 +282,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	})
 	deployment := services.Deployment
 	games := services.Games
-	games.Events.Retention = time.Duration(eventDays) * 24 * time.Hour
+	games.Events.Retention = time.Duration(eventDays) * limits.Day
 	games.Events.MaxPerServer = eventMaximum
 
 	if hub != nil {
@@ -306,6 +307,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	activity := deployment.Activity
 	activity.Retention = retention
+	services.Integrations.WithNotificationRetention(retention.NotificationAge())
 	notifications := services.Notifications
 	notifications.Config, notifications.Apprise = alerts, apprise
 

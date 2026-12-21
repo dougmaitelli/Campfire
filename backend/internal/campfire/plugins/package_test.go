@@ -88,7 +88,7 @@ func TestPluginPackageAdmission(t *testing.T) {
 
 	// Host capabilities alone must not subscribe a plugin to every event.
 	hostOnly := p.Manifest
-	hostOnly.Permissions = []string{"http", "storage", "servers.read", "servers.metrics", "servers.game_state", "servers.settings"}
+	hostOnly.Permissions = []string{"http", "storage", "servers.read", "servers.metrics", "servers.game_state", "servers.settings", "notifications.send"}
 	hostOnly.Subscriptions = nil
 
 	if hostOnly.Valid() || trigger.Matches(hostOnly) {
@@ -100,6 +100,11 @@ func TestPluginPackageAdmission(t *testing.T) {
 	actionPkg, err := parse(bundle(actionOnly, module, ""))
 	if err != nil || actionPkg.Manifest.Permissions == nil || !actionPkg.Manifest.AllowsAction("report", plugins.ActionManual) || trigger.Matches(actionPkg.Manifest) {
 		t.Fatalf("action-only admission: %+v, %v", actionPkg.Manifest, err)
+	}
+
+	withNotice := strings.Replace(actionOnly, `"actions"`, `"permissions":["notifications.send"],"actions"`, 1)
+	if pkg, err := parse(bundle(withNotice, module, "")); err != nil || !pkg.Manifest.Allows(plugins.PermissionNotificationsSend) {
+		t.Fatalf("notification action admission: %+v, %v", pkg.Manifest, err)
 	}
 
 	for _, field := range []string{`"scope":"all"`, `"server_id":"oak"`, `"suggested_cron":"0 8 * * *"`, `"triggers":["schedule"]`} {

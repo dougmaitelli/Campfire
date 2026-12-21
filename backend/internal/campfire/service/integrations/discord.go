@@ -69,6 +69,13 @@ func NewDiscordIntegrationService(db *gorm.DB, secrets secretstore.Store, client
 	return &DiscordIntegrationService{db: db, secrets: secrets, client: client, delivery: &DeliveryWorker{Store: store, Providers: map[string]MessageProvider{"discord": provider}}, cards: &CardWorker{Store: store, Providers: map[string]CardProvider{"discord": provider}}}
 }
 
+// WithNotificationRetention sets the shared inbox and delivery history age
+// before startup. Zero leaves only the per-destination count limit.
+func (s *DiscordIntegrationService) WithNotificationRetention(age time.Duration) *DiscordIntegrationService {
+	s.delivery.HistoryAge = age
+	return s
+}
+
 // WithCards connects a provider-independent source before workers start.
 func (s *DiscordIntegrationService) WithCards(source CardSource) *DiscordIntegrationService {
 	s.cards.Source = source

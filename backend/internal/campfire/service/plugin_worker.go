@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/plugins"
 	pluginruntime "campfire/internal/campfire/plugins/runtime"
 	"campfire/internal/campfire/service/delivery"
@@ -40,33 +41,33 @@ func (s *PluginService) deliverPlugin(ctx context.Context) (bool, error) {
 		return progressed, err
 	}
 
-	err = s.invoke(ctx, *work)
-	state, message, retry := plugins.RunDelivered, "", false
+	result := repository.PluginResult{State: plugins.RunDelivered}
+	err = s.invoke(ctx, *work, func(n plugins.Notice) { result.Notice = &n })
 
 	switch {
 	case errors.Is(err, pluginruntime.ErrUnsafeRetry):
-		state, message = plugins.RunFailed, plugins.RequestFailed
+		result.State, result.Message = plugins.RunFailed, plugins.RequestFailed
 	case errors.Is(err, plugins.ErrConflict), errors.Is(err, plugins.ErrNotFound):
-		state = plugins.RunCancelled
+		result.State = plugins.RunCancelled
 	case err != nil && ctx.Err() != nil:
 		// Preserve the lease for restart recovery. Only work that never reached
 		// the durable send marker may be executed automatically after shutdown.
 		return true, nil
 	case err != nil:
-		state, message, retry = plugins.RunFailed, "plugin.execution_failed", errors.Is(err, pluginruntime.ErrRetry)
+		result.State, result.Message = plugins.RunFailed, "plugin.execution_failed"
 		if errors.Is(err, plugins.ErrModuleUnavailable) {
-			message = "plugin.module_unavailable"
+			result.Message = "plugin.module_unavailable"
 		} else if errors.Is(err, plugins.ErrUnavailable) {
-			message = "plugin.credentials_unavailable"
-		} else if retry {
-			message = "plugin.temporary_failure"
+			result.Message = "plugin.credentials_unavailable"
+		} else if errors.Is(err, pluginruntime.ErrRetry) {
+			result.Message, result.Retry = "plugin.temporary_failure", true
 		}
 	}
 
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 
-	_, err = s.store.Finish(finish, *work, state, message, retry)
+	_, err = s.store.Finish(finish, *work, result)
 	if errors.Is(err, plugins.ErrConflict) || errors.Is(err, plugins.ErrNotFound) {
 		// Disable/removal already fenced and recorded this attempt.
 		return true, nil
@@ -75,7 +76,7 @@ func (s *PluginService) deliverPlugin(ctx context.Context) (bool, error) {
 	return true, err
 }
 
-func (s *PluginService) invoke(ctx context.Context, w plugins.Work) error {
+func (s *PluginService) invoke(ctx context.Context, w plugins.Work, notify func(plugins.Notice)) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 
 	s.mu.Lock()
@@ -105,6 +106,10 @@ func (s *PluginService) invoke(ctx context.Context, w plugins.Work) error {
 	}
 
 	in := pluginruntime.Invocation{Manifest: item.Manifest, Trigger: w.Trigger, Settings: values, Server: server}
+
+	if item.Manifest.Allows(plugins.PermissionNotificationsSend) {
+		in.Notify = notify
+	}
 
 	if item.Manifest.Allows(plugins.PermissionStorage) {
 		in.Get = func(key string) ([]byte, error) { return s.store.GetValue(ctx, w, key) }

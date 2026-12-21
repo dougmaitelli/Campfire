@@ -77,6 +77,11 @@ export function PluginActivity({
                 <span className="row-description">
                   {t("plugins.attempts", { attempts: run.attempts })}
                 </span>
+                {run.notice_outcome && (
+                  <span className="row-description">
+                    {t(`plugins.notice.${run.notice_outcome}`)}
+                  </span>
+                )}
                 {run.error && <InlineMessage>{run.error}</InlineMessage>}
                 {run.state === "failed" && run.can_retry && (
                   <Button

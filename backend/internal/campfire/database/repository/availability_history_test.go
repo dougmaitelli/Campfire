@@ -6,6 +6,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -38,7 +39,7 @@ func TestAvailabilitySplitsBucketsAndSurvivesMetricRollup(t *testing.T) {
 	}
 
 	before := read()
-	if before.From != base+900-86400 || before.To != base+900 || len(before.Points) != 288 {
+	if before.From != base+900-limits.DaySeconds || before.To != base+900 || len(before.Points) != 288 {
 		t.Fatal(before)
 	}
 

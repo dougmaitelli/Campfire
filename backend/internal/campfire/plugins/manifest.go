@@ -100,7 +100,8 @@ func (m Manifest) validPermissions() bool {
 		}
 
 		switch permission {
-		case PermissionHTTP, PermissionStorage, PermissionServerRead, PermissionServerMetrics, PermissionServerGameState, PermissionServerSettings:
+		case PermissionHTTP, PermissionStorage, PermissionNotificationsSend,
+			PermissionServerRead, PermissionServerMetrics, PermissionServerGameState, PermissionServerSettings:
 			continue
 		}
 

@@ -6,36 +6,48 @@ import (
 	"log/slog"
 	"time"
 
+	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/limits"
 )
 
-// HistoryRetention holds independent age limits. Zero keeps a collection forever.
+// HistoryRetention holds independent age limits. Zero disables pruning by age.
 // Configure it before starting ActivityService.
 type HistoryRetention struct {
-	AuditDays     int
-	OperationDays int
+	AuditDays        int
+	OperationDays    int
+	NotificationDays int
 }
 
 // Validate rejects negative ages and bounds duration arithmetic to 100 years.
 func (r HistoryRetention) Validate() error {
-	if r.AuditDays < 0 || r.AuditDays > limits.BackupRetentionDays || r.OperationDays < 0 || r.OperationDays > limits.BackupRetentionDays {
-		return errors.New("history retention days must be between 0 and 36500 (0 keeps records forever)")
+	for _, days := range [...]int{r.AuditDays, r.OperationDays, r.NotificationDays} {
+		if days < 0 || days > limits.BackupRetentionDays {
+			return errors.New("history retention days must be between 0 and 36500 (0 keeps records forever)")
+		}
 	}
 
 	return nil
 }
 
+// NotificationAge is the shared age limit for inbox and external delivery history.
+func (r HistoryRetention) NotificationAge() time.Duration {
+	return time.Duration(r.NotificationDays) * limits.Day
+}
+
 func (s *ActivityService) pruneHistory(ctx context.Context, now time.Time) (bool, error) {
-	var auditBefore, operationsBefore time.Time
-	if s.Retention.AuditDays > 0 {
-		auditBefore = now.Add(-time.Duration(s.Retention.AuditDays) * 24 * time.Hour)
+	cutoff := func(age time.Duration) time.Time {
+		if age == 0 {
+			return time.Time{}
+		}
+
+		return now.Add(-age)
 	}
 
-	if s.Retention.OperationDays > 0 {
-		operationsBefore = now.Add(-time.Duration(s.Retention.OperationDays) * 24 * time.Hour)
-	}
-
-	return s.Store.PruneHistory(ctx, auditBefore, operationsBefore)
+	return s.Store.PruneHistory(ctx, repository.HistoryCutoffs{
+		Audit:         cutoff(time.Duration(s.Retention.AuditDays) * limits.Day),
+		Operations:    cutoff(time.Duration(s.Retention.OperationDays) * limits.Day),
+		Notifications: cutoff(s.Retention.NotificationAge()),
+	})
 }
 
 func (s *ActivityService) maintainHistory(ctx context.Context) {

@@ -35,9 +35,13 @@ A public entry reports `online`, `offline`, or `unknown` and includes availabili
 | `POST /notifications/read-all`             | `notifications.write`  | Send `{"through_id":123}` using the highest notification ID you intend to acknowledge. Returns `204`. |
 | `GET /notifications/status`                | `notifications.manage` | Delivery counts, resource thresholds, sampling interval, and Apprise availability.                    |
 | `POST /notifications/test`                 | `notifications.manage` | Generate a test notification. Returns `202` with `notification_id` and `apprise_queued`.              |
-| `POST /notifications/retry-deliveries`     | `notifications.manage` | Requeue failed external deliveries.                                                                   |
+| `POST /notifications/retry-deliveries`     | `notifications.manage` | Requeue unexpired failed Apprise deliveries. Returns `204` even when none qualify.                    |
 
 Notification access also depends on the target. Include `server.view` to read server notifications for accessible servers and `sparks.manage` for Spark notifications when authorized. Marking through a known ID lets messages received after the read stay unread.
+
+One-time notifications expire for delivery one hour after creation. Retrying an eligible Apprise or Discord failure resets the four-attempt budget, not the deadline. Expired failures remain in history but are not retryable. See [external delivery](/Campfire/notifications/#external-delivery).
+
+A [plugin message](/Campfire/plugins/#inbox-notifications) has `kind: "plugin"`, `severity: "info"`, `target_type: "server"` and a `plugin_id` set by Campfire. Use that field for attribution rather than parsing the title. Treat message content as untrusted text.
 
 ## Discord connection
 

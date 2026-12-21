@@ -333,7 +333,7 @@ func (r *PluginRepository) Activity(ctx context.Context, id string, p pagination
 		}
 
 		query := tx.Model(&database.PluginRun{}).Where("plugin_id = ?", id).Order("id DESC").
-			Select("id, revision, server_id, event_id, type, state, error, attempts, created_at, updated_at")
+			Select("id, revision, server_id, event_id, type, state, error, attempts, created_at, updated_at, notice_outcome")
 
 		page, err = pagination.Read[plugins.Run](query, p)
 		if err != nil {

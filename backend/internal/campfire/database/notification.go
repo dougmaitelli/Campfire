@@ -16,7 +16,11 @@ type Notification struct {
 	Severity   notification.Severity `gorm:"type:text;not null" json:"severity"`
 	Title      string                `gorm:"type:text;not null" json:"title"`
 	Body       string                `gorm:"type:text;not null" json:"body"`
-	CreatedAt  int64                 `gorm:"not null;autoCreateTime:false" json:"created_at"`
+	CreatedAt  int64                 `gorm:"not null;autoCreateTime:false;index:notification_expiry;index:notification_plugin_time,priority:2" json:"created_at"`
+
+	// Match the guest title independently of the server name in Title.
+	PluginID    string `gorm:"type:text;not null;default:'';index:notification_plugin_time,priority:1,where:kind = 'plugin'" json:"plugin_id,omitempty"`
+	PluginTitle string `gorm:"type:text;not null;default:''" json:"-"`
 }
 
 // NotificationRecipient snapshots recipients without retaining revoked access.

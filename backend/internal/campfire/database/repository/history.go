@@ -13,10 +13,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// PruneHistory removes a bounded batch of expired terminal records. A zero
-// cutoff disables that collection. Active records and schedule definitions stay.
-func (r *ActivityRepository) PruneHistory(ctx context.Context, auditBefore, operationsBefore time.Time) (bool, error) {
-	if auditBefore.IsZero() && operationsBefore.IsZero() {
+// HistoryCutoffs selects the oldest records to keep. Zero disables a collection.
+type HistoryCutoffs struct {
+	Audit, Operations, Notifications time.Time
+}
+
+// PruneHistory removes a bounded batch per collection, preserving active work.
+func (r *ActivityRepository) PruneHistory(ctx context.Context, before HistoryCutoffs) (bool, error) {
+	if before == (HistoryCutoffs{}) {
 		return false, nil
 	}
 
@@ -24,8 +28,8 @@ func (r *ActivityRepository) PruneHistory(ctx context.Context, auditBefore, oper
 
 	more := false
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		if !auditBefore.IsZero() {
-			expired := tx.Model(&database.AuditEvent{}).Select("id").Where("created_at < ? AND outcome IN ?", auditBefore.Unix(), []audit.Outcome{audit.Succeeded, audit.Failed, audit.Accepted, audit.Interrupted, audit.Cancelled, audit.Skipped}).Order("created_at, id").Limit(batch)
+		if !before.Audit.IsZero() {
+			expired := tx.Model(&database.AuditEvent{}).Select("id").Where("created_at < ? AND outcome IN ?", before.Audit.Unix(), []audit.Outcome{audit.Succeeded, audit.Failed, audit.Accepted, audit.Interrupted, audit.Cancelled, audit.Skipped}).Order("created_at, id").Limit(batch)
 
 			result := tx.Where("id IN (?)", expired).Delete(&database.AuditEvent{})
 			if result.Error != nil {
@@ -35,8 +39,8 @@ func (r *ActivityRepository) PruneHistory(ctx context.Context, auditBefore, oper
 			more = result.RowsAffected == batch
 		}
 
-		if !operationsBefore.IsZero() {
-			alerts := tx.Model(&database.MonitoringAlert{}).Select("id").Where("created_at < ?", operationsBefore.Unix()).Order("created_at, id").Limit(batch)
+		if !before.Operations.IsZero() {
+			alerts := tx.Model(&database.MonitoringAlert{}).Select("id").Where("created_at < ?", before.Operations.Unix()).Order("created_at, id").Limit(batch)
 
 			alertResult := tx.Where("id IN (?)", alerts).Delete(&database.MonitoringAlert{})
 			if alertResult.Error != nil {
@@ -45,9 +49,18 @@ func (r *ActivityRepository) PruneHistory(ctx context.Context, auditBefore, oper
 
 			more = more || alertResult.RowsAffected == batch
 
-			expired := tx.Model(&database.ScheduleRun{}).Select("id").Where("finished_at > 0 AND finished_at < ? AND state IN ?", operationsBefore.Unix(), []execution.State{execution.Succeeded, execution.Failed, execution.Interrupted, execution.Cancelled, execution.Skipped}).Order("finished_at, id").Limit(batch)
+			expired := tx.Model(&database.ScheduleRun{}).Select("id").Where("finished_at > 0 AND finished_at < ? AND state IN ?", before.Operations.Unix(), []execution.State{execution.Succeeded, execution.Failed, execution.Interrupted, execution.Cancelled, execution.Skipped}).Order("finished_at, id").Limit(batch)
 
 			result := tx.Where("id IN (?)", expired).Delete(&database.ScheduleRun{})
+			if result.Error != nil {
+				return result.Error
+			}
+
+			more = more || result.RowsAffected == batch
+		}
+
+		if !before.Notifications.IsZero() {
+			result := pruneNotifications(tx, before.Notifications, time.Now(), batch)
 			if result.Error != nil {
 				return result.Error
 			}

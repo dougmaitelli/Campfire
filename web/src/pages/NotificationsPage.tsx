@@ -41,6 +41,7 @@ export function NotificationsPage() {
     alert: t("notificationsPage.kindAlert"),
     backup: t("notificationsPage.kindBackup"),
     health: t("notificationsPage.kindHealth"),
+    plugin: t("notificationsPage.kindPlugin"),
     schedule: t("notificationsPage.kindSchedule"),
     test: t("notificationsPage.kindTest"),
   };

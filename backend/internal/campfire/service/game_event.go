@@ -29,7 +29,7 @@ func NewGameEventService(store *repository.GameEventRepository) *GameEventServic
 
 // Validate bounds policy and query work independently of publisher input.
 func (s *GameEventService) Validate() error {
-	if s.Retention < 24*time.Hour || s.Retention > limits.MaxGameEventRetentionDays*24*time.Hour || s.MaxPerServer < 1 || s.MaxPerServer > limits.MaxGameEventLimit {
+	if s.Retention < limits.MinGameEventRetentionDays*limits.Day || s.Retention > limits.MaxGameEventRetentionDays*limits.Day || s.MaxPerServer < 1 || s.MaxPerServer > limits.MaxGameEventLimit {
 		return errors.New("game event retention must be 1–3650 days and limit 1–100000 per server")
 	}
 

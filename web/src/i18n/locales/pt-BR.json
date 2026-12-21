@@ -249,6 +249,11 @@
     "noRuns": "Nenhuma execução do plugin até o momento",
     "trigger": "Evento ou ação",
     "attempts": "Tentativas: {{attempts}}",
+    "notice": {
+      "created": "Notificação criada na caixa de entrada",
+      "duplicate": "Notificação duplicada suprimida",
+      "rate_limited": "Notificação suprimida: limite de envio atingido"
+    },
     "states": {
       "installed": "Instalado",
       "enabled": "Ativado",
@@ -273,6 +278,9 @@
         "metrics": "Ler o uso de CPU, memória e disco",
         "game_state": "Ler a quantidade de jogadores, a capacidade e todos os campos personalizados do jogo, que podem incluir nomes de jogadores",
         "settings": "Ler limites de recursos, a política de reinício e se a integração com o jogo está ativa"
+      },
+      "notifications": {
+        "send": "Enviar notificações na caixa de entrada que podem compartilhar dados com todos que podem visualizar o servidor. Os alertas push do navegador não incluem a mensagem."
       },
       "storage": "Ler e gravar dados privados do plugin",
       "http": "Enviar solicitações HTTPS aos destinos listados"
@@ -1098,6 +1106,7 @@
     "kindAlert": "Alerta",
     "kindBackup": "Backup",
     "kindHealth": "Disponibilidade",
+    "kindPlugin": "Plugin",
     "kindRecovery": "Recuperação",
     "kindSchedule": "Agendamento",
     "kindTest": "Teste",

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -40,10 +41,10 @@ func TestPinnedBackupsSurviveRetentionWithoutUsingNormalSlots(t *testing.T) {
 			name string
 			age  time.Duration
 		}{
-			{"old-pinned", 30 * 24 * time.Hour},
+			{"old-pinned", 30 * limits.Day},
 			{"newest-pinned", 0},
 			{"recent", time.Hour},
-			{"expired", 10 * 24 * time.Hour},
+			{"expired", 10 * limits.Day},
 		} {
 			seedBackup(t, f, string(mode)+"-"+item.name, now.Add(-item.age))
 		}

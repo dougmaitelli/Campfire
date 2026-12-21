@@ -88,7 +88,7 @@ func TestMonitoringPublicationRetainsItsSourceAndRollsBackEveryFollowUp(t *testi
 				t.Fatal(notifications, err)
 			}
 			// Source retention is independent of the inbox and its deliveries.
-			if _, err := repository.NewActivityRepository(db.ORM()).PruneHistory(t.Context(), time.Time{}, now.Add(time.Hour)); err != nil {
+			if _, err := repository.NewActivityRepository(db.ORM()).PruneHistory(t.Context(), repository.HistoryCutoffs{Operations: now.Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
@@ -178,7 +179,8 @@ func (r *ServerActivityRepository) Details(ctx context.Context, serverID, key st
 		if err := db.Where("notification_id = ?", item.ID).Take(&delivery).Error; err == nil {
 			notice.Name = "Campfire → Apprise"
 			notice.Attempts, notice.NextAttemptAt, notice.DeliveredAt = delivery.Attempts, delivery.NextAttemptAt, delivery.DeliveredAt
-			notice.Error, notice.CanRetry = delivery.Error, access.ManageNotifications && delivery.State == notification.DeliveryFailed
+			notice.Error = delivery.Error
+			notice.CanRetry = access.ManageNotifications && delivery.State == notification.DeliveryFailed && time.Now().Before(notification.DeliveryDeadline(item.CreatedAt))
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return details, err
 		}
@@ -197,7 +199,12 @@ func (r *ServerActivityRepository) Details(ctx context.Context, serverID, key st
 			return details, err
 		}
 
-		status := IntegrationMessageStatusFor(row, binding, connection)
+		retryAt, err := messageRetryTime(db, binding, time.Now(), row)
+		if err != nil {
+			return details, err
+		}
+
+		status := integrationMessageStatusFor(row, binding, connection, retryAt)
 
 		var event serverevents.Event
 

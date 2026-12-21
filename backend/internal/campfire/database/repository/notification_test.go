@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -51,14 +52,14 @@ func TestNotificationReadWatermarksAndDeliveryExhaustion(t *testing.T) {
 	}
 
 	now := time.Now()
-	for attempt := range 5 {
+	for attempt := range notification.DeliveryAttempts {
 		due, err := store.DueDeliveries(ctx, now)
 		if err != nil || len(due) != 1 {
 			t.Fatal("queued delivery missing", attempt, err)
 		}
 
 		out := notification.Outcome{State: notification.DeliveryPending, Error: "Apprise request failed", At: now, Next: now.Add(time.Minute)}
-		if attempt == 4 {
+		if attempt == notification.DeliveryAttempts-1 {
 			out.State, out.Next = notification.DeliveryFailed, time.Time{}
 		}
 
@@ -66,7 +67,7 @@ func TestNotificationReadWatermarksAndDeliveryExhaustion(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		now = now.Add(time.Hour)
+		now = now.Add(time.Minute)
 	}
 
 	pending, failed, err := store.DeliveryCounts(ctx)
@@ -106,6 +107,112 @@ func TestNotificationReadWatermarksAndDeliveryExhaustion(t *testing.T) {
 	}
 }
 
+func TestNotificationExpiryAllowsSettlementWithoutAnotherSend(t *testing.T) {
+	db, _ := historyStore(t)
+	store := repository.NewNotificationRepository(db.ORM())
+	ctx := t.Context()
+	deadline := time.Now().Truncate(time.Second)
+	before := deadline.Add(-time.Second)
+
+	for range 2 {
+		item := database.Notification{TargetType: notification.TargetServer, TargetID: "first", CreatedAt: deadline.Add(-notification.DeliveryTTL).Unix()}
+		if err := store.Emit(ctx, &item, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	batch, err := store.DueDeliveries(ctx, before)
+	if err != nil || len(batch) != 2 {
+		t.Fatal(batch, err)
+	}
+
+	if _, err := store.ExpireDeliveries(ctx, deadline); err != nil {
+		t.Fatal(err)
+	}
+
+	if due, err := store.DueDeliveries(ctx, deadline); err != nil || len(due) != 0 {
+		t.Fatal("settlement window reopened expired work", due, err)
+	}
+
+	// The first request succeeded before expiry; the other never left the batch.
+	if err := store.FinishDelivery(ctx, batch[0], notification.Outcome{At: before, State: notification.DeliveryDelivered}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.FinishDelivery(ctx, batch[1], notification.Outcome{At: deadline, State: notification.DeliveryFailed, Error: notification.ExpiredMessage, Skipped: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	var rows []database.NotificationDelivery
+	if err := db.ORM().Order("notification_id").Find(&rows).Error; err != nil || len(rows) != 2 {
+		t.Fatal(rows, err)
+	}
+
+	if rows[0].State != notification.DeliveryDelivered || rows[0].Attempts != 1 || rows[0].DeliveredAt != before.Unix() {
+		t.Fatal("expiry displaced an accepted response", rows[0])
+	}
+
+	if rows[1].State != notification.DeliveryFailed || rows[1].Attempts != 0 || rows[1].Error != notification.ExpiredMessage {
+		t.Fatal("unsent batch item counted as a send", rows[1])
+	}
+}
+
+func TestNotificationRetriesRespectOriginalExpiry(t *testing.T) {
+	db, _ := historyStore(t)
+	store := repository.NewNotificationRepository(db.ORM())
+	ctx := t.Context()
+	now := time.Now().Truncate(time.Second)
+
+	item := database.Notification{TargetType: notification.TargetServer, TargetID: "first", CreatedAt: now.Add(-time.Hour).Unix()}
+	if err := store.Emit(ctx, &item, true); err != nil {
+		t.Fatal(err)
+	}
+
+	before := now.Add(-time.Second)
+
+	due, err := store.DueDeliveries(ctx, before)
+	if err != nil || len(due) != 1 {
+		t.Fatal("missing live delivery", due, err)
+	}
+
+	if err := store.FinishDelivery(ctx, due[0], notification.Outcome{At: before, State: notification.DeliveryFailed}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.RetryServerDelivery(ctx, "first", item.ID, before); err != nil {
+		t.Fatal(err)
+	}
+
+	if due, err := store.DueDeliveries(ctx, now); err != nil || len(due) != 0 {
+		t.Fatal("manual retry extended delivery lifetime", due, err)
+	}
+
+	if _, err := store.ExpireDeliveries(ctx, now.Add(notification.SettlementTimeout)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.RetryServerDelivery(ctx, "first", item.ID, now); !errors.Is(err, repository.ErrAccessConflict) {
+		t.Fatal("accepted expired server retry", err)
+	}
+
+	if err := store.RetryDeliveries(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	var row database.NotificationDelivery
+	if err := db.ORM().Take(&row, "notification_id = ?", item.ID).Error; err != nil || row.State != notification.DeliveryFailed || row.NextAttemptAt != 0 || row.Attempts != 0 {
+		t.Fatal("bulk retry revived expired delivery", row, err)
+	}
+
+	activity := repository.NewServerActivityRepository(db.ORM())
+	access := repository.ServerActivityAccess{ManageNotifications: true}
+
+	details, err := activity.Details(ctx, "first", fmt.Sprintf("notification:%d", item.ID), access)
+	if err != nil || details.Notification == nil || details.Notification.CanRetry || details.Notification.Error != notification.ExpiredMessage {
+		t.Fatal("wrong activity retry status", details.Notification, err)
+	}
+}
+
 func TestScopedAndBulkRetriesRequeueOnlyFailedDeliveries(t *testing.T) {
 	db, _ := historyStore(t)
 	store := repository.NewNotificationRepository(db.ORM())
@@ -114,7 +221,7 @@ func TestScopedAndBulkRetriesRequeueOnlyFailedDeliveries(t *testing.T) {
 	seed := func(serverID string) int64 {
 		t.Helper()
 
-		item := database.Notification{TargetType: notification.TargetServer, TargetID: serverID, Kind: notification.KindAlert, Severity: notification.SeverityFailure, Title: "Alert"}
+		item := database.Notification{TargetType: notification.TargetServer, TargetID: serverID, Kind: notification.KindAlert, Severity: notification.SeverityFailure, Title: "Alert", CreatedAt: now.Unix()}
 		if err := db.ORM().Create(&item).Error; err != nil {
 			t.Fatal(err)
 		}

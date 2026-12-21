@@ -9,6 +9,7 @@ import (
 	"campfire/internal/campfire/backupstorage"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/cliutil"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/settings"
 )
 
@@ -21,7 +22,7 @@ func registerRuntimeSettings(flags *flag.FlagSet) {
 		usage   string
 	}{
 		{settings.CampfireResourceIntervalSeconds, strconv.FormatInt(int64(service.DefaultResourceInterval/time.Second), 10), "resource collection interval in seconds, 1–300"},
-		{settings.CampfireResourceRetentionDays, strconv.FormatInt(int64(service.DefaultResourceRetention/(24*time.Hour)), 10), "resource history retention in days, 1–365"},
+		{settings.CampfireResourceRetentionDays, strconv.FormatInt(int64(service.DefaultResourceRetention/limits.Day), 10), "resource history retention in days, 1–365"},
 		{settings.CampfireAlertCPUPercent, strconv.FormatFloat(defaults.CPUPercent, 'g', -1, 64), "CPU alert percentage; 0 disables"},
 		{settings.CampfireAlertMemoryPercent, strconv.FormatFloat(defaults.MemoryPercent, 'g', -1, 64), "memory alert percentage; 0 disables"},
 		{settings.CampfireAlertDiskPercent, strconv.FormatFloat(defaults.DiskPercent, 'g', -1, 64), "disk alert percentage; 0 disables"},

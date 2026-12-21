@@ -14,6 +14,7 @@ import (
 	"campfire/internal/campfire/notification"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/recurrence"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -156,7 +157,7 @@ func seed(ctx context.Context, tx *gorm.DB, now time.Time, empty bool) ([]Server
 		{ID: "fixture-advancement", Type: "minecraft.advancement", Title: "Alex earned Stone Age", Data: map[string]any{"player": "Alex", "advancement": "Stone Age"}, FieldLabels: model.GameFieldLabels{"player": "Player name", "advancement": "Advancement"}},
 	} {
 		event.OccurredAt = now.Add(time.Duration(i-3) * time.Minute)
-		if err := repository.NewGameEventRepository(tx).Append(ctx, "mock-europe", "survival", event, now, 30*24*time.Hour, 10000); err != nil {
+		if err := repository.NewGameEventRepository(tx).Append(ctx, "mock-europe", "survival", event, now, limits.DefaultGameEventRetention, limits.DefaultGameEventLimit); err != nil {
 			return nil, err
 		}
 	}
@@ -170,7 +171,7 @@ func seed(ctx context.Context, tx *gorm.DB, now time.Time, empty bool) ([]Server
 		return nil, err
 	}
 
-	if err := tx.Omit("Server").Create(&database.Schedule{ID: "nightly-restart", ServerID: "survival", Name: "Nightly restart", Action: model.ServerActionRestart, CronExpression: "0 3 * * *", TimeZone: "UTC", OnlyWhenRunning: true, NextRunAt: next[0], Enabled: true, RunAsUserID: 1, CreatedAt: now.Add(-24 * time.Hour).Unix()}).Error; err != nil {
+	if err := tx.Omit("Server").Create(&database.Schedule{ID: "nightly-restart", ServerID: "survival", Name: "Nightly restart", Action: model.ServerActionRestart, CronExpression: "0 3 * * *", TimeZone: "UTC", OnlyWhenRunning: true, NextRunAt: next[0], Enabled: true, RunAsUserID: 1, CreatedAt: now.Add(-limits.Day).Unix()}).Error; err != nil {
 		return nil, err
 	}
 
@@ -217,7 +218,7 @@ func seed(ctx context.Context, tx *gorm.DB, now time.Time, empty bool) ([]Server
 // Backups identifies the same initial archives in both simulators.
 func Backups(now time.Time) []model.FileEntry {
 	return []model.FileEntry{
-		{Name: "mock-nightly.tar.gz", Kind: model.FileKindFile, ModifiedAt: now.Add(-24 * time.Hour)},
-		{Name: "mock-before-update.tar.gz", Kind: model.FileKindFile, ModifiedAt: now.Add(-48 * time.Hour)},
+		{Name: "mock-nightly.tar.gz", Kind: model.FileKindFile, ModifiedAt: now.Add(-limits.Day)},
+		{Name: "mock-before-update.tar.gz", Kind: model.FileKindFile, ModifiedAt: now.Add(-2 * limits.Day)},
 	}
 }

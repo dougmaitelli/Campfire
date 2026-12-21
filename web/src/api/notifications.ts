@@ -13,6 +13,7 @@ export interface Notification {
   id: number;
   target_type: NotificationTarget;
   target_id: string;
+  plugin_id?: string;
   kind: NotificationKind;
   severity: NotificationSeverity;
   title: string;

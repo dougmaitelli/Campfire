@@ -31,6 +31,11 @@ func (p *EventPublisher) panelNotification(tx *gorm.DB, pub *publication) (bool,
 		item = database.Notification{SourceKey: "console_alert:" + event.Alert.ID, TargetType: notification.TargetServer, TargetID: event.ServerID, Kind: notification.KindAlert, Severity: severity, Title: event.ServerName + ": " + event.Alert.Title, Body: event.Alert.Message, CreatedAt: pub.at.Unix()}
 	case events.PluginSuspended:
 		return true, notifyPluginSuspension(tx, event.PluginID, pub.at)
+	case events.PluginNotificationRequested:
+		result, err := notifyFromPlugin(tx, event, pub.at)
+		pub.result = result
+
+		return true, err
 	case events.NotificationRequested:
 		item = database.Notification{Message: event.Message, ID: event.ID, SourceKey: event.SourceKey, TargetType: event.TargetType, TargetID: event.TargetID, Kind: event.Kind, Severity: event.Severity, Title: event.Title, Body: event.Body, CreatedAt: pub.at.Unix()}
 	default:

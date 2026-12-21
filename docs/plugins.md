@@ -74,6 +74,7 @@ separate messages. Rotate the token with BotFather if it is exposed.
 | `servers.metrics`    | Fresh CPU, memory and disk measurements                                        |
 | `servers.game_state` | Player count, capacity and **all** custom fields, including any player names   |
 | `servers.settings`   | CPU, memory and disk limits, restart policy and the game integration switch    |
+| `notifications.send` | Send inbox messages to everyone with view access to the current server         |
 | `storage`            | Private persistent key/value data for this installation                        |
 | `http`               | Up to five HTTPS requests (GET, POST or PUT) per run to approved hosts         |
 
@@ -94,6 +95,23 @@ unavailable when publishing is disabled or the snapshot has expired.
 There is no access to arbitrary files, environment variables, shell commands,
 Spark, the panel database, or other plugins. Plugins cannot modify servers or
 inject browser code. Network requests exclude private addresses and redirects.
+
+## Inbox notifications
+
+Approve `notifications.send` only if you trust the plugin to write messages
+for **everyone who can view the server**. The plugin chooses the text, so
+it could disclose secrets, player information or data from another assigned
+server. Campfire chooses the recipients and adds the plugin ID and server name.
+The plugin cannot choose an individual account or a different target server.
+
+Each successful run can send one message. Campfire allows five messages per
+plugin ID across all servers in a rolling minute. It suppresses identical
+messages to the same server for five minutes, even if the server is renamed.
+Plugin **Activity** shows whether Campfire created the notification, suppressed
+a duplicate or reached the rate limit. Suppression does not fail or retry the
+run. Created messages appear in **Notifications** and server **Activity**.
+They qualify for [device push](/Campfire/notifications/#push-on-this-device)
+but are not forwarded to Apprise, Discord or other plugins.
 
 ## Update, disable, or remove
 

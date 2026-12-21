@@ -19,6 +19,7 @@ import (
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/service/delivery"
 	"campfire/internal/campfire/webpush"
+	"campfire/internal/shared/limits"
 )
 
 type pushTestSender struct {
@@ -138,6 +139,17 @@ func TestPushWorkerIsolatesDeviceFailuresAndRetries(t *testing.T) {
 	if !slices.Equal(sender.sent, []string{prefix + "good"}) {
 		t.Fatal("expired/disabled devices were revived or a healthy device retired", sender.sent)
 	}
+
+	// A pre-upgrade job can still have time left on its stored lifetime when
+	// the worker returns from downtime. It must not get even a first send.
+	sender.sent = nil
+	stale := emit()
+	must(db.ORM().Model(&database.PushJob{}).Where("notification_id = ?", stale).Update("expires_at", now.Add(limits.Day).Unix()).Error)
+	process(now.Add(notification.DeliveryTTL+time.Minute), stale)
+
+	if len(sender.sent) != 0 {
+		t.Fatal("sent a stale notification after downtime")
+	}
 }
 
 func TestPushRetryPolicy(t *testing.T) {
@@ -146,7 +158,7 @@ func TestPushRetryPolicy(t *testing.T) {
 
 func testPushRetryPolicy(t *testing.T) {
 	now := time.Now()
-	policy := delivery.Policy{Attempts: notification.PushAttempts, Base: 30 * time.Second, Expires: now.Add(time.Hour)}
+	expires := now.Add(notification.DeliveryTTL)
 
 	for _, tc := range []struct {
 		status     int
@@ -164,7 +176,7 @@ func testPushRetryPolicy(t *testing.T) {
 	} {
 		result, invalid := pushResult(webpush.Result{Status: tc.status, RetryAfter: tc.retryAfter}, tc.err)
 
-		err := policy.Dispatch(t.Context(), 3, func(context.Context) delivery.Result { return result }, func(_ context.Context, out notification.Outcome) error {
+		err := delivery.Dispatch(t.Context(), 3, expires, func(context.Context) delivery.Result { return result }, func(_ context.Context, out notification.Outcome) error {
 			if !out.Next.Equal(tc.want) || invalid != tc.invalid || (out.State == notification.DeliveryDelivered) != (tc.status == 201) {
 				t.Errorf("outcome for %d (%v): %+v invalid %v", tc.status, tc.err, out, invalid)
 			}

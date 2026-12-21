@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
+	"campfire/internal/shared/limits"
 )
 
 func historyStore(t *testing.T) (*database.Database, *repository.ActivityRepository) {
@@ -103,7 +104,7 @@ func TestScheduleHistoryExcludesDirectOperationsBeforePagination(t *testing.T) {
 func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 	db, store := historyStore(t)
 	ctx := context.Background()
-	cutoff := time.Now().UTC().Truncate(time.Second).Add(-30 * 24 * time.Hour)
+	cutoff := time.Now().UTC().Truncate(time.Second).Add(-30 * limits.Day)
 
 	old := cutoff.Add(-time.Hour).Unix()
 	for _, state := range []execution.State{"succeeded", "failed", "interrupted", "cancelled", "skipped", "queued", "dispatching", "running", "unknown"} {
@@ -132,7 +133,7 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if more, err := store.PruneHistory(ctx, time.Time{}, time.Time{}); err != nil || more {
+	if more, err := store.PruneHistory(ctx, repository.HistoryCutoffs{}); err != nil || more {
 		t.Fatal("disabled retention failed", err)
 	}
 
@@ -141,7 +142,7 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 		t.Fatal("disabled retention changed records", count, err)
 	}
 
-	if more, err := store.PruneHistory(ctx, time.Time{}, cutoff); err != nil || more {
+	if more, err := store.PruneHistory(ctx, repository.HistoryCutoffs{Operations: cutoff}); err != nil || more {
 		t.Fatal(err)
 	}
 
@@ -160,7 +161,7 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 		}
 	}
 
-	if more, err := store.PruneHistory(ctx, cutoff, time.Time{}); err != nil || more {
+	if more, err := store.PruneHistory(ctx, repository.HistoryCutoffs{Audit: cutoff}); err != nil || more {
 		t.Fatal(err)
 	}
 
@@ -177,7 +178,7 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.PruneHistory(ctx, cutoff, time.Time{}); err != nil {
+	if _, err := store.PruneHistory(ctx, repository.HistoryCutoffs{Audit: cutoff}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -201,7 +202,7 @@ func TestHistoryPruningIsBatchedAndCursorsSurviveAnchorDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if more, err := store.PruneHistory(ctx, cutoff, time.Time{}); err != nil || !more {
+	if more, err := store.PruneHistory(ctx, repository.HistoryCutoffs{Audit: cutoff}); err != nil || !more {
 		t.Fatal("backlog not reported", err)
 	}
 
@@ -210,7 +211,7 @@ func TestHistoryPruningIsBatchedAndCursorsSurviveAnchorDeletion(t *testing.T) {
 		t.Fatal("batch was not bounded", count, err)
 	}
 
-	if more, err := store.PruneHistory(ctx, cutoff, time.Time{}); err != nil || more {
+	if more, err := store.PruneHistory(ctx, repository.HistoryCutoffs{Audit: cutoff}); err != nil || more {
 		t.Fatal("backlog did not finish", err)
 	}
 
@@ -224,7 +225,7 @@ func TestHistoryPruningIsBatchedAndCursorsSurviveAnchorDeletion(t *testing.T) {
 	}
 
 	cursor := fmt.Sprintf("%d:anchor", cutoff.Add(-time.Hour).Unix())
-	if _, err := store.PruneHistory(ctx, time.Time{}, cutoff); err != nil {
+	if _, err := store.PruneHistory(ctx, repository.HistoryCutoffs{Operations: cutoff}); err != nil {
 		t.Fatal(err)
 	}
 

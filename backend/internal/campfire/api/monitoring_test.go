@@ -10,6 +10,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/service"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -83,7 +84,7 @@ func TestMonitoringReadsStoredSamplesAndRevokesAccess(t *testing.T) {
 	response = request(member, "GET", endpoint+"/availability/history", "")
 
 	var uptime model.AvailabilityHistory
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &uptime) != nil || uptime.To-uptime.From != 86400 || len(uptime.Points) != model.AvailabilityHistoryPoints {
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &uptime) != nil || uptime.To-uptime.From != limits.DaySeconds || len(uptime.Points) != model.AvailabilityHistoryPoints {
 		t.Fatal("missing 24h history for unpublished server", response.Code, response.Body)
 	}
 

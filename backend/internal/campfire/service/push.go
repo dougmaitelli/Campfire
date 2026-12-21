@@ -107,11 +107,9 @@ func (s *PushService) work(ctx context.Context) (bool, error) {
 }
 
 func (s *PushService) deliver(ctx context.Context, d *repository.PushDelivery) error {
-	policy := delivery.Policy{Attempts: notification.PushAttempts, Base: 30 * time.Second, Expires: d.ExpiresAt}
-
 	var invalid bool
 
-	return policy.Dispatch(ctx, d.Attempts, func(ctx context.Context) delivery.Result {
+	return delivery.Dispatch(ctx, d.Attempts, d.ExpiresAt, func(ctx context.Context) delivery.Result {
 		result, err := s.sender.Send(ctx, d.Subscription, d.NotificationID, d.ExpiresAt)
 		out, retire := pushResult(result, err)
 		invalid = retire

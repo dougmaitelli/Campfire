@@ -172,18 +172,32 @@ func retryablePluginFailure(state plugins.RunState, message string) bool {
 	return state == plugins.RunFailed && message != plugins.RequestFailed
 }
 
-func updatePluginRun(tx *gorm.DB, id int64, state plugins.RunState, message string, now, next int64) error {
+func updatePluginRun(tx *gorm.DB, row *database.PluginRun, state plugins.RunState, message string, now, next int64) error {
 	changes := map[string]any{"state": state, "error": message, "next_attempt_at": next, "lease": "", "updated_at": now}
+	if row.NoticeOutcome != "" {
+		changes["notice_outcome"] = row.NoticeOutcome
+	}
+
 	if state != plugins.RunPending && !retryablePluginFailure(state, message) {
 		changes["payload"] = nil
 	}
 
-	return tx.Model(&database.PluginRun{}).Where("id = ?", id).Updates(changes).Error
+	return tx.Model(&database.PluginRun{}).Where("id = ?", row.ID).Updates(changes).Error
 }
 
-// Finish accepts only the live worker's sanitized result. Retry is reserved for
-// known failures, including a definitive provider rejection (e.g. HTTP 429).
-func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, state plugins.RunState, message string, retry bool) (bool, error) {
+// PluginResult separates a guest-authored inbox message from the sanitized
+// execution status stored in plugin and schedule activity.
+type PluginResult struct {
+	State   plugins.RunState
+	Message string
+	Retry   bool
+	Notice  *plugins.Notice
+}
+
+// Finish publishes a staged notice and settles the lease in one transaction.
+// Retry is reserved for known failures, including definitive provider rejection.
+func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, result PluginResult) (bool, error) {
+	state, message := result.State, result.Message
 	if state != plugins.RunDelivered && state != plugins.RunFailed && state != plugins.RunCancelled {
 		return false, plugins.ErrInvalid
 	}
@@ -202,13 +216,26 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, state plu
 			return plugins.ErrConflict
 		}
 
+		if state == plugins.RunDelivered && result.Notice != nil {
+			outcome, err := publishPluginNotice(tx, w, *result.Notice, now)
+			if errors.Is(err, plugins.ErrConflict) {
+				// Authority (e.g. the initiating administrator's role) can
+				// lapse without revoking the lease. Do not replay this run.
+				state, message = plugins.RunCancelled, ""
+			} else if err != nil {
+				return err
+			}
+
+			row.NoticeOutcome = outcome
+		}
+
 		if state == plugins.RunCancelled && row.State == plugins.RunSending {
 			state, message = plugins.RunFailed, plugins.RequestFailed
 		}
 
-		if retry && retryablePluginFailure(state, message) && row.Attempts < pluginMaxAttempts {
+		if result.Retry && retryablePluginFailure(state, message) && row.Attempts < pluginMaxAttempts {
 			delay := [...]int64{5, 30}[row.Attempts-1]
-			return updatePluginRun(tx, w.ID, plugins.RunPending, message, now, now+delay)
+			return updatePluginRun(tx, &row, plugins.RunPending, message, now, now+delay)
 		}
 
 		var err error
@@ -224,7 +251,7 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, state plu
 // Recovery and live workers must commit the terminal result, failure streak
 // and any resulting suspension together. A retry is not a terminal result.
 func finishPluginRun(tx *gorm.DB, row *database.PluginRun, state plugins.RunState, message string, now int64) (bool, error) {
-	if err := updatePluginRun(tx, row.ID, state, message, now, 0); err != nil {
+	if err := updatePluginRun(tx, row, state, message, now, 0); err != nil {
 		return false, err
 	}
 

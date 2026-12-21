@@ -1,9 +1,11 @@
 package api
 
 import (
-	"campfire/internal/campfire/database/repository"
 	"net/http"
 	"time"
+
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/shared/limits"
 )
 
 func (a *API) personalHistory(w http.ResponseWriter, r *http.Request) {
@@ -17,7 +19,7 @@ func (a *API) personalHistory(w http.ResponseWriter, r *http.Request) {
 
 	var since int64
 	if days > 0 {
-		since = a.now().Add(-time.Duration(days) * 24 * time.Hour).Unix()
+		since = a.now().Add(-time.Duration(days) * limits.Day).Unix()
 	}
 
 	items, err := a.activity.Store.PersonalHistory(r.Context(), p.UserID, since)

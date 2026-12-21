@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/serverevents"
 	service "campfire/internal/campfire/service/integrations"
 	fixture "campfire/internal/devfixture/integrations"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
@@ -55,5 +56,5 @@ func (d *Discord) Seed(ctx context.Context, db *gorm.DB, secretsDirectory string
 	return repository.NewGameEventRepository(db).Append(ctx, server.SparkID, server.ID, model.GameEvent{
 		ID: "mock-discord-welcome", Type: "game.announcement", Title: "The village gates are open",
 		OccurredAt: now, Data: map[string]any{"message": "Welcome back, adventurers!"},
-	}, now, 30*24*time.Hour, 10000)
+	}, now, limits.DefaultGameEventRetention, limits.DefaultGameEventLimit)
 }

@@ -3,6 +3,20 @@ package limits
 
 import "time"
 
+// Day is a fixed elapsed duration, not a calendar day in a local time zone.
+const Day = 24 * time.Hour
+
+// DaySeconds is the same fixed duration for Unix timestamp arithmetic.
+const DaySeconds = int64(Day / time.Second)
+
+// History defaults and bounds are expressed in days.
+const (
+	DefaultAuditRetentionDays        = 90
+	DefaultOperationRetentionDays    = 90
+	DefaultNotificationRetentionDays = 30
+	MaxResourceRetentionDays         = 365
+)
+
 // Shared limits keep validation, runtime policies, and CLI defaults consistent.
 const (
 	ResourceNameLength       = 100
@@ -35,8 +49,8 @@ const (
 
 	SessionLifetime              = 12 * time.Hour
 	SessionIdleTimeout           = 30 * time.Minute
-	PersistentSessionLifetime    = 30 * 24 * time.Hour
-	PersistentSessionIdleTimeout = 7 * 24 * time.Hour
+	PersistentSessionLifetime    = 30 * Day
+	PersistentSessionIdleTimeout = 7 * Day
 	RecentAuthenticationWindow   = 15 * time.Minute
 	SessionTouchInterval         = time.Minute
 	MaxSessionsPerUser           = 20
@@ -63,18 +77,15 @@ const (
 	GameFieldListItems        = 64
 	MinimumFreshSeconds       = 15
 	FreshIntervals            = 3
-	DefaultGameEventRetention = 30 * 24 * time.Hour
+	DefaultGameEventRetention = 30 * Day
 	DefaultGameEventLimit     = 10000
 	MinGameEventRetentionDays = 1
 	MaxGameEventRetentionDays = 3650
 	MaxGameEventLimit         = 100000
 	DefaultAlertPercent       = 90
 	DefaultAlertDuration      = 2 * time.Minute
-	MaxAlertDuration          = 24 * time.Hour
+	MaxAlertDuration          = Day
 	DefaultAlertHealth        = true
-	DeliveryAttempts          = 5
-	DeliveryRetryBase         = 30 * time.Second
-	AppriseRetryHorizon       = 24 * time.Hour
 )
 
 // ArchiveResultRetention keeps completed archive outcomes available for response

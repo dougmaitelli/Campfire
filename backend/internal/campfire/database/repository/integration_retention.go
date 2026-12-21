@@ -7,20 +7,60 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/shared/limits"
 
 	"gorm.io/gorm"
 )
 
 const (
-	messageHistoryAge   = 30 * 24 * time.Hour
+	messageRetireBatch  = 100
 	messageHistoryLimit = 10000
-	messageReceiptAge   = 90 * 24 * time.Hour
+	messageReceiptAge   = 90 * limits.Day
 	messageReceiptLimit = 100000
 )
 
-// PruneMessageHistory bounds terminal history and retains compact event receipts
-// for deduplication. Pending, ambiguous, blocked, and card work is never pruned.
-func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now time.Time) error {
+// Retire stale notifications independently of connection settings, pauses and
+// provider cooldowns. A worker on its last attempt still owns its active lease.
+func (r *IntegrationRepository) retireMessageBatch(ctx context.Context, now time.Time) (int, error) {
+	cutoff := now.Add(-notification.DeliveryTTL).Unix()
+	ttl := int64(notification.DeliveryTTL / time.Second)
+	stopped := r.db.WithContext(ctx).Model(&database.IntegrationMessage{}).
+		Where("category <> ?", integrations.CardCategory).
+		Where("state NOT IN ? OR next_attempt_at <= ?", messageLeases, now.Unix()).
+		Where(`((state IN ? AND created_at <= ?) OR
+			(state IN ? AND (attempts >= ? OR next_attempt_at >= created_at + ?)))`,
+			messageActive, cutoff, messageWork, notification.DeliveryAttempts, ttl)
+
+	var ids []int64
+	if err := stopped.Session(&gorm.Session{}).Limit(messageRetireBatch).Pluck("id", &ids).Error; err != nil || len(ids) == 0 {
+		return 0, err
+	}
+
+	// Recheck eligibility at the write, in case another worker settled a lease.
+	err := stopped.Where("id IN ?", ids).Updates(map[string]any{
+		"state": gorm.Expr("CASE WHEN state IN ? THEN ? ELSE ? END", messageChecks, integrations.MessageUnverified, notification.DeliveryFailed),
+		"error": gorm.Expr("CASE WHEN state IN ? THEN ? WHEN created_at <= ? OR next_attempt_at >= created_at + ? THEN ? ELSE ? END",
+			messageChecks, integrations.UnverifiedMessage, cutoff, ttl, notification.ExpiredMessage, integrations.ExhaustedMessage),
+		"next_attempt_at": 0,
+	}).Error
+
+	return len(ids), err
+}
+
+// PruneMessageHistory drains expired work before compacting terminal history
+// into deduplication receipts. Zero history age disables only age-based compaction.
+func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now time.Time, historyAge time.Duration) error {
+	for {
+		count, err := r.retireMessageBatch(ctx, now)
+		if err != nil {
+			return err
+		}
+
+		if count < messageRetireBatch {
+			break
+		}
+	}
+
 	var bindings []string
 
 	states := []notification.DeliveryState{notification.DeliveryDelivered, notification.DeliveryFailed, integrations.MessageUnverified, integrations.MessageReceipt}
@@ -38,7 +78,7 @@ func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now tim
 				limit  int
 				purge  bool
 			}{
-				{states[:3], messageHistoryAge, messageHistoryLimit, false},
+				{states[:3], historyAge, messageHistoryLimit, false},
 				{states[3:], messageReceiptAge, messageReceiptLimit, true},
 			} {
 				query := tx.Model(&database.IntegrationMessage{}).
@@ -50,10 +90,16 @@ func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now tim
 					return err
 				}
 
-				if cutoff.ID != 0 {
-					query = query.Where("created_at < ? OR created_at < ? OR (created_at = ? AND id <= ?)", now.Add(-policy.age).Unix(), cutoff.CreatedAt, cutoff.CreatedAt, cutoff.ID)
-				} else {
-					query = query.Where("created_at < ?", now.Add(-policy.age).Unix())
+				// Use the stricter boundary. The count cutoff includes its row;
+				// the age cutoff keeps messages exactly on the boundary.
+				before := now.Add(-policy.age).Unix()
+				switch {
+				case policy.age > 0 && (cutoff.ID == 0 || cutoff.CreatedAt < before):
+					query = query.Where("created_at < ?", before)
+				case cutoff.ID != 0:
+					query = query.Where("created_at < ? OR (created_at = ? AND id <= ?)", cutoff.CreatedAt, cutoff.CreatedAt, cutoff.ID)
+				default:
+					continue
 				}
 
 				if policy.purge {

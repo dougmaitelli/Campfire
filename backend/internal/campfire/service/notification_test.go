@@ -302,6 +302,7 @@ func TestDeletedAccountSkipsOnlyItsPersonalDelivery(t *testing.T) {
 
 	shared := database.Notification{TargetType: notification.TargetServer, TargetID: "game", Title: "Shared", Kind: notification.KindAlert, Severity: notification.SeverityWarning}
 	for _, item := range []*database.Notification{&personal, &shared} {
+		item.CreatedAt = time.Now().Unix()
 		if err := service.Store.Emit(ctx, item, true); err != nil {
 			t.Fatal(err)
 		}
@@ -325,8 +326,89 @@ func TestDeletedAccountSkipsOnlyItsPersonalDelivery(t *testing.T) {
 	}
 }
 
+func TestAppriseExpiresQueuedWorkAcrossDowntime(t *testing.T) {
+	activity, db, _, _ := activityFixture(t)
+	store := repository.NewNotificationRepository(db.ORM())
+	s := NewNotificationService(store, activity.deployment, activity.auth)
+	ctx := t.Context()
+	now := time.Now()
+	enqueue := func(at time.Time, attempts int, due time.Time) int64 {
+		t.Helper()
+
+		item := database.Notification{TargetType: notification.TargetServer, TargetID: "game", CreatedAt: at.Unix()}
+		if err := store.Emit(ctx, &item, true); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := db.ORM().Model(&database.NotificationDelivery{}).Where("notification_id = ?", item.ID).
+			Updates(map[string]any{"attempts": attempts, "next_attempt_at": due.Unix()}).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		return item.ID
+	}
+	waiting := enqueue(now.Add(-2*time.Hour), 1, now.Add(time.Hour))
+	fresh := enqueue(now, 0, now)
+
+	// Disabled destinations still need to release expired work for inbox cleanup.
+	if _, err := store.ExpireDeliveries(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	if pending, failed, err := store.DeliveryCounts(ctx); err != nil || pending != 1 || failed != 1 {
+		t.Fatal("disabled queue failed to expire stale work", pending, failed, err)
+	}
+
+	old := enqueue(now.Add(-notification.DeliveryTTL-notification.SettlementTimeout), 0, now)
+	exhausted := enqueue(now, notification.DeliveryAttempts, now)
+
+	calls := make(chan struct{}, 4)
+
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls <- struct{}{}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer host.Close()
+
+	var err error
+
+	s.Apprise, err = NewAppriseClient(AppriseConfig{URL: host.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.deliver(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(calls) != 1 {
+		t.Fatal("expected one fresh send", len(calls))
+	}
+
+	if _, err := store.ExpireDeliveries(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, attempts := range map[int64]int{waiting: 1, old: 0, exhausted: notification.DeliveryAttempts, fresh: 1} {
+		var row database.NotificationDelivery
+		if err := db.ORM().Take(&row, "notification_id = ?", id).Error; err != nil || row.Attempts != attempts || row.NextAttemptAt != 0 {
+			t.Fatal("wrong attempt count or next send", row, err)
+		}
+
+		want := notification.DeliveryFailed
+		if id == fresh {
+			want = notification.DeliveryDelivered
+		}
+
+		if row.State != want {
+			t.Fatal("wrong delivery state", row, want)
+		}
+	}
+}
+
 func TestAppriseRejectsExcessiveRetryDelays(t *testing.T) {
-	for _, header := range []string{"86400", "9999999999999999999999", time.Now().Add(48 * time.Hour).UTC().Format(http.TimeFormat)} {
+	for _, header := range []string{"3600", "9999999999999999999999", time.Now().Add(2 * limits.Day).UTC().Format(http.TimeFormat)} {
 		t.Run(header, func(t *testing.T) {
 			host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Retry-After", header)
@@ -357,8 +439,8 @@ func TestAppriseRejectsExcessiveRetryDelays(t *testing.T) {
 			}
 
 			var row database.NotificationDelivery
-			if err := db.ORM().Take(&row, "notification_id = ?", id).Error; err != nil || row.State != notification.DeliveryFailed || row.Attempts != 1 || row.NextAttemptAt != 0 {
-				t.Fatal("excessive delay left the notification pending", row, err)
+			if err := db.ORM().Take(&row, "notification_id = ?", id).Error; err != nil || row.State != notification.DeliveryFailed || row.Attempts != 1 || row.NextAttemptAt != 0 || row.Error != "apprise returned HTTP 429" {
+				t.Fatal("excessive delay did not preserve the provider failure", row, err)
 			}
 
 			if err := store.RetryDeliveries(ctx, time.Now()); err != nil {
@@ -396,7 +478,7 @@ func TestAppriseDeliveryExhaustsAutomatically(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for attempt := 1; attempt <= limits.DeliveryAttempts; attempt++ {
+	for attempt := 1; attempt <= notification.DeliveryAttempts; attempt++ {
 		now := time.Now()
 
 		if err := s.deliver(ctx); err != nil {
@@ -412,7 +494,7 @@ func TestAppriseDeliveryExhaustsAutomatically(t *testing.T) {
 			t.Fatal(row)
 		}
 
-		if attempt == limits.DeliveryAttempts {
+		if attempt == notification.DeliveryAttempts {
 			if row.State != notification.DeliveryFailed || row.NextAttemptAt != 0 {
 				t.Fatal("exhausted delivery did not stop", row)
 			}

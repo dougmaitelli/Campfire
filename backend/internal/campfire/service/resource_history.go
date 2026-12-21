@@ -11,13 +11,15 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
 // Default collection and retention keep resource history bounded independently of readers.
 const (
 	DefaultResourceInterval     = 10 * time.Second
-	DefaultResourceRetention    = 30 * 24 * time.Hour
+	DefaultResourceRetention    = 30 * limits.Day
+	maxResourceRetention        = limits.MaxResourceRetentionDays * limits.Day
 	resourceCleanupInterval     = time.Hour
 	resourceRollupInterval      = 2 * time.Minute
 	resourceSamplingConcurrency = 6
@@ -47,7 +49,7 @@ func NewResourceHistoryService(store *repository.ResourceHistoryRepository, depl
 
 // Start begins bounded background jobs, including immediate collection and maintenance.
 func (s *ResourceHistoryService) Start(ctx context.Context) error {
-	if s.Interval < time.Second || s.Interval > 5*time.Minute || s.Retention < 24*time.Hour || s.Retention > 365*24*time.Hour {
+	if s.Interval < time.Second || s.Interval > 5*time.Minute || s.Retention < limits.Day || s.Retention > maxResourceRetention {
 		return errors.New("resource sampling interval must be 1–300 seconds and retention 1–365 days")
 	}
 
@@ -347,14 +349,14 @@ func (s *ResourceHistoryService) History(ctx context.Context, spark bool, id str
 	}
 
 	if from == 0 {
-		from = max(int64(0), to-86400)
+		from = max(int64(0), to-limits.DaySeconds)
 	}
 
 	if limit == 0 {
 		limit = 240
 	}
 
-	if from < 0 || to < from || to > now.Add(5*time.Minute).Unix() || to-from > int64((365*24*time.Hour).Seconds()) || limit < 1 || limit > MaxResourceHistoryPoints {
+	if from < 0 || to < from || to > now.Add(5*time.Minute).Unix() || to-from > int64(maxResourceRetention/time.Second) || limit < 1 || limit > MaxResourceHistoryPoints {
 		return model.ResourceHistory{}, ErrResourceHistoryInput
 	}
 

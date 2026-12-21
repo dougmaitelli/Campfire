@@ -70,12 +70,17 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, id int64, expires t
 		return Result{}, err
 	}
 
+	ttl := min(time.Until(expires), notification.DeliveryTTL)
+	if ttl <= 0 {
+		return Result{}, context.DeadlineExceeded
+	}
+
 	payload := strconv.AppendInt([]byte(`{"id":`), id, 10)
 	payload = append(payload, '}')
 
 	response, err := push.SendNotification(ctx, payload, &decoded, &push.Options{
 		HTTPClient: s.client, Subscriber: s.subject, VAPIDKeys: s.keys,
-		RecordSize: 256, TTL: int(min(time.Until(expires), 24*time.Hour) / time.Second),
+		RecordSize: 256, TTL: int(ttl / time.Second),
 		Topic: "campfire-" + strconv.FormatInt(id, 10),
 	})
 	if err != nil {

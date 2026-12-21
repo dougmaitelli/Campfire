@@ -35,6 +35,59 @@ func upgradeDeliveryStore(t *testing.T, db *database.Database, source string) *d
 	return upgraded
 }
 
+func TestPluginNotificationUpgradePreservesInbox(t *testing.T) {
+	db, _, source := integrationStore(t)
+
+	item := database.Notification{Title: "Existing alert", Kind: "alert", TargetType: "server", TargetID: "first"}
+	if err := db.ORM().Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, query := range []string{
+		"DROP INDEX notification_plugin_time",
+		"DROP INDEX notification_expiry",
+		"ALTER TABLE notifications DROP COLUMN plugin_id",
+		"ALTER TABLE notifications DROP COLUMN plugin_title",
+		"ALTER TABLE plugin_runs DROP COLUMN notice_outcome",
+		"UPDATE schema_migrations SET version = 27",
+	} {
+		if err := db.ORM().Exec(query).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := database.Open(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = upgraded.Close() })
+
+	var old database.Notification
+	if err := upgraded.ORM().Take(&old, item.ID).Error; err != nil || old.Title != item.Title || old.PluginID != "" {
+		t.Fatal("legacy inbox entry changed", old, err)
+	}
+
+	store := repository.NewPluginRepository(upgraded.ORM())
+	enableNotifier(t, store, "first")
+	publishPluginEvent(t, upgraded, gameFact("first", "join"))
+	w := claimPlugin(t, store)
+
+	result := repository.PluginResult{State: plugins.RunDelivered, Notice: &plugins.Notice{Title: "New", Body: "Server ready"}}
+	if _, err := store.Finish(t.Context(), w, result); err != nil {
+		t.Fatal(err)
+	}
+
+	var created database.Notification
+	if err := upgraded.ORM().Where("plugin_id = ?", w.PluginID).Take(&created).Error; err != nil || created.Body != result.Notice.Body {
+		t.Fatal("plugin could not notify after upgrade", created, err)
+	}
+}
+
 func TestPluginUpgradeRetiresInterruptedRequestsWithoutReplay(t *testing.T) {
 	db, _, source := integrationStore(t)
 	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
@@ -51,7 +104,7 @@ func TestPluginUpgradeRetiresInterruptedRequestsWithoutReplay(t *testing.T) {
 	publishPluginEvent(t, db, gameFact("first", "verified"))
 
 	verified := claimPlugin(t, store)
-	if _, err := store.Finish(ctx, verified, plugins.RunFailed, "", false); err != nil {
+	if _, err := store.Finish(ctx, verified, repository.PluginResult{State: plugins.RunFailed}); err != nil {
 		t.Fatal(err)
 	}
 

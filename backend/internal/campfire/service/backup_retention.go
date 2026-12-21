@@ -8,11 +8,12 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
 func expiredBackup(row database.Backup, days int, now time.Time) bool {
-	return days > 0 && time.Unix(0, row.CreatedAt).Before(now.Add(-time.Duration(days)*24*time.Hour))
+	return days > 0 && time.Unix(0, row.CreatedAt).Before(now.Add(-time.Duration(days)*limits.Day))
 }
 
 func remoteCandidates(rows []database.Backup, p model.BackupPolicy, now time.Time) map[string]bool {

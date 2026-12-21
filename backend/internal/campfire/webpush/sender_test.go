@@ -19,6 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/notification"
+	"campfire/internal/shared/limits"
+
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 )
@@ -78,6 +81,34 @@ type pushRoundTrip func(*http.Request) (*http.Response, error)
 
 func (rt pushRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return rt(r) }
 
+func TestPushProviderLifetime(t *testing.T) {
+	s, err := NewSender(t.TempDir(), "https://panel.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sub, _ := browserSubscription(t)
+	calls := 0
+	s.client.Transport = pushRoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		_ = r.Body.Close()
+
+		if ttl := r.Header.Get("TTL"); ttl != strconv.Itoa(int(notification.DeliveryTTL/time.Second)) {
+			t.Fatal("provider can hold a push beyond its lifetime", ttl)
+		}
+
+		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody, Request: r}, nil
+	})
+
+	if _, err := s.Send(t.Context(), sub, 21, time.Now().Add(limits.Day)); err != nil || calls != 1 {
+		t.Fatal("expected one bounded push", calls, err)
+	}
+
+	if _, err := s.Send(t.Context(), sub, 22, time.Now()); err == nil || calls != 1 {
+		t.Fatal("expired push reached the provider", calls, err)
+	}
+}
+
 func TestPushSendsSignedEncryptedIDAndNeverFollowsRedirect(t *testing.T) {
 	s, err := NewSender(t.TempDir(), "https://panel.example.org/panel")
 	if err != nil {
@@ -119,7 +150,7 @@ func TestPushSendsSignedEncryptedIDAndNeverFollowsRedirect(t *testing.T) {
 		}
 
 		var claims jwt.Claims
-		if err := signed.Claims(public, &claims); err != nil || !claims.Audience.Contains("https://fcm.googleapis.com") || claims.Subject != "https://panel.example.org" || claims.Expiry == nil || time.Until(claims.Expiry.Time()) > 24*time.Hour || time.Until(claims.Expiry.Time()) <= 0 {
+		if err := signed.Claims(public, &claims); err != nil || !claims.Audience.Contains("https://fcm.googleapis.com") || claims.Subject != "https://panel.example.org" || claims.Expiry == nil || time.Until(claims.Expiry.Time()) > limits.Day || time.Until(claims.Expiry.Time()) <= 0 {
 			t.Fatal("invalid VAPID signature or claims", err)
 		}
 
