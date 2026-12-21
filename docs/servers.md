@@ -9,6 +9,11 @@ From **Overview** or **Servers**, you can start, stop, or restart a server.
 Open the server to follow its console output. If you lack console access,
 Campfire opens the first section you can use.
 
+If you have permission, choose **More server actions → Run plugin action**
+to [run an assigned plugin](/Campfire/plugins/#delegate-manual-actions).
+Plugins can also add [server tabs](/Campfire/plugins/#plugin-pages).
+Opening a tab does not grant permission to run actions.
+
 Check **Updates and pending changes** for Spark, Ember, game, and runtime image
 updates, deployments that need syncing, and changes that require a restart.
 Administrators can manage agent updates through **View Spark**.

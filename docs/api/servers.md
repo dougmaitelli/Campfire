@@ -122,9 +122,10 @@ on the server. API tokens (including `*`) and **View as** are not accepted.
 Each list entry contains `plugin_id`, `plugin_name`, an opaque `revision` and
 `actions` with `id`, `name` and optional `description`. Send the reviewed
 `revision` as `X-Plugin-Revision` with the session's `X-CSRF-Token`. A missing
-revision returns `400`. On `409` with `plugin.queue_full`, wait for pending
-work to finish. For other `409` responses, reload and review the action before
-submitting again. A `202` confirms queueing, not success.
+revision returns `400`. A stale revision or missing plugin, manual action or
+server assignment returns `409` (`plugin.conflict`); reload and review the
+available actions. For `409` (`plugin.queue_full`), wait for pending work to
+finish. A `202` confirms queueing, not success.
 
 Direct runs share a limit of 10 per caller per plugin in a rolling minute
 across all servers and both run endpoints. `429` (`plugin.manual_limit`)

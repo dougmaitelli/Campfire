@@ -19,9 +19,10 @@ from the sidebar.
    supplied by the publisher, not verified identities.
 2. Preview the package and review its version, pages, actions, permissions and network hosts.
    Installation alone does not run the plugin.
-3. Configure the settings and select specific servers. Creating another server
-   does not grant access to it. Secret fields are write-only. The panel accepts
-   single-line secrets; use the [administration API](/Campfire/api/administration/#plugins)
+3. If **Settings** is available, fill in any required values and choose which
+   servers to assign. A sidebar-only plugin needs no server assignments.
+   New servers are never assigned automatically. Secret fields are write-only.
+   The panel accepts single-line secrets; use the [configuration API](/Campfire/api/administration/#plugin-configuration)
    for credentials containing line breaks.
 4. Review and approve the package's permissions and network hosts to enable it.
 
@@ -59,9 +60,8 @@ A plugin author chooses the events the plugin understands and declares any
 named actions. Enabling a plugin grants its event subscriptions immediately,
 but it never creates a schedule. An action can support any combination of:
 
-- **Manual:** choose **More server actions → Run plugin action** on the server.
-  Administrators can also run actions from **Plugins** and check plugin
-  **Activity** for the result. A direct run does not create a schedule.
+- **Manual:** [run the action on a server](#delegate-manual-actions).
+  Administrators can also run it from **Plugins** and check **Activity** for the result.
 - **Scheduled:** use [Schedules](/Campfire/schedules/#plugin-actions) to choose a
   server, action and time. A suggested time is optional. Only an action that
   also supports manual runs offers **Run now** on its schedule.
@@ -74,16 +74,10 @@ to report the last one each morning without starting a backup.
 
 ## Delegate manual actions
 
-**Upgrading from administrator-only manual actions?** Server owners immediately
-gain access to manual actions on their servers, including those of already
-enabled plugins. Before upgrading, review assignments and saved credentials.
-Remove a server assignment or disable the plugin first if its actions should
-not be available to that server's owner.
-
-Give a [server access role](/Campfire/authentication/#server-access-roles)
+Server owners and administrators can already run manual actions. The built-in
+Operator role cannot. To grant access, give a [server access role](/Campfire/authentication/#server-access-roles)
 **Run plugin actions** (`server.plugins.run`) and assign it to a user or
-platform role on the server. Server owners and administrators already have
-this permission. The built-in Operator role does not.
+platform role on the server.
 
 This grants **all current and future manual actions** from enabled plugins
 assigned to that server. There is no per-plugin or per-action selection.
@@ -191,8 +185,9 @@ action. A run may request only one operation, on its own server.
 Campfire considers the request only if the plugin finishes successfully.
 Check plugin **Activity** for the decision:
 
-- **Accepted:** Campfire queued the operation under the user who ran the
-  action directly, or the approving administrator for other triggers.
+- **Accepted:** Direct manual actions queue the operation under the caller's
+  account. Events, webhooks and schedules (including **Run now**) queue it
+  under the account of the administrator who approved the plugin.
   Follow the link to the operation in server **Activity**
   for the result. If the server or operation record is gone, the operation ID
   remains available for comparison with the audit log.
@@ -257,17 +252,13 @@ Revoke unused credentials with the provider as well.
 
 Plugin activity is separate from the server operation's outcome. A successful
 run means the plugin completed, not that a recipient read a message. Campfire
-automatically retries safe temporary failures up to three attempts in total.
-A retry starts the entire plugin from the beginning.
+makes up to three attempts for safe temporary failures, including the first.
+An administrator's **Retry** resets this budget for the same run ID.
+Each attempt starts the plugin from the beginning.
 
 If a write may have gone through, repeating the run could duplicate it. Campfire
 marks the run **Failed** and disables retry. This includes interrupted sends
-and failures after a successful POST, PUT or plugin storage write. No manual
-delivery confirmation is required.
-
-When upgrading from a version that did not track storage writes, Campfire
-blocks retries of earlier attempts if the plugin could have changed storage.
-Queued runs that have never started are unaffected.
+and failures after a successful POST, PUT or plugin storage write.
 
 After five consecutive terminal failures, Campfire suspends the plugin and
 notifies administrators. Direct runs started by non-administrators appear in

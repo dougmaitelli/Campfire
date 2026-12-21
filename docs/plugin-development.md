@@ -27,7 +27,7 @@ This builds fresh packages, checks Telegram's requests in Node.js and executes a
 
 To check reproducibility, build to two filenames with the same toolchain and compare them with `cmp`. The script strips debug metadata and fixes ZIP entry order, mode and timestamps. Keep your own code free of build dates and absolute paths.
 
-The plugin requests `events.power`, `events.backups` and `http` for `api.telegram.org`. It calls `sendMessage` once per event with `[server_id] title` and the optional body, as plain text with link previews disabled. It limits the text to 4,096 UTF-8 bytes without splitting a character. The `bot_token` secret goes in the URL path, never the message; `chat_id` is a string for a signed numeric ID or `@channelusername`. Each setting must fit 256 bytes in this example. **Enabling the plugin in a panel makes real requests** for matching events. Use the local tests for offline development.
+**Enabling the [Telegram example](/Campfire/plugins/#telegram-example) makes real requests.** Each attempt calls `sendMessage` once with up to 4,096 UTF-8 bytes of plain text. The `bot_token` secret goes in the URL path, never the message. Both `bot_token` and `chat_id` must fit 256 bytes each.
 
 ## Write a plugin
 
@@ -57,7 +57,9 @@ Use TinyGo's `//export handle` exactly as shown. Campfire calls only `handle`, n
 
 `sdk.Read(key, out)` returns a byte count, `sdk.Missing` or `sdk.Invalid`. Check the count against `len(out)` before slicing. `sdk.Put(key, value)` returns a boolean; use `nil` to delete a key.
 
-Build with `plugins/build.sh SOURCE_DIR OUTPUT.campfire-plugin`. Have an administrator preview the package in **Plugins** to validate it against the panel's actual sandbox before installing. Installation alone does not run it. An administrator approves capabilities and hosts before enabling it. Settings and credentials are shared by all assigned servers and can change between invocations. New servers are not included automatically.
+The `last_backup` key is shared by all assigned servers. For per-server storage, see the [backup digest](#named-actions). Settings and credentials are also shared and can change between invocations.
+
+Build with `plugins/build.sh SOURCE_DIR OUTPUT.campfire-plugin`. Have an administrator [preview the package](/Campfire/plugins/#install-and-approve) to validate it against the panel's sandbox.
 
 ## Package and manifest
 
@@ -75,7 +77,7 @@ The SDK packages the optional files if present in the source directory. Never in
 
 - Set `schema` and `api_version` to the number `1`. The package format, plugin API and Campfire release are versioned independently.
 - Use a stable `id` of at most 128 bytes, with at least two dot-separated segments. Each begins with a lowercase ASCII letter and continues with lowercase letters, digits, `_` or `-`.
-- Use a numeric `version` such as `1.2.10`. Each of the three parts has one to nine digits, no leading zeros except `0`, and no prerelease or build suffix. An update must keep the ID and increase the version.
+- Set `version` to a three-part numeric string, for example `"version": "1.2.10"`. Each part has one to nine digits and no leading zeros except `0`. Prerelease and build suffixes are not allowed. An update must keep the ID and increase the version.
 - Supply a nonblank `name` (up to 128 bytes). The `author` (128 bytes) and `description` (1,024 bytes) are optional but recommended. Display text, including setting labels and descriptions, must not contain control or bidirectional control characters.
 - Declare at least one event permission, named action or page. You can combine them. List unique `permissions`; use `[]` or omit the list if your actions need no capabilities. With `http`, provide `network.hosts` with 1–16 distinct lowercase DNS names such as `api.telegram.org`, without scheme, wildcard, IP, path, port or trailing dot. Without `http`, omit `network`.
 
@@ -88,35 +90,20 @@ adds a sidebar meetup calendar and a server tab for sending an invitation.
 plugins/build.sh plugins/examples/club .cache/plugins/club.campfire-plugin
 ```
 
-Declare `ui.pages` exactly when `pages` is nonempty. For example:
+Declare `ui.pages` exactly when `pages` is nonempty. The [Game club manifest](https://github.com/dougmaitelli/Campfire/blob/master/plugins/examples/club/manifest.json)
+also declares `servers.read` for the server tab and a manual `invite` action
+that uses `notifications.send`.
 
-```json
-{
-  "permissions": ["ui.pages", "servers.read"],
-  "pages": [
-    {
-      "id": "meetup",
-      "name": "Game night",
-      "location": "sidebar",
-      "entry": "ui/meetup.html"
-    },
-    {
-      "id": "party",
-      "name": "Find a party",
-      "location": "server",
-      "entry": "ui/party.html"
-    }
-  ]
-}
-```
-
-Declare up to eight pages. Each needs a unique ID following the [action ID rules](#named-actions),
-a nonblank name up to 128 UTF-8 bytes and a bundled HTML entry. Entries can
-be shared. A page-only package still needs a valid `plugin.wasm`; opening a
+Declare up to eight `pages`. Each needs a unique `id` following the [action ID rules](#named-actions),
+a nonblank `name` up to 128 UTF-8 bytes, a `location` and an `entry` path to
+bundled HTML, such as `ui/party.html`. Pages can share an entry.
+A page-only package still needs a valid `plugin.wasm`; opening a
 page does not execute the module. Without an event or action, omit `settings`
 and request only `ui.pages` plus any of the three server reads below that a
 server tab needs. Sidebar-only packages with no triggers can request only
 `ui.pages`. Settings and secrets are for WebAssembly handlers, never pages.
+
+Pages require the user's own browser session. API tokens and **View as** cannot open them.
 
 - `sidebar` is visible to all signed-in users. It has no server context.
 - `server` appears as a tab for viewers of assigned servers. Opening a tab
@@ -142,22 +129,24 @@ identifies the selected page (`id`, `name`, `location`, `plugin_id`).
 On server tabs, the following calls use a private message channel:
 
 - `await campfire.server.get()` returns a snapshot. `servers.read` adds
-  `id`, `name` and the last known `state`; `servers.metrics` adds `metrics`;
-  `servers.game_state` adds `game_state` with player counts and **all** custom
-  fields. Unavailable data is omitted. Concurrent reads share a request;
-  Campfire reuses the result for one second after it completes.
+  `id`, `name` and `state` (`"unknown"` without a current observation);
+  `servers.metrics` adds `metrics`; `servers.game_state` adds `game_state`
+  with player counts and **all** custom fields. Unavailable metrics and game
+  data are [omitted](#read-server-information). Concurrent reads share a
+  request; Campfire reuses the result for one second after it completes.
 - `await campfire.server.players()` returns the player count or `null` if
   missing from the snapshot. Without any supported read permission the read fails.
-- Call `await campfire.actions.run("invite")` from a button click with a
-  declared manual action ID. Each request needs a fresh click inside the page,
-  including after cancellation. Keyboard activation of a button also works.
-  Campfire checks the current user's access and asks for confirmation outside
-  the frame. `true` means queued, not completed; `false` means cancelled.
+- Call `await campfire.actions.run("invite")` with a declared manual action ID
+  within one second of a user click inside the page. Keyboard activation of
+  a button also works. Each request needs a fresh click, even after cancellation.
+  Campfire checks the user's access and asks for confirmation outside the frame.
+  `true` means queued, not completed; `false` means cancelled.
 
-Calls reject with `unavailable` or `rate_limited` on failure. Limit concurrent
-calls and avoid tight polling. Campfire closes pages that repeatedly exceed
-the message limit or time out during startup or confirmation. Never retry a
-timed-out action automatically: a request already sent may have been accepted.
+Calls reject with `unavailable` or `rate_limited` on failure. Each page can
+have eight requests in flight and send 16 requests per second. Campfire closes
+the page on the 33rd message in a one-second window, counting both requests
+and clicks. It also closes the page if startup or confirmation times out.
+Never retry a timed-out action automatically: it may already have been accepted.
 
 The panel selects the plugin, server and revision. The page cannot supply its
 own target, read settings or secrets, or access an unrestricted panel API.
@@ -171,29 +160,15 @@ credentials in bundled assets.
 
 Declare up to 32 `actions`. Each runs against one server assigned by an administrator. Actions do not subscribe to events or grant extra access to the host.
 
-```json
-{
-  "actions": [
-    {
-      "id": "report",
-      "name": "Send backup digest",
-      "description": "Publish the latest successful backup event ID for this server.",
-      "triggers": ["schedule", "manual"],
-      "suggested_cron": "0 8 * * *"
-    }
-  ]
-}
-```
-
 Give each action a stable, unique `id` matching `^[a-z][a-z0-9_-]{0,63}$`, a nonblank `name` (128 bytes) and an optional `description` (512 bytes). Include one or more `triggers`, without duplicates:
 
 - `manual` lets anyone with `server.plugins.run` on an assigned server invoke the action directly. Use a clear description of its effects. This includes any external writes made with the installation's credentials. Campfire separately checks the caller's native permissions for power and backup requests.
 - `schedule` lets an administrator create a one-off or recurring schedule. The optional `suggested_cron` is a five-field expression of up to 256 bytes, not a registration. Installing or enabling the plugin never creates schedules. The administrator chooses the timing and time zone.
 - `webhook` lets a service send a [signed callback](/Campfire/api/administration/#plugin-webhooks). No additional permission or outbound `http` access is required.
 
-With `manual` and `schedule`, administrators can also use **Run now** on the schedule. This is a `manual` invocation with a schedule ID, not a scheduled tick.
+With `manual` and `schedule`, administrators can also use **Run now** on the schedule. This is a `manual` invocation with a schedule ID. Unlike a direct manual action, it uses the plugin approver's permissions for [server operations](/Campfire/plugins/#server-actions).
 
-The [backup digest example](https://github.com/dougmaitelli/Campfire/tree/master/plugins/examples/digest) combines these two triggers with `events.backups`. Its `handle` reads `trigger.kind` first. Successful backup events update private storage, keyed by server ID. The `report` action posts the latest observed event ID to ntfy.sh, or reports that none has been observed. It does not query historical backups or start a backup.
+The [backup digest manifest](https://github.com/dougmaitelli/Campfire/blob/master/plugins/examples/digest/manifest.json) combines both triggers with `events.backups`. Its [handler](https://github.com/dougmaitelli/Campfire/blob/master/plugins/examples/digest/main.go) uses `trigger.kind` to distinguish successful backups from `report` actions. It stores the latest event ID per server and posts it to ntfy.sh on request, without starting a backup.
 
 ```sh
 plugins/build.sh plugins/examples/digest .cache/plugins/digest.campfire-plugin
@@ -203,12 +178,19 @@ Before using it live, reserve a private ntfy.sh topic, restrict read and write a
 
 ### Event selection
 
-| Permission       | Subscription category | Delivered events                                 |
-| ---------------- | --------------------- | ------------------------------------------------ |
-| `events.power`   | `power`               | Power state changes and server operation results |
-| `events.backups` | `backup`              | Backup and restore results                       |
-| `events.game`    | `game`                | Published game events, without media             |
-| `events.alerts`  | `console_alert`       | Console alerts without evidence or raw logs      |
+| Permission       | Category        | Event type                            | Fields in `data`                                               |
+| ---------------- | --------------- | ------------------------------------- | -------------------------------------------------------------- |
+| `events.power`   | `power`         | `server.<state>`, `server.restarted`  | `state`, `previous_state`                                      |
+| `events.power`   | `power`         | `<action>.<result>`                   | `action`, `state`, `operation_id`                              |
+| `events.backups` | `backup`        | `backup.<result>`, `restore.<result>` | `action`, `state`, `operation_id`, `backup_mode` (backup only) |
+| `events.game`    | `game`          | Publisher-defined                     | Publisher-defined, without media                               |
+| `events.alerts`  | `console_alert` | `console.alert`                       | `severity`, `phase` (no evidence or raw logs)                  |
+
+Use exact types such as `server.running` or `restart.failed`, not wildcards.
+
+- `<state>` is `running`, `stopped`, `exited`, `dead` or `paused`. `server.restarted` means the server was running in both samples but its start time changed.
+- `<action>` is `start`, `stop`, `restart`, `kill`, `install`, `update`, `update_runtime` or `reinstall`.
+- `<result>` is `succeeded`, `failed`, `interrupted` or `skipped`. For operation results, `data.state` contains this result, not the server's power state.
 
 Omit `subscriptions` to receive all permitted categories. A nonempty list narrows delivery to the listed categories, each declared once and covered by its permission. Omit `rules` for all events in a category. Otherwise any one rule must match, and **all** conditions in that rule must match. An omitted or empty `type` matches any type; a supplied type matches exactly.
 
@@ -316,11 +298,15 @@ if n <= 0 || n > len(count) {
 ```
 
 A denied read returns `sdk.Invalid`. With permission, an unavailable snapshot
-or missing field returns `sdk.Missing`. Game state requires a running server,
-enabled integration and a publication less than 60 seconds old. Neither game
-state nor metrics trigger a new request to Spark.
+or missing field returns `sdk.Missing`. The basic `server.state` read instead
+returns `unknown` if the current Spark has no fresh runtime observation.
+Game state requires a running server, enabled integration, a connected Spark,
+a fresh monitoring sample and a publication less than 60 seconds old. Neither
+game state nor metrics trigger a new request to Spark.
 
 ### Store state
+
+Successful writes and deletions take effect immediately. If the invocation later fails, Campfire discards staged notifications and server operations but does not roll back storage changes.
 
 Pass `put` a **bare** key such as `last_backup`, not `storage.last_backup`. It returns `0` on success or `-1` on failure. Keys are nonempty UTF-8 without NUL, up to 128 bytes. A value may contain up to 64 KiB of binary data; length zero deletes it. Each installation has up to 1,024 keys and 10 MiB of value bytes. Storage is shared across that installation's authorized servers. Include a server identifier in your key design when separating state by server.
 
@@ -407,16 +393,18 @@ if status == 200 && n <= len(data) {
 }
 ```
 
-Return `sdk.OK` (`0`) when complete, `sdk.Failed` (`1`) for a permanent failure or `sdk.Retry` (`2`) for a safe transient failure. The host controls retries; do not loop or resend yourself. A network outcome takes precedence over the return code:
+Return `sdk.OK` (`0`) on success, `sdk.Failed` (`1`) for a permanent failure or `sdk.Retry` (`2`) for a safe transient failure. Let Campfire [manage retries](/Campfire/plugins/#execution-and-recovery). Each attempt restarts `handle` with the same run ID, including when an administrator resets the three-attempt budget.
 
-- Return `sdk.OK` only when all steps have completed. A retry starts `handle` from the beginning, with at most three attempts in total.
+Network outcomes and prior writes take precedence over the return code:
+
 - Before a write, HTTP 429, temporary DNS and connection failures, and 5xx responses to GET are retryable. Other rejected requests such as HTTP 401 are permanent failures.
 - After a successful POST or PUT (including a token exchange) or storage write, a later failure, trap, timeout or `sdk.Retry` ends the run as **Failed** without replay.
 - A redirect, a 5xx response or a lost response to a POST or PUT may mean the recipient processed the request. Campfire fails the run and blocks retries. An interruption during a request also fails closed if the panel restarts.
 
-If the recipient supports idempotency keys, use **both** `event.server_id` and `event.id`. Event IDs are stable across retries but can repeat on different servers. A game event recorded after the original expires gets a new plugin event ID even if the game reuses its ID. For example, hash the UTF-8 bytes of a compact JSON array `[event.server_id, event.id]` with SHA-256 and use the hex digest as the key. For multiple writes, include a stable step identifier so distinct writes do not share a key. Do not assume exactly-once delivery.
+If the recipient supports idempotency keys, use the following identifiers. For multiple writes, include a stable step ID in each key.
 
-For actions, use `action.run_id` to distinguish invocations across retries. Do not use the schedule ID alone: many runs share it, and direct manual actions have none. Review failed attempts in plugin **Activity** rather than retrying the schedule execution.
+- **Events:** combine `event.server_id` and `event.id`. IDs can repeat across servers. A game event recorded after the original expires gets a new plugin event ID even if the game reuses its ID.
+- **Actions:** use `action.run_id`, which survives retries. A schedule ID identifies many runs, and direct actions have none.
 
 Events over 64 KiB, attachments and new events when the installation already has 256 outstanding runs are skipped. Repeated failures can suspend the plugin.
 

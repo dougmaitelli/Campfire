@@ -13,13 +13,15 @@ Campfire keeps read and unread messages for **30 days** by default. This
 applies to every inbox message, including plugin and monitoring notifications.
 Cleanup waits for pending Apprise and device push deliveries. Removing a message
 also removes its inbox receipts and delivery history from server Activity, not
-the original event or messages already sent externally.
+the original event or messages already sent externally. The
+[operation retention setting](/Campfire/configuration/#activity-and-game-event-retention)
+controls how long Campfire keeps the original monitoring alert.
 
 Set `CAMPFIRE_NOTIFICATION_RETENTION_DAYS` to change the age limit, or `0`
 to disable age-based cleanup. This setting also applies to Apprise and
-[Discord delivery history](/Campfire/discord/#delivery-history-retention).
-Discord still limits history to 10,000 messages per destination. Restart the
-panel to apply the change. Retention does not extend the delivery deadline.
+[Discord delivery history](/Campfire/discord/#delivery-history-retention),
+which also has a per-destination cleanup limit. Restart the panel to apply the
+change. Retention does not extend the delivery deadline.
 
 ## Plugin messages
 
@@ -58,6 +60,10 @@ would fall at or beyond that deadline. An explicit retry of an eligible failed
 message resets the attempt count, not the deadline. Delivery expiry does not
 delete the inbox message.
 
+[Discord live cards](/Campfire/discord/#delivery-and-card-recovery) and
+[plugin executions](/Campfire/plugins/#execution-and-recovery) have separate
+recovery rules.
+
 ### Push on this device
 
 [Install Campfire](/Campfire/authentication/#install-campfire-as-an-app).
@@ -87,10 +93,10 @@ panel still requires its usual network or VPN access. Preserve the panel state
 directory when migrating: it holds the signing identity browsers subscribed to.
 Delivery is best-effort; the inbox remains the record if a device is offline.
 
-### Apprise monitoring messages
+### Apprise monitoring and console alerts
 
 In-app notifications work without an external service. To also send monitoring
-messages through Apprise, configure the panel with a complete notify endpoint:
+and console alerts through Apprise, configure a complete notify endpoint:
 
 ```dotenv
 CAMPFIRE_APPRISE_URL=http://apprise:8000/notify/campfire
@@ -99,9 +105,10 @@ CAMPFIRE_APPRISE_URL=http://apprise:8000/notify/campfire
 # CAMPFIRE_APPRISE_URLS=discord://webhook_id/webhook_token
 ```
 
-This is a global operator destination for monitoring messages, not per-user
-routing. Treat URLs containing credentials as secrets. Restart or recreate the
-panel after changing its environment settings.
+Apprise uses a global operator destination, not per-user routing. For console
+alerts, Campfire sends the server name, alert title and guidance, not raw
+console output. Treat URLs containing credentials as secrets. Restart or
+recreate the panel after changing its environment settings.
 
 Administrators can inspect delivery counts, send a test notification, and
 retry unexpired failures through the [notifications API](/Campfire/api/publishing/#notifications).

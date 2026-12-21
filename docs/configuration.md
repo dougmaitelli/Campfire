@@ -189,7 +189,7 @@ URLs may contain credentials.
 | Setting                                | CLI flag                        | Purpose                                                                                 |
 | -------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------- |
 | `CAMPFIRE_AUDIT_RETENTION_DAYS`        | `--audit-retention-days`        | Audit-history retention in days; defaults to `90`; `0` keeps indefinitely               |
-| `CAMPFIRE_OPERATION_RETENTION_DAYS`    | `--operation-retention-days`    | Completed operation-history retention in days; defaults to `90`; `0` keeps indefinitely |
+| `CAMPFIRE_OPERATION_RETENTION_DAYS`    | `--operation-retention-days`    | Completed operations and monitoring alerts in days; defaults to `90`; `0` keeps forever |
 | `CAMPFIRE_NOTIFICATION_RETENTION_DAYS` | `--notification-retention-days` | Inbox and delivery history in days; defaults to `30`; `0` disables the age limit        |
 | `CAMPFIRE_GAME_EVENT_RETENTION_DAYS`   | `--game-event-retention-days`   | Game-event retention in days; defaults to `30`; accepts `1–3650`                        |
 | `CAMPFIRE_GAME_EVENT_LIMIT`            | `--game-event-limit`            | Maximum retained game events per server; defaults to `10000`; accepts `1–100000`        |

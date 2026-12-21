@@ -76,10 +76,14 @@ histories. Retrying an eligible failure in plugin activity does not rewrite
 the schedule's original outcome. Campfire does not replay runs that may
 already have made a change.
 
-**Run now** requires the action to support manual invocation. It runs as the
-requesting administrator, not the schedule owner. Pausing or deleting a schedule
-stops future occurrences, not work already queued. Disable the plugin to cancel
-pending work. Requests already sent may still arrive.
+**Run now** requires the action to support manual invocation. The requesting
+administrator starts the plugin run, not the schedule owner. For both **Run now**
+and scheduled runs, Campfire authorizes and records any resulting
+[power operation or backup](/Campfire/plugins/#server-actions) under the account
+of the administrator who approved the plugin.
+
+Pausing or deleting a schedule stops future occurrences, not work already queued.
+Disable the plugin to cancel pending work. Requests already sent may still arrive.
 
 If the owner loses administrator access, a due run cannot execute. Disabling
 the plugin, automatic suspension or removing the server assignment pauses

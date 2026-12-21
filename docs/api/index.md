@@ -45,15 +45,17 @@ Campfire checks both the token's scopes and its owner's current permissions on t
 | Export platform audit history                   | `audit.view` on an account with audit access                                      |
 | Read and mark the account's notifications       | `notifications.read` and `notifications.write`                                    |
 
-Include `server.view` when selecting any other `server.*` scope. Campfire adds prerequisite scopes at creation. For example, `server.files.read` also includes the underlying operation and console-reading permissions. The [server permission hierarchy](/Campfire/authentication/#permission-hierarchy) and [platform scope catalog](/Campfire/authentication/#platform-token-scopes) list the full set. Select `*` alone for all access held by the account. The reference calls out the few operations that require it.
+Include `server.view` when selecting any other `server.*` scope. Campfire adds prerequisite scopes at creation. For example, `server.files.read` also includes the underlying operation and console-reading permissions. See the [server permission hierarchy](/Campfire/authentication/#permission-hierarchy) and [platform scope catalog](/Campfire/authentication/#platform-token-scopes).
+
+Select `*` alone for all token-eligible access held by the account. Even with `*`, plugin management, plugin schedules, plugin pages and direct plugin actions require your own browser session. `server.plugins.run` is a server permission, not a token scope.
 
 ## HTTP conventions
 
 [Plugin webhooks](/Campfire/api/administration/#plugin-webhooks) use a signed
 JSON body and a dedicated key instead of a token or browser session.
 
-- Send `Authorization: Bearer <token>` on each authenticated request over HTTPS. Standalone clients can omit cookies, `Origin`, and CSRF headers. Browser session writes use the session cookie and `X-CSRF-Token`. The [/auth and /tokens routes](/Campfire/api/administration/#browser-account-routes) are for the panel's interactive sign-in and account flows.
-- Request bodies use JSON except for [plugin package uploads](/Campfire/api/administration/#plugins), which require an administrator session and raw ZIP bytes. For JSON, send one object with `Content-Type: application/json`. Send `{}` when an endpoint requires an empty object. Requests without a body, such as `GET /servers`, do not need a `Content-Type` header.
+- For token authentication, send `Authorization: Bearer <token>` over HTTPS. Standalone clients can omit cookies, `Origin`, and CSRF headers. For browser sessions, omit `Authorization` and use the session cookie plus `X-CSRF-Token` for writes. The [/auth and /tokens routes](/Campfire/api/administration/#browser-account-routes) are for the panel's interactive sign-in and account flows.
+- For JSON requests, send one object with `Content-Type: application/json` unless the endpoint specifies otherwise. Send `{}` when an empty object is required. Plugin webhooks accept any single JSON value. [Plugin package uploads](/Campfire/api/administration/#packages-and-plugin-views) require an administrator session and raw ZIP bytes. Requests without a body, such as `GET /servers`, do not need a `Content-Type` header.
 - Responses default to JSON. File downloads use `application/octet-stream`, backup downloads use `application/gzip`, game-event attachments use their recorded media type, and the live console uses `text/event-stream`. Browser OIDC sign-in uses HTTP redirects.
 - `201` means a resource was created. `202` means work was accepted and may still fail. Follow its status or execution history. `204` has no response body.
 - Percent-encode path segments and query values that contain spaces or other reserved characters.

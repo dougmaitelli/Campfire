@@ -40,7 +40,7 @@ For example, this `POST /schedules` body creates a **disabled** daily restart. S
 }
 ```
 
-Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, and `command`. A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules. Scheduled work retains the author's token scopes and rechecks account access at dispatch. See [schedule syntax and execution behavior](/Campfire/schedules/).
+Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, `command`, and [`plugin`](#plugin-actions). A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules. Schedules created with a token retain its scopes and recheck account access at dispatch. See [schedule syntax and execution behavior](/Campfire/schedules/).
 
 On backup schedule creation, `initial_backup: true` lets the server wizard retry a lost create response. Repeating the same request returns the original schedule only while its definition is unchanged. A different request or an intervening edit returns `412`; review the schedule instead of retrying the write.
 
@@ -48,7 +48,7 @@ Use the returned run `id` to identify the attempt in execution history. `trigger
 
 ### Plugin actions
 
-Only an administrator's own browser session can view or manage plugin schedules and their executions. Use `GET /plugins/actions/options?server_id=…` from the [plugins API](/Campfire/api/administration/#plugins) and select an action with `schedule` in `triggers`. Use the matching `plugin_digest` and the action's `id` for `plugin_action`. For example:
+Only an administrator's own browser session can view or manage plugin schedules and their executions. Use `GET /plugins/actions/options?server_id=…` from the [plugin actions API](/Campfire/api/administration/#plugin-actions) and select an action with `schedule` in `triggers`. Use the matching `plugin_digest` and the action's `id` for `plugin_action`. For example:
 
 ```json
 {

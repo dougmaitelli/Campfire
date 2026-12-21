@@ -39,7 +39,7 @@ A public entry reports `online`, `offline`, or `unknown` and includes availabili
 
 Notification access also depends on the target. Include `server.view` to read server notifications for accessible servers and `sparks.manage` for Spark notifications when authorized. Marking through a known ID lets messages received after the read stay unread.
 
-One-time notifications expire for delivery one hour after creation. Retrying an eligible Apprise or Discord failure resets the four-attempt budget, not the deadline. Expired failures remain in history but are not retryable. See [external delivery](/Campfire/notifications/#external-delivery).
+Expired Apprise and Discord failures remain in history but cannot be retried. See [delivery deadlines and retry limits](/Campfire/notifications/#external-delivery).
 
 A [plugin message](/Campfire/plugins/#inbox-notifications) has `kind: "plugin"`, `severity: "info"`, `target_type: "server"` and a `plugin_id` set by Campfire. Use that field for attribution rather than parsing the title. Treat message content as untrusted text.
 

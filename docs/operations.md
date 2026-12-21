@@ -128,11 +128,18 @@ Inbox notifications, including unread messages, now expire after **30 days**
 by default. Cleanup starts when the panel starts and includes existing messages.
 To keep your full inbox, set `CAMPFIRE_NOTIFICATION_RETENTION_DAYS=0` **before
 upgrading**. The same age limit applies to Apprise and Discord delivery history.
-Discord retains at most 10,000 messages per destination regardless of age.
+[Discord history cleanup](/Campfire/discord/#delivery-history-retention) also
+limits completed and failed messages per destination.
 To keep audit and completed operation history indefinitely, set
 `CAMPFIRE_AUDIT_RETENTION_DAYS=0` and `CAMPFIRE_OPERATION_RETENTION_DAYS=0`.
 See the
 [settings reference](/Campfire/configuration/#activity-and-game-event-retention).
+
+Pending push, Apprise and one-time Discord messages are subject to the new
+[delivery limits](/Campfire/notifications/#external-delivery). Upgrading resets
+neither the attempt count nor the deadline measured from message creation.
+If Discord receipt checks were paused or exhausted, Campfire may mark the
+delivery unverified without resending the message to avoid duplicates.
 
 ## Administrator password recovery
 

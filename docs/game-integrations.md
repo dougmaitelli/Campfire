@@ -217,8 +217,7 @@ producer timestamp.
 
 To share the running game's version with panel plugins, publish it as a
 `fields.game_version` string. This is a convention, not a required property.
-Plugins approved for `servers.game_state` can read both built-in counts and
-all custom fields, including lists. Never put credentials in a snapshot.
+Never put credentials in a snapshot.
 
 Publish a complete snapshot periodically, for example every 15 seconds. State
 expires after 60 seconds without an update; events do not refresh it. Only the
@@ -257,9 +256,10 @@ its ID and timestamp once when the event happens, not on each request attempt.
 | `data`         | Optional map of up to 32 scalar values; no lists                           |
 | `field_labels` | Optional inline-label map for unregistered publishers                      |
 
-A UUID is a suitable event ID. Retain the entire envelope unchanged across retries.
-Campfire deduplicates per server within retained history; the first stored payload
-wins. Reusing a queued ID with different content returns `409`. Different servers
+Use a fresh ID, such as a UUID, for each distinct event, even after earlier
+events expire. Retain the entire envelope unchanged across retries. Campfire
+deduplicates per server within retained history; the first stored payload wins.
+Reusing a queued ID with different content returns `409`. Different servers
 may use the same ID; it is not an authorization token.
 
 Types such as `player.joined`, `game.announcement`, or `valheim.boss_defeated`
@@ -285,9 +285,11 @@ bounded summaries rather than unbounded collections.
 Lists preserve order and duplicates and display as comma-separated values. Blank
 strings are omitted from display; an empty or all-blank list displays **None**.
 Omit a field when its value is unknown. List state is transient, not a retained
-event or offline queue. Player names are visible to users with server-view access
-and to Discord audiences when selected for a card; publish only appropriate data.
-See [live server cards](/Campfire/discord/#live-server-cards) for display choices.
+event or offline queue. Users with server-view access can see player names,
+as can Discord audiences when those fields appear on a [live server card](/Campfire/discord/#live-server-cards).
+[Plugins approved for `servers.game_state`](/Campfire/plugins/#what-approval-grants)
+can read both built-in counts and all custom fields, including player lists,
+and may retain that data. Publish only information appropriate for these audiences.
 
 ## Screenshots and clips
 
@@ -383,8 +385,10 @@ history.
 Campfire retains up to 10,000 events per server for up to 30 days by default,
 using panel receipt time rather than the game's clock. Configure these limits in
 [Settings reference](/Campfire/configuration/#activity-and-game-event-retention).
-Once an event expires, its ID leaves the deduplication window. Server deletion
-removes its retained events and attachments.
+Once an event expires, Campfire can record the same ID as a new event and
+deliver it to plugins. [Discord delivery history](/Campfire/discord/#delivery-history-retention)
+or a retained receipt may still suppress the new message. Server deletion
+removes retained game events and attachments.
 
 ### Request limits and responses
 

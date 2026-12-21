@@ -123,21 +123,16 @@ Open **Activity → Notifications** for delivery attempts and recovery actions. 
 [Activity troubleshooting](/Campfire/notifications/#activity-and-delivery-troubleshooting)
 for navigation and filtering.
 
-Transient failures retry automatically. A Discord rate limit pauses the affected
-channel or connection until the cooldown ends. A longer retry delay for one
-message or card does not hold up other deliveries. Credential failures pause
-the connection; channel failures pause the affected destination.
-One unavailable destination does not stop the others. Disabling a destination or
-connection stops new sends, but an in-flight request may still complete.
+Discord rate limits pause the affected channel or connection until its cooldown
+ends. Credential failures pause the connection; channel failures pause only
+that destination. Disabling either stops new sends, but an in-flight request
+may still complete.
 
-An unconfirmed notification may already exist in Discord. Campfire searches
-recent history without posting a replacement. The [delivery limits](/Campfire/notifications/#external-delivery)
-allow four attempts including receipt checks, within one hour of creation.
-Disabling the connection or a provider cooldown does not extend the deadline.
-Campfire only offers a retry if both the connection and channel cooldowns
-end before that deadline.
-If the original send may have succeeded, resending is disabled to avoid
-duplicates. Live cards have separate recovery controls.
+One-time notifications follow the [shared delivery policy](/Campfire/notifications/#external-delivery).
+Campfire offers a retry only if both channel and connection cooldowns end before
+the deadline. If a send may have succeeded, Campfire searches recent history
+instead of resending. Each receipt check counts as an attempt. Live cards have
+separate recovery controls.
 
 Before deleting a game server or removing its bot from Discord, disable its card,
 save, and wait for the card to disappear so cleanup can finish while access is
@@ -145,9 +140,10 @@ still available.
 
 ### Delivery history retention
 
-Completed and failed notifications share the [inbox age limit](/Campfire/notifications/#inbox-retention)
-(`CAMPFIRE_NOTIFICATION_RETENTION_DAYS`, default **30 days**). Each destination
-keeps at most 10,000 messages, even when `0` disables the age limit.
+Completed, failed and unverified notifications share the
+[inbox age limit](/Campfire/notifications/#inbox-retention). Cleanup keeps only
+the newest 10,000 of these messages per destination, even when `0` disables
+the age limit. Pending work and live cards do not count toward this limit.
 
 When a message leaves history, Campfire keeps a compact deduplication receipt
 for up to 90 days from message creation, capped at 100,000 per destination.
@@ -182,7 +178,8 @@ encryption key and encrypted token files; a database backup alone is insufficien
    ownership and permissions so only the panel's operating-system user can read
    the key and token files.
 3. Start the panel, test the connection, and check publishing and delivery status.
-   Pending work and saved card references survive restarts.
+   Pending work and saved card references survive restarts, but restarting
+   does not extend the notification delivery deadline.
 
 If the key is missing or damaged, restore it from the matching backup. Campfire
 does not replace a missing key while encrypted credentials exist. Avoid clearing

@@ -251,7 +251,8 @@ do not expose tokens. See [Discord integration](/Campfire/discord/) for provider
 behavior and recovery, and [Notifications](/Campfire/notifications/) for monitoring
 and Activity workflows.
 
-[Panel plugins](/Campfire/plugins/) can subscribe to the same server events.
+[Panel plugins](/Campfire/plugins/) can subscribe to [selected server events](/Campfire/plugin-development/#event-selection),
+including game events but not media uploads.
 Events, scheduled actions, manual requests and authenticated webhooks share
 a bounded plugin queue.
 The panel records a scheduled execution and its queued action together. The

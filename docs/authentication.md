@@ -322,7 +322,7 @@ platform roles can grant only `servers.create`.
 
 | Scope                  | Limits token access to                                                                                                      |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `*`                    | All access the account already has; required for ownership-based access management and global Discord connection management |
+| `*`                    | All token-eligible account access; required for ownership-based access management and global Discord connection management. |
 | `servers.create`       | Server creation and provisioning options, subject to Spark access                                                           |
 | `servers.manage_all`   | Platform server management, including ownership reassignment and applying Ember definitions                                 |
 | `sparks.manage`        | Spark administration; transfers also require `servers.manage_all`                                                           |

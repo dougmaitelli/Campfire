@@ -102,9 +102,7 @@ and [server tabs](/Campfire/api/servers/#plugin-tabs).
 
 Only a signed-in administrator using a browser session can use these routes. Campfire rejects **View as** sessions and bearer tokens, even with `*`. Include the session's `X-CSRF-Token` on every write, including preview.
 
-For every write under `/plugins/{id}`, send `X-Plugin-Revision` with the opaque `revision` from the plugin view you reviewed. **Retry** uses the `revision` from the activity run instead. Each execution attempt gets a new revision, even when a manual retry reuses the run ID. A missing header returns `400`; a stale decision returns `409`. Reload and review the changes before submitting again. Do not automatically substitute the latest revision.
-
-Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a multipart form or a JSON string. Preview the same bytes before installing or updating. Review the manifest's `permissions`, `network.hosts`, settings, subscriptions, pages and actions; compare them with the installed manifest before replacing a package. Preview does not install the plugin or grant access.
+Writes under `/plugins/{id}` require `X-Plugin-Revision` with the reviewed plugin's `revision`. [Retry](#plugin-activity-and-retries) requires the run's revision instead. A missing header returns `400`; a stale revision returns `409`. Review the changes before resubmitting. Never substitute the latest revision automatically.
 
 | Method and path                           | Request                            | Result                                                                      |
 | ----------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------- |
@@ -123,23 +121,29 @@ Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a mult
 | `GET /plugins/{id}/activity`              | `page`, `page_size`                | Page of runs.                                                               |
 | `POST /plugins/{id}/activity/{run}/retry` | `{}`                               | `204`. Queue a failed run for retry while enabled.                          |
 
-`GET /plugins` returns summaries with `id`, `name`, `version`, `revision`, `state`, `server_count`, `failures`, `updated_at` and an optional `error`. Use `GET /plugins/{id}` for the full view. A new revision means the reviewed configuration may be stale; delivery status can change without a new revision.
+### Packages and plugin views
 
-Action options contain `plugin_id`, `plugin_name`, `plugin_digest` and the manifest's [actions](/Campfire/plugin-development/#named-actions). Use `schedule` actions with the [schedules API](/Campfire/api/automation/#plugin-actions). For a direct `manual` action, review the plugin view and send its `revision` header as above. For `webhook`, use the [signed endpoint](#plugin-webhooks). A `202` means accepted, not completed. Check plugin activity for `manual.<actionID>`, `schedule.<actionID>` or `webhook.<actionID>` runs. The `event_id` for an action is `action:` followed by its invocation ID.
+Send the `.campfire-plugin` ZIP as the raw body (up to 16 MiB), not multipart or JSON. Preview returns the manifest without installing or granting access. Install or replace with the same bytes you [reviewed](/Campfire/plugins/#install-and-approve).
 
-Both direct action endpoints share the [same limits](/Campfire/api/servers/#manual-plugin-actions). Wait before retrying a `429` (`plugin.manual_limit`) or `409` (`plugin.queue_full`).
+Uploads time out after two minutes (`408`, `plugin.upload_timeout`). Oversized packages return `413` (`plugin.too_large`). Allow three minutes including validation. If a write loses its response, check the installed version before retrying.
 
-For an accepted direct action, including a [delegated server action](/Campfire/api/servers/#manual-plugin-actions), the `plugin.run` audit record identifies the caller and has the target `plugin:<id> action:<actionID> server:<serverID> run:<invocationID>`. Match `run:<invocationID>` to `event_id` `action:<invocationID>` in Plugin Activity, not to the numeric run `id`.
+`GET /plugins` returns summaries with `id`, `name`, `version`, `revision`, `state`, `server_count`, `failures`, `updated_at` and an optional `error`. Delivery status can change without a new revision.
 
-A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_manifest` describes the rollback package, including its subscription filters and setting definitions, not old configuration values. Disable an enabled plugin before replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
+`GET /plugins/{id}` returns `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. If present, `previous_manifest` describes the rollback package, not old configuration values.
 
-**Configuration** requires `digest` from the current view, a `settings` object and an explicit `server_ids` array. Use strings for all setting values, including booleans and integers. Omit a secret key to keep its value, send a new string to replace it, or send `""` to delete it.
+Disable an enabled plugin before [replacement, rollback or removal](/Campfire/plugins/#update-disable-or-remove). Replacement and rollback preserve settings with matching keys and types and discard the rest. Disabling pauses schedules; re-enabling does not resume them. Removal deletes schedule definitions but preserves schedule execution and audit history.
+
+### Plugin configuration
+
+`PUT /plugins/{id}/configuration` requires the current `digest`, a `settings` object and a `server_ids` array of up to 256 distinct IDs. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
+
+Use strings for all values, including booleans and integers. For secrets only, omit the key to keep its value, send a new string to replace it, or send `""` to delete it.
 
 For a plugin declaring a `webhook` trigger, set `settings._webhook_secret` to a random signing key (32–4,096 UTF-8 bytes). It is required to enable the plugin. Its name appears in `configured_secrets` when set, but it is not a manifest setting and the plugin cannot read it. The key applies to every webhook action and assigned server in this installation.
 
-Select servers from `GET /servers`, excluding those with `deletion_pending: true`. If a selected server becomes unavailable, the panel returns `400` (`plugin.scope_unavailable`) without saving any changes. Refresh the server list and review the selection before submitting again.
+Select servers from `GET /servers`, excluding those with `deletion_pending: true`. If any server is unavailable, Campfire rejects the entire update with `400` (`plugin.scope_unavailable`).
 
-Saving while enabled applies the configuration immediately without another approval. Required values must remain set. New servers are never added automatically. Removed servers lose access and their pending runs are cancelled. Other servers retain their queued work, which uses the settings in effect when execution starts. Send `server_ids: []` to stop receiving events without disabling the plugin.
+Saving while enabled applies the configuration immediately without another approval. Required values must remain set. Removing a server pauses its plugin schedules, cancels pending runs and permanently discards the inputs needed to retry failed runs. `server_ids: []` removes every assignment without disabling the plugin. Servers that remain assigned keep their queued work, which uses the settings in effect when execution starts.
 
 ```json
 {
@@ -149,7 +153,9 @@ Saving while enabled applies the configuration immediately without another appro
 }
 ```
 
-**Approval** must match the active digest and all requested permissions and hosts. Send `hosts: []` for no network destinations. Server assignments belong to configuration, not approval. Review and approve again after each update or rollback.
+### Plugin approval
+
+`POST /plugins/{id}/enable` requires the active digest and all requested permissions and hosts. Both arrays are required: send `permissions: []` or `hosts: []` when empty, never `null`. Server assignments belong to configuration. Each update or rollback requires fresh approval.
 
 ```json
 {
@@ -159,20 +165,35 @@ Saving while enabled applies the configuration immediately without another appro
 }
 ```
 
-Runs contain `id`, `revision`, `server_id`, `event_id`, `type`, `state`, `attempts`, `can_retry`, `created_at`, `updated_at` and an optional `error`. Timestamps are Unix seconds. Use the run's positive decimal `id` for `{run}` without a sign or leading zeros, not `event_id`. A run can be `pending`, `running`, `sending`, `delivered`, `failed` or `cancelled`. `delivered` means the plugin completed successfully. Campfire retries safe transient failures automatically. A failure after a possible write is terminal and cannot be retried.
+### Plugin actions
+
+Action options contain `plugin_id`, `plugin_name`, `plugin_digest` and the manifest's [actions](/Campfire/plugin-development/#named-actions). Use the [schedules API](/Campfire/api/automation/#plugin-actions) for `schedule`, the [signed endpoint](#plugin-webhooks) for `webhook` and the reviewed plugin revision for direct `manual` actions. `202` means queued, not completed.
+
+Direct actions share [limits with delegated runs](/Campfire/api/servers/#manual-plugin-actions). Wait before retrying `429` (`plugin.manual_limit`) or `409` (`plugin.queue_full`).
+
+The `plugin.run` audit record for an accepted direct action identifies the caller and target `plugin:<id> action:<actionID> server:<serverID> run:<invocationID>`. Match `run:<invocationID>` to `event_id` `action:<invocationID>` in plugin activity, not to the numeric run `id`.
+
+### Plugin activity and retries
+
+Runs contain `id`, `revision`, `server_id`, `event_id`, `type`, `state`, `attempts`, `can_retry`, `created_at`, `updated_at` and an optional `error`. Timestamps are Unix seconds. Action types are `manual.<actionID>`, `schedule.<actionID>` and `webhook.<actionID>`.
+
+A run can be `pending`, `running`, `sending`, `delivered`, `failed` or `cancelled`. `delivered` means the plugin completed successfully. Campfire [retries safe transient failures](/Campfire/plugins/#execution-and-recovery) automatically, never failures after a possible write.
 
 Successful runs that requested an inbox notification include `notice_outcome`: `created`, `duplicate` or `rate_limited`. The last two mean the message was suppressed. None of these outcomes confirms browser push or that a recipient read the message.
 
 A successful run that requested a [server operation](/Campfire/plugins/#server-actions) reports `server_action` (`start`, `stop`, `restart`, `kill` or `backup`) and `server_action_outcome` (`accepted`, `cooldown` or `denied`). `kill` means force stop. Only `accepted` queues an execution and includes its `operation_id`. This identifies the operation in server **Activity** and the audit log, not the plugin invocation. Acceptance does not confirm that the operation succeeded.
 
-Link to server **Activity** only when `operation_available` is `true`. The plugin run retains `operation_id` for audit correlation after the server or its operation history is removed.
+`operation_available: true` means the operation is still available in server **Activity**. The run retains `operation_id` for audit correlation after the server or operation history is removed.
 
-Retry only when `can_retry` is true. The original package must be enabled, the original grant and event must still match, and the queue must have space. For a blocked failure, `retry_blocked` or `error` explains why. If the queue fills after you load the page, retry returns `409` (`plugin.queue_full`); refresh activity and wait for capacity before trying again.
+Retry only when `can_retry` is true. Use the positive decimal run `id` for `{run}` without a sign or leading zeros and its `revision` for `X-Plugin-Revision`. Each attempt gets a new revision but keeps the run ID.
 
-For preview, installation and replacement, the panel allows two minutes to receive the package. An upload timeout returns `408` (`plugin.upload_timeout`); an oversized package returns `413` (`plugin.too_large`). Allow three minutes for the full request, including validation. If the connection closes without a response during installation or replacement, check the installed version before retrying.
+The original package must be enabled, the original grant and trigger must still match, and the queue must have space. `retry_blocked` or `error` explains why a retry is unavailable. If the queue fills before the retry, Campfire returns `409` (`plugin.queue_full`).
 
-Invalid input returns `400` (`plugin.invalid`), an unknown plugin or run `404` (`plugin.not_found`), and an unavailable service `503` (`plugin.unavailable`). A missing or changed module
-returns `503` (`plugin.module_unavailable`). For `409` (`plugin.conflict`), reload the current state and review it before retrying.
+### Plugin errors
+
+Invalid plugin input returns `400` (`plugin.invalid`); malformed JSON returns `400` (`request.invalid_json`). An unavailable service returns `503` (`plugin.unavailable`), and a missing or changed module returns `503` (`plugin.module_unavailable`).
+
+An unknown plugin or run normally returns `404` (`plugin.not_found`). Both direct manual action endpoints instead return `409` (`plugin.conflict`) if the plugin, action or server assignment is missing. Reload and review the available actions before retrying.
 
 ## Plugin webhooks
 
@@ -180,9 +201,9 @@ returns `503` (`plugin.module_unavailable`). For `409` (`plugin.conflict`), relo
 | ---------------------------------------------------------- | ----------- | ---------------------------------- |
 | `POST /public/plugins/{id}/webhooks/{actionID}/{serverID}` | Signed JSON | `202`. Queued or already accepted. |
 
-Use HTTPS and the installation's [signing key](#plugins), not a browser session, bearer token, CSRF token or plugin revision. The plugin must be enabled, the action must declare `webhook` and the server must be assigned. Send 1–65,536 bytes of valid UTF-8 JSON. The plugin receives the original body and delivery ID, not request headers. Never put the signing key in the URL or body.
+Use HTTPS and the installation's [signing key](#plugin-configuration), not a browser session, bearer token, CSRF token or plugin revision. The plugin must be enabled, the action must declare `webhook` and the server must be assigned. Send one valid JSON value (1–65,536 UTF-8 bytes), including an array, scalar or `null` if appropriate. The plugin receives the original body and delivery ID, not request headers. Never put the signing key in the URL or body.
 
-Send these headers:
+Use the canonical path without percent-encoding the identifiers. Send each of these headers exactly once:
 
 - `X-Campfire-Timestamp`: current Unix time in seconds, decimal with no sign or leading zeros. Campfire allows five minutes of clock skew in either direction.
 - `X-Campfire-Delivery`: a unique ID matching `^[A-Za-z0-9_-]{1,128}$`. Use the same ID when retrying the same delivery.
@@ -219,10 +240,10 @@ finally:
     conn.close()
 ```
 
-`202` acknowledges delivery, **not** completion. There is no synchronous plugin reply. Campfire accepts up to 30 new deliveries per minute per installation. It remembers delivery IDs across all actions and servers of that plugin for ten minutes. An authenticated repeat during that window returns `202` without queuing more work, even with a fresh timestamp and signature. After the window, the same ID can cause new work.
+`202` acknowledges delivery, **not** completion. There is no synchronous plugin reply. Campfire accepts up to 30 new deliveries per minute per plugin ID. The rate limit and ten-minute delivery ID window span all actions and servers and survive reinstallation under the same plugin ID. An authenticated repeat during that window returns `202` without queuing more work, even with a fresh timestamp and signature. After the window, the same ID can cause new work.
 
 - `400` or `413`: fix invalid JSON or reduce the body size.
-- `401`: check the signature, clock, enabled action and server grant.
+- `401`: check the signature, clock, unescaped path, duplicate headers, enabled action and server grant.
 - `429`: the rate limit or queue capacity was reached. `503` means the service is unavailable or the installation changed during authentication. Back off before retrying. Reuse the original delivery ID and body within the ten-minute window and sign again with the current time.
 
 ## Users and roles
