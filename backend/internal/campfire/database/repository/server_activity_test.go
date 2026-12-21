@@ -407,7 +407,7 @@ func TestServerActivityDeliveryStatesMatchIntegrationHistory(t *testing.T) {
 	for _, state := range []notification.DeliveryState{
 		notification.DeliveryPending, notification.DeliveryDelivered, notification.DeliveryFailed,
 		integrations.MessageClaimed, integrations.MessageSending, integrations.MessageReconciling,
-		integrations.MessageUncertain, integrations.MessageGlobalUncertain,
+		integrations.MessageUncertain, integrations.MessageGlobalUncertain, integrations.MessageUnverified,
 		integrations.MessageRateLimited, integrations.MessageGlobalLimited,
 		integrations.MessageCredentialsBlocked, integrations.MessageDestinationBlocked,
 	} {
@@ -485,7 +485,7 @@ func TestServerActivityDistinguishesScheduledDeliveryChecks(t *testing.T) {
 	}
 
 	due := previous.Add(10 * time.Second)
-	if err := outbox.FinishMessage(ctx, *claim, integrations.MessageUncertain, "", "Receipt unavailable", due, previous); err != nil {
+	if err := outbox.FinishMessage(ctx, *claim, "", notification.Outcome{State: integrations.MessageUncertain, Error: "Receipt unavailable", Next: due, At: previous}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -505,14 +505,14 @@ func TestServerActivityDistinguishesScheduledDeliveryChecks(t *testing.T) {
 	assertCheck("uncertain", false)
 	setEnabled(true)
 
-	if err := outbox.FinishMessage(ctx, *claim, integrations.MessageUncertain, "", "Receipt not found", time.Time{}, due); err != nil {
+	if err := outbox.FinishMessage(ctx, *claim, "", notification.Outcome{State: integrations.MessageUncertain, Error: "Receipt not found", Next: now, At: due}); err != nil {
 		t.Fatal(err)
 	}
 
-	assertCheck("uncertain", false)
+	assertCheck("uncertain", true)
 
-	if err := outbox.RetryMessage(ctx, claim.BindingID, claim.ID, access.Categories, now); err != nil {
-		t.Fatal(err)
+	if err := outbox.RetryMessage(ctx, claim.BindingID, claim.ID, access.Categories, now); !errors.Is(err, repository.ErrIntegrationConflict) {
+		t.Fatal("manual retry interrupted automatic receipt lookup", err)
 	}
 
 	claim, err = outbox.ClaimMessage(ctx, now)
@@ -523,7 +523,7 @@ func TestServerActivityDistinguishesScheduledDeliveryChecks(t *testing.T) {
 	setEnabled(false)
 	assertCheck("uncertain", true)
 
-	if err := outbox.FinishMessage(ctx, *claim, notification.DeliveryDelivered, "300", "", time.Time{}, now); err != nil {
+	if err := outbox.FinishMessage(ctx, *claim, "300", notification.Outcome{State: notification.DeliveryDelivered, At: now}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -72,9 +72,9 @@ when the server is running**. Campfire queues at most one active execution per
 schedule and skips over missed intervals after downtime. If the plugin queue is
 full, that occurrence is marked skipped. Review the execution history and the
 plugin's **Activity** for results. Match the `action:…` identifier in both
-histories before reconciling an uncertain delivery or retrying a confirmed
-failure in plugin activity. These decisions do not rewrite the schedule's
-original outcome.
+histories. Retrying an eligible failure in plugin activity does not rewrite
+the schedule's original outcome. Campfire does not replay runs that may
+already have made a change.
 
 **Run now** requires the action to support manual invocation. It runs as the
 requesting administrator, not the schedule owner. Pausing or deleting a schedule

@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 )
 
 func TestCardPollingUsesCategoryIndex(t *testing.T) {
@@ -104,7 +105,7 @@ func TestCardClaimsRecoverCreationAcrossReopenAndFenceStaleWorkers(t *testing.T)
 		t.Fatal("uncertain creation permitted a replacement POST", err)
 	}
 
-	if err := store.FinishCard(t.Context(), claim, claim.Work, core.MessageReference{}, core.CardReady, "", now); !errors.Is(err, repository.ErrIntegrationConflict) {
+	if err := store.FinishCard(t.Context(), claim, claim.Work, core.MessageReference{}, notification.Outcome{State: core.CardReady, Next: now}); !errors.Is(err, repository.ErrIntegrationConflict) {
 		t.Fatal("stale owner completed card work", err)
 	}
 
@@ -122,7 +123,7 @@ func TestCardClaimsRecoverCreationAcrossReopenAndFenceStaleWorkers(t *testing.T)
 	work.Creating = false
 
 	ref := core.MessageReference{DestinationID: recovered.DestinationID, ID: "500"}
-	if err := store.FinishCard(t.Context(), *recovered, work, ref, core.CardReady, "", now); err != nil {
+	if err := store.FinishCard(t.Context(), *recovered, work, ref, notification.Outcome{State: core.CardReady, Next: now}); err != nil {
 		t.Fatal("lost receipt could not be adopted for old-channel cleanup", err)
 	}
 
@@ -135,7 +136,7 @@ func TestCardClaimsRecoverCreationAcrossReopenAndFenceStaleWorkers(t *testing.T)
 		t.Fatal(err)
 	}
 
-	if err := store.FinishCard(t.Context(), *cleanup, core.CardWork{Version: 1}, core.MessageReference{}, core.CardReady, "", now); err != nil {
+	if err := store.FinishCard(t.Context(), *cleanup, core.CardWork{Version: 1}, core.MessageReference{}, notification.Outcome{State: core.CardReady, Next: now}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -169,7 +170,8 @@ func TestCardDisableBeforeCreateAndNotificationWorkerSeparation(t *testing.T) {
 		t.Fatal("rejected create became ambiguous")
 	}
 
-	if err := store.FinishCard(t.Context(), *claim, claim.Work, core.MessageReference{}, core.MessageGlobalLimited, "cooldown", now.Add(time.Minute)); err != nil {
+	out := notification.Outcome{State: core.MessageGlobalLimited, Error: "cooldown", Next: now.Add(5 * time.Minute), CooldownUntil: now.Add(time.Minute)}
+	if err := store.FinishCard(t.Context(), *claim, claim.Work, core.MessageReference{}, out); err != nil {
 		t.Fatal(err)
 	}
 

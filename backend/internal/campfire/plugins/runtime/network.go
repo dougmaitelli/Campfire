@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	maxRequests    = 5
 	maxHTTPBytes   = 1 << 20
 	maxHeaderBytes = 16 << 10
 	maxHeaders     = 32
@@ -42,16 +43,16 @@ func publicNetwork() outboundNetwork {
 	return outboundNetwork{lookup: net.DefaultResolver.LookupNetIP, send: sendPinned}
 }
 
-// header stages application headers for the invocation's single request.
+// header stages application headers for the next request only.
 // A rejected header must not silently turn an authenticated request into an
 // unauthenticated one, even if the guest ignores the return code.
 func (s *sandbox) header(ctx context.Context, mod api.Module, namePtr, nameLen, valuePtr, valueLen uint32) int32 {
-	if s.attempted || s.hostErr != nil {
+	if s.hostErr != nil {
 		return -1
 	}
 
 	s.hostErr = ErrFailed
-	if ctx.Err() != nil || len(s.headers) >= maxHeaders || uint64(s.headerBytes)+uint64(nameLen)+uint64(valueLen) > maxHeaderBytes {
+	if ctx.Err() != nil || s.requests >= maxRequests || s.headerCount >= maxHeaders || uint64(s.headerBytes)+uint64(nameLen)+uint64(valueLen) > maxHeaderBytes {
 		return -1
 	}
 
@@ -79,6 +80,7 @@ func (s *sandbox) header(ctx context.Context, mod api.Module, namePtr, nameLen, 
 	}
 
 	s.headers.Set(name, value)
+	s.headerCount++
 	s.headerBytes += nameLen + valueLen
 	s.hostErr = nil
 
@@ -106,12 +108,12 @@ func allowedHeader(name, value string) bool {
 }
 
 func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlLen, bodyPtr, bodyLen, outPtr, outCap, outLenPtr uint32) int32 {
-	if s.attempted || s.hostErr != nil {
+	if s.hostErr != nil {
 		return -1
 	}
 
 	s.hostErr = ErrFailed
-	if ctx.Err() != nil || s.BeforeSend == nil || urlLen > 8192 || bodyLen > maxHTTPBytes {
+	if ctx.Err() != nil || s.BeforeSend == nil || s.requests >= maxRequests || urlLen > 8192 || bodyLen > maxHTTPBytes-s.requestBytes {
 		return -1
 	}
 
@@ -178,6 +180,7 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 
 	if s.headers != nil {
 		req.Header = s.headers
+		s.headers = nil
 	}
 
 	// Resolve an absolute DNS name once. Reject mixed answers rather than
@@ -194,12 +197,22 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 		}
 	}
 
+	// Recheck authority before every send. Revocation traps the guest and
+	// must not turn an earlier successful send into a retryable failure.
+	s.hostErr = nil
 	if ctx.Err() != nil || s.capabilityFailed(s.BeforeSend()) {
+		s.hostErr = ErrFailed
 		return -1
 	}
 
-	s.attempted = true
-	s.hostErr = ErrUncertain
+	s.requests++
+	s.requestBytes += bodyLen
+
+	if method == httpGet {
+		s.hostErr = ErrRetry
+	} else {
+		s.hostErr = ErrUnsafeRetry
+	}
 
 	res, err := s.network.send(req, ips)
 	if err != nil {
@@ -225,39 +238,59 @@ func (s *sandbox) http(ctx context.Context, mod api.Module, method, urlPtr, urlL
 	switch {
 	case status == http.StatusTooManyRequests:
 		s.hostErr = ErrRetry
+	case status >= 300 && status < 400 && method != httpGet:
+		// A redirect can follow a committed write (e.g. POST then 303).
+		s.hostErr = ErrUnsafeRetry
 	case status >= 300 && status < 500:
+		s.hostErr = ErrFailed
+	case method == httpGet && status < 300:
+		// Oversized responses are not transient failures.
 		s.hostErr = ErrFailed
 	}
 
-	if res.ContentLength > maxHTTPBytes {
+	remaining := maxHTTPBytes - s.responseBytes
+	if res.ContentLength > remaining {
 		return -1
 	}
 
-	limited := io.LimitReader(res.Body, maxHTTPBytes+1)
+	limited := io.LimitReader(res.Body, remaining+1)
 
-	var size uint32
+	var (
+		size int64
+		data []byte
+	)
 
 	if len(out) == 0 {
-		n, err := io.Copy(io.Discard, limited)
-		if err != nil || n > maxHTTPBytes {
-			return -1
-		}
-
-		size = uint32(n)
+		size, err = io.Copy(io.Discard, limited)
 	} else {
-		data, err := io.ReadAll(limited)
-		if err != nil || len(data) > maxHTTPBytes {
-			return -1
-		}
-
-		size = uint32(readBytes(out, data))
+		data, err = io.ReadAll(limited)
+		size = int64(len(data))
 	}
 
+	if size > remaining {
+		return -1
+	}
+
+	if err != nil {
+		if method == httpGet && status < 300 {
+			s.hostErr = ErrRetry
+		}
+
+		return -1
+	}
+
+	if len(out) != 0 {
+		readBytes(out, data)
+	}
+
+	// Count the whole response even when discarded or too large for guest memory.
+	s.responseBytes += size
 	if outLen != nil {
-		binary.LittleEndian.PutUint32(outLen, size)
+		binary.LittleEndian.PutUint32(outLen, uint32(size))
 	}
 
 	if status >= 200 && status < 300 {
+		s.wrote = s.wrote || method == httpPost || method == httpPut
 		s.hostErr = nil
 	}
 
@@ -300,7 +333,7 @@ func roundTripPinned(req *http.Request, ips []netip.Addr, dialTLS dialTLSFunc) (
 	}
 
 	if handedOff.Load() {
-		return nil, ErrUncertain
+		return nil, ErrUnsafeRetry
 	}
 
 	if errors.Is(err, ErrFailed) {

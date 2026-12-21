@@ -16,7 +16,7 @@ func TestIntegrationRetentionPreservesWorkAndDeduplication(t *testing.T) {
 	db, store, _ := integrationStore(t)
 	now := time.Now()
 
-	states := []notification.DeliveryState{notification.DeliveryDelivered, notification.DeliveryFailed, notification.DeliveryPending, core.MessageUncertain, core.MessageCredentialsBlocked, core.MessageDestinationBlocked, core.CardReady}
+	states := []notification.DeliveryState{notification.DeliveryDelivered, notification.DeliveryFailed, core.MessageUnverified, notification.DeliveryPending, core.MessageUncertain, core.MessageCredentialsBlocked, core.MessageDestinationBlocked, core.CardReady}
 	for index, state := range states {
 		category := serverevents.GameEvents
 		if state == core.CardReady {
@@ -39,7 +39,7 @@ func TestIntegrationRetentionPreservesWorkAndDeduplication(t *testing.T) {
 	}
 
 	for index, row := range rows {
-		if index < 2 {
+		if index < 3 {
 			if row.State != core.MessageReceipt || string(row.Payload) != "{}" || row.Error != "" {
 				t.Fatal("history was not compacted", row)
 			}

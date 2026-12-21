@@ -68,7 +68,6 @@
     "delivered": "Entregue",
     "nextAttempt": "Próxima tentativa de entrega",
     "openMessage": "Abrir mensagem no Discord",
-    "checkDelivery": "Verificar entrega",
     "initiator": "Iniciado por",
     "trigger": "Acionamento",
     "manual": "Manual",
@@ -250,11 +249,6 @@
     "noRuns": "Nenhuma execução do plugin até o momento",
     "trigger": "Evento ou ação",
     "attempts": "Tentativas: {{attempts}}",
-    "verifyDelivery": "Verifique o destino antes de registrar o resultado. Tentar novamente sem confirmar a entrega pode gerar duplicatas.",
-    "markDelivered": "Marcar como entregue",
-    "markFailed": "Marcar como não entregue",
-    "confirmDelivered": "Confirme que o destino recebeu o evento {{event}} do servidor {{server}}. O Campfire não tentará enviá-lo novamente.",
-    "confirmFailed": "Confirme que o destino não recebeu o evento {{event}} do servidor {{server}}. O evento será marcado como falha sem ser reenviado.",
     "states": {
       "installed": "Instalado",
       "enabled": "Ativado",
@@ -262,10 +256,9 @@
       "faulted": "Suspenso por falhas",
       "pending": "Pendente",
       "running": "Em execução",
-      "sending": "Enviando",
-      "delivered": "Entregue",
+      "sending": "Em execução",
+      "delivered": "Bem-sucedido",
       "failed": "Falha",
-      "uncertain": "Sem confirmação",
       "cancelled": "Cancelado"
     },
     "access": {

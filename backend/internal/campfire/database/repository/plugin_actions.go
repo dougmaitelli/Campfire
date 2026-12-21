@@ -103,7 +103,7 @@ func enqueueAction(tx *gorm.DB, target *pluginTarget, trigger *plugins.ActionTri
 		return err
 	}
 
-	if size.Outstanding >= pluginQueueLimit {
+	if size.Active >= pluginQueueLimit {
 		return plugins.ErrQueueFull
 	}
 

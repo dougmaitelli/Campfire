@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { Plugin, PluginRun } from "../web/src/api/plugins";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import { readAuthenticatedSession } from "./auth";
-import { expect, screenshot, test } from "./fixtures";
+import { expect, pageFixture, screenshot, test } from "./fixtures";
 import { login, openScreen } from "./screens";
 
 // Store the two short entries uncompressed, without a native ZIP tool or an SDK build.
@@ -277,7 +277,7 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await publish(page, "plugin-browser-update");
   await waitForRuns(page, "delivered", "failed", "failed");
   await tab("Activity").click();
-  await expect(drawer.getByText("Delivered", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Succeeded", { exact: true })).toBeVisible();
   await expect(
     drawer.getByText("Retry unavailable for this package or server scope."),
   ).toHaveCount(2);
@@ -298,7 +298,7 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(currentPage).toHaveValue("2");
   await expect(size).toHaveText("1");
   await page.goBack();
-  await expect(drawer.getByText("Delivered", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Succeeded", { exact: true })).toBeVisible();
   await expect(currentPage).toHaveValue("1");
   await page.goForward();
   await expect(currentPage).toHaveValue("2");
@@ -383,6 +383,43 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await action("Delete").click();
   await deletion.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No plugins installed")).toBeVisible();
+});
+
+test("a partial failure offers no retry or manual status change", async ({
+  page,
+}) => {
+  await openInventory(page);
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(pluginFile());
+  await install.getByRole("button", { name: "Install plugin" }).click();
+
+  const error = "A request failed. Retrying could repeat a completed request.";
+  await page.route("**/plugins/community.gamefeed/activity?*", (route) =>
+    route.fulfill({
+      json: pageFixture<PluginRun>([
+        {
+          id: 1,
+          revision: "partial",
+          server_id: "survival",
+          event_id: "join-1",
+          type: "player.joined",
+          state: "failed",
+          error,
+          attempts: 1,
+          can_retry: false,
+          created_at: 1,
+          updated_at: 1,
+        },
+      ]),
+    }),
+  );
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  await drawer.getByRole("tab", { name: "Activity" }).click();
+  const row = drawer.getByRole("row").filter({ hasText: "join-1" });
+  await expect(row.getByText("Failed", { exact: true })).toBeVisible();
+  await expect(row.getByText(error)).toBeVisible();
+  await expect(row.getByRole("button")).toHaveCount(0);
 });
 
 async function reviewActionPlugin(page: Page, name: string) {

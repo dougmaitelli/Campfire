@@ -16,9 +16,9 @@ import (
 
 // Execution outcomes never contain guest data, credentials or provider responses.
 var (
-	ErrRetry     = errors.New("temporary plugin failure")
-	ErrUncertain = errors.New("plugin delivery could not be confirmed")
-	ErrFailed    = errors.New("plugin execution failed")
+	ErrRetry       = errors.New("temporary plugin failure")
+	ErrUnsafeRetry = errors.New("plugin execution failed after a possible write")
+	ErrFailed      = errors.New("plugin execution failed")
 )
 
 // ValidateModule verifies the same imports, signatures and resource limits as
@@ -39,12 +39,16 @@ func Execute(ctx context.Context, wasm []byte, in Invocation) error {
 
 type sandbox struct {
 	Invocation
-	network     outboundNetwork
-	reads, puts int
-	headers     http.Header
-	headerBytes uint32
-	attempted   bool
-	hostErr     error
+	network       outboundNetwork
+	reads, puts   int
+	headers       http.Header
+	headerCount   int
+	headerBytes   uint32
+	requests      int
+	requestBytes  uint32
+	responseBytes int64
+	wrote         bool
+	hostErr       error
 }
 
 func (s *sandbox) run(ctx context.Context, wasm []byte, execute bool) error {
@@ -93,14 +97,15 @@ func (s *sandbox) run(ctx context.Context, wasm []byte, execute bool) error {
 	}
 
 	result, err := handle.Call(ctx)
-	// Host decisions take precedence over the guest result, including traps.
+	// Retrying restarts handle, not just the last request. A later rejection
+	// or temporary failure cannot undo a completed write.
 	switch {
+	case s.hostErr == nil && err == nil && ctx.Err() == nil && result[0] == 0:
+		return nil
+	case s.wrote:
+		return ErrUnsafeRetry
 	case s.hostErr != nil:
 		return s.hostErr
-	case err == nil && ctx.Err() == nil && result[0] == 0:
-		return nil
-	case s.attempted:
-		return ErrUncertain
 	case err == nil && ctx.Err() == nil && result[0] == 2:
 		return ErrRetry
 	default:

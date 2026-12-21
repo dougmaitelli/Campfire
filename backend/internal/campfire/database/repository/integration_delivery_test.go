@@ -95,11 +95,11 @@ func TestIntegrationClaimsSerializeDestinationsAndFenceStaleCompletion(t *testin
 		t.Fatal("lost send was not recovered as uncertain", recovered, err)
 	}
 
-	if err := store.FinishMessage(t.Context(), old, notification.DeliveryDelivered, "stale", "", time.Time{}, now); !errors.Is(err, repository.ErrIntegrationConflict) {
+	if err := store.FinishMessage(t.Context(), old, "stale", notification.Outcome{State: notification.DeliveryDelivered, At: now}); !errors.Is(err, repository.ErrIntegrationConflict) {
 		t.Fatal("stale worker replaced current lease", err)
 	}
 
-	if err := store.FinishMessage(t.Context(), *recovered, notification.DeliveryDelivered, "receipt", "", time.Time{}, now); err != nil {
+	if err := store.FinishMessage(t.Context(), *recovered, "receipt", notification.Outcome{State: notification.DeliveryDelivered, At: now}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,7 +134,7 @@ func TestIntegrationClaimChecksDisablingChangesAndRateScopes(t *testing.T) {
 		t.Fatal("disabled binding allowed a post", err)
 	}
 
-	if err := store.FinishMessage(t.Context(), *claim, notification.DeliveryPending, "", "", now, now); err != nil {
+	if err := store.FinishMessage(t.Context(), *claim, "", notification.Outcome{State: notification.DeliveryPending, Next: now, At: now}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -159,7 +159,7 @@ func TestIntegrationClaimChecksDisablingChangesAndRateScopes(t *testing.T) {
 	}
 
 	deadline := now.Add(10 * time.Minute)
-	if err := store.FinishMessage(t.Context(), *claim, core.MessageGlobalLimited, "", "Rate limited", deadline, now); err != nil {
+	if err := store.FinishMessage(t.Context(), *claim, "", notification.Outcome{State: core.MessageGlobalLimited, Error: "Rate limited", Next: deadline, CooldownUntil: deadline, At: now}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -172,13 +172,186 @@ func TestIntegrationClaimChecksDisablingChangesAndRateScopes(t *testing.T) {
 		t.Fatal(claim, err)
 	}
 
-	if err := store.FinishMessage(t.Context(), *claim, core.MessageRateLimited, "", "Channel rate limited", deadline.Add(time.Minute), now); err != nil {
+	local := deadline.Add(time.Minute)
+	if err := store.FinishMessage(t.Context(), *claim, "", notification.Outcome{State: core.MessageRateLimited, Error: "Channel rate limited", Next: local, CooldownUntil: local, At: now}); err != nil {
 		t.Fatal(err)
 	}
 
 	next, err := store.ClaimMessage(t.Context(), deadline.Add(2*time.Second))
 	if err != nil || next == nil || next.BindingID == claim.BindingID {
 		t.Fatal("one channel's cooldown blocked another channel", next, err)
+	}
+}
+
+func TestIntegrationCooldownSurvivesRetryRetentionAndRestart(t *testing.T) {
+	db, store, source := integrationStore(t)
+	ctx := t.Context()
+
+	binding, err := store.GetBinding(ctx, "binding")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	binding.ID, binding.ServerID, binding.DestinationID = "other", "second", "another"
+	if err := store.CreateBinding(ctx, binding); err != nil {
+		t.Fatal(err)
+	}
+
+	first := enqueueDelivery(t, store, "binding", "old")
+	second := enqueueDelivery(t, store, "other", "retry")
+	now := time.Now()
+
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id IN ?", []int64{first.ID, second.ID}).
+		Update("attempts", core.DeliveryAttempts-1).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", first.ID).
+		Update("created_at", now.Add(-100*24*time.Hour).Unix()).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	long, err := store.ClaimMessage(ctx, now)
+	if err != nil || long == nil || long.ID != first.ID {
+		t.Fatal(long, err)
+	}
+
+	short, err := store.ClaimMessage(ctx, now)
+	if err != nil || short == nil || short.ID != second.ID {
+		t.Fatal(short, err)
+	}
+
+	until := now.Add(5 * time.Minute)
+	if err := store.FinishMessage(ctx, *long, "", notification.Outcome{State: core.MessageGlobalLimited, Error: "Rate limited", CooldownUntil: until, At: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.FinishMessage(ctx, *short, "", notification.Outcome{State: core.MessageGlobalLimited, Error: "Rate limited", CooldownUntil: now.Add(time.Minute), At: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.RetryMessage(ctx, second.BindingID, second.ID, []serverevents.Category{serverevents.GameEvents}, now); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.PruneMessageHistory(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := database.Open(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = reopened.Close() })
+
+	store = repository.NewIntegrationRepository(reopened.ORM())
+
+	if next, err := store.ClaimMessage(ctx, until.Add(-time.Second)); err != nil || next != nil {
+		t.Fatal("retry escaped the longer cooldown", next, err)
+	}
+
+	if card, err := store.ClaimCard(ctx, until.Add(-time.Second)); err != nil || card != nil {
+		t.Fatal("card escaped the longer cooldown", card, err)
+	}
+
+	if next, err := store.ClaimMessage(ctx, until); err != nil || next == nil || next.ID != second.ID || next.Attempts != 1 {
+		t.Fatal("retry did not resume at expiry", next, err)
+	}
+}
+
+func TestIntegrationCooldownUpgradePreservesScopes(t *testing.T) {
+	db, store, source := integrationStore(t)
+	ctx := t.Context()
+	now := time.Now()
+
+	if err := db.ORM().Migrator().DropTable(&database.IntegrationCooldown{}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows := []database.IntegrationMessage{
+		{EventID: "send", State: core.MessageRateLimited, NextAttemptAt: now.Add(3 * time.Minute).Unix()},
+		{EventID: "check", State: core.MessageUncertain, NextAttemptAt: now.Add(4 * time.Minute).Unix()},
+		{EventID: "global", State: core.MessageGlobalUncertain, NextAttemptAt: now.Add(2 * time.Minute).Unix()},
+		{EventID: "live", State: core.MessageGlobalLimited, NextAttemptAt: now.Add(time.Minute).Unix()},
+	}
+
+	for i := range rows {
+		rows[i].BindingID, rows[i].DestinationID, rows[i].Category = "binding", "channel", serverevents.GameEvents
+		rows[i].Attempts, rows[i].Payload = core.DeliveryAttempts, json.RawMessage(`{}`)
+	}
+
+	rows[3].Attempts = 1
+
+	if err := db.ORM().Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.CreateBinding(ctx, core.Binding{ID: "other", IntegrationID: "chat", ServerID: "second", DestinationID: "another", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	enqueueDelivery(t, store, "other", "waiting")
+
+	upgraded := upgradeDeliveryStore(t, db, source)
+	store = repository.NewIntegrationRepository(upgraded.ORM())
+
+	if row, err := readIntegrationMessage(ctx, upgraded, rows[3].ID); err != nil || row.State != core.MessageGlobalLimited || row.NextAttemptAt != rows[3].NextAttemptAt {
+		t.Fatal("upgrade retired a live retry", row, err)
+	}
+
+	for i, state := range []notification.DeliveryState{notification.DeliveryFailed, core.MessageUnverified, core.MessageUnverified} {
+		if row, err := readIntegrationMessage(ctx, upgraded, rows[i].ID); err != nil || row.State != state || row.NextAttemptAt != 0 {
+			t.Fatal("old exhausted delivery was not retired", row, err)
+		}
+	}
+
+	if next, err := store.ClaimMessage(ctx, now.Add(time.Minute)); err != nil || next != nil {
+		t.Fatal("upgrade lost the global gate", next, err)
+	}
+
+	if next, err := store.ClaimMessage(ctx, now.Add(2*time.Minute)); err != nil || next == nil || next.BindingID != "other" {
+		t.Fatal("local gate blocked another channel", next, err)
+	}
+
+	if card, err := store.ClaimCard(ctx, now.Add(3*time.Minute)); err != nil || card != nil {
+		t.Fatal("upgrade lost the longer channel gate", card, err)
+	}
+
+	if card, err := store.ClaimCard(ctx, now.Add(4*time.Minute)); err != nil || card == nil || card.BindingID != "binding" {
+		t.Fatal("upgraded channel did not reopen", card, err)
+	}
+}
+
+func TestIntegrationCooldownKeepsChannelReceiptChecksReadOnly(t *testing.T) {
+	_, store, _ := integrationStore(t)
+	ctx := t.Context()
+	message := enqueueDelivery(t, store, "binding", "receipt")
+	now := time.Now()
+
+	claim, err := store.ClaimMessage(ctx, now)
+	if err != nil || claim == nil {
+		t.Fatal(claim, err)
+	}
+
+	// An ambiguous POST followed by a limited nonce retry still needs a lookup.
+	until := now.Add(time.Minute)
+	if err := store.FinishMessage(ctx, *claim, "", notification.Outcome{State: core.MessageLocalUncertain, Error: "Rate limited", Next: until, CooldownUntil: until, At: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	enqueueDelivery(t, store, "binding", "waiting")
+
+	if next, err := store.ClaimMessage(ctx, until.Add(-time.Second)); err != nil || next != nil {
+		t.Fatal("channel reopened before the receipt-check cooldown", next, err)
+	}
+
+	if next, err := store.ClaimMessage(ctx, until); err != nil || next == nil || next.ID != message.ID || !next.Reconcile {
+		t.Fatal("rate-limited ambiguous delivery allowed a new POST", next, err)
 	}
 }
 
@@ -248,12 +421,39 @@ func TestStaleCredentialFailuresCannotPauseRotatedConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.FinishMessage(t.Context(), *claim, core.MessageCredentialsBlocked, "", "Old credential rejected", time.Time{}, now); err != nil {
+	if err := store.FinishMessage(t.Context(), *claim, "", notification.Outcome{State: core.MessageCredentialsBlocked, Error: "Old credential rejected", At: now}); err != nil {
 		t.Fatal(err)
 	}
 
 	saved, err := readIntegrationMessage(t.Context(), db, message.ID)
 	if err != nil || saved.State != notification.DeliveryPending || saved.NextAttemptAt <= now.Unix() {
 		t.Fatal("stale credentials paused a healthy connection", saved, err)
+	}
+
+	// A second rotation during the last attempt must settle the message even
+	// if disabling the connection prevents any subsequent worker claim.
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", message.ID).Update("attempts", core.DeliveryAttempts-1).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	last := time.Unix(saved.NextAttemptAt, 0)
+
+	claim, err = store.ClaimMessage(t.Context(), last)
+	if err != nil || claim == nil || claim.Attempts != core.DeliveryAttempts {
+		t.Fatal(claim, err)
+	}
+
+	connection.CredentialRef, connection.Enabled = "rotated-again", false
+	if err := store.UpdateConnection(t.Context(), connection); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.FinishMessage(t.Context(), *claim, "", notification.Outcome{State: core.MessageCredentialsBlocked, Error: "Old credential rejected", At: last}); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err = readIntegrationMessage(t.Context(), db, message.ID)
+	if err != nil || saved.State != notification.DeliveryFailed || saved.NextAttemptAt != 0 || saved.Error != core.ExhaustedMessage {
+		t.Fatal("final credential failure remained pending or blocked the replacement", saved, err)
 	}
 }

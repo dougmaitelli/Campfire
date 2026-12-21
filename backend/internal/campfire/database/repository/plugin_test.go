@@ -410,7 +410,7 @@ func TestPluginBatchDuplicatePreservesFullHistory(t *testing.T) {
 	}
 }
 
-func TestPluginNewlyReconciledFailureSurvivesHistoryTrim(t *testing.T) {
+func TestPluginRecentFailureSurvivesHistoryTrim(t *testing.T) {
 	db, _, _ := integrationStore(t)
 	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
 	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
@@ -418,10 +418,6 @@ func TestPluginNewlyReconciledFailureSurvivesHistoryTrim(t *testing.T) {
 
 	work := claimPlugin(t, store)
 	if err := store.BeforeSend(ctx, work); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := store.Finish(ctx, work, "uncertain", "", false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -434,14 +430,14 @@ func TestPluginNewlyReconciledFailureSurvivesHistoryTrim(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.Resolve(ctx, work.PluginID, work.ID, work.Revision, false); err != nil {
+	if _, err := store.Finish(ctx, work, plugins.RunFailed, "plugin.execution_failed", false); err != nil {
 		t.Fatal(err)
 	}
 
 	publishPluginEvent(t, db, gameFact("first", "next"))
 
 	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); err != nil {
-		t.Fatal("history pruning lost newly confirmed non-delivery", err)
+		t.Fatal("history pruning lost a recent retryable failure", err)
 	}
 }
 
@@ -455,10 +451,12 @@ func TestPluginBackpressureAndHistoryArePerInstallation(t *testing.T) {
 	for i := range rows {
 		rows[i] = database.PluginRun{PluginID: full.Manifest.ID, Generation: full.Generation, ServerID: "first", EventID: fmt.Sprint(i), State: "delivered"}
 		if i < 256 {
-			rows[i].State = "uncertain"
-			rows[i].Revision = fmt.Sprint(i)
+			rows[i].State = plugins.RunPending
 		}
 	}
+
+	// A stale send occupies one slot until recovery records its failure.
+	rows[1].State = plugins.RunSending
 
 	if err := db.ORM().CreateInBatches(&rows, 50).Error; err != nil {
 		t.Fatal(err)
@@ -467,15 +465,15 @@ func TestPluginBackpressureAndHistoryArePerInstallation(t *testing.T) {
 	publishPluginEvent(t, db, gameFact("first", "overload"))
 
 	if got := pluginActivity(t, store, full.Manifest.ID); got[0].State != "delivered" {
-		t.Fatal("overflow displaced unresolved work", got[0])
+		t.Fatal("overflow displaced active work", got[0])
 	}
 
 	if len(pluginActivity(t, store, free.Manifest.ID)) != 1 || len(outgoingEvents(t, db)) != 1 {
 		t.Fatal("an overloaded plugin blocked other consumers")
 	}
 
-	if err := store.Resolve(t.Context(), full.Manifest.ID, rows[1].ID, rows[1].Revision, true); err != nil {
-		t.Fatal(err)
+	if got, progressed, err := store.Claim(t.Context()); err != nil || !progressed || got != nil {
+		t.Fatal("stale send was not retired", got, err)
 	}
 
 	publishPluginEvent(t, db, gameFact("first", "capacity"))
@@ -485,7 +483,8 @@ func TestPluginBackpressureAndHistoryArePerInstallation(t *testing.T) {
 		t.Fatal("history did not reclaim terminal work", page, err)
 	}
 
-	if err := store.Resolve(t.Context(), full.Manifest.ID, rows[0].ID, rows[0].Revision, true); err != nil {
-		t.Fatal("oldest unresolved send was pruned", err)
+	var oldest database.PluginRun
+	if err := db.ORM().Take(&oldest, rows[0].ID).Error; err != nil || oldest.State != plugins.RunPending {
+		t.Fatal("oldest pending run was pruned", err)
 	}
 }

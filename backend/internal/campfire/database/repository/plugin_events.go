@@ -21,9 +21,9 @@ const (
 )
 
 type pluginQueueSize struct {
-	PluginID    string
-	Total       int
-	Outstanding int
+	PluginID string
+	Total    int
+	Active   int
 }
 
 // RETURNING omits duplicates and need not follow input order. Scan into a
@@ -77,7 +77,7 @@ func (r *pluginRoutes) match(tx *gorm.DB, event serverevents.Event) (int, error)
 	for i := range r.targets {
 		target := &r.targets[i]
 		size, known := r.sizes[target.ID]
-		target.matched = size.Outstanding < pluginQueueLimit && trigger.Matches(target.Manifest)
+		target.matched = size.Active < pluginQueueLimit && trigger.Matches(target.Manifest)
 
 		if target.matched {
 			count++
@@ -107,7 +107,7 @@ func (r *pluginRoutes) match(tx *gorm.DB, event serverevents.Event) (int, error)
 
 	for _, size := range sizes {
 		r.sizes[size.PluginID] = size
-		if size.Outstanding >= pluginQueueLimit {
+		if size.Active >= pluginQueueLimit {
 			count--
 		}
 	}
@@ -117,7 +117,7 @@ func (r *pluginRoutes) match(tx *gorm.DB, event serverevents.Event) (int, error)
 
 func pluginQueueSizes(tx *gorm.DB) *gorm.DB {
 	return tx.Model(&database.PluginRun{}).
-		Select("plugin_id, COUNT(*) AS total, COUNT(CASE WHEN state IN ? THEN 1 END) AS outstanding", plugins.OutstandingStates()).
+		Select("plugin_id, COUNT(*) AS total, COUNT(CASE WHEN state IN ? THEN 1 END) AS active", plugins.ActiveStates()).
 		Group("plugin_id")
 }
 
@@ -147,7 +147,7 @@ func (r *pluginRoutes) enqueue(tx *gorm.DB, event serverevents.Event, at time.Ti
 	for i := range r.targets {
 		target := &r.targets[i]
 
-		if !target.matched || r.sizes[target.ID].Outstanding >= pluginQueueLimit {
+		if !target.matched || r.sizes[target.ID].Active >= pluginQueueLimit {
 			continue
 		}
 
@@ -170,10 +170,10 @@ func (r *pluginRoutes) enqueue(tx *gorm.DB, event serverevents.Event, at time.Ti
 		id := runs[i].InsertedPluginID
 		size := r.sizes[id]
 		size.Total++
-		size.Outstanding++
+		size.Active++
 
 		if size.Total > pluginHistoryLimit {
-			// At most 256 of 1,025 rows are outstanding, so a full batch
+			// At most 256 of 1,025 rows are active, so a full batch
 			// of terminal rows is always available.
 			trim = append(trim, id)
 			size.Total -= pluginTrimBatch
@@ -189,8 +189,7 @@ func (r *pluginRoutes) enqueue(tx *gorm.DB, event serverevents.Event, at time.Ti
 	return trimPluginHistory(tx, trim)
 }
 
-// Rank terminal rows separately so outstanding work (including ambiguous
-// deliveries) is never discarded.
+// Rank terminal rows separately so active work is never discarded.
 func trimPluginHistory(tx *gorm.DB, ids []string) error {
 	terminal := tx.Model(&database.PluginRun{}).
 		Select("id, ROW_NUMBER() OVER (PARTITION BY plugin_id ORDER BY updated_at, id) AS position").

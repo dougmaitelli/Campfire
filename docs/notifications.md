@@ -71,7 +71,9 @@ routing. Treat URLs containing credentials as secrets. Restart or recreate the
 panel after changing its environment settings.
 
 Administrators can test delivery and inspect or retry failed deliveries from
-Notifications. External delivery failures leave the in-app message intact.
+Notifications. If Apprise asks Campfire to wait 24 hours or longer before
+retrying, Campfire marks the delivery failed rather than retrying early.
+External delivery failures leave the in-app message intact.
 
 ### Discord game-server messages
 
@@ -95,9 +97,10 @@ anyone's personal inbox read state:
 3. Open a source entry to inspect its details and related notifications. Open a
    notification to inspect its destination, attempts, and source, or follow its
    Discord link when available.
-4. For a known failed delivery, fix the connection or permissions and choose
-   **Retry**. For an unconfirmed delivery, use **Check delivery**: the original
-   send may have succeeded. An unresolved check can remain unconfirmed; see
+4. Campfire retries temporary failures automatically. For a failed delivery,
+   fix the connection or permissions and choose **Retry** if available.
+   Campfire checks missing Discord receipts automatically and blocks resending
+   if the original message may already exist. See
    [Discord delivery recovery](/Campfire/discord/#delivery-and-card-recovery).
 
 Access follows the source's permissions; retry actions require the corresponding

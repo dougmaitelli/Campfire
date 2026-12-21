@@ -140,11 +140,11 @@ func TestPluginScheduleMissedIntervalsOverlapAndRestart(t *testing.T) {
 	expirePluginRun(t, db, work.ID)
 
 	if got, progressed, err := store.Claim(ctx); err != nil || got != nil || !progressed {
-		t.Fatal("uncertain send replayed", got, err)
+		t.Fatal("expired send replayed", got, err)
 	}
 
-	if ended, err := activity.Run(ctx, manual.ID); err != nil || ended.State != execution.Interrupted || ended.Message != "plugin.delivery_uncertain" {
-		t.Fatal("uncertain send did not interrupt execution", ended, err)
+	if ended, err := activity.Run(ctx, manual.ID); err != nil || ended.State != execution.Failed || ended.Message != plugins.RequestFailed {
+		t.Fatal("expired send did not fail execution", ended, err)
 	}
 }
 
@@ -197,6 +197,41 @@ func TestPluginScheduleRollbackAndRetryAuthority(t *testing.T) {
 
 	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
 		t.Fatal("retry bypassed owner revocation", err)
+	}
+}
+
+func TestPluginScheduleRevokesActorBetweenRequests(t *testing.T) {
+	db, store, activity, def := actionSchedule(t)
+	ctx := t.Context()
+
+	run, err := activity.ClaimSchedule(ctx, def.ID, time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	work := claimPlugin(t, store)
+	if err := store.BeforeSend(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Model(&database.User{}).Where("id = ?", def.RunAsUserID).Update("role_id", database.UserRole).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.BeforeSend(ctx, work); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("a prior send bypassed actor demotion", err)
+	}
+
+	if _, err := store.Finish(ctx, work, plugins.RunCancelled, "", false); err != nil {
+		t.Fatal(err)
+	}
+
+	if ended, err := activity.Run(ctx, run.ID); err != nil || ended.State != execution.Failed || ended.Message != plugins.RequestFailed {
+		t.Fatal("cancellation after sending hid a failed request", ended, err)
+	}
+
+	if got := pluginActivity(t, store, def.PluginID)[0]; got.State != plugins.RunFailed || got.Error != plugins.RequestFailed || got.CanRetry {
+		t.Fatal("partially executed action was not terminal", got)
 	}
 }
 
@@ -411,7 +446,7 @@ func TestPluginScheduleFullQueueConsumesOnlyAutomaticOccurrence(t *testing.T) {
 
 	rows := make([]database.PluginRun, 256)
 	for i := range rows {
-		rows[i] = database.PluginRun{PluginID: def.PluginID, ServerID: def.ServerID, EventID: fmt.Sprint(i), State: plugins.RunUncertain}
+		rows[i] = database.PluginRun{PluginID: def.PluginID, ServerID: def.ServerID, EventID: fmt.Sprint(i), State: plugins.RunPending}
 	}
 
 	if err := db.ORM().CreateInBatches(rows, 32).Error; err != nil {
@@ -434,7 +469,7 @@ func TestPluginScheduleFullQueueConsumesOnlyAutomaticOccurrence(t *testing.T) {
 		t.Fatal("full queue caused a busy loop or disabled future work", next, err)
 	}
 
-	if got := pluginActivity(t, store, def.PluginID); got[0].State != plugins.RunUncertain {
-		t.Fatal("evicted unconfirmed work to schedule action")
+	if got := pluginActivity(t, store, def.PluginID); got[0].ID != rows[len(rows)-1].ID || got[0].State != plugins.RunPending {
+		t.Fatal("evicted pending work to schedule action")
 	}
 }

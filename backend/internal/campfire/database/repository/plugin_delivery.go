@@ -29,7 +29,7 @@ func duePluginRun(db *gorm.DB, now int64) *gorm.DB {
 		Order("next_attempt_at, id").Limit(1)
 }
 
-// Claim reports progress even if the due row only needed reconciliation.
+// Claim reports progress even when recovery closes a due run.
 // Only an empty queue should put the delivery slot to sleep.
 func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, bool, error) {
 	// Avoid taking the panel write lock on idle worker polls. The candidate
@@ -65,10 +65,10 @@ func (r *PluginRepository) Claim(ctx context.Context) (*plugins.Work, bool, erro
 			return err
 		}
 
-		// A process may have died after starting an external request. Never
-		// automatically resend once the durable send marker has been written.
+		// A process may have died after sending a request or writing storage.
+		// Recovery cannot safely repeat either operation.
 		if row.State == plugins.RunSending {
-			_, err := finishPluginRun(tx, &row, plugins.RunUncertain, "plugin.delivery_uncertain", now)
+			_, err := finishPluginRun(tx, &row, plugins.RunFailed, plugins.RequestFailed, now)
 			return err
 		}
 
@@ -145,27 +145,36 @@ func checkPluginCapability(tx *gorm.DB, w plugins.Work, permission string) error
 	return nil
 }
 
-// BeforeSend is single-use and commits before the external operation starts.
+// BeforeSend commits the recovery fence before starting the external request.
 func (r *PluginRepository) BeforeSend(ctx context.Context, w plugins.Work) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		if err := checkPluginCapability(tx, w, plugins.PermissionHTTP); err != nil {
-			return err
-		}
-
-		now := time.Now().Unix()
-
-		result := pluginLease(tx, w, now).Where("state = ?", plugins.RunRunning).Updates(map[string]any{"state": plugins.RunSending, "updated_at": now})
-		if result.Error == nil && result.RowsAffected != 1 {
-			return plugins.ErrConflict
-		}
-
-		return result.Error
+		return markPluginWrite(tx, w, plugins.PermissionHTTP)
 	})
+}
+
+// Recheck authority on every write, even after a previous one set the marker.
+func markPluginWrite(tx *gorm.DB, w plugins.Work, permission string) error {
+	if err := checkPluginCapability(tx, w, permission); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+
+	result := pluginLease(tx, w, now).Updates(map[string]any{"state": plugins.RunSending, "updated_at": now})
+	if result.Error == nil && result.RowsAffected != 1 {
+		return plugins.ErrConflict
+	}
+
+	return result.Error
+}
+
+func retryablePluginFailure(state plugins.RunState, message string) bool {
+	return state == plugins.RunFailed && message != plugins.RequestFailed
 }
 
 func updatePluginRun(tx *gorm.DB, id int64, state plugins.RunState, message string, now, next int64) error {
 	changes := map[string]any{"state": state, "error": message, "next_attempt_at": next, "lease": "", "updated_at": now}
-	if state == plugins.RunCancelled || state == plugins.RunDelivered {
+	if state != plugins.RunPending && !retryablePluginFailure(state, message) {
 		changes["payload"] = nil
 	}
 
@@ -175,7 +184,7 @@ func updatePluginRun(tx *gorm.DB, id int64, state plugins.RunState, message stri
 // Finish accepts only the live worker's sanitized result. Retry is reserved for
 // known failures, including a definitive provider rejection (e.g. HTTP 429).
 func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, state plugins.RunState, message string, retry bool) (bool, error) {
-	if state != plugins.RunDelivered && state != plugins.RunFailed && state != plugins.RunUncertain && state != plugins.RunCancelled {
+	if state != plugins.RunDelivered && state != plugins.RunFailed && state != plugins.RunCancelled {
 		return false, plugins.ErrInvalid
 	}
 
@@ -194,10 +203,10 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, state plu
 		}
 
 		if state == plugins.RunCancelled && row.State == plugins.RunSending {
-			state = plugins.RunUncertain
+			state, message = plugins.RunFailed, plugins.RequestFailed
 		}
 
-		if retry && state == plugins.RunFailed && row.Attempts < pluginMaxAttempts {
+		if retry && retryablePluginFailure(state, message) && row.Attempts < pluginMaxAttempts {
 			delay := [...]int64{5, 30}[row.Attempts-1]
 			return updatePluginRun(tx, w.ID, plugins.RunPending, message, now, now+delay)
 		}
@@ -258,25 +267,20 @@ func finishPluginRun(tx *gorm.DB, row *database.PluginRun, state plugins.RunStat
 	return true, err
 }
 
-func operatorRun(tx *gorm.DB, id string, run int64, revision string, state plugins.RunState) (database.PluginRun, error) {
-	var row database.PluginRun
-
-	err := tx.Where("plugin_id = ? AND id = ?", id, run).Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		err = plugins.ErrNotFound
-	} else if err == nil && (row.State != state || revision == "" || row.Revision != revision) {
-		err = plugins.ErrConflict
-	}
-
-	return row, err
-}
-
-// Retry requeues a confirmed failure after checking current grants and capacity.
+// Retry requeues a safe failure after checking current grants and capacity.
 func (r *PluginRepository) Retry(ctx context.Context, id string, run int64, revision string) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		row, err := operatorRun(tx, id, run, revision, plugins.RunFailed)
-		if err != nil {
+		var row database.PluginRun
+		if err := tx.Where("plugin_id = ? AND id = ?", id, run).Take(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return plugins.ErrNotFound
+			}
+
 			return err
+		}
+
+		if !retryablePluginFailure(row.State, row.Error) || revision == "" || row.Revision != revision {
+			return plugins.ErrConflict
 		}
 
 		_, generation, err := recoverPluginTrigger(tx, row)
@@ -298,21 +302,5 @@ func (r *PluginRepository) Retry(ctx context.Context, id string, run int64, revi
 		return tx.Model(&row).Updates(map[string]any{
 			"state": plugins.RunPending, "generation": generation, "error": "", "attempts": 0, "next_attempt_at": now, "updated_at": now,
 		}).Error
-	})
-}
-
-// Resolve records an operator's delivery check without scheduling another send.
-func (r *PluginRepository) Resolve(ctx context.Context, id string, run int64, revision string, delivered bool) error {
-	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		if _, err := operatorRun(tx, id, run, revision, plugins.RunUncertain); err != nil {
-			return err
-		}
-
-		state := plugins.RunFailed
-		if delivered {
-			state = plugins.RunDelivered
-		}
-
-		return updatePluginRun(tx, run, state, "", time.Now().Unix(), 0)
 	})
 }

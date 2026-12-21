@@ -12,7 +12,6 @@ const tones: Record<State, StatusTone> = {
   running: "pending",
   sending: "pending",
   delivered: "positive",
-  uncertain: "warning",
   failed: "negative",
   cancelled: "neutral",
 };

@@ -1,12 +1,6 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  pluginActivity,
-  resolvePluginRun,
-  retryPluginRun,
-  type PluginRun,
-} from "../../api/plugins";
-import { useConfirmation } from "../../hooks/useConfirmation";
+import { pluginActivity, retryPluginRun } from "../../api/plugins";
 import { usePagedCollection } from "../../hooks/usePagedCollection";
 import { usePagination } from "../../hooks/usePagination";
 import { formattingLocale } from "../../i18n";
@@ -26,7 +20,6 @@ export function PluginActivity({
   perform: (action: () => Promise<void>) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const confirmation = useConfirmation();
   const navigation = usePagination(`activity_${id}_page`);
   const load = useCallback(
     (signal: AbortSignal, page: number) =>
@@ -35,26 +28,6 @@ export function PluginActivity({
   );
   const history = usePagedCollection(load, navigation.page);
   const locale = formattingLocale();
-
-  async function resolve(run: PluginRun, delivered: boolean) {
-    const title = t(delivered ? "plugins.markDelivered" : "plugins.markFailed");
-    if (
-      !(await confirmation.confirm({
-        title,
-        description: t(
-          delivered ? "plugins.confirmDelivered" : "plugins.confirmFailed",
-          { event: run.event_id, server: run.server_id },
-        ),
-        confirmLabel: title,
-        warning: true,
-      }))
-    )
-      return;
-    await perform(async () => {
-      await resolvePluginRun(id, run, delivered);
-      await history.refresh();
-    });
-  }
 
   return (
     <>
@@ -105,46 +78,25 @@ export function PluginActivity({
                   {t("plugins.attempts", { attempts: run.attempts })}
                 </span>
                 {run.error && <InlineMessage>{run.error}</InlineMessage>}
-                {run.state === "failed" &&
-                  (run.can_retry ? (
-                    <Button
-                      size="small"
-                      disabled={busy}
-                      onClick={() =>
-                        void perform(async () => {
-                          try {
-                            await retryPluginRun(id, run);
-                          } finally {
-                            await history.refresh();
-                          }
-                        })
-                      }
-                    >
-                      {t("common.retry")}
-                    </Button>
-                  ) : (
-                    <span className="row-description">{run.retry_blocked}</span>
-                  ))}
-                {run.state === "uncertain" && (
-                  <div className="form-stack form-stack-compact">
-                    <InlineMessage tone="warning">
-                      {t("plugins.verifyDelivery")}
-                    </InlineMessage>
-                    <Button
-                      size="small"
-                      disabled={busy}
-                      onClick={() => void resolve(run, true)}
-                    >
-                      {t("plugins.markDelivered")}
-                    </Button>
-                    <Button
-                      size="small"
-                      disabled={busy}
-                      onClick={() => void resolve(run, false)}
-                    >
-                      {t("plugins.markFailed")}
-                    </Button>
-                  </div>
+                {run.state === "failed" && run.can_retry && (
+                  <Button
+                    size="small"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform(async () => {
+                        try {
+                          await retryPluginRun(id, run);
+                        } finally {
+                          await history.refresh();
+                        }
+                      })
+                    }
+                  >
+                    {t("common.retry")}
+                  </Button>
+                )}
+                {run.retry_blocked && run.retry_blocked !== run.error && (
+                  <span className="row-description">{run.retry_blocked}</span>
                 )}
               </td>
               <td>{new Date(run.updated_at * 1000).toLocaleString(locale)}</td>
@@ -158,7 +110,6 @@ export function PluginActivity({
         onPageSizeChange={navigation.setPageSize}
         loading={busy || history.loading}
       />
-      {confirmation.dialog}
     </>
   );
 }

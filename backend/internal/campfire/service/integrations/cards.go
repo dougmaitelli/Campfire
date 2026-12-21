@@ -130,7 +130,7 @@ func (w *CardWorker) reconcile(ctx context.Context, claim repository.CardClaim) 
 	now := time.Now()
 	work, ref := claim.Work, claim.Binding.StatusMessage
 	active := claim.Binding.Enabled && claim.Connection.Enabled && claim.Binding.Card.Enabled
-	state, message, next := core.CardReady, "", now.Add(5*time.Second)
+	out := notification.Outcome{State: core.CardReady, Next: now.Add(5 * time.Second)}
 	provider := w.Providers[claim.Connection.Provider]
 	creating := false
 
@@ -167,14 +167,14 @@ func (w *CardWorker) reconcile(ctx context.Context, claim repository.CardClaim) 
 			ref, work = core.MessageReference{}, core.CardWork{Version: 1}
 
 			if !active {
-				next = time.Time{}
+				out.Next = time.Time{}
 			}
 
 			return nil
 		}
 
 		if !active {
-			next = time.Time{}
+			out.Next = time.Time{}
 			return nil
 		}
 
@@ -250,36 +250,39 @@ func (w *CardWorker) reconcile(ctx context.Context, claim repository.CardClaim) 
 	if err != nil {
 		failure := cardFailure(err)
 
-		message = failure.Message
+		out.Error = failure.Message
 		if creating && !failure.Uncertain {
 			work.Creating = false
 		}
 
+		out.At = time.Now()
 		delay := max(5*time.Second*time.Duration(1<<min(claim.Attempts-1, 9)), failure.RetryAfter)
-		next = time.Now().Add(delay).Truncate(time.Second).Add(time.Second)
+		out.Next = providerCooldown(out.At, delay)
 
 		if failure.RetryAfter > 0 {
-			state = core.MessageRateLimited
+			out.CooldownUntil = providerCooldown(out.At, failure.RetryAfter)
+
+			out.State = core.MessageRateLimited
 			if failure.Global {
-				state = core.MessageGlobalLimited
+				out.State = core.MessageGlobalLimited
 				if work.Creating {
-					state = core.MessageGlobalUncertain
+					out.State = core.MessageGlobalUncertain
 				}
 			}
 		}
 
 		if failure.Blocked {
-			state = core.MessageDestinationBlocked
+			out.State = core.MessageDestinationBlocked
 			if failure.Global {
-				state = core.MessageCredentialsBlocked
+				out.State = core.MessageCredentialsBlocked
 			}
 		}
 
 		if failure.Permanent || (claim.Attempts >= core.DeliveryAttempts && failure.RetryAfter == 0) {
-			next = time.Time{}
+			out.Next = time.Time{}
 
-			if !core.FailedMessage(state) {
-				state = notification.DeliveryFailed
+			if !core.FailedMessage(out.State) {
+				out.State = notification.DeliveryFailed
 			}
 		}
 	}
@@ -287,7 +290,7 @@ func (w *CardWorker) reconcile(ctx context.Context, claim repository.CardClaim) 
 	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
 
-	return w.Store.FinishCard(finish, claim, work, ref, state, message, next)
+	return w.Store.FinishCard(finish, claim, work, ref, out)
 }
 
 func (w *CardWorker) content(ctx context.Context, binding core.Binding) (core.LiveCard, error) {

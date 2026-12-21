@@ -308,8 +308,9 @@ func (r *IntegrationRepository) CheckCardMutation(ctx context.Context, claim Car
 // FinishCard atomically records the lifecycle outcome and its external reference.
 // A newly created message remains owned even if settings moved while HTTP ran;
 // the next pass cleans it up before creating in the new destination.
-func (r *IntegrationRepository) FinishCard(ctx context.Context, claim CardClaim, work core.CardWork, ref core.MessageReference, state notification.DeliveryState, message string, next time.Time) error {
+func (r *IntegrationRepository) FinishCard(ctx context.Context, claim CardClaim, work core.CardWork, ref core.MessageReference, out notification.Outcome) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		state, message, next := out.State, out.Error, out.Next
 		if state == core.MessageCredentialsBlocked || state == core.MessageDestinationBlocked {
 			connection, err := NewIntegrationRepository(tx).GetConnection(ctx, claim.Connection.ID)
 			if err != nil {
@@ -342,6 +343,10 @@ func (r *IntegrationRepository) FinishCard(ctx context.Context, claim CardClaim,
 		}
 
 		if err := cardFence(tx.Model(&database.ServerIntegration{}).Where("id = ? AND message_destination_id = ? AND external_message_id = ?", claim.BindingID, claim.Binding.StatusMessage.DestinationID, claim.Binding.StatusMessage.ID).Updates(map[string]any{"message_destination_id": ref.DestinationID, "external_message_id": ref.ID})); err != nil {
+			return err
+		}
+
+		if err := recordIntegrationCooldown(tx, claim.Connection.ID, claim.DestinationID, out); err != nil {
 			return err
 		}
 

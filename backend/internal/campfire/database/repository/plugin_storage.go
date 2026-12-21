@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -35,14 +36,15 @@ func (r *PluginRepository) GetValue(ctx context.Context, w plugins.Work, key str
 	return row.Value, err
 }
 
-// PutValue enforces installation quotas atomically. An empty value deletes the key.
+// PutValue commits the change and its recovery fence together. An empty value
+// deletes the key. A rejected write leaves the previous execution phase intact.
 func (r *PluginRepository) PutValue(ctx context.Context, w plugins.Work, key string, v []byte) error {
 	if !validPluginKey(key) || len(v) > 64<<10 {
 		return plugins.ErrInvalid
 	}
 
-	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		if err := checkPluginCapability(tx, w, plugins.PermissionStorage); err != nil {
+	err := r.commitPluginWrite(ctx, func(tx *gorm.DB) error {
+		if err := markPluginWrite(tx, w, plugins.PermissionStorage); err != nil {
 			return err
 		}
 
@@ -65,4 +67,9 @@ func (r *PluginRepository) PutValue(ctx context.Context, w plugins.Work, key str
 			Columns: []clause.Column{{Name: "plugin_id"}, {Name: "key"}}, DoUpdates: clause.AssignmentColumns([]string{"size", "value"}),
 		}).Create(&database.PluginValue{PluginID: w.PluginID, Key: key, Value: v, Size: len(v)}).Error
 	})
+	if errors.Is(err, ErrPluginCommitUnknown) {
+		return plugins.ErrStorageCommitUnknown
+	}
+
+	return err
 }

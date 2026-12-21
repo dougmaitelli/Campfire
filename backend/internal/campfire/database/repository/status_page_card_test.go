@@ -7,6 +7,7 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/statuspage"
 )
 
@@ -20,7 +21,7 @@ func TestValidatedPageChannelResumesPublishing(t *testing.T) {
 		t.Fatal(claim, err)
 	}
 
-	if err := store.FinishCard(ctx, *claim, claim.Work, claim.Binding.StatusMessage, core.MessageDestinationBlocked, "permission denied", time.Time{}); err != nil {
+	if err := store.FinishCard(ctx, *claim, claim.Work, claim.Binding.StatusMessage, notification.Outcome{State: core.MessageDestinationBlocked, Error: "permission denied"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,7 +157,7 @@ func TestFailedDeletedPageCleanupRemainsRetryableAndReleasesChannel(t *testing.T
 		t.Fatal(claim, err)
 	}
 
-	if err := store.FinishCard(ctx, *claim, claim.Work, ref, core.MessageDestinationBlocked, "permission denied", time.Time{}); err != nil {
+	if err := store.FinishCard(ctx, *claim, claim.Work, ref, notification.Outcome{State: core.MessageDestinationBlocked, Error: "permission denied"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -178,7 +179,7 @@ func TestFailedDeletedPageCleanupRemainsRetryableAndReleasesChannel(t *testing.T
 		t.Fatal("cleanup blocked another card", other, err)
 	}
 
-	if err := store.FinishCard(ctx, *other, other.Work, core.MessageReference{}, core.CardReady, "", now.Add(time.Hour)); err != nil {
+	if err := store.FinishCard(ctx, *other, other.Work, core.MessageReference{}, notification.Outcome{State: core.CardReady, Next: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -191,7 +192,7 @@ func TestFailedDeletedPageCleanupRemainsRetryableAndReleasesChannel(t *testing.T
 		t.Fatal("lost Discord receipt on retry", claim, err)
 	}
 
-	if err := store.FinishCard(ctx, *claim, claim.Work, core.MessageReference{}, core.CardReady, "", time.Time{}); err != nil {
+	if err := store.FinishCard(ctx, *claim, claim.Work, core.MessageReference{}, notification.Outcome{State: core.CardReady}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -64,6 +64,19 @@ func TestSandboxStorageRejectionRemainsGuestRecoverable(t *testing.T) {
 	}
 }
 
+func TestSandboxNoReplayAfterStorageWrite(t *testing.T) {
+	module := testGuest{imports: []string{"put"}, data: []byte("xy"), code: []byte{
+		0x41, 0, 0x41, 1, 0x41, 1, 0x41, 1, 0x10, 0, 0x1a, 0x41, 2,
+	}}.module()
+	in := runtimeInvocation()
+	in.Manifest.Permissions = append(in.Manifest.Permissions, plugins.PermissionStorage)
+	in.Put = func(string, []byte) error { return nil }
+
+	if got := Execute(t.Context(), module, in); !errors.Is(got, ErrUnsafeRetry) {
+		t.Fatalf("successful write allowed replay: %v", got)
+	}
+}
+
 func TestSandboxRevocationAfterSend(t *testing.T) {
 	// Ignore both the HTTP response and a denied storage write, then return success.
 	module := testGuest{imports: []string{"http", "put"}, data: []byte(guestURL), code: []byte{
@@ -73,8 +86,18 @@ func TestSandboxRevocationAfterSend(t *testing.T) {
 
 	for _, tc := range []struct {
 		status int
+		putErr error
 		want   error
-	}{{200, ErrUncertain}, {400, ErrFailed}, {429, ErrRetry}, {500, ErrUncertain}} {
+	}{
+		{200, plugins.ErrConflict, plugins.ErrConflict},
+		{400, plugins.ErrConflict, ErrFailed},
+		{429, plugins.ErrConflict, ErrRetry},
+		{500, plugins.ErrConflict, ErrRetry},
+		{200, plugins.ErrStorageCommitUnknown, ErrUnsafeRetry},
+		{400, plugins.ErrStorageCommitUnknown, ErrUnsafeRetry},
+		{429, plugins.ErrStorageCommitUnknown, ErrUnsafeRetry},
+		{500, plugins.ErrStorageCommitUnknown, ErrUnsafeRetry},
+	} {
 		s := httpSandbox(t)
 		s.Manifest.Permissions = append(s.Manifest.Permissions, plugins.PermissionStorage)
 		s.network.send = func(*http.Request, []netip.Addr) (*http.Response, error) {
@@ -83,7 +106,7 @@ func TestSandboxRevocationAfterSend(t *testing.T) {
 		denied := false
 		s.Put = func(string, []byte) error {
 			denied = true
-			return plugins.ErrConflict
+			return tc.putErr
 		}
 
 		if got := s.run(t.Context(), module, true); !denied || !errors.Is(got, tc.want) {

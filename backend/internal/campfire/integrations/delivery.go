@@ -16,13 +16,17 @@ const (
 	MessageSending            notification.DeliveryState = "sending"
 	MessageReconciling        notification.DeliveryState = "reconciling"
 	MessageUncertain          notification.DeliveryState = "uncertain"
+	MessageUnverified         notification.DeliveryState = "unverified"
 	MessageRateLimited        notification.DeliveryState = "rate_limited"
 	MessageGlobalLimited      notification.DeliveryState = "global_rate_limited"
+	MessageLocalUncertain     notification.DeliveryState = "rate_limited_uncertain"
 	MessageGlobalUncertain    notification.DeliveryState = "global_rate_limited_uncertain"
 	MessageCredentialsBlocked notification.DeliveryState = "credentials_blocked"
 	MessageDestinationBlocked notification.DeliveryState = "destination_blocked"
 	DeliveryAttempts                                     = 8
 	DeliveryLease                                        = 2 * time.Minute
+	ExhaustedMessage                                     = "Delivery stopped after repeated unsuccessful attempts."
+	UnverifiedMessage                                    = "Delivery could not be confirmed. The message will not be sent again."
 )
 
 // DeliveryFailure is safe to expose; provider adapters must not copy raw errors.
@@ -58,10 +62,10 @@ func FailedMessage(state notification.DeliveryState) bool {
 
 // FailureStates returns the persisted states represented as Failed in the UI.
 func FailureStates() []notification.DeliveryState {
-	return []notification.DeliveryState{notification.DeliveryFailed, MessageCredentialsBlocked, MessageDestinationBlocked}
+	return []notification.DeliveryState{notification.DeliveryFailed, MessageUnverified, MessageCredentialsBlocked, MessageDestinationBlocked}
 }
 
 // UncertainStates returns the persisted states represented as Unconfirmed in the UI.
 func UncertainStates() []notification.DeliveryState {
-	return []notification.DeliveryState{MessageUncertain, MessageGlobalUncertain, MessageReconciling}
+	return []notification.DeliveryState{MessageUncertain, MessageLocalUncertain, MessageGlobalUncertain, MessageReconciling}
 }

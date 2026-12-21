@@ -75,7 +75,7 @@ separate messages. Rotate the token with BotFather if it is exposed.
 | `servers.game_state` | Player count, capacity and **all** custom fields, including any player names   |
 | `servers.settings`   | CPU, memory and disk limits, restart policy and the game integration switch    |
 | `storage`            | Private persistent key/value data for this installation                        |
-| `http`               | One HTTPS GET, POST, or PUT per execution to an explicitly approved host       |
+| `http`               | Up to five HTTPS requests (GET, POST or PUT) per run to approved hosts         |
 
 All requested permissions are approved together. Event filters can narrow these
 categories. The plugin can read its own settings, **including secrets**, and can
@@ -98,8 +98,8 @@ inject browser code. Network requests exclude private addresses and redirects.
 ## Update, disable, or remove
 
 Disable a plugin to stop new work and cancel pending work. An external request
-already in flight may still arrive. Check unconfirmed deliveries before changing
-packages. Events missed while disabled are not replayed. Disabling or suspending
+already in flight may still arrive. Events missed while disabled are not
+replayed. Disabling or suspending
 a plugin pauses its schedules. Removing one server assignment pauses only that
 server's schedules. Re-enabling a plugin never automatically resumes schedules.
 
@@ -119,24 +119,31 @@ It does not erase schedule execution history or administrator audit history,
 or retract sent messages.
 Revoke unused credentials with the provider as well.
 
-## Delivery and recovery
+## Execution and recovery
 
-Plugin activity is separate from the server operation's outcome. A completed
-execution is not a read receipt. Temporary failures have up to three attempts.
-A lost response or interrupted send can leave delivery **unconfirmed**. Check the
-destination first: mark it delivered if present, or confirm non-delivery before
-retrying. Retrying a message that already arrived can create duplicates.
+Plugin activity is separate from the server operation's outcome. A successful
+run means the plugin completed, not that a recipient read a message. Campfire
+automatically retries safe temporary failures up to three attempts in total.
+A retry starts the entire plugin from the beginning.
 
-After five consecutive terminal failures or unconfirmed outcomes, Campfire
-suspends the plugin and notifies administrators. Review its activity, fix the
-configuration or package, and explicitly enable it again. Retry only confirmed
+If a write may have gone through, repeating the run could duplicate it. Campfire
+marks the run **Failed** and disables retry. This includes interrupted sends
+and failures after a successful POST, PUT or plugin storage write. No manual
+delivery confirmation is required.
+
+When upgrading from a version that did not track storage writes, Campfire
+blocks retries of earlier attempts if the plugin could have changed storage.
+Queued runs that have never started are unaffected.
+
+After five consecutive terminal failures, Campfire suspends the plugin and
+notifies administrators. Review its activity, fix the configuration or package,
+and explicitly enable it again. **Retry** is available only for eligible
 failures that still match the enabled package and server scope.
 
 The panel supports up to 32 installations. Each has one execution at a time,
 32 MiB of WebAssembly memory, a five-second execution limit, and up to 10 MiB of
 private storage. Each retains up to 1,024 activity entries, with at most 256
-outstanding. Campfire keeps unconfirmed deliveries and prunes completed entries
-by last update, so confirming non-delivery gives you time to retry. New events
+outstanding. Campfire prunes completed entries by last update. New events
 are skipped when the backlog is full or an event exceeds 64 KiB. This is not an
 archival feed.
 

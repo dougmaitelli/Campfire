@@ -111,7 +111,7 @@ func revocablePluginRuns(tx *gorm.DB) *gorm.DB {
 }
 
 // Keep work under uninterrupted grants, even if the server list was reordered.
-// Once sending has started, cancellation cannot prove non-delivery.
+// After the first possible write, revocation must not permit replay.
 func revokePlugin(tx *gorm.DB, id string, now int64, keepGranted bool) (string, error) {
 	schedules := tx.Where("plugin_id = ?", id)
 
@@ -142,24 +142,23 @@ func cancelPluginRuns(tx, runs *gorm.DB, now int64) error {
 	}
 
 	result := runs.Table("plugin_runs").Model(&revoked).Clauses(clause.Returning{Columns: []clause.Column{{Name: "schedule_run_id"}, {Name: "state"}}}).Updates(map[string]any{
-		"error":   gorm.Expr("CASE WHEN state = ? THEN ? ELSE '' END", plugins.RunSending, pluginDeliveryUncertain),
-		"state":   gorm.Expr("CASE WHEN state = ? THEN ? ELSE ? END", plugins.RunSending, plugins.RunUncertain, plugins.RunCancelled),
-		"payload": gorm.Expr("CASE WHEN state = ? THEN payload ELSE NULL END", plugins.RunSending),
-		"lease":   "", "next_attempt_at": 0, "updated_at": now,
+		"error":   gorm.Expr("CASE WHEN state = ? THEN ? ELSE '' END", plugins.RunSending, plugins.RequestFailed),
+		"state":   gorm.Expr("CASE WHEN state = ? THEN ? ELSE ? END", plugins.RunSending, plugins.RunFailed, plugins.RunCancelled),
+		"payload": nil, "lease": "", "next_attempt_at": 0, "updated_at": now,
 	})
 	if result.Error != nil {
 		return result.Error
 	}
 
-	var cancelled, uncertain []string
+	var cancelled, failed []string
 
 	for _, run := range revoked {
 		if run.ScheduleRunID == "" {
 			continue
 		}
 
-		if run.State == plugins.RunUncertain {
-			uncertain = append(uncertain, run.ScheduleRunID)
+		if run.State == plugins.RunFailed {
+			failed = append(failed, run.ScheduleRunID)
 		} else {
 			cancelled = append(cancelled, run.ScheduleRunID)
 		}
@@ -169,5 +168,5 @@ func cancelPluginRuns(tx, runs *gorm.DB, now int64) error {
 		return err
 	}
 
-	return finishPluginExecutions(tx, uncertain, plugins.RunUncertain, "", now)
+	return finishPluginExecutions(tx, failed, plugins.RunFailed, plugins.RequestFailed, now)
 }

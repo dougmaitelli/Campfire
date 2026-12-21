@@ -113,8 +113,9 @@ uploaded to Discord remain there independently of panel retention.
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | No Discord servers in setup             | Check that the bot was installed in the intended Discord server, then reopen its form.               |
 | An unavailable channel                  | Fix role or channel permissions, reopen the server's integration settings, and save the destination. |
-| Failed notification or card             | Fix the reported issue, then choose **Retry** or **Retry card**.                                     |
-| Unconfirmed notification or card        | Use **Check delivery** or **Check card** to look for the message whose creation response was lost.   |
+| Failed notification or card             | Fix the reported issue, then choose **Retry** or **Retry card** if available.                        |
+| Unconfirmed notification                | Campfire checks for the original message automatically.                                              |
+| Unconfirmed card                        | Use **Check card** to look for the message whose creation response was lost.                         |
 | A deliberately deleted card             | Leave the destination enabled; Campfire periodically checks and recreates confirmed missing cards.   |
 | Cleanup pending after a move or disable | Restore the bot's access to the old channel and retry.                                               |
 
@@ -122,14 +123,18 @@ Open **Activity → Notifications** for delivery attempts and recovery actions. 
 [Activity troubleshooting](/Campfire/notifications/#activity-and-delivery-troubleshooting)
 for navigation and filtering.
 
-Transient failures retry automatically, and rate limits delay delivery. Credential
-failures pause the connection; channel failures pause the affected destination.
+Transient failures retry automatically. A Discord rate limit pauses the affected
+channel or connection until the cooldown ends. A longer retry delay for one
+message or card does not hold up other deliveries. Credential failures pause
+the connection; channel failures pause the affected destination.
 One unavailable destination does not stop the others. Disabling a destination or
 connection stops new sends, but an in-flight request may still complete.
 
-An unconfirmed send may already exist in Discord. Checks search recent history
-without posting a replacement; if no receipt can be confirmed, delivery remains
-paused to avoid duplicates. Preserve saved message references during recovery.
+An unconfirmed notification may already exist in Discord. Campfire searches
+recent history without posting a replacement. After at most eight attempts,
+including receipt checks, the notification is marked failed. If the original
+send may have succeeded, resending is disabled to avoid duplicates. Live cards
+have separate recovery controls.
 
 Before deleting a game server or removing its bot from Discord, disable its card,
 save, and wait for the card to disappear so cleanup can finish while access is
@@ -142,7 +147,7 @@ Completed or failed notifications are retained for up to 30 days, capped at
 capped at 100,000 per destination. Replaying an event after its receipt expires
 can send it again.
 
-Pending work, unconfirmed sends, permission pauses, and live-card references are
+Pending work, automatic receipt checks, permission pauses, and live-card references are
 retained until resolved or the integration is removed.
 
 ## Rotate a token or disconnect

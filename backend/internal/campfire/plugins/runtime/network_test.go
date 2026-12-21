@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 )
@@ -229,13 +230,13 @@ func TestSandboxDeliveryBoundary(t *testing.T) {
 	}{
 		{"success", 200, []byte{0x1a, 0x41, 0}, nil},
 		{"request rejected", 400, []byte{0x1a, 0x41, 0}, ErrFailed},
-		{"redirect", 307, []byte{0x1a, 0x41, 0}, ErrFailed},
+		{"redirect", 307, []byte{0x1a, 0x41, 0}, ErrUnsafeRetry},
 		{"rate limited", 429, []byte{0x1a, 0x41, 1}, ErrRetry},
-		{"provider error", 500, []byte{0x1a, 0x41, 2}, ErrUncertain},
-		{"transport error", 0, []byte{0x1a, 0x41, 0}, ErrUncertain},
-		{"trap after success", 200, []byte{0}, ErrUncertain},
-		{"retry after success", 200, []byte{0x1a, 0x41, 2}, ErrUncertain},
-		{"response limit", 200, []byte{0x1a, 0x41, 0}, ErrUncertain},
+		{"provider error", 500, []byte{0x1a, 0x41, 2}, ErrUnsafeRetry},
+		{"transport error", 0, []byte{0x1a, 0x41, 0}, ErrUnsafeRetry},
+		{"trap after success", 200, []byte{0}, ErrUnsafeRetry},
+		{"retry after success", 200, []byte{0x1a, 0x41, 2}, ErrUnsafeRetry},
+		{"response limit", 200, []byte{0x1a, 0x41, 0}, ErrUnsafeRetry},
 		{"lost lease", 200, []byte{0x1a, 0x41, 0}, ErrFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -289,7 +290,7 @@ func TestSandboxPinnedDelivery(t *testing.T) {
 		{"connection refused", ErrRetry, 0},
 		{"handshake interrupted", ErrRetry, 0},
 		{"invalid certificate", ErrFailed, 0},
-		{"lost response", ErrUncertain, 1},
+		{"lost response", ErrUnsafeRetry, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var dials, requests atomic.Int32
@@ -401,6 +402,33 @@ func TestDialPinnedStopsOnCancellation(t *testing.T) {
 	}
 }
 
+func TestSandboxInterruptedGETBody(t *testing.T) {
+	for _, capacity := range []byte{0, 4} {
+		for _, tc := range []struct {
+			body  string
+			wrote bool
+			want  error
+		}{
+			{"ab", false, ErrRetry},
+			{"ab", true, ErrUnsafeRetry},
+			{"abc", false, ErrFailed},
+		} {
+			s := httpSandbox(t)
+			s.wrote = tc.wrote
+			s.responseBytes = maxHTTPBytes - 2
+			s.network.send = func(*http.Request, []netip.Addr) (*http.Response, error) {
+				body := io.MultiReader(strings.NewReader(tc.body), iotest.ErrReader(io.ErrUnexpectedEOF))
+				return &http.Response{StatusCode: 200, ContentLength: -1, Body: io.NopCloser(body)}, nil
+			}
+
+			module := httpGuest(httpGet, guestURL, "", nil, capacity, 0x1a, 0x41, 0)
+			if got := s.run(t.Context(), module, true); !errors.Is(got, tc.want) {
+				t.Errorf("capacity %d, body %q, wrote %t: got %v, want %v", capacity, tc.body, tc.wrote, got, tc.want)
+			}
+		}
+	}
+}
+
 func TestSandboxHTTPStatusAndBuffer(t *testing.T) {
 	for _, capacity := range []byte{0, 1, 4} {
 		s := httpSandbox(t)
@@ -410,7 +438,7 @@ func TestSandboxHTTPStatusAndBuffer(t *testing.T) {
 			return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader("body"))}, nil
 		}
 		// The GET returns 201 and four bytes even for short buffers.
-		// A subsequent GET must fail without making a second request.
+		// The next request can reuse the same URL and response buffer.
 		expected := byte(0)
 		if capacity == 4 {
 			expected = 'b'
@@ -420,10 +448,10 @@ func TestSandboxHTTPStatusAndBuffer(t *testing.T) {
 			0x41, 0xc9, 1, 0x47,
 			0x41, 60, 0x2d, 0, 0, 0x41, expected | 0x80, 0, 0x47, 0x72,
 			0x41, 56, 0x28, 2, 0, 0x41, 4, 0x47, 0x72,
-			0x41, httpGet, 0x41, 0, 0x41, byte(len(guestURL)), 0x41, 0, 0x41, 0, 0x41, 0, 0x41, 0, 0x41, 0, 0x10, 0,
-			0x41, 0x7f, 0x47, 0x72,
+			0x41, httpGet, 0x41, 0, 0x41, byte(len(guestURL)), 0x41, 0, 0x41, 0, 0x41, 60, 0x41, capacity, 0x41, 56, 0x10, 0,
+			0x41, 0xc9, 1, 0x47, 0x72,
 		}
-		if err := s.run(t.Context(), httpGuest(httpGet, guestURL, "", nil, capacity, after...), true); err != nil || calls != 1 {
+		if err := s.run(t.Context(), httpGuest(httpGet, guestURL, "", nil, capacity, after...), true); err != nil || calls != 2 {
 			t.Errorf("capacity %d: %d calls, error %v", capacity, calls, err)
 		}
 	}

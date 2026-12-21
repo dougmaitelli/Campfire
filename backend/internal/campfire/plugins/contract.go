@@ -20,6 +20,8 @@ var (
 	ErrQueueFull   = errors.New("plugin delivery queue is full")
 	ErrNotFound    = errors.New("plugin or execution not found")
 	ErrUnavailable = errors.New("plugin service unavailable")
+
+	ErrStorageCommitUnknown = errors.New("plugin storage write may have committed")
 )
 
 // Manifest declares the package identity, host requirements and triggers.

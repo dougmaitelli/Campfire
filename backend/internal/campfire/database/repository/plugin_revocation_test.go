@@ -137,8 +137,8 @@ func TestPluginRevocationBatchesLinkedExecutions(t *testing.T) {
 		}
 
 		if row.ID == sending.ID {
-			if row.State != plugins.RunUncertain || row.Error != "plugin.delivery_uncertain" || len(row.Payload) == 0 {
-				t.Fatal("lost uncertain delivery evidence", row.State, row.Error)
+			if row.State != plugins.RunFailed || row.Error != plugins.RequestFailed || len(row.Payload) != 0 {
+				t.Fatal("revoked send did not fail permanently", row.State, row.Error)
 			}
 		} else if row.State != plugins.RunCancelled || row.Error != "" || len(row.Payload) != 0 {
 			t.Fatal("cancelled work retained payload or retry diagnostic", row.ID, row.State, row.Error)
@@ -157,7 +157,7 @@ func TestPluginRevocationBatchesLinkedExecutions(t *testing.T) {
 		case "failed":
 			state, message = execution.Failed, "plugin.execution_failed"
 		case "sending":
-			state, message = execution.Interrupted, "plugin.delivery_uncertain"
+			state, message = execution.Failed, plugins.RequestFailed
 		}
 
 		if run.State != state || run.Message != message || run.FinishedAt == 0 {
@@ -190,7 +190,7 @@ func TestPluginRevocationBatchesLinkedExecutions(t *testing.T) {
 		outcomes[row.Outcome]++
 	}
 
-	if actors[retired.Username] != perActor || actors[missing.Username] != perActor || outcomes[audit.Cancelled] != 2*perActor+1 || outcomes[audit.Failed] != 1 || outcomes[audit.Interrupted] != 1 {
+	if actors[retired.Username] != perActor || actors[missing.Username] != perActor || outcomes[audit.Cancelled] != 2*perActor+1 || outcomes[audit.Failed] != 2 {
 		t.Fatal("incorrect terminal audits", actors, outcomes)
 	}
 }

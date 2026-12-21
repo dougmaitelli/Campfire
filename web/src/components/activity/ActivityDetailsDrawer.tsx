@@ -354,11 +354,7 @@ export function ActivityDetailsDrawer({
                         )
                       }
                     >
-                      {t(
-                        details.state === "uncertain"
-                          ? "serverActivity.checkDelivery"
-                          : "common.tryAgain",
-                      )}
+                      {t("common.tryAgain")}
                     </Button>
                   )}
                   {details.notification.external_url && (

@@ -9,11 +9,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/serverevents"
 	"campfire/internal/campfire/statuspage"
 	fixture "campfire/internal/devfixture/integrations"
 	"campfire/internal/shared/model"
@@ -334,6 +336,46 @@ func TestCardsSkipEditsWhenOnlyTruncatedTextChanges(t *testing.T) {
 
 	if edits.Load() != 1 || cardBinding(t, store, id).StatusMessage != ref {
 		t.Fatal("visible content change did not edit the saved card")
+	}
+}
+
+func TestCardBackoffDoesNotExtendChannelCooldown(t *testing.T) {
+	base := fixture.DiscordHandler()
+	db, setup, store, id, _ := cardService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/channels/400/messages" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"retry_after":1}`))
+
+			return
+		}
+
+		base.ServeHTTP(w, r)
+	}))
+
+	ctx := t.Context()
+	binding := cardBinding(t, store, id)
+
+	binding.Subscriptions = []serverevents.Subscription{{Category: serverevents.GameEvents}}
+	if err := store.UpdateBinding(ctx, binding); err != nil {
+		t.Fatal(err)
+	}
+
+	waiting := queueNotification(t, db, store, id, "waiting")
+	before := time.Now()
+
+	runCard(t, setup)
+
+	var row database.IntegrationMessage
+	if err := db.ORM().Where("binding_id = ? AND category = ?", id, core.CardCategory).Take(&row).Error; err != nil || row.State != core.MessageRateLimited || row.NextAttemptAt < before.Add(5*time.Second).Unix() {
+		t.Fatal("card lost its own retry delay", row, err)
+	}
+
+	if next, err := store.ClaimMessage(ctx, before); err != nil || next != nil {
+		t.Fatal("notification ignored the provider cooldown", next, err)
+	}
+
+	if next, err := store.ClaimMessage(ctx, time.Unix(row.NextAttemptAt-1, 0)); err != nil || next == nil || next.ID != waiting {
+		t.Fatal("card backoff blocked another notification", next, err)
 	}
 }
 

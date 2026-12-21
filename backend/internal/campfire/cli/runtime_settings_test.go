@@ -131,8 +131,8 @@ func TestAppriseFlagsReachDelivery(t *testing.T) {
 		t.Fatal(client, err)
 	}
 
-	if err := client.Send(t.Context(), database.Notification{Title: "Test"}); err != nil {
-		t.Fatal(err)
+	if result := client.Send(t.Context(), database.Notification{Title: "Test"}); result.Error != "" {
+		t.Fatal(result.Error)
 	}
 
 	payload := <-messages

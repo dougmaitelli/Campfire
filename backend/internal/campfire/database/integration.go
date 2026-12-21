@@ -6,6 +6,8 @@ import (
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/serverevents"
+
+	"gorm.io/gorm"
 )
 
 // Integration stores a provider connection; credentials are referenced, not stored here.
@@ -18,6 +20,15 @@ type Integration struct {
 	CredentialRef string          `gorm:"type:text;not null;default:''" json:"-"`
 	CreatedAt     int64           `gorm:"not null;autoCreateTime:false"`
 	UpdatedAt     int64           `gorm:"not null;autoUpdateTime:false"`
+}
+
+// IntegrationCooldown survives changes to the work that encountered a rate
+// limit. An empty destination gates every destination on this connection.
+type IntegrationCooldown struct {
+	IntegrationID string      `gorm:"type:text;primaryKey"`
+	Integration   Integration `gorm:"foreignKey:IntegrationID;constraint:OnDelete:CASCADE"`
+	DestinationID string      `gorm:"type:text;primaryKey"`
+	ExpiresAt     int64       `gorm:"not null"`
 }
 
 // ServerIntegration stores subscriptions and the identity of its persistent card.
@@ -58,4 +69,36 @@ type IntegrationMessage struct {
 	ExternalMessageID string                     `gorm:"type:text;not null;default:''"`
 	Error             string                     `gorm:"type:text;not null;default:''"`
 	CreatedAt         int64                      `gorm:"not null;autoCreateTime:false;index:integration_message_retention,priority:2"`
+}
+
+func upgradeIntegrationCooldowns(tx *gorm.DB) error {
+	if err := ensureTables(tx, &IntegrationCooldown{}); err != nil {
+		return err
+	}
+
+	// Copy the longest outstanding limit per scope before retiring exhausted
+	// work. A final channel-limited receipt check used the plain uncertain state.
+	global := []notification.DeliveryState{integrations.MessageGlobalLimited, integrations.MessageGlobalUncertain}
+	local := []notification.DeliveryState{integrations.MessageRateLimited, integrations.MessageLocalUncertain}
+
+	if err := tx.Exec(`INSERT INTO integration_cooldowns (integration_id, destination_id, expires_at)
+		SELECT b.integration_id, CASE WHEN m.state IN ? THEN '' ELSE m.destination_id END, MAX(m.next_attempt_at)
+		FROM integration_messages m JOIN server_integrations b ON b.id = m.binding_id
+		WHERE m.next_attempt_at > 0 AND (m.state IN ? OR m.state IN ?
+			OR (m.category <> ? AND m.state = ? AND m.attempts >= ?))
+		GROUP BY 1, 2
+		ON CONFLICT (integration_id, destination_id) DO UPDATE SET expires_at = excluded.expires_at
+		WHERE excluded.expires_at > integration_cooldowns.expires_at`,
+		global, global, local, integrations.CardCategory, integrations.MessageUncertain, integrations.DeliveryAttempts).Error; err != nil {
+		return err
+	}
+
+	exhausted := tx.Model(&IntegrationMessage{}).Where("category <> ? AND attempts >= ?", integrations.CardCategory, integrations.DeliveryAttempts)
+	if err := exhausted.Session(&gorm.Session{}).Where("state IN ?", []notification.DeliveryState{integrations.MessageUncertain, integrations.MessageLocalUncertain, integrations.MessageGlobalUncertain}).
+		Updates(map[string]any{"state": integrations.MessageUnverified, "next_attempt_at": 0, "error": integrations.UnverifiedMessage}).Error; err != nil {
+		return err
+	}
+
+	return exhausted.Where("state IN ?", []notification.DeliveryState{integrations.MessageRateLimited, integrations.MessageGlobalLimited}).
+		Updates(map[string]any{"state": notification.DeliveryFailed, "next_attempt_at": 0, "error": integrations.ExhaustedMessage}).Error
 }

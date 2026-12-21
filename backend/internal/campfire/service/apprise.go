@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/service/delivery"
 )
 
 // AppriseConfig uses the complete notify endpoint and DockDash's optional arrays.
@@ -41,7 +42,7 @@ func NewAppriseClient(config AppriseConfig) (*AppriseClient, error) {
 }
 
 // Send uses the same title/body/type/urls/tag JSON contract as DockDash.
-func (c *AppriseClient) Send(ctx context.Context, item database.Notification) error {
+func (c *AppriseClient) Send(ctx context.Context, item database.Notification) delivery.Result {
 	payload := struct {
 		Title string   `json:"title"`
 		Body  string   `json:"body"`
@@ -52,27 +53,24 @@ func (c *AppriseClient) Send(ctx context.Context, item database.Notification) er
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return errors.New("could not encode notification")
+		return delivery.Result{Error: "could not encode notification", Permanent: true}
 	}
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.config.URL, bytes.NewReader(body))
 	if err != nil {
-		return errors.New("could not create Apprise request")
+		return delivery.Result{Error: "could not create Apprise request", Permanent: true}
 	}
 
 	request.Header.Set("Content-Type", "application/json")
 
 	response, err := c.client.Do(request)
 	if err != nil {
-		return errors.New("apprise request failed")
+		return delivery.Result{Error: "apprise request failed"}
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("apprise returned HTTP %d", response.StatusCode)
-	}
 
-	return nil
+	return delivery.HTTPResult(response.StatusCode, notification.RetryAfter(response.Header.Get("Retry-After")), "apprise")
 }

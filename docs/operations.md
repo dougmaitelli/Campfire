@@ -34,7 +34,7 @@ Before upgrading, stop the panel and take a consistent database and state backup
 Discord delivery identities are stored in the database, while the token files
 and encryption key live in `integration-secrets` under the panel state directory.
 Restore them together; see [Discord backup and recovery](../discord/#back-up-and-restore).
-For [panel plugins](../plugins/#delivery-and-recovery), restore `plugins/` and
+For [panel plugins](../plugins/#execution-and-recovery), restore `plugins/` and
 `plugin-secrets/` with the matching database backup before starting the panel.
 
 ### Btrfs host snapshots

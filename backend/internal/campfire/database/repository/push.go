@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/notification"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/webpush"
 
@@ -24,7 +25,6 @@ var (
 const (
 	pushLifetime = 24 * time.Hour
 	pushLease    = time.Minute
-	pushAttempts = 8
 )
 
 // PushRepository persists installed devices and their pending inbox deliveries.
@@ -161,7 +161,7 @@ func (r *PushRepository) Claim(ctx context.Context, now time.Time) (*PushDeliver
 				return err
 			}
 
-			if job.ExpiresAt <= now.Unix() || job.Attempts >= pushAttempts {
+			if job.ExpiresAt <= now.Unix() || job.Attempts >= notification.PushAttempts {
 				return tx.Delete(&job).Error
 			}
 
@@ -199,7 +199,7 @@ func (r *PushRepository) Finish(ctx context.Context, d *PushDelivery, retryAt ti
 			return tx.Where("id IN (?)", job.Select("subscription_id")).Delete(&database.PushSubscription{}).Error
 		}
 
-		if retryAt.IsZero() || !retryAt.Before(d.ExpiresAt) || d.Attempts >= pushAttempts {
+		if retryAt.IsZero() || !retryAt.Before(d.ExpiresAt) || d.Attempts >= notification.PushAttempts {
 			return job.Delete(&database.PushJob{}).Error
 		}
 

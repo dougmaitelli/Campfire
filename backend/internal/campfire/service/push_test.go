@@ -11,10 +11,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/service/delivery"
 	"campfire/internal/campfire/webpush"
 )
 
@@ -138,9 +141,13 @@ func TestPushWorkerIsolatesDeviceFailuresAndRetries(t *testing.T) {
 }
 
 func TestPushRetryPolicy(t *testing.T) {
-	now := time.Unix(1800000000, 0)
+	synctest.Test(t, testPushRetryPolicy)
+}
 
-	d := &repository.PushDelivery{Attempts: 3, ExpiresAt: now.Add(time.Hour)}
+func testPushRetryPolicy(t *testing.T) {
+	now := time.Now()
+	policy := delivery.Policy{Attempts: notification.PushAttempts, Base: 30 * time.Second, Expires: now.Add(time.Hour)}
+
 	for _, tc := range []struct {
 		status     int
 		err        error
@@ -155,9 +162,17 @@ func TestPushRetryPolicy(t *testing.T) {
 		{status: 408, want: now.Add(2 * time.Minute)}, {status: 500, want: now.Add(2 * time.Minute)},
 		{err: errors.New("network failure"), want: now.Add(2 * time.Minute)},
 	} {
-		retry, invalid := pushOutcome(d, webpush.Result{Status: tc.status, RetryAfter: tc.retryAfter}, tc.err, now)
-		if !retry.Equal(tc.want) || invalid != tc.invalid {
-			t.Errorf("outcome for %d (%v): retry %v invalid %v", tc.status, tc.err, retry, invalid)
+		result, invalid := pushResult(webpush.Result{Status: tc.status, RetryAfter: tc.retryAfter}, tc.err)
+
+		err := policy.Dispatch(t.Context(), 3, func(context.Context) delivery.Result { return result }, func(_ context.Context, out notification.Outcome) error {
+			if !out.Next.Equal(tc.want) || invalid != tc.invalid || (out.State == notification.DeliveryDelivered) != (tc.status == 201) {
+				t.Errorf("outcome for %d (%v): %+v invalid %v", tc.status, tc.err, out, invalid)
+			}
+
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }

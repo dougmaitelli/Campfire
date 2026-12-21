@@ -93,13 +93,7 @@ export interface PluginRun {
   event_id: string;
   type: string;
   state:
-    | "pending"
-    | "running"
-    | "sending"
-    | "delivered"
-    | "failed"
-    | "uncertain"
-    | "cancelled";
+    "pending" | "running" | "sending" | "delivered" | "failed" | "cancelled";
   attempts: number;
   can_retry: boolean;
   retry_blocked?: string;
@@ -273,23 +267,6 @@ export async function retryPluginRun(id: string, run: PluginRun) {
     await apiJSON(
       `${pluginURL(id)}/activity/${run.id}/retry`,
       {},
-      {
-        headers: revisionHeaders(run),
-      },
-    ),
-    204,
-  );
-}
-
-export async function resolvePluginRun(
-  id: string,
-  run: PluginRun,
-  delivered: boolean,
-) {
-  await expectStatus(
-    await apiJSON(
-      `${pluginURL(id)}/activity/${run.id}/resolve`,
-      { delivered },
       {
         headers: revisionHeaders(run),
       },

@@ -202,7 +202,7 @@ func TestServerDiscordIntegrationAPIEnforcesResourceAndSourceGrants(t *testing.T
 	}
 
 	work := core.CardWork{Version: 1, CreationID: "private-creation-identity", Creating: true, CreatedAt: time.Now().Unix()}
-	if err := store.FinishCard(t.Context(), *claim, work, core.MessageReference{}, notification.DeliveryFailed, "Card needs a receipt check", time.Time{}); err != nil {
+	if err := store.FinishCard(t.Context(), *claim, work, core.MessageReference{}, notification.Outcome{State: notification.DeliveryFailed, Error: "Card needs a receipt check"}); err != nil {
 		t.Fatal(err)
 	}
 

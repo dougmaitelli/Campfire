@@ -3,7 +3,7 @@ title: Plugin development
 description: Build and test sandboxed event handlers and server actions with TinyGo or another compiler targeting Campfire's WebAssembly API v1.
 ---
 
-A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state and make an HTTPS request to an approved destination. It cannot run commands, change servers, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
+A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state and make HTTPS requests to approved destinations. It cannot run commands, change servers, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
 
 ## Build the Telegram example
 
@@ -212,9 +212,11 @@ state nor metrics trigger a new request to Spark.
 
 Pass `put` a **bare** key such as `last_backup`, not `storage.last_backup`. It returns `0` on success or `-1` on failure. Keys are nonempty UTF-8 without NUL, up to 128 bytes. A value may contain up to 64 KiB of binary data; length zero deletes it. Each installation has up to 1,024 keys and 10 MiB of value bytes. Storage is shared across that installation's authorized servers. Include a server identifier in your key design when separating state by server.
 
-### Send a request and report the outcome
+### Send requests and report the outcome
 
-`http` allows **one** HTTPS request per execution, not one per method. Use an approved exact hostname on port 443. Private destinations and redirects are blocked. The URL must fit 8,192 bytes; the request and response bodies are each limited to 1 MiB.
+`http` allows **up to five sequential HTTPS requests** per execution. A plugin can exchange credentials for a token and then use it to call an API. Each request must use an approved exact hostname on port 443. Private destinations and redirects are blocked. Each URL must fit 8,192 bytes.
+
+All requests share the five-second execution deadline, **1 MiB total of request bodies** and **1 MiB total of response bodies**. Discarded responses and responses too large for the guest buffer count in full. Only a successful 2xx response permits another request. A rejected request or exhausted budget stops further requests even if the guest ignores the error.
 
 | Method | SDK constant | ABI value | Request body                                  |
 | ------ | ------------ | --------- | --------------------------------------------- |
@@ -224,7 +226,7 @@ Pass `put` a **bare** key such as `last_backup`, not `storage.last_backup`. It r
 
 Call `sdk.Header` before `sdk.HTTP` to set application headers such as `Authorization`, `Accept`, or `Content-Type`. The host does not infer a content type, encode the body, or check that it matches the declared type. Supply a concrete media type with optional parameters, for example `application/json`, `application/octet-stream`, or `multipart/form-data; boundary=example`. For multipart, construct the body with the matching boundary.
 
-Each invocation accepts up to 32 distinct headers and 16 KiB total across names and values. Names are case-insensitive HTTP tokens without underscores. Values must be valid UTF-8 HTTP field values without line breaks. `sdk.Header` returns `false` for duplicate, malformed or reserved headers and prevents the request. The underlying `header` import returns `-1` for failure or `0` for success. Campfire reserves routing, proxy, forwarding, framing, connection and method-override headers, including `Host`, `Content-Length`, `Connection` and `Transfer-Encoding`. Use a dedicated secret setting for credentials; never embed keys in the package.
+Headers apply **only to the next request**, even when the next destination is the same host. Set them again when needed. Each invocation accepts up to 32 headers and 16 KiB total across names and values. Names are case-insensitive HTTP tokens without underscores. Values must be valid UTF-8 HTTP field values without line breaks. `sdk.Header` returns `false` for duplicate names within a request, malformed or reserved headers and prevents further requests. The underlying `header` import returns `-1` for failure or `0` for success. Campfire reserves routing, proxy, forwarding, framing, connection and method-override headers, including `Host`, `Content-Length`, `Connection` and `Transfer-Encoding`. Use a dedicated secret setting for credentials; never embed keys in the package.
 
 The return value is the HTTP status or `-1` on failure. On any HTTP status, `outLenPtr` receives the full response length as a little-endian 32-bit integer unless the pointer is zero. The host copies the response without a terminator only if it fits. `sdk.HTTP` returns the status and full response size. Pass `nil` as its last argument to discard the response.
 
@@ -241,11 +243,12 @@ if status == 200 && n <= len(data) {
 
 Return `sdk.OK` (`0`) when complete, `sdk.Failed` (`1`) for a permanent failure or `sdk.Retry` (`2`) for a safe transient failure. The host controls retries; do not loop or resend yourself. A network outcome takes precedence over the return code:
 
-- A successful 2xx send needs `sdk.OK`. A trap, timeout or nonzero result after sending may leave delivery uncertain.
-- HTTP 429 and temporary DNS resolution failures are retryable. Other rejected requests such as HTTP 401 are permanent failures.
-- A 5xx response or a transport failure after sending may mean the recipient processed the request. Campfire records uncertain delivery for operator review rather than automatically sending again.
+- Return `sdk.OK` only when all steps have completed. A retry starts `handle` from the beginning, with at most three attempts in total.
+- Before a write, HTTP 429, temporary DNS and connection failures, and 5xx responses to GET are retryable. Other rejected requests such as HTTP 401 are permanent failures.
+- After a successful POST or PUT (including a token exchange) or storage write, a later failure, trap, timeout or `sdk.Retry` ends the run as **Failed** without replay.
+- A redirect, a 5xx response or a lost response to a POST or PUT may mean the recipient processed the request. Campfire fails the run and blocks retries. An interruption during a request also fails closed if the panel restarts.
 
-If the recipient supports idempotency keys, use **both** `event.server_id` and `event.id`. Event IDs are stable across retries but can repeat on different servers. A game event recorded after the original expires gets a new plugin event ID even if the game reuses its ID. For example, hash the UTF-8 bytes of a compact JSON array `[event.server_id, event.id]` with SHA-256 and use the hex digest as the key. Do not assume exactly-once delivery.
+If the recipient supports idempotency keys, use **both** `event.server_id` and `event.id`. Event IDs are stable across retries but can repeat on different servers. A game event recorded after the original expires gets a new plugin event ID even if the game reuses its ID. For example, hash the UTF-8 bytes of a compact JSON array `[event.server_id, event.id]` with SHA-256 and use the hex digest as the key. For multiple writes, include a stable step identifier so distinct writes do not share a key. Do not assume exactly-once delivery.
 
 For actions, use `action.run_id` to distinguish invocations across retries. Do not use the schedule ID alone: many runs share it, and direct manual actions have none. Review failed attempts in plugin **Activity** rather than retrying the schedule execution.
 
@@ -253,6 +256,6 @@ Events over 64 KiB, attachments and new events when the installation already has
 
 ### Runtime limits
 
-Each invocation has 5 seconds, 32 MiB of linear memory, a call depth of 64, 256 reads, 32 writes and one HTTP attempt. Use numeric function signatures with at most 32 parameters and one result, no SIMD, and at most one bounded `funcref` table with up to 4,096 entries. Keep code within 256 KiB, each function body within 16 KiB and locals within 1,024 per function and 16,384 overall.
+Each invocation has 5 seconds, 32 MiB of linear memory, a call depth of 64, 256 reads, 32 storage writes and up to five HTTPS requests. Use numeric function signatures with at most 32 parameters and one result, no SIMD, and at most one bounded `funcref` table with up to 4,096 entries. Keep code within 256 KiB, each function body within 16 KiB and locals within 1,024 per function and 16,384 overall.
 
 Use active data and element segments with `i32.const` offsets. The memory or table index must be zero, either implicit (flag `0`) or explicit (flag `2`). Element segments must use function indices, with at most 4,096 entries across all segments. Preview your final package even when it runs successfully in another WebAssembly engine.

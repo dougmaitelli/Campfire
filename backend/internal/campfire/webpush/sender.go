@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"campfire/internal/campfire/notification"
+
 	push "github.com/ergochat/webpush-go/v2"
 )
 
@@ -85,21 +87,5 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, id int64, expires t
 
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1024))
 
-	return Result{Status: response.StatusCode, RetryAfter: retryAfter(response.Header.Get("Retry-After"), expires)}, nil
-}
-
-func retryAfter(header string, expires time.Time) time.Time {
-	if header == "" {
-		return time.Time{}
-	}
-
-	if seconds, err := strconv.ParseUint(header, 10, 32); err == nil {
-		return time.Now().Add(time.Duration(seconds) * time.Second)
-	} else if errors.Is(err, strconv.ErrRange) {
-		return expires
-	}
-
-	stamp, _ := http.ParseTime(header)
-
-	return stamp
+	return Result{Status: response.StatusCode, RetryAfter: notification.RetryAfter(response.Header.Get("Retry-After"))}, nil
 }

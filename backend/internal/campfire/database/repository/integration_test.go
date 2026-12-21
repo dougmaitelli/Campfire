@@ -155,7 +155,7 @@ func TestIntegrationCardReferencesSurviveConfigurationChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.FinishCard(ctx, *claim, integrations.CardWork{Version: 1}, empty, integrations.CardReady, "", time.Time{}); err != nil {
+	if err := store.FinishCard(ctx, *claim, integrations.CardWork{Version: 1}, empty, notification.Outcome{State: integrations.CardReady}); err != nil {
 		t.Fatal(err)
 	}
 

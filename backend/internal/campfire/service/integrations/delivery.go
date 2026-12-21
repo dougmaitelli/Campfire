@@ -12,6 +12,7 @@ import (
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/serverevents"
+	"campfire/internal/campfire/service/delivery"
 )
 
 // MessageProvider owns authorization, rendering, sending, and receipt recovery.
@@ -56,7 +57,7 @@ func (w *DeliveryWorker) Start(ctx context.Context) {
 
 	for range 4 {
 		w.wg.Go(func() {
-			RunDeliverySlot(ctx, "integrations", func(ctx context.Context) (bool, error) {
+			delivery.RunSlot(ctx, "integrations", time.Second, func(ctx context.Context) (bool, error) {
 				claim, err := w.Store.ClaimMessage(ctx, time.Now())
 				if err != nil || claim == nil {
 					return false, err
@@ -65,30 +66,6 @@ func (w *DeliveryWorker) Start(ctx context.Context) {
 				return true, w.deliver(ctx, *claim)
 			})
 		})
-	}
-}
-
-// RunDeliverySlot drains a durable queue, waiting only when idle or unavailable.
-// Separate slots prevent slow plugin code from occupying built-in provider workers.
-func RunDeliverySlot(ctx context.Context, queue string, deliver func(context.Context) (bool, error)) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-
-	for ctx.Err() == nil {
-		claimed, err := deliver(ctx)
-		if err != nil && ctx.Err() == nil {
-			slog.Error("delivery worker failed", "queue", queue, "error", err)
-		}
-
-		if err == nil && claimed {
-			continue
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
 	}
 }
 
@@ -145,76 +122,106 @@ func deliveryFailure(err error) *core.DeliveryFailure {
 	return &core.DeliveryFailure{Message: "The notification could not be delivered. Check the integration connection."}
 }
 
+// Durable gates use Unix seconds and must not reopen before the provider allows.
+func providerCooldown(now time.Time, delay time.Duration) time.Time {
+	if delay <= 0 {
+		return time.Time{}
+	}
+
+	until := now.Add(delay)
+	if until.Nanosecond() != 0 {
+		until = until.Truncate(time.Second).Add(time.Second)
+	}
+
+	return until
+}
+
 func (w *DeliveryWorker) deliver(ctx context.Context, claim repository.IntegrationClaim) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
+	policy := delivery.Policy{Attempts: core.DeliveryAttempts, Base: 5 * time.Second}
 
+	var (
+		receipt string
+		failure *core.DeliveryFailure
+	)
+
+	return policy.Dispatch(ctx, claim.Attempts, func(ctx context.Context) delivery.Result {
+		id, err := w.sendOrCheck(ctx, claim)
+		if err == nil && id != "" {
+			receipt = id
+			return delivery.Result{}
+		}
+
+		if err == nil {
+			err = &core.DeliveryFailure{Message: "Waiting for a delivery receipt.", Uncertain: true}
+		}
+
+		failure = deliveryFailure(err)
+
+		return delivery.Result{Error: failure.Message, Permanent: failure.Permanent, RetryAt: providerCooldown(time.Now(), failure.RetryAfter)}
+	}, func(ctx context.Context, out notification.Outcome) error {
+		if failure != nil {
+			applyProviderFailure(&out, failure, claim.Reconcile)
+		}
+
+		return w.Store.FinishMessage(ctx, claim, receipt, out)
+	})
+}
+
+func (w *DeliveryWorker) sendOrCheck(ctx context.Context, claim repository.IntegrationClaim) (string, error) {
 	provider := w.Providers[claim.Connection.Provider]
-
-	var externalID string
-
-	var err error
 	if provider == nil {
-		err = &core.DeliveryFailure{Message: "This integration provider is not available.", Permanent: true}
-	} else if err = provider.Check(ctx, claim); err == nil {
-		if claim.Reconcile {
-			externalID, err = provider.Find(ctx, claim)
-			if err == nil && externalID == "" {
-				err = &core.DeliveryFailure{Message: "The provider may have accepted this notification, but delivery could not be confirmed. Automatic resending is paused to avoid duplicates.", Permanent: true, Uncertain: true}
-			}
-		} else if err = w.Store.BeginMessageSend(ctx, claim); err == nil {
-			externalID, err = provider.Send(ctx, claim)
-		}
+		return "", &core.DeliveryFailure{Message: "This integration provider is not available.", Permanent: true}
 	}
 
-	if err == nil && externalID == "" {
-		err = &core.DeliveryFailure{Message: "The provider returned no delivery receipt. Delivery will be checked before another message is sent.", Uncertain: true}
+	if err := provider.Check(ctx, claim); err != nil {
+		return "", err
 	}
 
-	now := time.Now()
-	state, message, next := notification.DeliveryDelivered, "", time.Time{}
-
-	if err != nil {
-		externalID = ""
-		failure := deliveryFailure(err)
-		message, state = failure.Message, notification.DeliveryPending
-		delay := max(5*time.Second*time.Duration(1<<min(claim.Attempts-1, 9)), failure.RetryAfter)
-		next = now.Add(delay).Truncate(time.Second).Add(time.Second)
-
-		if failure.RetryAfter > 0 {
-			state = core.MessageRateLimited
-			if failure.Global {
-				state = core.MessageGlobalLimited
-			}
-		}
-
-		if claim.Reconcile || failure.Uncertain {
-			state = core.MessageUncertain
-			if failure.Global {
-				state = core.MessageGlobalUncertain
-			}
-		}
-
-		if failure.Blocked && !claim.Reconcile && !failure.Uncertain {
-			state = core.MessageDestinationBlocked
-			if failure.Global {
-				state = core.MessageCredentialsBlocked
-			}
-		}
-
-		if failure.Permanent || (claim.Attempts >= core.DeliveryAttempts && failure.RetryAfter == 0) {
-			next = time.Time{}
-
-			if state != core.MessageUncertain && state != core.MessageGlobalUncertain && !core.FailedMessage(state) {
-				state = notification.DeliveryFailed
-			}
-		}
+	if claim.Reconcile {
+		return provider.Find(ctx, claim)
 	}
 
-	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer stop()
+	if err := w.Store.BeginMessageSend(ctx, claim); err != nil {
+		return "", err
+	}
 
-	return w.Store.FinishMessage(finish, claim, state, externalID, message, next, now)
+	return provider.Send(ctx, claim)
+}
+
+// Report rate limits even on the last attempt. FinishMessage records the gate
+// separately from the terminal outcome, including for receipt-only checks.
+func applyProviderFailure(out *notification.Outcome, failure *core.DeliveryFailure, checking bool) {
+	checking = checking || failure.Uncertain
+	if failure.Blocked && !checking {
+		out.State = core.MessageDestinationBlocked
+		if failure.Global {
+			out.State = core.MessageCredentialsBlocked
+		}
+
+		return
+	}
+
+	if out.State == notification.DeliveryFailed && (failure.RetryAfter == 0 || failure.Permanent) {
+		if checking {
+			out.State, out.Error = core.MessageUnverified, core.UnverifiedMessage
+		}
+
+		return
+	}
+
+	if checking {
+		out.State = core.MessageUncertain
+		if failure.Global {
+			out.State = core.MessageGlobalUncertain
+		} else if failure.RetryAfter > 0 {
+			out.State = core.MessageLocalUncertain
+		}
+	} else if failure.RetryAfter > 0 {
+		out.State = core.MessageRateLimited
+		if failure.Global {
+			out.State = core.MessageGlobalLimited
+		}
+	}
 }
 
 func readDeliveryEvent(claim repository.IntegrationClaim) (serverevents.Event, error) {

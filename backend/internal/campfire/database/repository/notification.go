@@ -11,7 +11,6 @@ import (
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
-	"campfire/internal/shared/limits"
 
 	"gorm.io/gorm"
 )
@@ -234,21 +233,22 @@ func (r *NotificationRepository) PrepareDelivery(ctx context.Context, n *databas
 	return true, nil
 }
 
-// FinishDelivery records a bounded retry policy separately from the inbox.
-func (r *NotificationRepository) FinishDelivery(ctx context.Context, item database.NotificationDelivery, message string, now time.Time) error {
-	item.Attempts++
+// FinishDelivery records the current attempt without changing inbox read state.
+func (r *NotificationRepository) FinishDelivery(ctx context.Context, item database.NotificationDelivery, out notification.Outcome) error {
+	item.State, item.Error, item.NextAttemptAt = out.State, out.Error, 0
 
-	item.Error = message
-	if message == "" {
-		item.State = notification.DeliveryDelivered
-		item.DeliveredAt = now.Unix()
-	} else if item.Attempts >= limits.DeliveryAttempts {
-		item.State = notification.DeliveryFailed
-	} else {
-		item.NextAttemptAt = now.Add(limits.DeliveryRetryBase * time.Duration(1<<(item.Attempts-1))).Unix()
+	switch out.State {
+	case notification.DeliveryDelivered:
+		item.DeliveredAt = out.At.Unix()
+	case notification.DeliveryPending:
+		item.NextAttemptAt = out.Next.Unix()
 	}
 
-	return r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).Where("notification_id = ? AND state = ?", item.NotificationID, notification.DeliveryPending).Select("State", "Attempts", "NextAttemptAt", "DeliveredAt", "Error").Updates(item).Error
+	query := r.db.WithContext(ctx).Model(&database.NotificationDelivery{}).
+		Where("notification_id = ? AND state = ? AND attempts = ?", item.NotificationID, notification.DeliveryPending, item.Attempts)
+	item.Attempts++
+
+	return query.Select("State", "Attempts", "NextAttemptAt", "Error", "DeliveredAt").Updates(item).Error
 }
 
 // DeliveryCounts exposes only aggregate status, never endpoint credentials.

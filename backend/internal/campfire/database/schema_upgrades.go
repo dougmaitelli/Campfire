@@ -1,6 +1,14 @@
 package database
 
-import "gorm.io/gorm"
+import (
+	"time"
+
+	"campfire/internal/campfire/execution"
+	"campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/plugins"
+
+	"gorm.io/gorm"
+)
 
 // Indexed by destination version. Markers 1 and 2 can describe the same
 // physical schema. The early backup and deletion upgrades require a validated
@@ -43,6 +51,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	24: func(tx *gorm.DB) error { return ensureTables(tx, &PluginSecretCleanup{}) },
 	25: migratePluginActions,
 	26: migrateScheduleRevisions,
+	27: migrateDeliveryOutcomes,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1
@@ -183,6 +192,74 @@ func migrateScheduleRevisions(tx *gorm.DB) error {
 	}
 
 	return nil
+}
+
+// Before the storage fence, a committed write could leave a run running,
+// waiting for backoff or available for manual retry. Only the exact package
+// digest can prove that the guest had no storage permission.
+func retireLegacyPluginRuns(tx *gorm.DB) error {
+	var installed []Plugin
+	if err := tx.Select("digest", "manifest", "previous_digest", "previous_manifest").Find(&installed).Error; err != nil {
+		return err
+	}
+
+	var withoutStorage []string
+
+	for _, item := range installed {
+		if !item.Manifest.Allows(plugins.PermissionStorage) {
+			withoutStorage = append(withoutStorage, item.Digest)
+		}
+
+		if item.PreviousDigest != "" && !item.PreviousManifest.Allows(plugins.PermissionStorage) {
+			withoutStorage = append(withoutStorage, item.PreviousDigest)
+		}
+	}
+
+	// Manual retries reset attempts but retain the last attempt's revision.
+	unsafe := tx.Where("state IN ? OR (state = ? AND (attempts > 0 OR revision <> ''))",
+		[]plugins.RunState{plugins.RunRunning, plugins.RunFailed}, plugins.RunPending)
+	if len(withoutStorage) != 0 {
+		unsafe = unsafe.Where("digest NOT IN ?", withoutStorage)
+	}
+
+	if err := tx.Model(&PluginRun{}).Where("state = ?", "uncertain").Or(unsafe).Updates(map[string]any{
+		"state": plugins.RunFailed, "error": plugins.RequestFailed, "payload": nil, "lease": "", "next_attempt_at": 0,
+	}).Error; err != nil {
+		return err
+	}
+
+	// A manually retried run may already have a terminal schedule outcome.
+	retired := tx.Model(&PluginRun{}).Select("schedule_run_id").Where("error = ? AND schedule_run_id <> ''", plugins.RequestFailed)
+
+	return tx.Model(&ScheduleRun{}).Where("action = ? AND state = ? AND id IN (?)", ScheduleActionPlugin, execution.Running, retired).
+		Updates(map[string]any{"state": execution.Failed, "message": plugins.RequestFailed, "finished_at": time.Now().Unix(), "content": ""}).Error
+}
+
+func migrateDeliveryOutcomes(tx *gorm.DB) error {
+	const oldError = "plugin.delivery_uncertain"
+
+	if err := retireLegacyPluginRuns(tx); err != nil {
+		return err
+	}
+
+	if err := tx.Model(&Plugin{}).Where("error = ?", oldError).Update("error", plugins.RequestFailed).Error; err != nil {
+		return err
+	}
+
+	// Schedule history can outlive both the run and its installation.
+	if err := tx.Model(&ScheduleRun{}).Where("action = ? AND state = ? AND message = ?", ScheduleActionPlugin, execution.Interrupted, oldError).
+		Updates(map[string]any{"state": execution.Failed, "message": plugins.RequestFailed}).Error; err != nil {
+		return err
+	}
+
+	if err := upgradeIntegrationCooldowns(tx); err != nil {
+		return err
+	}
+
+	// Leave active provider lookups and singleton card reconciliation alone.
+	return tx.Model(&IntegrationMessage{}).
+		Where("state IN ? AND next_attempt_at = 0 AND category <> ?", []string{"uncertain", "global_rate_limited_uncertain"}, integrations.CardCategory).
+		Updates(map[string]any{"state": integrations.MessageUnverified, "error": integrations.UnverifiedMessage}).Error
 }
 
 func migrateScheduleBackupPresets(tx *gorm.DB) error {

@@ -11,30 +11,28 @@ const (
 	Faulted   InstallationState = "faulted"
 )
 
-// RunState records the durable delivery phase, including the send boundary.
+// RunState records the durable execution phase. Sending covers both outbound
+// requests and storage writes, since either can make replay unsafe.
 type RunState string
 
-// Once sending begins, an interrupted attempt is uncertain, not retryable.
+// Only pending, running and sending runs occupy queue capacity.
 const (
 	RunPending   RunState = "pending"
 	RunRunning   RunState = "running"
 	RunSending   RunState = "sending"
-	RunUncertain RunState = "uncertain"
 	RunDelivered RunState = "delivered"
 	RunFailed    RunState = "failed"
 	RunCancelled RunState = "cancelled"
 )
 
+// RequestFailed marks failures where replay could repeat a write.
+const RequestFailed = "plugin.request_failed"
+
 // LeasedStates exclude concurrent executions of the same installation.
 func LeasedStates() []RunState { return []RunState{RunRunning, RunSending} }
 
-// ActiveStates can be claimed, recovered or revoked without operator input.
+// ActiveStates can be claimed, recovered or revoked.
 func ActiveStates() []RunState { return []RunState{RunPending, RunRunning, RunSending} }
-
-// OutstandingStates also reserve capacity for sends awaiting reconciliation.
-func OutstandingStates() []RunState {
-	return []RunState{RunPending, RunRunning, RunSending, RunUncertain}
-}
 
 // TerminalStates may be pruned from activity history.
 func TerminalStates() []RunState { return []RunState{RunDelivered, RunFailed, RunCancelled} }

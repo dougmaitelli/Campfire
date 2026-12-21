@@ -85,7 +85,6 @@ func (a *API) Handler() http.Handler {
 	route("DELETE /api/v1/plugins/{id}", "plugin.remove", a.pluginAdmin(a.removePlugin))
 	route("GET /api/v1/plugins/{id}/activity", "", a.pluginAdmin(a.pluginActivity))
 	route("POST /api/v1/plugins/{id}/activity/{run}/retry", "plugin.retry", a.pluginAdmin(a.retryPluginRun))
-	route("POST /api/v1/plugins/{id}/activity/{run}/resolve", "plugin.resolve", a.pluginAdmin(a.resolvePluginRun))
 	route("GET /api/v1/notifications", "", a.notificationsEnabled(a.listNotifications))
 	route("GET /api/v1/notifications/unread", "", a.notificationsEnabled(a.unreadNotifications))
 	route("PUT /api/v1/notifications/{notificationID}/read", "notification.read", a.notificationsEnabled(a.readNotification), auditQuiet)

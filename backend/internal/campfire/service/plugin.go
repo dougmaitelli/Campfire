@@ -395,12 +395,7 @@ func (s *PluginService) Activity(ctx context.Context, id string, p pagination.Re
 	return s.store.Activity(ctx, id, p)
 }
 
-// Retry queues a confirmed failure for another attempt under current grants.
+// Retry queues an eligible failure for another attempt under current grants.
 func (s *PluginService) Retry(ctx context.Context, id string, run int64, revision string) error {
 	return s.store.Retry(ctx, id, run, revision)
-}
-
-// Resolve records an administrator's reconciliation without resending anything.
-func (s *PluginService) Resolve(ctx context.Context, id string, run int64, revision string, delivered bool) error {
-	return s.store.Resolve(ctx, id, run, revision, delivered)
 }

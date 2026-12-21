@@ -68,7 +68,6 @@
     "delivered": "Delivered",
     "nextAttempt": "Next delivery attempt",
     "openMessage": "Open message in Discord",
-    "checkDelivery": "Check delivery",
     "initiator": "Initiated by",
     "trigger": "Trigger",
     "manual": "Manual",
@@ -250,11 +249,6 @@
     "noRuns": "No plugin runs yet",
     "trigger": "Event or action",
     "attempts": "Attempts: {{attempts}}",
-    "verifyDelivery": "Check the destination before recording the outcome. Retrying an unconfirmed delivery could send a duplicate.",
-    "markDelivered": "Mark delivered",
-    "markFailed": "Mark not delivered",
-    "confirmDelivered": "Confirm that the destination received event {{event}} from server {{server}}. Campfire will not retry it.",
-    "confirmFailed": "Confirm that the destination did not receive event {{event}} from server {{server}}. This marks it as failed without sending it again.",
     "states": {
       "installed": "Installed",
       "enabled": "Enabled",
@@ -262,10 +256,9 @@
       "faulted": "Faulted",
       "pending": "Pending",
       "running": "Running",
-      "sending": "Sending",
-      "delivered": "Delivered",
+      "sending": "Running",
+      "delivered": "Succeeded",
       "failed": "Failed",
-      "uncertain": "Unconfirmed",
       "cancelled": "Cancelled"
     },
     "access": {

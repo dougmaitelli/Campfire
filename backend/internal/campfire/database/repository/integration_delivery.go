@@ -29,18 +29,36 @@ type IntegrationClaim struct {
 // destination can be a bound value or an internal column reference. Both idle
 // checks and transactional claims gate the destination actually being mutated.
 func integrationDeliveryGate(destination any, now time.Time) clause.Expr {
-	busy := []notification.DeliveryState{integrations.MessageClaimed, integrations.MessageSending, integrations.MessageReconciling, integrations.MessageRateLimited, integrations.CardClaimed, integrations.CardSending}
+	busy := []notification.DeliveryState{integrations.MessageClaimed, integrations.MessageSending, integrations.MessageReconciling, integrations.CardClaimed, integrations.CardSending}
 	// A disabled page can retain a failed cleanup for the administrator. That
 	// message's permission failure must not pause unrelated channel traffic.
 	return clause.Expr{SQL: `NOT EXISTS (
+		SELECT 1 FROM integration_cooldowns cd WHERE cd.integration_id = b.integration_id
+			AND cd.destination_id IN ('', ?) AND cd.expires_at > ?
+	) AND NOT EXISTS (
 		SELECT 1 FROM integration_messages busy JOIN server_integrations bb ON bb.id = busy.binding_id
 		WHERE bb.integration_id = b.integration_id AND (
-			busy.state = ? OR (busy.next_attempt_at > ? AND busy.state IN ?)
-			OR (busy.destination_id = ? AND (
+			busy.state = ? OR (busy.destination_id = ? AND (
 				(busy.state = ? AND (bb.status_page_id IS NULL OR bb.enabled))
 				OR (busy.next_attempt_at > ? AND busy.state IN ?)
 			))
-		))`, Vars: []any{integrations.MessageCredentialsBlocked, now.Unix(), []notification.DeliveryState{integrations.MessageGlobalLimited, integrations.MessageGlobalUncertain}, destination, integrations.MessageDestinationBlocked, now.Unix(), busy}}
+		))`, Vars: []any{destination, now.Unix(), integrations.MessageCredentialsBlocked, destination, integrations.MessageDestinationBlocked, now.Unix(), busy}}
+}
+
+// Concurrent requests can encounter the same global limit in either order.
+// A shorter response must never release the other request's cooldown early.
+func recordIntegrationCooldown(tx *gorm.DB, connectionID, destination string, out notification.Outcome) error {
+	switch out.State {
+	case integrations.MessageGlobalLimited, integrations.MessageGlobalUncertain:
+		destination = ""
+	case integrations.MessageRateLimited, integrations.MessageLocalUncertain:
+	default:
+		return nil
+	}
+
+	return tx.Exec(`INSERT INTO integration_cooldowns (integration_id, destination_id, expires_at) VALUES (?, ?, ?)
+		ON CONFLICT (integration_id, destination_id) DO UPDATE SET expires_at = excluded.expires_at
+		WHERE excluded.expires_at > integration_cooldowns.expires_at`, connectionID, destination, out.CooldownUntil.Unix()).Error
 }
 
 // ClaimMessage serializes selection across panel processes without holding a
@@ -48,7 +66,10 @@ func integrationDeliveryGate(destination any, now time.Time) clause.Expr {
 func (r *IntegrationRepository) ClaimMessage(ctx context.Context, now time.Time) (*IntegrationClaim, error) {
 	var live []string
 
-	ready := []notification.DeliveryState{notification.DeliveryPending, integrations.MessageRateLimited, integrations.MessageGlobalLimited, integrations.MessageUncertain, integrations.MessageGlobalUncertain, integrations.MessageClaimed, integrations.MessageSending, integrations.MessageReconciling}
+	ready := make([]notification.DeliveryState, 0, 9)
+	uncertain := append(ready, integrations.MessageUncertain, integrations.MessageLocalUncertain, integrations.MessageGlobalUncertain)
+	states := append(uncertain, notification.DeliveryPending, integrations.MessageRateLimited, integrations.MessageGlobalLimited)
+	ready = append(states, integrations.MessageClaimed, integrations.MessageSending, integrations.MessageReconciling)
 
 	if err := r.db.WithContext(ctx).Table("server_integrations AS b").Joins("JOIN integrations c ON c.id = b.integration_id").
 		Where("b.enabled = ? AND c.enabled = ?", true, true).
@@ -76,13 +97,15 @@ func (r *IntegrationRepository) ClaimMessage(ctx context.Context, now time.Time)
 			}
 		}
 
-		if err := tx.Model(&database.IntegrationMessage{}).Where("category <> ? AND binding_id IN ? AND state = ? AND attempts >= ? AND next_attempt_at > 0", integrations.CardCategory, live, integrations.MessageUncertain, integrations.DeliveryAttempts).
-			Updates(map[string]any{"next_attempt_at": 0, "error": "Delivery could not be confirmed after an interrupted attempt. Check delivery to look for the existing message."}).Error; err != nil {
+		// A lost lease must not bypass the attempt limit.
+		exhausted := tx.Model(&database.IntegrationMessage{}).Where("category <> ? AND binding_id IN ? AND attempts >= ? AND next_attempt_at <= ?", integrations.CardCategory, live, integrations.DeliveryAttempts, now.Unix())
+		if err := exhausted.Session(&gorm.Session{}).Where("state IN ?", integrations.UncertainStates()).
+			Updates(map[string]any{"state": integrations.MessageUnverified, "next_attempt_at": 0, "error": integrations.UnverifiedMessage}).Error; err != nil {
 			return err
 		}
 
-		if err := tx.Model(&database.IntegrationMessage{}).Where("category <> ? AND binding_id IN ? AND state = ? AND attempts >= ? AND next_attempt_at <= ?", integrations.CardCategory, live, notification.DeliveryPending, integrations.DeliveryAttempts, now.Unix()).
-			Updates(map[string]any{"state": notification.DeliveryFailed, "error": "Delivery stopped after repeated interrupted attempts. Retry when the integration is available.", "next_attempt_at": 0}).Error; err != nil {
+		if err := exhausted.Where("state IN ?", []notification.DeliveryState{notification.DeliveryPending, integrations.MessageRateLimited, integrations.MessageGlobalLimited}).
+			Updates(map[string]any{"state": notification.DeliveryFailed, "error": integrations.ExhaustedMessage, "next_attempt_at": 0}).Error; err != nil {
 			return err
 		}
 
@@ -92,16 +115,14 @@ func (r *IntegrationRepository) ClaimMessage(ctx context.Context, now time.Time)
 			return err
 		}
 
-		states := []notification.DeliveryState{notification.DeliveryPending, integrations.MessageRateLimited, integrations.MessageGlobalLimited, integrations.MessageUncertain, integrations.MessageGlobalUncertain}
-
 		var row database.IntegrationMessage
 
 		query := tx.Table("integration_messages AS m").Select("m.*").
 			Joins("JOIN server_integrations b ON b.id = m.binding_id JOIN integrations c ON c.id = b.integration_id").
 			Where("m.category <> ?", integrations.CardCategory).
-			Where("m.state IN ? AND m.next_attempt_at > 0 AND m.next_attempt_at <= ? AND (m.attempts < ? OR m.state IN ?) AND b.enabled = ? AND c.enabled = ?", states, now.Unix(), integrations.DeliveryAttempts, []notification.DeliveryState{integrations.MessageRateLimited, integrations.MessageGlobalLimited, integrations.MessageGlobalUncertain}, true, true).
+			Where("m.state IN ? AND m.next_attempt_at > 0 AND m.next_attempt_at <= ? AND m.attempts < ? AND b.enabled = ? AND c.enabled = ?", states, now.Unix(), integrations.DeliveryAttempts, true, true).
 			Where("m.binding_id IN ?", live).Where(integrationDeliveryGate(clause.Column{Table: "m", Name: "destination_id"}, now)).
-			Order(clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN m.state IN ? THEN 0 ELSE 1 END, m.next_attempt_at, m.id", Vars: []any{[]notification.DeliveryState{integrations.MessageUncertain, integrations.MessageGlobalUncertain}}}}).Limit(1).Find(&row)
+			Order(clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN m.state IN ? THEN 0 ELSE 1 END, m.next_attempt_at, m.id", Vars: []any{uncertain}}}).Limit(1).Find(&row)
 		if query.Error != nil {
 			return query.Error
 		}
@@ -127,7 +148,7 @@ func (r *IntegrationRepository) ClaimMessage(ctx context.Context, now time.Time)
 			return err
 		}
 
-		reconcile := row.State == integrations.MessageUncertain || row.State == integrations.MessageGlobalUncertain
+		reconcile := slices.Contains(uncertain, row.State)
 
 		row.State = integrations.MessageClaimed
 		if reconcile {
@@ -187,8 +208,9 @@ func (r *IntegrationRepository) BeginMessageSend(ctx context.Context, claim Inte
 }
 
 // FinishMessage retains a sanitized outcome only for the current lease owner.
-func (r *IntegrationRepository) FinishMessage(ctx context.Context, claim IntegrationClaim, state notification.DeliveryState, externalID, message string, next, now time.Time) error {
+func (r *IntegrationRepository) FinishMessage(ctx context.Context, claim IntegrationClaim, externalID string, out notification.Outcome) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		state, message, next := out.State, out.Error, out.Next
 		if state == integrations.MessageCredentialsBlocked || state == integrations.MessageDestinationBlocked {
 			current, err := NewIntegrationRepository(tx).GetConnection(ctx, claim.Connection.ID)
 			if err != nil {
@@ -196,7 +218,16 @@ func (r *IntegrationRepository) FinishMessage(ctx context.Context, claim Integra
 			}
 
 			if current.CredentialRef != claim.Connection.CredentialRef || !bytes.Equal(current.Config, claim.Connection.Config) {
-				state, message, next = notification.DeliveryPending, "Saved integration settings changed; delivery will be checked again.", now.Add(5*time.Second)
+				state, message, next = notification.DeliveryPending, "Saved integration settings changed; delivery will be checked again.", out.At.Add(5*time.Second)
+			}
+		}
+
+		if claim.Attempts >= integrations.DeliveryAttempts {
+			switch state {
+			case notification.DeliveryPending, integrations.MessageRateLimited, integrations.MessageGlobalLimited:
+				state, message, next = notification.DeliveryFailed, integrations.ExhaustedMessage, time.Time{}
+			case integrations.MessageLocalUncertain, integrations.MessageGlobalUncertain:
+				state, message, next = integrations.MessageUnverified, integrations.UnverifiedMessage, time.Time{}
 			}
 		}
 
@@ -206,7 +237,7 @@ func (r *IntegrationRepository) FinishMessage(ctx context.Context, claim Integra
 		}
 
 		if externalID != "" {
-			updates["external_message_id"], updates["delivered_at"] = externalID, now.Unix()
+			updates["external_message_id"], updates["delivered_at"] = externalID, out.At.Unix()
 		}
 
 		result := tx.Model(&database.IntegrationMessage{}).
@@ -219,7 +250,7 @@ func (r *IntegrationRepository) FinishMessage(ctx context.Context, claim Integra
 			return ErrIntegrationConflict
 		}
 
-		return nil
+		return recordIntegrationCooldown(tx, claim.Connection.ID, claim.DestinationID, out)
 	})
 }
 
@@ -306,21 +337,22 @@ func IntegrationMessageStatusFor(row database.IntegrationMessage, binding integr
 		nextAttempt = 0
 	}
 
-	retry := binding.Enabled && connection.Enabled && row.ExternalMessageID == "" && ((integrations.FailedMessage(row.State) && binding.DestinationID == row.DestinationID && matches) || ((row.State == integrations.MessageUncertain || row.State == integrations.MessageGlobalUncertain) && row.NextAttemptAt == 0))
+	retry := binding.Enabled && connection.Enabled && matches && retryableMessage(row, binding)
 
 	return IntegrationMessageStatus{ID: row.ID, Category: row.Category, Title: event.Title, State: integrations.DeliveryState(row.State), Attempts: row.Attempts, NextAttemptAt: nextAttempt, DeliveredAt: row.DeliveredAt, CreatedAt: row.CreatedAt, Error: row.Error, CanRetry: retry}
 }
 
-// RetryMessage preserves uncertainty and fences retries by source and channel.
+func retryableMessage(row database.IntegrationMessage, binding integrations.Binding) bool {
+	return row.ExternalMessageID == "" && binding.DestinationID == row.DestinationID &&
+		row.State != integrations.MessageUnverified && integrations.FailedMessage(row.State)
+}
+
+// RetryMessage fences retries by source, channel and risk of duplicate posting.
 func (r *IntegrationRepository) RetryMessage(ctx context.Context, bindingID string, id int64, categories []serverevents.Category, now time.Time) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		var row database.IntegrationMessage
 		if err := tx.Where("id = ? AND binding_id = ? AND category IN ?", id, bindingID, categories).Take(&row).Error; err != nil {
 			return integrationError(err)
-		}
-
-		if !integrations.FailedMessage(row.State) && row.State != integrations.MessageUncertain && row.State != integrations.MessageGlobalUncertain {
-			return ErrIntegrationConflict
 		}
 
 		binding, err := NewIntegrationRepository(tx).GetBinding(ctx, bindingID)
@@ -337,31 +369,20 @@ func (r *IntegrationRepository) RetryMessage(ctx context.Context, bindingID stri
 			return ErrIntegrationDisabled
 		}
 
-		if row.ExternalMessageID != "" || (integrations.FailedMessage(row.State) && row.DestinationID != binding.DestinationID) {
+		if !retryableMessage(row, binding) {
 			return ErrIntegrationConflict
 		}
 
-		if integrations.FailedMessage(row.State) {
-			var event serverevents.Event
-			if json.Unmarshal(row.Payload, &event) != nil || event.Validate() != nil || !slices.ContainsFunc(binding.Subscriptions, func(subscription serverevents.Subscription) bool { return subscription.Matches(event) }) {
-				return ErrIntegrationConflict
-			}
-		}
-
-		if !integrations.FailedMessage(row.State) && row.NextAttemptAt > now.Unix() {
+		var event serverevents.Event
+		if json.Unmarshal(row.Payload, &event) != nil || event.Validate() != nil || !slices.ContainsFunc(binding.Subscriptions, func(subscription serverevents.Subscription) bool { return subscription.Matches(event) }) {
 			return ErrIntegrationConflict
-		}
-
-		state := notification.DeliveryPending
-		if !integrations.FailedMessage(row.State) {
-			state = integrations.MessageUncertain
 		}
 
 		if err := NewIntegrationRepository(tx).ResumeMessages(ctx, binding.IntegrationID, row.DestinationID); err != nil {
 			return err
 		}
 
-		return tx.Model(&row).Updates(map[string]any{"state": state, "attempts": 0, "next_attempt_at": now.Unix(), "error": ""}).Error
+		return tx.Model(&row).Updates(map[string]any{"state": notification.DeliveryPending, "attempts": 0, "next_attempt_at": now.Unix(), "error": ""}).Error
 	})
 }
 

@@ -64,7 +64,7 @@ func (s *DiscordIntegrationService) ServerMessagePage(ctx context.Context, serve
 	return store.MessageStatusPage(ctx, binding.ID, messageCategories(permissions), state, request)
 }
 
-// RetryServerMessage requeues known failures or requests receipt-only recovery.
+// RetryServerMessage requeues only failures that are safe to resend.
 func (s *DiscordIntegrationService) RetryServerMessage(ctx context.Context, serverID, bindingID string, permissions []model.PermissionID, id int64) error {
 	if err := s.requireServerIntegration(ctx, serverID, permissions); err != nil {
 		return err

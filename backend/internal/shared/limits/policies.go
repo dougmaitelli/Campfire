@@ -74,6 +74,7 @@ const (
 	DefaultAlertHealth        = true
 	DeliveryAttempts          = 5
 	DeliveryRetryBase         = 30 * time.Second
+	AppriseRetryHorizon       = 24 * time.Hour
 )
 
 // ArchiveResultRetention keeps completed archive outcomes available for response

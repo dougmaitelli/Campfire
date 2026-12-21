@@ -130,7 +130,7 @@ func (r *PluginRepository) Create(ctx context.Context, item plugins.Installation
 		return plugins.ErrInvalid
 	}
 
-	return r.commitInstallation(ctx, func(tx *gorm.DB) error {
+	return r.commitPluginWrite(ctx, func(tx *gorm.DB) error {
 		var count int64
 		if err := tx.Model(&database.Plugin{}).Count(&count).Error; err != nil {
 			return err
@@ -153,11 +153,11 @@ func (r *PluginRepository) Create(ctx context.Context, item plugins.Installation
 	})
 }
 
-// ErrPluginCommitUnknown means the database may have committed new module or
-// credential references even though the caller received no acknowledgement.
+// ErrPluginCommitUnknown means the database may have committed a plugin
+// change even though the caller received no acknowledgement.
 var ErrPluginCommitUnknown = errors.New("plugin commit outcome unknown")
 
-func (r *PluginRepository) commitInstallation(ctx context.Context, write func(*gorm.DB) error) error {
+func (r *PluginRepository) commitPluginWrite(ctx context.Context, write func(*gorm.DB) error) error {
 	readyToCommit := false
 
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
@@ -233,7 +233,7 @@ func switchPluginSecrets(tx *gorm.DB, old, next map[string]string) error {
 func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation, expectedGeneration string) (string, error) {
 	var revoked string
 
-	err := r.commitInstallation(ctx, func(tx *gorm.DB) error {
+	err := r.commitPluginWrite(ctx, func(tx *gorm.DB) error {
 		row := pluginRow(*item)
 
 		current, err := readPlugin(withPluginScope(tx), row.ID)
@@ -346,7 +346,7 @@ func (r *PluginRepository) Activity(ctx context.Context, id string, p pagination
 	return page, err
 }
 
-// Only load payloads for failed attempts on this page with a live grant.
+// Only load payloads for retryable failures on this page with a live grant.
 // Neither the payload nor the grant token belongs in the public run model.
 func pluginRetryOptions(tx *gorm.DB, item database.Plugin, runs []plugins.Run) error {
 	var failed map[int64]*plugins.Run
@@ -354,6 +354,11 @@ func pluginRetryOptions(tx *gorm.DB, item database.Plugin, runs []plugins.Run) e
 	for i := range runs {
 		run := &runs[i]
 		if run.State != plugins.RunFailed {
+			continue
+		}
+
+		if !retryablePluginFailure(run.State, run.Error) {
+			run.RetryBlocked = run.Error
 			continue
 		}
 
@@ -403,9 +408,9 @@ func pluginRetryOptions(tx *gorm.DB, item database.Plugin, runs []plugins.Run) e
 }
 
 func pluginQueueFull(tx *gorm.DB, id string) (bool, error) {
-	var outstanding int64
+	var active int64
 
-	err := tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state IN ?", id, plugins.OutstandingStates()).Count(&outstanding).Error
+	err := tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state IN ?", id, plugins.ActiveStates()).Count(&active).Error
 
-	return outstanding >= pluginQueueLimit, err
+	return active >= pluginQueueLimit, err
 }

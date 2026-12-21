@@ -8,10 +8,10 @@ import (
 
 	"campfire/internal/campfire/plugins"
 	pluginruntime "campfire/internal/campfire/plugins/runtime"
-	"campfire/internal/campfire/service/integrations"
+	"campfire/internal/campfire/service/delivery"
 )
 
-// Start uses dedicated slots in the integration delivery runner. A durable lease
+// Start uses dedicated plugin slots outside notification dispatch. A durable lease
 // limits each installation to one invocation, including across panel processes.
 func (s *PluginService) Start(ctx context.Context) {
 	if dir, err := s.modules.Lock(); err == nil {
@@ -22,7 +22,7 @@ func (s *PluginService) Start(ctx context.Context) {
 
 	ctx, s.cancel = context.WithCancel(ctx)
 	for range 2 {
-		s.wg.Go(func() { integrations.RunDeliverySlot(ctx, "plugins", s.deliverPlugin) })
+		s.wg.Go(func() { delivery.RunSlot(ctx, "plugins", time.Second, s.deliverPlugin) })
 	}
 }
 
@@ -44,8 +44,8 @@ func (s *PluginService) deliverPlugin(ctx context.Context) (bool, error) {
 	state, message, retry := plugins.RunDelivered, "", false
 
 	switch {
-	case errors.Is(err, pluginruntime.ErrUncertain):
-		state, message = plugins.RunUncertain, "plugin.delivery_uncertain"
+	case errors.Is(err, pluginruntime.ErrUnsafeRetry):
+		state, message = plugins.RunFailed, plugins.RequestFailed
 	case errors.Is(err, plugins.ErrConflict), errors.Is(err, plugins.ErrNotFound):
 		state = plugins.RunCancelled
 	case err != nil && ctx.Err() != nil:

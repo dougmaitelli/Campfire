@@ -45,7 +45,7 @@ func TestPluginRoutesRequireAdministratorSession(t *testing.T) {
 		{"POST", "/preview"}, {"POST", ""}, {"PUT", "/test.events/package"},
 		{"PUT", "/test.events/configuration"}, {"POST", "/test.events/rollback"},
 		{"POST", "/test.events/enable"}, {"POST", "/test.events/disable"},
-		{"POST", "/test.events/activity/1/retry"}, {"POST", "/test.events/activity/1/resolve"},
+		{"POST", "/test.events/activity/1/retry"},
 		{"DELETE", "/test.events"},
 	} {
 		for _, handler := range []http.Handler{member, preview, bearer} {
@@ -464,14 +464,9 @@ func TestPluginRequestBoundaries(t *testing.T) {
 	attempt := withPluginRevision(admin, "reviewed")
 	for _, run := range []string{"0", "01", "+1", "9223372036854775808"} {
 		expectAccess(t, attempt, "POST", path+"/"+run+"/retry", `{}`, http.StatusBadRequest)
-		expectAccess(t, attempt, "POST", path+"/"+run+"/resolve", `{"delivered":true}`, http.StatusBadRequest)
 	}
 
 	expectAccess(t, attempt, "POST", path+"/1/retry", `{}`, http.StatusNotFound)
-
-	for _, body := range []string{`{}`, `{"delivered":null}`, `{"delivered":false} {}`, `{"delivered":true,"retry":true}`} {
-		expectAccess(t, attempt, "POST", path+"/1/resolve", body, http.StatusBadRequest)
-	}
 
 	for _, tc := range []struct {
 		reader io.Reader

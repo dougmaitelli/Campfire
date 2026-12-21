@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"log/slog"
 	"math"
 	"strconv"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
+	"campfire/internal/campfire/service/delivery"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
@@ -74,25 +74,11 @@ func (s *NotificationService) Start(ctx context.Context) error {
 	ctx, s.cancel = context.WithCancel(ctx)
 
 	if s.Apprise != nil {
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-
-			ticker := time.NewTicker(5 * time.Second)
-			defer ticker.Stop()
-
-			for {
-				if err := s.deliver(ctx); err != nil && ctx.Err() == nil {
-					slog.Error("deliver notifications", "error", err)
-				}
-
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-				}
-			}
-		}()
+		s.wg.Go(func() {
+			delivery.RunSlot(ctx, "apprise", 5*time.Second, func(ctx context.Context) (bool, error) {
+				return false, s.deliver(ctx)
+			})
+		})
 	}
 
 	return nil
@@ -186,21 +172,31 @@ func (s *NotificationService) deliver(ctx context.Context) error {
 		return err
 	}
 
+	policy := delivery.Policy{Attempts: limits.DeliveryAttempts, Base: limits.DeliveryRetryBase}
+
 	for _, item := range items {
-		message := ""
-		if send, err := s.Store.PrepareDelivery(ctx, &item.Notification); err != nil {
-			message = "recipient language unavailable"
-		} else if !send {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		send, prepareErr := s.Store.PrepareDelivery(ctx, &item.Notification)
+		if prepareErr == nil && !send {
 			continue
-		} else if err := s.Apprise.Send(ctx, item.Notification); err != nil {
-			message = err.Error()
 		}
 
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+		// Bound each wait, including for a manually retried older notification.
+		policy.Expires = time.Now().Add(limits.AppriseRetryHorizon)
 
-		if err := s.Store.FinishDelivery(ctx, item, message, time.Now()); err != nil {
+		err := policy.Dispatch(ctx, item.Attempts+1, func(ctx context.Context) delivery.Result {
+			if prepareErr != nil {
+				return delivery.Result{Error: "recipient language unavailable"}
+			}
+
+			return s.Apprise.Send(ctx, item.Notification)
+		}, func(ctx context.Context, out notification.Outcome) error {
+			return s.Store.FinishDelivery(ctx, item, out)
+		})
+		if err != nil {
 			return err
 		}
 	}

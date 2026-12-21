@@ -57,7 +57,12 @@ func TestNotificationReadWatermarksAndDeliveryExhaustion(t *testing.T) {
 			t.Fatal("queued delivery missing", attempt, err)
 		}
 
-		if err := store.FinishDelivery(ctx, due[0], "Apprise request failed", now); err != nil {
+		out := notification.Outcome{State: notification.DeliveryPending, Error: "Apprise request failed", At: now, Next: now.Add(time.Minute)}
+		if attempt == 4 {
+			out.State, out.Next = notification.DeliveryFailed, time.Time{}
+		}
+
+		if err := store.FinishDelivery(ctx, due[0], out); err != nil {
 			t.Fatal(err)
 		}
 

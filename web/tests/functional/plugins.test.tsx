@@ -647,6 +647,36 @@ test.each(["Update plugin", "Roll back"])(
   },
 );
 
+test("a storage write reports execution progress rather than message delivery", async () => {
+  const api = await open({
+    ...installed,
+    state: "enabled",
+    manifest: {
+      ...installed.manifest,
+      permissions: ["events.power", "storage"],
+    },
+  });
+  const run: PluginRun = {
+    id: 42,
+    revision: "attempt",
+    server_id: "one",
+    event_id: "power-42",
+    type: "power",
+    state: "sending",
+    attempts: 1,
+    can_retry: false,
+    created_at: 1,
+    updated_at: 1,
+  };
+  api.runs = [run];
+  await click(screen.getByRole("tab", { name: "Activity" }));
+  const row = () => screen.getByRole("row", { name: /power-42/ });
+  expect(row().textContent).toContain("Running");
+  api.runs = [{ ...run, state: "delivered", updated_at: 2 }];
+  await poll();
+  expect(row().textContent).toContain("Succeeded");
+});
+
 test("a queue that fills after review refreshes activity, not the plugin draft", async () => {
   const api = await open({ ...installed, state: "enabled" });
   const failed: PluginRun = {
@@ -683,7 +713,7 @@ test("a queue that fills after review refreshes activity, not the plugin draft",
   expect(api.write).toHaveBeenCalledTimes(1);
 });
 
-test("live delivery updates do not invalidate the drawer; retry and resolution use the reviewed run revision", async () => {
+test("retry uses the reviewed revision and stops after a partial failure", async () => {
   const plugin = { ...installed, state: "enabled" } as const;
   const api = await open(plugin);
   api.inventory = [{ ...plugin, failures: 1, error: "Delivery failed" }];
@@ -705,25 +735,22 @@ test("live delivery updates do not invalidate the drawer; retry and resolution u
   await act(async () => {
     tab("Activity");
   });
-  api.runs = [{ ...run, state: "uncertain", revision: "sending-run" }];
+  const error = "A request failed. Retrying could repeat a completed request.";
+  api.runs = [
+    {
+      ...run,
+      revision: "partial-run",
+      can_retry: false,
+      error,
+      retry_blocked: error,
+    },
+  ];
   api.write.mockImplementation(() => new Response(null, { status: 204 }));
   await click(button("Retry"));
-  await click(button("Mark not delivered"));
-  const failed = screen.getByRole("dialog", { name: "Mark not delivered" });
-  expect(failed.textContent).toContain("event power-42 from server one");
-  await click(within(failed).getByRole("button", { name: "Cancel" }));
-  await click(button("Mark delivered"));
-  api.runs = [{ ...run, state: "uncertain", revision: "later-run" }];
-  await poll();
-  const dialog = screen.getByRole("dialog", { name: "Mark delivered" });
-  expect(dialog.textContent).toContain("event power-42 from server one");
-  await click(within(dialog).getByRole("button", { name: "Mark delivered" }));
+  screen.getByText(error);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(api.write).toHaveBeenCalledTimes(1);
   expect(
-    api.write.mock.calls.map(([, init]) =>
-      new Headers(init.headers).get("X-Plugin-Revision"),
-    ),
-  ).toEqual(["failed-run", "sending-run"]);
-  expect(JSON.parse(String(api.write.mock.calls[1]![1].body))).toEqual({
-    delivered: true,
-  });
+    new Headers(api.write.mock.calls[0]![1].headers).get("X-Plugin-Revision"),
+  ).toBe("failed-run");
 });

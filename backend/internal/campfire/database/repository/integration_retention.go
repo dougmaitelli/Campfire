@@ -23,7 +23,7 @@ const (
 func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now time.Time) error {
 	var bindings []string
 
-	states := []notification.DeliveryState{notification.DeliveryDelivered, notification.DeliveryFailed, integrations.MessageReceipt}
+	states := []notification.DeliveryState{notification.DeliveryDelivered, notification.DeliveryFailed, integrations.MessageUnverified, integrations.MessageReceipt}
 	if err := r.db.WithContext(ctx).Model(&database.IntegrationMessage{}).
 		Where("category <> ? AND state IN ?", integrations.CardCategory, states).
 		Distinct().Pluck("binding_id", &bindings).Error; err != nil {
@@ -38,8 +38,8 @@ func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now tim
 				limit  int
 				purge  bool
 			}{
-				{states[:2], messageHistoryAge, messageHistoryLimit, false},
-				{states[2:], messageReceiptAge, messageReceiptLimit, true},
+				{states[:3], messageHistoryAge, messageHistoryLimit, false},
+				{states[3:], messageReceiptAge, messageReceiptLimit, true},
 			} {
 				query := tx.Model(&database.IntegrationMessage{}).
 					Where("binding_id = ? AND category <> ? AND state IN ?", binding, integrations.CardCategory, policy.states)
@@ -74,5 +74,5 @@ func (r *IntegrationRepository) PruneMessageHistory(ctx context.Context, now tim
 		}
 	}
 
-	return nil
+	return r.db.WithContext(ctx).Where("expires_at <= ?", now.Unix()).Delete(&database.IntegrationCooldown{}).Error
 }

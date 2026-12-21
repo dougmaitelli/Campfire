@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
@@ -324,6 +325,111 @@ func TestDeletedAccountSkipsOnlyItsPersonalDelivery(t *testing.T) {
 	}
 }
 
+func TestAppriseRejectsExcessiveRetryDelays(t *testing.T) {
+	for _, header := range []string{"86400", "9999999999999999999999", time.Now().Add(48 * time.Hour).UTC().Format(http.TimeFormat)} {
+		t.Run(header, func(t *testing.T) {
+			host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", header)
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			defer host.Close()
+
+			activity, db, _, _ := activityFixture(t)
+			store := repository.NewNotificationRepository(db.ORM())
+			s := NewNotificationService(store, activity.deployment, activity.auth)
+
+			var err error
+
+			s.Apprise, err = NewAppriseClient(AppriseConfig{URL: host.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ctx := t.Context()
+
+			id, err := s.Test(ctx, Principal{UserID: 1, Admin: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := s.deliver(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			var row database.NotificationDelivery
+			if err := db.ORM().Take(&row, "notification_id = ?", id).Error; err != nil || row.State != notification.DeliveryFailed || row.Attempts != 1 || row.NextAttemptAt != 0 {
+				t.Fatal("excessive delay left the notification pending", row, err)
+			}
+
+			if err := store.RetryDeliveries(ctx, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+
+			if due, err := store.DueDeliveries(ctx, time.Now()); err != nil || len(due) != 1 || due[0].NotificationID != id {
+				t.Fatal("failed notification could not be retried", due, err)
+			}
+		})
+	}
+}
+
+func TestAppriseDeliveryExhaustsAutomatically(t *testing.T) {
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer host.Close()
+
+	activity, db, _, _ := activityFixture(t)
+	s := NewNotificationService(repository.NewNotificationRepository(db.ORM()), activity.deployment, activity.auth)
+
+	var err error
+
+	s.Apprise, err = NewAppriseClient(AppriseConfig{URL: host.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := t.Context()
+
+	id, err := s.Test(ctx, Principal{UserID: 1, Admin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for attempt := 1; attempt <= limits.DeliveryAttempts; attempt++ {
+		now := time.Now()
+
+		if err := s.deliver(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		var row database.NotificationDelivery
+		if err := db.ORM().Take(&row, "notification_id = ?", id).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		if row.Attempts != attempt {
+			t.Fatal(row)
+		}
+
+		if attempt == limits.DeliveryAttempts {
+			if row.State != notification.DeliveryFailed || row.NextAttemptAt != 0 {
+				t.Fatal("exhausted delivery did not stop", row)
+			}
+
+			break
+		}
+
+		if row.State != notification.DeliveryPending || row.NextAttemptAt < now.Add(10*time.Minute).Unix() {
+			t.Fatal("retry ignored server cooldown", row)
+		}
+
+		if err := db.ORM().Model(&row).Update("next_attempt_at", 0).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 	var payload struct {
 		Title, Body, Type string
@@ -432,7 +538,7 @@ func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := redirectClient.Send(ctx, database.Notification{}); err == nil || redirects != 0 {
+	if result := redirectClient.Send(ctx, database.Notification{}); !result.Permanent || redirects != 0 {
 		t.Fatal("notification credentials followed a redirect")
 	}
 }

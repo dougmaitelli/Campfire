@@ -22,7 +22,7 @@ func baselineModels() []any {
 		&PushSubscription{}, &PushJob{},
 		&ServerResourceSample{}, &SparkResourceSample{}, &ServerResourceBucket{}, &SparkResourceBucket{},
 		&GameEvent{}, &GameEventFieldLabel{}, &GameIntegrationRegistration{}, &GameMedia{},
-		&LogAlertIssue{}, &Integration{}, &ServerIntegration{}, &IntegrationMessage{}, &ServerCrash{},
+		&LogAlertIssue{}, &Integration{}, &IntegrationCooldown{}, &ServerIntegration{}, &IntegrationMessage{}, &ServerCrash{},
 		&StatusPage{}, &StatusPageEntry{}, &ConsoleSnippet{}, &ConsoleHistory{},
 		&Plugin{}, &PluginGrant{}, &PluginRun{}, &PluginValue{}, &PluginSecretCleanup{},
 	}

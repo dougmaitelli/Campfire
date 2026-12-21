@@ -128,7 +128,7 @@ func TestDeliveryWorkerRecoversLostReceiptsWithoutDuplicatePosts(t *testing.T) {
 	}
 }
 
-func TestUnconfirmedDeliveryPausesAndExplicitCheckNeverReposts(t *testing.T) {
+func TestMissingReceiptFailsAutomaticallyWithoutReposting(t *testing.T) {
 	base := fixture.DiscordHandler()
 
 	var posts atomic.Int64
@@ -145,33 +145,180 @@ func TestUnconfirmedDeliveryPausesAndExplicitCheckNeverReposts(t *testing.T) {
 	}))
 
 	id := queueNotification(t, db, store, binding, "unknown")
-	if err := setup.delivery.RunOnce(t.Context()); err != nil {
+
+	for attempt := 1; attempt <= core.DeliveryAttempts; attempt++ {
+		if err := setup.delivery.RunOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		message, err := readIntegrationMessage(t.Context(), db, id)
+		if err != nil || message.Attempts != attempt || posts.Load() != 2 {
+			t.Fatal(message, err, posts.Load())
+		}
+
+		if attempt == core.DeliveryAttempts {
+			if message.State != core.MessageUnverified || message.NextAttemptAt != 0 {
+				t.Fatal("receipt lookup did not terminate", message)
+			}
+
+			break
+		}
+
+		if message.State != core.MessageUncertain || message.NextAttemptAt <= time.Now().Unix() {
+			t.Fatal("missing automatic receipt check", message)
+		}
+
+		if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Update("next_attempt_at", time.Now().Unix()-1).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	items, err := setup.singleServerMessages(t.Context(), "first", accessperm.All(), 0, "failed")
+	if err != nil || len(items) != 1 || items[0].CanRetry {
+		t.Fatal("missing receipt exposed a resend", items, err)
+	}
+
+	if err := store.RetryMessage(t.Context(), binding, id, []serverevents.Category{serverevents.GameEvents}, time.Now()); !errors.Is(err, repository.ErrIntegrationConflict) {
+		t.Fatal("unsafe retry accepted", err)
+	}
+}
+
+func TestDeliveryBackoffDoesNotExtendGlobalCooldown(t *testing.T) {
+	ctx := t.Context()
+	db, setup, store, first := deliveryService(t, fixture.DiscordHandler())
+	id := queueNotification(t, db, store, first, "late-retry")
+
+	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Update("attempts", 6).Error; err != nil {
 		t.Fatal(err)
 	}
 
-	if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).Update("next_attempt_at", time.Now().Unix()-1).Error; err != nil {
+	setup.delivery.Providers["discord"] = &fakeMessageProvider{
+		check: func(context.Context, repository.IntegrationClaim) error {
+			return &core.DeliveryFailure{Message: "Limited", Global: true, RetryAfter: time.Second}
+		},
+	}
+
+	before := time.Now()
+
+	if err := setup.delivery.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := setup.delivery.RunOnce(t.Context()); err != nil {
+	row, err := readIntegrationMessage(ctx, db, id)
+	if err != nil || row.NextAttemptAt < before.Add(320*time.Second).Unix() {
+		t.Fatal("seventh attempt lost its individual backoff", row, err)
+	}
+
+	binding := cardBinding(t, store, first)
+	binding.ID, binding.ServerID, binding.DestinationID = "other", "second", "402"
+	binding.Card.Enabled = true
+	binding.Card.Fields = []string{"players"}
+
+	if err := store.CreateBinding(ctx, binding); err != nil {
 		t.Fatal(err)
 	}
 
-	message, err := readIntegrationMessage(t.Context(), db, id)
-	if err != nil || message.State != core.MessageUncertain || message.NextAttemptAt != 0 || posts.Load() != 2 {
-		t.Fatal(message, err, posts.Load())
+	other := queueNotification(t, db, store, binding.ID, "waiting")
+	if card, err := store.ClaimCard(ctx, before); err != nil || card != nil {
+		t.Fatal("card ignored the global cooldown", card, err)
 	}
 
-	if err := setup.retrySingleServerMessage(t.Context(), "first", accessperm.All(), id); err != nil {
-		t.Fatal(err)
+	after := time.Now().Add(2 * time.Second)
+	if next, err := store.ClaimMessage(ctx, after); err != nil || next == nil || next.ID != other {
+		t.Fatal("one notification's backoff blocked another channel", next, err)
 	}
+}
 
-	if err := setup.delivery.RunOnce(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+func TestDeliveryRateLimitDoesNotBypassAttemptLimit(t *testing.T) {
+	for _, global := range []bool{false, true} {
+		for _, method := range []string{http.MethodPost, http.MethodGet} {
+			t.Run(fmt.Sprintf("%s/global_%t", method, global), func(t *testing.T) {
+				ctx := t.Context()
+				base := fixture.DiscordHandler()
+				db, setup, store, first := deliveryService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/channels/400/messages" {
+						if r.Method != method {
+							t.Errorf("unexpected Discord request: %s", r.Method)
+						}
 
-	if posts.Load() != 2 {
-		t.Fatal("explicit check created another notification")
+						w.WriteHeader(http.StatusTooManyRequests)
+						_, _ = fmt.Fprintf(w, `{"retry_after":120,"global":%t}`, global)
+
+						return
+					}
+
+					base.ServeHTTP(w, r)
+				}))
+
+				initial, terminal := notification.DeliveryPending, notification.DeliveryFailed
+				if method == http.MethodGet {
+					initial, terminal = core.MessageUncertain, core.MessageUnverified
+				}
+
+				id := queueNotification(t, db, store, first, "throttled")
+				if err := db.ORM().Model(&database.IntegrationMessage{}).Where("id = ?", id).
+					Updates(map[string]any{"state": initial, "attempts": core.DeliveryAttempts - 1}).Error; err != nil {
+					t.Fatal(err)
+				}
+
+				if err := setup.delivery.RunOnce(ctx); err != nil {
+					t.Fatal(err)
+				}
+
+				row, err := readIntegrationMessage(ctx, db, id)
+				if err != nil || row.State != terminal || row.NextAttemptAt != 0 || row.Attempts != core.DeliveryAttempts {
+					t.Fatal("last rate limit did not settle immediately", row, err)
+				}
+
+				items, err := store.MessageStatuses(ctx, first, []serverevents.Category{serverevents.GameEvents}, 0, "failed")
+				if err != nil || len(items) != 1 || items[0].CanRetry != (method == http.MethodPost) {
+					t.Fatal("unsafe retry eligibility", items, err)
+				}
+
+				binding, err := store.GetBinding(ctx, first)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				binding.Enabled = false
+				if err := store.UpdateBinding(ctx, binding); err != nil {
+					t.Fatal(err)
+				}
+
+				binding.ID, binding.ServerID, binding.Enabled, binding.Card.Enabled = "shared", "second", true, true
+				if err := store.CreateBinding(ctx, binding); err != nil {
+					t.Fatal(err)
+				}
+
+				queueNotification(t, db, store, binding.ID, "waiting")
+
+				now := time.Now()
+				if next, err := store.ClaimMessage(ctx, now.Add(time.Minute)); err != nil || next != nil {
+					t.Fatal("disabled source lost its notification gate", next, err)
+				}
+
+				if card, err := store.ClaimCard(ctx, now.Add(time.Minute)); err != nil || card != nil {
+					t.Fatal("disabled source lost its card gate", card, err)
+				}
+
+				binding.ID, binding.DestinationID = "other", "402"
+				if err := store.CreateBinding(ctx, binding); err != nil {
+					t.Fatal(err)
+				}
+
+				if card, err := store.ClaimCard(ctx, now.Add(time.Minute)); err != nil || (card == nil) != global || card != nil && card.BindingID != "other" {
+					t.Fatal("wrong cooldown scope", card, err)
+				}
+
+				if next, err := store.ClaimMessage(ctx, now.Add(3*time.Minute)); err != nil || next == nil || next.BindingID != "shared" {
+					t.Fatal("channel did not reopen", next, err)
+				}
+
+				if row, err := readIntegrationMessage(ctx, db, id); err != nil || row.State != terminal || row.NextAttemptAt != 0 {
+					t.Fatal("disabled delivery needed another claim to settle", row, err)
+				}
+			})
+		}
 	}
 }
 

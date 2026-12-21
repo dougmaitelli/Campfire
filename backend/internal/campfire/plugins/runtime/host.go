@@ -42,14 +42,17 @@ func (s *sandbox) bindHost(ctx context.Context, r wazero.Runtime) error {
 }
 
 // A revoked capability ends the invocation, not just the host call. Wazero
-// traps the panic at handle.Call. Once marked for send, keep the provider
-// outcome or treat the interrupted invocation as uncertain.
+// traps the panic at handle.Call. Preserve earlier provider failures.
 func (s *sandbox) capabilityFailed(err error) bool {
 	if err == nil {
 		return false
 	}
 
 	switch {
+	case errors.Is(err, plugins.ErrStorageCommitUnknown):
+		// A possible write makes even earlier provider failures unsafe to replay.
+		s.hostErr = ErrUnsafeRetry
+		panic(ErrUnsafeRetry)
 	case errors.Is(err, plugins.ErrConflict):
 		err = plugins.ErrConflict
 	case errors.Is(err, plugins.ErrNotFound):
@@ -58,7 +61,7 @@ func (s *sandbox) capabilityFailed(err error) bool {
 		return true
 	}
 
-	if !s.attempted {
+	if s.hostErr == nil {
 		s.hostErr = err
 	}
 
@@ -158,6 +161,8 @@ func (s *sandbox) put(ctx context.Context, mod api.Module, keyPtr, keyLen, value
 	if !ok || s.capabilityFailed(s.Put(string(key), value)) {
 		return -1
 	}
+
+	s.wrote = true
 
 	return 0
 }

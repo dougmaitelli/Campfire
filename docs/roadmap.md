@@ -20,12 +20,8 @@ can also schedule declared actions or run them on demand. Plugins can request
 read access to metrics, game state (including player counts and any published
 game version) and selected non-secret settings for assigned servers. Existing
 plugins should keep working without gaining access to new data or actions.
-
-### Data and requests
-
-- [ ] **Multi-step HTTPS requests** — Support workflows such as exchanging a
-      token and then calling an API. Bound requests, bytes and time across the
-      whole run, and avoid repeating a completed write after a later failure.
+Plugins can make up to five HTTPS requests per execution, for example to
+exchange a token and then call an API.
 
 ### Panel interaction
 

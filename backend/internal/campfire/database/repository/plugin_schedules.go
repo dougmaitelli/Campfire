@@ -14,8 +14,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const pluginDeliveryUncertain = "plugin.delivery_uncertain"
-
 // An edit can approve a different package. Enabling or dispatching an existing
 // definition cannot silently switch to a new implementation of the same ID.
 func scheduledPlugin(tx *gorm.DB, item *database.Schedule, userID int64) (pluginTarget, error) {
@@ -103,8 +101,6 @@ func finishPluginExecutions(tx *gorm.DB, ids []string, result plugins.RunState, 
 	switch result {
 	case plugins.RunDelivered:
 		state, message = execution.Succeeded, ""
-	case plugins.RunUncertain:
-		state, message = execution.Interrupted, pluginDeliveryUncertain
 	case plugins.RunCancelled:
 		state, message = execution.Cancelled, "plugin.schedule_cancelled"
 	case plugins.RunFailed:

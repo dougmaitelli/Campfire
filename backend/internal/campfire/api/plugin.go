@@ -419,29 +419,3 @@ func (a *API) retryPluginRun(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusNoContent)
 }
-
-func (a *API) resolvePluginRun(w http.ResponseWriter, r *http.Request) {
-	id, ok := pluginRunID(w, r)
-	if !ok {
-		return
-	}
-
-	var input struct {
-		Delivered *bool `json:"delivered"`
-	}
-	if !decodeRequest(w, r, &input, 1024) {
-		return
-	}
-
-	if input.Delivered == nil {
-		writeError(w, plugins.ErrInvalid)
-		return
-	}
-
-	if err := a.plugins.Resolve(r.Context(), r.PathValue("id"), id, r.Header.Get(pluginRevision), *input.Delivered); err != nil {
-		writeError(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
-}

@@ -238,11 +238,12 @@ requests run afterward through delivery workers, so a Discord or Apprise outage
 does not undo the source event. Activity presents retained sources and their linked
 notifications; personal inbox read state is separate.
 
-Workers retry transient failures within bounds and preserve message identities
-across restarts. A lost provider response is an ambiguous outcome: the message
-may already exist. Recovery checks for a receipt rather than blindly creating a
-duplicate; unresolved sends can remain paused. This is not an unlimited or
-exactly-once delivery guarantee.
+Apprise, browser push and integration messages share a dispatcher for automatic
+retries, backoff and delivery outcomes. Separate queues and worker slots keep
+a slow provider from blocking others. Discord can recover a lost receipt by
+looking up the original message instead of posting a duplicate. Once attempts
+are exhausted, delivery fails. Provider acceptance is not a read receipt or
+an exactly-once guarantee.
 
 Discord tokens are encrypted in the panel's private state directory; the database
 holds references, not the credential files or key. API responses and audit records
@@ -256,8 +257,9 @@ The panel records a scheduled execution and its queued action together. The
 plugin worker reports its outcome; Spark does not dispatch or recover it.
 Each invocation runs in a fresh WebAssembly sandbox after the queue entry
 commits. Current server grants and approved permissions limit what it can
-read, store or send. There is no plugin code on Spark. Unconfirmed
-plugin sends require operator reconciliation rather than automatic redelivery.
+read, store or send. There is no plugin code on Spark. Plugin HTTP requests
+can perform arbitrary writes, so the worker does not treat them as notifications.
+A failed execution that may already have made a change cannot be replayed.
 The panel stores immutable WebAssembly files on its state volume. The database
 selects the current and rollback versions and holds the SHA-256 checksums used
 to verify the code before execution.

@@ -1,6 +1,43 @@
 // Package notification defines panel inbox, delivery, and alert values.
 package notification
 
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// Outcome is the dispatcher's decision for one completed provider attempt.
+// Next includes per-item backoff. CooldownUntil is the provider's deadline
+// alone and can still apply to other work after this item is exhausted.
+type Outcome struct {
+	State         DeliveryState
+	Error         string
+	At            time.Time
+	Next          time.Time
+	CooldownUntil time.Time
+}
+
+// PushAttempts also bounds recovery of abandoned browser push leases.
+const PushAttempts = 8
+
+// RetryAfter parses both HTTP forms. A delay larger than uint32 seconds
+// saturates instead of wrapping into an immediate retry.
+func RetryAfter(header string) time.Time {
+	if header == "" {
+		return time.Time{}
+	}
+
+	if seconds, err := strconv.ParseUint(header, 10, 32); err == nil || errors.Is(err, strconv.ErrRange) {
+		return time.Now().Add(time.Duration(seconds) * time.Second)
+	}
+
+	stamp, _ := http.ParseTime(header)
+
+	return stamp
+}
+
 // Target identifies the resource whose access controls an inbox entry.
 type Target string
 

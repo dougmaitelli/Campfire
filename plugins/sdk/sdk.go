@@ -52,7 +52,7 @@ func Put(key string, value []byte) bool {
 //go:wasmimport campfire header
 func header(name *byte, nameLen uint32, value *byte, valueLen uint32) int32
 
-// Header stages a header before HTTP. Rejection blocks the request.
+// Header stages a header for the next HTTP call only. Rejection blocks further requests.
 func Header(name, value string) bool {
 	return header(unsafe.StringData(name), uint32(len(name)), unsafe.StringData(value), uint32(len(value))) == 0
 }
@@ -69,7 +69,9 @@ const (
 //go:wasmimport campfire http
 func http(method Method, url *byte, urlLen uint32, body *byte, bodyLen uint32, out *byte, capacity uint32, size *uint32) int32
 
-// HTTP makes the invocation's one request. The status is -1 on failure.
+// HTTP makes one of up to five requests per invocation. Only a 2xx response
+// permits another request. All calls share 1 MiB of bodies in each direction.
+// The status is -1 on failure.
 // The response is copied only if its full size fits in out. Use nil to discard it.
 func HTTP(method Method, url string, body, out []byte) (status, size int) {
 	var n uint32

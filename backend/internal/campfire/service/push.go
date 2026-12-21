@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/service/delivery"
 	"campfire/internal/campfire/webpush"
 )
 
@@ -83,7 +85,7 @@ func (s *PushService) Start(ctx context.Context) {
 
 	ctx, s.cancel = context.WithCancel(ctx)
 	for range 2 {
-		s.wg.Go(func() { s.work(ctx) })
+		s.wg.Go(func() { delivery.RunSlot(ctx, "push", 3*time.Second, s.work) })
 	}
 }
 
@@ -95,65 +97,39 @@ func (s *PushService) Close() {
 	}
 }
 
-func (s *PushService) work(ctx context.Context) {
-	ticker := time.NewTicker(3 * time.Second)
-	defer ticker.Stop()
-
-	for ctx.Err() == nil {
-		d, err := s.store.Claim(ctx, time.Now())
-		if err == nil && d != nil {
-			err = s.deliver(ctx, d)
-			if err == nil {
-				continue
-			}
-		}
-
-		if err != nil && ctx.Err() == nil {
-			// Never log a DB error that may contain a capability or key.
-			slog.Error("could not process browser push queue")
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+func (s *PushService) work(ctx context.Context) (bool, error) {
+	d, err := s.store.Claim(ctx, time.Now())
+	if err != nil || d == nil {
+		return false, err
 	}
+
+	return true, s.deliver(ctx, d)
 }
 
 func (s *PushService) deliver(ctx context.Context, d *repository.PushDelivery) error {
-	result, sendErr := s.sender.Send(ctx, d.Subscription, d.NotificationID, d.ExpiresAt)
-	retry, invalid := pushOutcome(d, result, sendErr, time.Now())
+	policy := delivery.Policy{Attempts: notification.PushAttempts, Base: 30 * time.Second, Expires: d.ExpiresAt}
 
-	// Shutdown cancels HTTP immediately, but still settle this exact lease
-	// before closing the database. A lost response can repeat the same ID.
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer cancel()
+	var invalid bool
 
-	return s.store.Finish(finish, d, retry, invalid)
+	return policy.Dispatch(ctx, d.Attempts, func(ctx context.Context) delivery.Result {
+		result, err := s.sender.Send(ctx, d.Subscription, d.NotificationID, d.ExpiresAt)
+		out, retire := pushResult(result, err)
+		invalid = retire
+
+		return out
+	}, func(ctx context.Context, out notification.Outcome) error {
+		return s.store.Finish(ctx, d, out.Next, invalid)
+	})
 }
 
-func pushOutcome(d *repository.PushDelivery, result webpush.Result, err error, now time.Time) (retry time.Time, invalid bool) {
+func pushResult(result webpush.Result, err error) (delivery.Result, bool) {
 	if errors.Is(err, webpush.ErrInvalidSubscription) || result.Status == http.StatusNotFound || result.Status == http.StatusGone {
-		return time.Time{}, true
+		return delivery.Result{Error: "invalid subscription", Permanent: true}, true
 	}
 
-	if err == nil && result.Status != http.StatusRequestTimeout && result.Status != http.StatusTooManyRequests && result.Status < 500 {
-		// Accepted or permanently rejected request; keep the device. In
-		// particular, authorization/configuration failures do not unregister it.
-		return time.Time{}, false
+	if err != nil {
+		return delivery.Result{Error: "push request failed"}, false
 	}
 
-	delay := 30 * time.Second * (1 << min(max(d.Attempts-1, 0), 7))
-
-	retry = now.Add(delay)
-	if result.RetryAfter.After(retry) {
-		retry = result.RetryAfter
-	}
-
-	if !retry.Before(d.ExpiresAt) {
-		return time.Time{}, false
-	}
-
-	return retry, false
+	return delivery.HTTPResult(result.Status, result.RetryAfter, "push"), false
 }

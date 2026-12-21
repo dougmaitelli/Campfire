@@ -80,60 +80,49 @@ func TestPluginExclusiveLeaseAndRecoveryAcrossConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := restarted.BeforeSend(ctx, work); !errors.Is(err, plugins.ErrConflict) {
-		t.Fatal("duplicate send marker", err)
+	if err := restarted.BeforeSend(ctx, work); err != nil {
+		t.Fatal("the same live attempt could not send a follow-up request", err)
 	}
 
 	expirePluginRun(t, db, work.ID)
 
+	if err := restarted.BeforeSend(ctx, work); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("expired lease authorized another request", err)
+	}
+
 	if next, progressed, err := store.Claim(ctx); err != nil || !progressed || next != nil {
-		t.Fatal("did not reconcile interrupted send exactly once", next, err)
+		t.Fatal("did not close interrupted send exactly once", next, err)
 	}
 
 	if err := store.Retry(ctx, item.Manifest.ID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
-		t.Fatal("uncertain request was blindly retried", err)
+		t.Fatal("interrupted request was retried", err)
 	}
 
-	if err := store.Resolve(ctx, "other.plugin", work.ID, work.Revision, false); !errors.Is(err, plugins.ErrNotFound) {
-		t.Fatal("another plugin resolved this send", err)
+	if got := pluginActivity(t, store, item.Manifest.ID); got[1].State != plugins.RunFailed || got[1].Error != plugins.RequestFailed ||
+		got[1].CanRetry || got[1].RetryBlocked != plugins.RequestFailed || got[0].State != plugins.RunPending {
+		t.Fatal("activity lost the failed send or the next pending run", got)
 	}
 
-	if err := store.Resolve(ctx, item.Manifest.ID, work.ID, work.Revision, false); err != nil {
+	var ended database.PluginRun
+	if err := db.ORM().Take(&ended, work.ID).Error; err != nil || ended.Payload != nil || ended.Lease != "" || ended.NextAttemptAt != 0 {
+		t.Fatal("interrupted request retained work", err)
+	}
+
+	job := claimPlugin(t, store)
+	if job.ID == work.ID || job.Attempts != 1 {
+		t.Fatal("interrupted request displaced the next event", job)
+	}
+
+	if _, err := store.Finish(ctx, job, plugins.RunDelivered, "", false); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := pluginActivity(t, store, item.Manifest.ID); !got[1].CanRetry || got[0].CanRetry {
-		t.Fatal("activity did not distinguish confirmed failure from pending work", got)
-	}
-
-	if err := store.Retry(ctx, item.Manifest.ID, work.ID, work.Revision); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := store.Retry(ctx, item.Manifest.ID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
-		t.Fatal("double retry", err)
-	}
-
-	seen := map[int64]bool{}
-
-	for range 2 {
-		job := claimPlugin(t, store)
-		if seen[job.ID] || job.Attempts != 1 {
-			t.Fatal("duplicate work or manual attempt not reset", job)
-		}
-
-		seen[job.ID] = true
-		if _, err := store.Finish(ctx, job, "delivered", "", false); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if !seen[work.ID] {
-		t.Fatal("resolved work did not re-enter queue")
+	if next, progressed, err := restarted.Claim(ctx); err != nil || progressed || next != nil {
+		t.Fatal("interrupted request re-entered the queue", next, err)
 	}
 }
 
-func TestPluginReconciliationTargetsOnlyTheReviewedAttempt(t *testing.T) {
+func TestPluginRetryTargetsOnlyTheReviewedAttempt(t *testing.T) {
 	db, _, _ := integrationStore(t)
 	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
 	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
@@ -141,7 +130,7 @@ func TestPluginReconciliationTargetsOnlyTheReviewedAttempt(t *testing.T) {
 
 	publishPluginEvent(t, db, gameFact("first", "one"))
 
-	uncertain := func() plugins.Run {
+	fail := func() plugins.Run {
 		t.Helper()
 
 		work := claimPlugin(t, store)
@@ -149,33 +138,29 @@ func TestPluginReconciliationTargetsOnlyTheReviewedAttempt(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := store.Finish(ctx, work, "uncertain", "", false); err != nil {
+		if _, err := store.Finish(ctx, work, plugins.RunFailed, "plugin.execution_failed", false); err != nil {
 			t.Fatal(err)
 		}
 
 		return pluginActivity(t, store, id)[0]
 	}
 
-	first := uncertain()
-	if err := store.Resolve(ctx, id, first.ID, first.Revision, false); err != nil {
-		t.Fatal(err)
+	first := fail()
+	if err := store.Retry(ctx, "other.plugin", first.ID, first.Revision); !errors.Is(err, plugins.ErrNotFound) {
+		t.Fatal("another plugin retried this attempt", err)
 	}
 
 	if err := store.Retry(ctx, id, first.ID, first.Revision); err != nil {
 		t.Fatal(err)
 	}
 
-	second := uncertain()
-	if first.ID != second.ID || first.Attempts != second.Attempts {
+	if err := store.Retry(ctx, id, first.ID, first.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("double retry", err)
+	}
+
+	second := fail()
+	if first.ID != second.ID || second.Attempts != 1 || !second.CanRetry {
 		t.Fatal("expected another manual attempt of the same run", first, second)
-	}
-
-	if err := store.Resolve(ctx, id, first.ID, first.Revision, true); !errors.Is(err, plugins.ErrConflict) {
-		t.Fatal("stale confirmation marked a later attempt delivered", err)
-	}
-
-	if err := store.Resolve(ctx, id, second.ID, second.Revision, false); err != nil {
-		t.Fatal(err)
 	}
 
 	if err := store.Retry(ctx, id, first.ID, first.Revision); !errors.Is(err, plugins.ErrConflict) {
@@ -191,6 +176,13 @@ func TestPluginDisableFencesStorageSendAndPendingWork(t *testing.T) {
 	db, _, _ := integrationStore(t)
 	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
 	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
+	publishPluginEvent(t, db, gameFact("first", "safe"))
+
+	safe := claimPlugin(t, store)
+	if _, err := store.Finish(ctx, safe, plugins.RunFailed, "plugin.execution_failed", false); err != nil {
+		t.Fatal(err)
+	}
+
 	publishPluginEvent(t, db, gameFact("first", "one"))
 	publishPluginEvent(t, db, gameFact("first", "two"))
 
@@ -202,25 +194,26 @@ func TestPluginDisableFencesStorageSendAndPendingWork(t *testing.T) {
 	item = savePlugin(t, store, item, "disabled")
 
 	activity := pluginActivity(t, store, work.PluginID)
-	if activity[0].State != "cancelled" || activity[1].State != "uncertain" {
+	if activity[0].State != plugins.RunCancelled || activity[1].State != plugins.RunFailed || activity[1].RetryBlocked != plugins.RequestFailed ||
+		activity[2].RetryBlocked != "plugin.enable_to_retry" {
 		t.Fatal("disable lost send boundary", activity)
 	}
 
-	if err := store.Resolve(ctx, work.PluginID, work.ID, work.Revision, false); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
+	if err := store.Retry(ctx, safe.PluginID, safe.ID, safe.Revision); !errors.Is(err, plugins.ErrConflict) {
 		t.Fatal("retry succeeded while disabled", err)
 	}
 
 	item = savePlugin(t, store, item, "enabled")
-	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); err != nil {
+	if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("enabling revived an interrupted send", err)
+	}
+
+	if err := store.Retry(ctx, safe.PluginID, safe.ID, safe.Revision); err != nil {
 		t.Fatal(err)
 	}
 
 	newWork := claimPlugin(t, store)
-	if newWork.Generation != item.Generation || newWork.Lease == work.Lease || newWork.ID != work.ID {
+	if newWork.Generation != item.Generation || newWork.Lease == safe.Lease || newWork.ID != safe.ID {
 		t.Fatal("retry not bound to fresh grant", newWork)
 	}
 
@@ -238,7 +231,7 @@ func TestPluginDisableFencesStorageSendAndPendingWork(t *testing.T) {
 		t.Fatal("disabled invocation sent data", err)
 	}
 
-	if runs := pluginActivity(t, store, work.PluginID); runs[1].State != "cancelled" {
+	if runs := pluginActivity(t, store, work.PluginID); runs[2].State != "cancelled" {
 		t.Fatal("running attempt not cancelled", runs)
 	}
 }
@@ -256,7 +249,7 @@ func TestPluginLiveEditKeepsUninterruptedGrants(t *testing.T) {
 	item.Settings["channel"] = "changed"
 	item = savePlugin(t, store, item, "enabled")
 
-	if err := store.PutValue(ctx, active, "key", []byte("value")); err != nil {
+	if _, err := store.GetValue(ctx, active, "key"); err != nil {
 		t.Fatal("unaffected invocation lost storage", err)
 	}
 
@@ -284,6 +277,10 @@ func TestPluginLiveEditKeepsUninterruptedGrants(t *testing.T) {
 		t.Fatal("queued work lost its grant or used stale settings", queued, err)
 	}
 
+	if err := store.PutValue(ctx, queued, "key", []byte("value")); err != nil {
+		t.Fatal("queued invocation lost storage writes", err)
+	}
+
 	history := pluginActivity(t, store, item.Manifest.ID)
 	if len(history) != 3 || history[1].State != "cancelled" || !history[2].CanRetry {
 		t.Fatal("removal or reordering changed unrelated work", history)
@@ -305,7 +302,7 @@ func TestPluginLiveRevocationFencesOldLeaseAndRetry(t *testing.T) {
 
 			want := plugins.RunCancelled
 			if sending {
-				want = "uncertain"
+				want = plugins.RunFailed
 
 				if err := store.BeforeSend(ctx, work); err != nil {
 					t.Fatal(err)
@@ -341,10 +338,6 @@ func TestPluginLiveRevocationFencesOldLeaseAndRetry(t *testing.T) {
 			}
 
 			if sending {
-				if err := store.Resolve(ctx, work.PluginID, work.ID, work.Revision, false); err != nil {
-					t.Fatal(err)
-				}
-
 				if err := store.Retry(ctx, work.PluginID, work.ID, work.Revision); !errors.Is(err, plugins.ErrConflict) {
 					t.Fatal("new grant revived an old delivery", err)
 				}
@@ -386,7 +379,7 @@ func TestPluginServerDeletionReconcilesOnlyRemovedGrants(t *testing.T) {
 
 			want := plugins.RunCancelled
 			if sending {
-				want = "uncertain"
+				want = plugins.RunFailed
 
 				if err := store.BeforeSend(ctx, work); err != nil {
 					t.Fatal(err)
@@ -421,7 +414,7 @@ func TestPluginServerDeletionReconcilesOnlyRemovedGrants(t *testing.T) {
 			}
 
 			var attempt database.PluginRun
-			if err := db.ORM().Take(&attempt, work.ID).Error; err != nil || attempt.State != want || attempt.Lease != "" || (len(attempt.Payload) > 0) != sending {
+			if err := db.ORM().Take(&attempt, work.ID).Error; err != nil || attempt.State != want || attempt.Lease != "" || attempt.Payload != nil || (attempt.Error == plugins.RequestFailed) != sending {
 				t.Fatal("incorrect revoked delivery outcome", attempt.State, err)
 			}
 
@@ -472,12 +465,12 @@ func TestPluginDirectServerDeleteRevokesActiveGrant(t *testing.T) {
 	}
 
 	runs := pluginActivity(t, store, work.PluginID)
-	if len(runs) != 3 || runs[0].State != "pending" || runs[1].State != "cancelled" || runs[2].State != "uncertain" {
+	if len(runs) != 3 || runs[0].State != "pending" || runs[1].State != "cancelled" || runs[2].State != plugins.RunFailed || runs[2].Error != plugins.RequestFailed {
 		t.Fatal("direct deletion lost the send boundary or cancelled retained work", runs)
 	}
 
 	if _, err := store.Finish(ctx, work, "delivered", "", false); !errors.Is(err, plugins.ErrConflict) {
-		t.Fatal("revoked worker overwrote an uncertain send", err)
+		t.Fatal("revoked worker overwrote a failed send", err)
 	}
 
 	if next := claimPlugin(t, store); next.ServerID != "first" {
@@ -553,9 +546,11 @@ func TestPluginRetryEligibilityTracksTriggerAndCapacity(t *testing.T) {
 	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), "enabled")
 	id := item.Manifest.ID
 
+	later := time.Now().Add(time.Hour).Unix()
 	rows := make([]database.PluginRun, 255)
+
 	for i := range rows {
-		rows[i] = database.PluginRun{PluginID: id, ServerID: "first", EventID: fmt.Sprint(i), State: plugins.RunUncertain, Revision: fmt.Sprint(i)}
+		rows[i] = database.PluginRun{PluginID: id, ServerID: "first", EventID: fmt.Sprint(i), State: plugins.RunPending, NextAttemptAt: later}
 	}
 
 	if err := db.ORM().CreateInBatches(&rows, 50).Error; err != nil {
@@ -583,12 +578,22 @@ func TestPluginRetryEligibilityTracksTriggerAndCapacity(t *testing.T) {
 		t.Fatal("capacity changed after review", err)
 	}
 
-	if err := store.Resolve(ctx, id, rows[0].ID, rows[0].Revision, true); err != nil {
+	last := claimPlugin(t, store)
+	if err := store.BeforeSend(ctx, last); err != nil {
 		t.Fatal(err)
 	}
 
-	if run := pluginActivity(t, store, id)[1]; !run.CanRetry || run.RetryBlocked != "" {
-		t.Fatal("reconciliation did not release capacity", run)
+	if _, err := store.Finish(ctx, last, plugins.RunFailed, plugins.RequestFailed, true); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := pluginActivity(t, store, id)
+	if runs[0].State != plugins.RunFailed || runs[0].CanRetry || runs[0].RetryBlocked != plugins.RequestFailed || !runs[1].CanRetry || runs[1].RetryBlocked != "" {
+		t.Fatal("unsafe failure was requeued or did not release capacity", runs[:2])
+	}
+
+	if err := store.Retry(ctx, id, last.ID, last.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("unsafe failure permitted manual replay", err)
 	}
 
 	if err := db.ORM().Model(&database.PluginRun{}).Where("id = ?", work.ID).Update("payload", []byte(`{}`)).Error; err != nil {
@@ -660,8 +665,8 @@ func TestPluginBackoffAndAutomaticSuspension(t *testing.T) {
 }
 
 func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
-	for _, outcome := range []plugins.RunState{plugins.RunUncertain, plugins.RunFailed} {
-		t.Run(string(outcome), func(t *testing.T) {
+	for _, message := range []string{plugins.RequestFailed, "plugin.execution_failed"} {
+		t.Run(message, func(t *testing.T) {
 			db, _, _ := integrationStore(t)
 			ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
 
@@ -682,7 +687,7 @@ func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
 			publishPluginEvent(t, db, gameFact("first", "interrupted"))
 
 			work := claimPlugin(t, store)
-			if outcome == "uncertain" {
+			if message == plugins.RequestFailed {
 				if err := store.BeforeSend(ctx, work); err != nil {
 					t.Fatal(err)
 				}
@@ -726,12 +731,12 @@ func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
 			}
 
 			status, err := store.Get(ctx, item.Manifest.ID)
-			if err != nil || status.State != "faulted" || status.Failures != 5 {
+			if err != nil || status.State != "faulted" || status.Failures != 5 || status.Error != message {
 				t.Fatal("recovery did not suspend the plugin", status, err)
 			}
 
 			runs := pluginActivity(t, store, item.Manifest.ID)
-			if len(runs) != 6 || runs[0].State != "cancelled" || runs[1].State != outcome || runs[1].Error == "" {
+			if len(runs) != 6 || runs[0].State != "cancelled" || runs[1].State != plugins.RunFailed || runs[1].Error != message {
 				t.Fatal("lost interrupted delivery outcome", runs)
 			}
 
@@ -740,6 +745,72 @@ func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
 				t.Fatal("expected one suspension notice", notices, err)
 			}
 		})
+	}
+}
+
+func TestPluginStorageWriteFencesRecoveryAndRevocation(t *testing.T) {
+	db, _, _ := integrationStore(t)
+	ctx, store := t.Context(), repository.NewPluginRepository(db.ORM())
+	item := savePlugin(t, store, installPlugin(t, store, "community.test", "first"), plugins.Enabled)
+	publishPluginEvent(t, db, gameFact("first", "store"))
+
+	work := claimPlugin(t, store)
+	failure := errors.New("write failed")
+
+	if err := db.ORM().Callback().Create().After("gorm:create").Register("test:reject-storage", func(tx *gorm.DB) {
+		if tx.Statement.Table == "plugin_values" {
+			_ = tx.AddError(failure)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.PutValue(ctx, work, "count", []byte("1")); !errors.Is(err, failure) {
+		t.Fatal("expected storage rollback", err)
+	}
+
+	if err := db.ORM().Callback().Create().Remove("test:reject-storage"); err != nil {
+		t.Fatal(err)
+	}
+
+	expirePluginRun(t, db, work.ID)
+
+	reclaimed := claimPlugin(t, store)
+	if value, err := store.GetValue(ctx, reclaimed, "count"); err != nil || value != nil || reclaimed.ID != work.ID {
+		t.Fatal("failed write escaped rollback or blocked recovery", value, err)
+	}
+
+	if err := store.PutValue(ctx, reclaimed, "count", []byte("1")); err != nil {
+		t.Fatal(err)
+	}
+
+	expirePluginRun(t, db, reclaimed.ID)
+
+	if next, progressed, err := store.Claim(ctx); err != nil || !progressed || next != nil {
+		t.Fatal("recovery repeated a committed storage write", next, err)
+	}
+
+	if err := store.Retry(ctx, reclaimed.PluginID, reclaimed.ID, reclaimed.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("manual retry could repeat a storage write", err)
+	}
+
+	publishPluginEvent(t, db, gameFact("first", "delete"))
+
+	remove := claimPlugin(t, store)
+	if value, err := store.GetValue(ctx, remove, "count"); err != nil || string(value) != "1" {
+		t.Fatal("recovery lost the committed value", value, err)
+	}
+
+	if err := store.PutValue(ctx, remove, "count", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	savePlugin(t, store, item, plugins.Disabled)
+
+	for _, run := range pluginActivity(t, store, item.Manifest.ID) {
+		if run.State != plugins.RunFailed || run.Error != plugins.RequestFailed || run.CanRetry {
+			t.Fatal("interrupted write or deletion did not fail permanently", run)
+		}
 	}
 }
 
