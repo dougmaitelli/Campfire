@@ -12,11 +12,6 @@ import (
 	"github.com/tetratelabs/wazero/api"
 )
 
-// ServerInfo is the complete projection granted by servers.read.
-type ServerInfo struct {
-	ID, Name, State string
-}
-
 // Invocation contains only values and operations scoped to one execution.
 type Invocation struct {
 	Manifest   plugins.Manifest
@@ -93,20 +88,7 @@ func (s *sandbox) read(ctx context.Context, mod api.Module, keyPtr, keyLen, outP
 
 	switch prefix {
 	case "server":
-		if !s.Manifest.Allows(plugins.PermissionServerRead) || s.Server.ID == "" || s.Server.ID != s.Trigger.ServerID() {
-			return -2
-		}
-
-		switch field {
-		case "id":
-			return readText(out, s.Server.ID)
-		case "name":
-			return readText(out, s.Server.Name)
-		case "state":
-			return readText(out, s.Server.State)
-		default:
-			return -2
-		}
+		return s.readServer(field, out)
 	case "setting":
 		for _, setting := range s.Manifest.Settings {
 			if setting.Key == field {

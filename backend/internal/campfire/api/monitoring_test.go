@@ -71,6 +71,10 @@ func TestMonitoringReadsStoredSamplesAndRevokesAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if snapshot.DiskFreshForSeconds != 120 {
+		t.Fatal("unexpected disk freshness window", snapshot.DiskFreshForSeconds)
+	}
+
 	if len(snapshot.Servers) != 1 || len(snapshot.Sparks) != 0 || snapshot.Servers[0].Usage.CPUPercent == nil || *snapshot.Servers[0].Usage.CPUPercent != 125 {
 		t.Fatal("incorrect authorized monitoring snapshot", response.Body)
 	}
@@ -221,6 +225,10 @@ func TestMonitoringPageProjectsLargeFleetAndCountsOnlyVisibleReservations(t *tes
 	}
 
 	admin := get(f.admin, 1)
+	if admin.DiskFreshForSeconds != 120 {
+		t.Fatal("unexpected paged disk freshness window", admin.DiskFreshForSeconds)
+	}
+
 	if len(admin.Servers.Items) != 1 || admin.Servers.Pagination.TotalItems != 2 || admin.Sparks == nil || admin.Sparks.Pagination.TotalItems != 1 || len(admin.Sparks.Items) != 1 || admin.Sparks.Items[0].ID != spark.ID || admin.Allocated.MemoryMB != 2048 || admin.Sparks.Items[0].Allocated.MemoryMB != 2048 {
 		t.Fatalf("privileged totals/placement: %+v", admin)
 	}

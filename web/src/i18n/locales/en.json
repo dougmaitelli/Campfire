@@ -276,7 +276,10 @@
         "alerts": "Receive sanitized console alerts"
       },
       "servers": {
-        "read": "Read the server ID, name and state"
+        "read": "Read the server ID, name and state",
+        "metrics": "Read CPU, memory and disk usage",
+        "game_state": "Read player counts, capacity and all custom game fields, which may include player names",
+        "settings": "Read resource limits, restart policy and whether game integration is enabled"
       },
       "storage": "Read and write private plugin data",
       "http": "Send HTTPS requests to the listed hosts"

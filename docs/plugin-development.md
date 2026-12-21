@@ -163,6 +163,51 @@ Any language can target this ABI. Export linear memory as `memory` and a functio
 
 Event inputs are unavailable on actions, and action inputs are unavailable on events. Reading a key outside its trigger, including `action.schedule_id` on a standalone manual run, returns `sdk.Invalid`. The same `handle` export and imports work for all three kinds.
 
+### Read server information
+
+Each permission below is independent of `servers.read` and applies only to the
+trigger's server. A run reads one snapshot taken at the start of the attempt,
+not at the time of the event. A retry may see newer values. These permissions
+do not subscribe the plugin to events.
+
+- `servers.metrics` grants `server.metrics`, a JSON object with `cpu_percent`
+  (100 means one logical CPU), `memory_bytes` and `disk_bytes`. Measurements
+  expire independently. Missing measurements are omitted, not reported as zero.
+  When `disk_bytes` is present, `disk_accounting` identifies logical file sizes
+  (`logical`, including older Sparks), filesystem project charges (`project`)
+  or Btrfs referenced bytes (`qgroup`). This does not indicate quota enforcement.
+- `servers.settings` grants `server.settings`, a JSON object with the configured
+  `cpu_limit`, `memory_mb`, `disk_mb`, `restart_policy` and `game_integration`.
+  This excludes variables, commands, credentials, addresses and port bindings.
+- `servers.game_state` grants `server.game_state`, a JSON object containing the
+  available `players`, `capacity` and `fields` from the [game integration](/Campfire/game-integrations/).
+  Custom fields retain their JSON types, including lists. The same permission
+  covers all three keys, including any personal information in custom fields.
+
+For small guests, `server.game_state.players` and `server.game_state.capacity`
+return individual decimal counts. `server.game_state.fields.<key>` returns one
+JSON value, including quotes for strings. The entire suffix is the field name:
+`server.game_state.fields.players` is distinct from the built-in count. For
+example, `server.game_state.fields.game_version` reads a publisher-provided
+version, not an image tag or a value inferred by Campfire.
+
+```go
+var count [7]byte
+n := sdk.Read("server.game_state.players", count[:])
+if n == sdk.Missing {
+    return sdk.OK // No current reading, not necessarily an empty server.
+}
+if n <= 0 || n > len(count) {
+    return sdk.Failed
+}
+// count[:n] contains the decimal player count, including "0".
+```
+
+A denied read returns `sdk.Invalid`. With permission, an unavailable snapshot
+or missing field returns `sdk.Missing`. Game state requires a running server,
+enabled integration and a publication less than 60 seconds old. Neither game
+state nor metrics trigger a new request to Spark.
+
 ### Store state
 
 Pass `put` a **bare** key such as `last_backup`, not `storage.last_backup`. It returns `0` on success or `-1` on failure. Keys are nonempty UTF-8 without NUL, up to 128 bytes. A value may contain up to 64 KiB of binary data; length zero deletes it. Each installation has up to 1,024 keys and 10 MiB of value bytes. Storage is shared across that installation's authorized servers. Include a server identifier in your key design when separating state by server.

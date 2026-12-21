@@ -109,6 +109,7 @@ beforeEach(() => {
     if (kind === "monitoring")
       return Response.json({
         sample_interval_seconds: 10,
+        disk_fresh_for_seconds: 120,
         collected_at: 1792800000,
         allocated: { cpu_limit: 0, memory_mb: 0, disk_mb: 0 },
         incomplete: false,

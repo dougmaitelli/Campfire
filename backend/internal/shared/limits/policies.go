@@ -84,3 +84,8 @@ const ArchiveResultRetention = 15 * time.Minute
 func SampleFreshSeconds(interval int64) int64 {
 	return max(MinimumFreshSeconds, FreshIntervals*interval)
 }
+
+// DiskFreshSeconds allows slower disk scans at least two minutes between readings.
+func DiskFreshSeconds(interval int64) int64 {
+	return max(120, FreshIntervals*interval)
+}

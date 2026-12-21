@@ -99,13 +99,16 @@ func (m Manifest) validPermissions() bool {
 			return false
 		}
 
-		switch {
-		case permission == PermissionHTTP, permission == PermissionStorage, permission == PermissionServerRead:
-		case isEventPermission(permission):
-			hasTrigger = true
-		default:
+		switch permission {
+		case PermissionHTTP, PermissionStorage, PermissionServerRead, PermissionServerMetrics, PermissionServerGameState, PermissionServerSettings:
+			continue
+		}
+
+		if !isEventPermission(permission) {
 			return false
 		}
+
+		hasTrigger = true
 	}
 
 	if !hasTrigger || serverevents.ValidateSubscriptions(m.Subscriptions) != nil {

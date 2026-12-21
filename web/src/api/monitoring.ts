@@ -6,6 +6,7 @@ import { apiFetch, readJSON } from "./client";
 import i18n from "../i18n";
 export interface ResourceUsage {
   fresh_for_seconds?: number;
+  disk_fresh_for_seconds?: number;
   server_id: string;
   state: ResourceState | "";
   started_at?: number;
@@ -43,6 +44,7 @@ export interface MonitoredSpark extends Spark {
 export interface MonitoringSnapshot {
   allocated: Allocated;
   sample_interval_seconds: number;
+  disk_fresh_for_seconds: number;
   collected_at: number;
   incomplete: boolean;
   servers: MonitoredServer[];
@@ -58,6 +60,8 @@ export async function readMonitoring(
     !snapshot ||
     !Number.isSafeInteger(snapshot.sample_interval_seconds) ||
     snapshot.sample_interval_seconds < 1 ||
+    !Number.isSafeInteger(snapshot.disk_fresh_for_seconds) ||
+    snapshot.disk_fresh_for_seconds < 1 ||
     !Array.isArray(snapshot.servers) ||
     (snapshot.sparks !== undefined && !Array.isArray(snapshot.sparks))
   )
@@ -67,7 +71,11 @@ export async function readMonitoring(
   );
   const withFreshness = <T extends { usage: ResourceUsage }>(item: T) => ({
     ...item,
-    usage: { ...item.usage, fresh_for_seconds },
+    usage: {
+      ...item.usage,
+      fresh_for_seconds,
+      disk_fresh_for_seconds: snapshot.disk_fresh_for_seconds,
+    },
   });
   return {
     ...snapshot,
@@ -96,10 +104,7 @@ export function diskFresh(usage: ResourceUsage | undefined, elapsed: number) {
     usage !== undefined &&
     usage.disk_sampled_at > 0 &&
     usage.disk_age_seconds + elapsed <=
-      Math.max(
-        MonitoringPolicy.DiskFreshSeconds,
-        usage.fresh_for_seconds ?? 0,
-      ) &&
+      (usage.disk_fresh_for_seconds ?? MonitoringPolicy.MinimumFreshSeconds) &&
     !usage.disk_error
   );
 }

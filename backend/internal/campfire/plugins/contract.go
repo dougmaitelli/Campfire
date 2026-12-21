@@ -59,9 +59,12 @@ func (m Manifest) Allows(permission string) bool {
 
 // Host capabilities grant operations, not permission to start an invocation.
 const (
-	PermissionServerRead = "servers.read"
-	PermissionStorage    = "storage"
-	PermissionHTTP       = "http"
+	PermissionServerRead      = "servers.read"
+	PermissionServerMetrics   = "servers.metrics"
+	PermissionServerGameState = "servers.game_state"
+	PermissionServerSettings  = "servers.settings"
+	PermissionStorage         = "storage"
+	PermissionHTTP            = "http"
 )
 
 // Installation is private persistence data, including credential references.

@@ -62,14 +62,14 @@ func TestIntegrationCardUsesCurrentPlacementAndMonitoringFreshnessWithoutNetwork
 			switch scenario {
 			case "nearly expired publication":
 				record := games.states["game"]
-				record.received = now.Add(-integrationCardGameFreshFor + 5*time.Second)
+				record.received = now.Add(-gamePublicationFreshFor + 5*time.Second)
 				games.states["game"] = record
 			case "nearly stale sample":
 				freshSeconds := limits.SampleFreshSeconds(int64(deployment.History.Interval.Seconds()))
 				sample.ReceivedAt = now.Unix() - freshSeconds + 5
 			case "expired publication":
 				record := games.states["game"]
-				record.received = now.Add(-integrationCardGameFreshFor)
+				record.received = now.Add(-gamePublicationFreshFor)
 				games.states["game"] = record
 			case "stale sample":
 				sample.ReceivedAt = now.Add(-time.Hour).Unix()
@@ -112,8 +112,12 @@ func TestIntegrationCardUsesCurrentPlacementAndMonitoringFreshnessWithoutNetwork
 				t.Fatal("card can outlive its source observations", card)
 			}
 
-			if (scenario == "nearly expired publication" || scenario == "nearly stale sample") && card.ExpiresAt != now.Add(5*time.Second).Unix() {
-				t.Fatal("card did not preserve the earliest source deadline", card.ExpiresAt)
+			if scenario == "nearly expired publication" && card.ExpiresAt != now.Add(5*time.Second).Unix() {
+				t.Fatal("card did not preserve the publication deadline", card.ExpiresAt)
+			}
+
+			if scenario == "nearly stale sample" && card.ExpiresAt != now.Add(6*time.Second).Unix() {
+				t.Fatal("card did not include the last valid sample second", card.ExpiresAt)
 			}
 
 			if (scenario == "old placement" || scenario == "stale status" || scenario == "future status") && (card.State != model.RuntimeStateUnknown || card.ExpiresAt != 0) {

@@ -33,6 +33,12 @@ func pluginBundle(t *testing.T, m plugins.Manifest, result byte) []byte {
 	module := []byte("\x00asm\x01\x00\x00\x00\x01\x05\x01\x60\x00\x01\x7f\x03\x02\x01\x00\x05\x03\x01\x00\x01\x07\x13\x02\x06memory\x02\x00\x06handle\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b")
 	module[len(module)-2] = result
 
+	return pluginModuleBundle(t, m, module)
+}
+
+func pluginModuleBundle(t *testing.T, m plugins.Manifest, module []byte) []byte {
+	t.Helper()
+
 	manifest, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)

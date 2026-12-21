@@ -32,6 +32,11 @@ func read(key *byte, keyLen uint32, out *byte, capacity uint32) int32
 
 // Read returns the full size, Missing or Invalid. No bytes are copied if the
 // value does not fit. Use a nil buffer to query the size.
+// server.metrics, server.settings and server.game_state are JSON snapshots.
+// In server.metrics, disk_accounting accompanies disk_bytes when available.
+// A missing player count is not zero. Read server.game_state.players and
+// server.game_state.capacity as decimal text, or server.game_state.fields.<key>
+// as a JSON value. All game state keys require the same servers.game_state grant.
 func Read(key string, out []byte) int {
 	return int(read(unsafe.StringData(key), uint32(len(key)), unsafe.SliceData(out), uint32(len(out))))
 }

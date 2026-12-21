@@ -7,7 +7,7 @@ import {
   serverAction,
   ServerAction,
 } from "../../src/api/runtime";
-import { readMonitoring } from "../../src/api/monitoring";
+import { diskFresh, readMonitoring } from "../../src/api/monitoring";
 import { pageFixture } from "../pageFixture";
 import { listNotifications } from "../../src/api/notifications";
 import { runtimeStatus } from "../fixtures";
@@ -45,6 +45,7 @@ test("monitoring rejects usage assigned to a different server", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(
     Response.json({
       sample_interval_seconds: 10,
+      disk_fresh_for_seconds: 120,
       collected_at: 1,
       allocated: { cpu_limit: 0, memory_mb: 0, disk_mb: 0 },
       servers: [{ id: "game", usage: { server_id: "other" } }],
@@ -53,9 +54,35 @@ test("monitoring rejects usage assigned to a different server", async () => {
   await expect(readMonitoring(new AbortController().signal)).rejects.toThrow();
 });
 
+test("disk freshness follows the panel window including elapsed browser time", async () => {
+  const usage = {
+    server_id: "game",
+    disk_sampled_at: 1,
+    disk_age_seconds: 100,
+    disk_error: "",
+  };
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    Response.json({
+      sample_interval_seconds: 10,
+      disk_fresh_for_seconds: 120,
+      servers: [{ id: "game", usage }],
+      sparks: [{ usage }],
+    }),
+  );
+  const snapshot = await readMonitoring(new AbortController().signal);
+  for (const item of [snapshot.servers[0], snapshot.sparks?.[0]]) {
+    expect(diskFresh(item?.usage, 20)).toBe(true);
+    expect(diskFresh(item?.usage, 21)).toBe(false);
+  }
+});
+
 test("monitoring rejects a zero sampling interval before scheduling another poll", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-    Response.json({ sample_interval_seconds: 0, servers: [] }),
+    Response.json({
+      sample_interval_seconds: 0,
+      disk_fresh_for_seconds: 120,
+      servers: [],
+    }),
   );
   await expect(readMonitoring(new AbortController().signal)).rejects.toThrow(
     "Unexpected monitoring response",

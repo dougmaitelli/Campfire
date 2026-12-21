@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
 )
@@ -23,6 +24,28 @@ type PluginRepository struct {
 // NewPluginRepository uses the same database as the event publisher.
 func NewPluginRepository(db *gorm.DB) *PluginRepository {
 	return &PluginRepository{db: db}
+}
+
+// PluginServer contains only the placement and configuration used by a guest snapshot.
+type PluginServer struct {
+	ID, Name, SparkID string
+	CPULimit          float64
+	MemoryMB, DiskMB  int64
+	RestartPolicy     model.RestartPolicy
+	GameIntegration   bool
+}
+
+// Server reads the invocation target without loading deployment data or associations.
+func (r *PluginRepository) Server(ctx context.Context, id string) (PluginServer, error) {
+	var server PluginServer
+
+	err := r.db.WithContext(ctx).Model(&database.Server{}).
+		Where("id = ? AND deletion_pending = ?", id, false).Take(&server).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return PluginServer{}, ErrServerNotFound
+	}
+
+	return server, err
 }
 
 func installation(row database.Plugin) plugins.Installation {

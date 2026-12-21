@@ -376,7 +376,7 @@ func (s *NotificationService) scan(ctx context.Context) error {
 			}
 		}
 
-		if supported && node.Connected && usage.DiskSampledAt > 0 && usage.DiskAgeSeconds <= max(int64(120), freshFor) && usage.DiskError == "" && usage.DiskBytes != nil && server.DiskMB > 0 {
+		if supported && node.Connected && usage.DiskSampledAt > 0 && usage.DiskAgeSeconds <= snapshot.DiskFreshForSeconds && usage.DiskError == "" && usage.DiskBytes != nil && server.DiskMB > 0 {
 			disk = float64(*usage.DiskBytes) / float64(server.DiskMB*1048576) * 100
 		}
 

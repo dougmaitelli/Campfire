@@ -14,8 +14,9 @@ test("current disk accounting identifies native, failed, and legacy readings wit
     const server = snapshot.servers.find((item) => item.id === "survival");
     if (!server) throw new Error("Missing survival fixture");
     server.usage.disk_bytes = 8388608;
-    server.usage.disk_sampled_at = snapshot.collected_at;
-    server.usage.disk_age_seconds = failed ? 120 : 0;
+    server.usage.disk_age_seconds = failed ? 120 : 100;
+    server.usage.disk_sampled_at =
+      snapshot.collected_at - server.usage.disk_age_seconds;
     server.usage.disk_error = failed
       ? "Counter unavailable; last reading may be stale."
       : "";

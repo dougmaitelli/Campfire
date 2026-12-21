@@ -99,15 +99,12 @@ func (s *PluginService) invoke(ctx context.Context, w plugins.Work) error {
 		return err
 	}
 
-	in := pluginruntime.Invocation{Manifest: item.Manifest, Trigger: w.Trigger, Settings: values}
-	if item.Manifest.Allows(plugins.PermissionServerRead) {
-		server, err := s.deployment.Servers.Get(ctx, w.ServerID)
-		if err != nil {
-			return err
-		}
-
-		in.Server = pluginruntime.ServerInfo{ID: server.ID, Name: server.Name, State: string(s.deployment.CachedState(server.ID))}
+	server, err := s.serverInfo(ctx, w.ServerID, item.Manifest)
+	if err != nil {
+		return err
 	}
+
+	in := pluginruntime.Invocation{Manifest: item.Manifest, Trigger: w.Trigger, Settings: values, Server: server}
 
 	if item.Manifest.Allows(plugins.PermissionStorage) {
 		in.Get = func(key string) ([]byte, error) { return s.store.GetValue(ctx, w, key) }

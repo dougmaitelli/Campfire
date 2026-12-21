@@ -52,7 +52,6 @@ export const BuiltinRole = {
 export const MonitoringPolicy = {
   MinimumFreshSeconds: 15,
   FreshIntervals: 3,
-  DiskFreshSeconds: 90,
 } as const;
 
 export function sampleFreshSeconds(intervalSeconds: number): number {

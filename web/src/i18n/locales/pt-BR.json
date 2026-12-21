@@ -276,7 +276,10 @@
         "alerts": "Receber alertas filtrados do console"
       },
       "servers": {
-        "read": "Ler o ID, o nome e o estado do servidor"
+        "read": "Ler o ID, o nome e o estado do servidor",
+        "metrics": "Ler o uso de CPU, memória e disco",
+        "game_state": "Ler a quantidade de jogadores, a capacidade e todos os campos personalizados do jogo, que podem incluir nomes de jogadores",
+        "settings": "Ler limites de recursos, a política de reinício e se a integração com o jogo está ativa"
       },
       "storage": "Ler e gravar dados privados do plugin",
       "http": "Enviar solicitações HTTPS aos destinos listados"

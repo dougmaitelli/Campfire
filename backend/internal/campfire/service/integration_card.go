@@ -8,10 +8,6 @@ import (
 	"campfire/internal/shared/model"
 )
 
-// External cards must expire publications without relying on a browser clock.
-// Browser game-state freshness is independently owned by the frontend.
-const integrationCardGameFreshFor = 60 * time.Second
-
 // IntegrationCard reads saved public metadata and already-collected runtime
 // data. Building or previewing a card never contacts Spark or Discord.
 func (s *DeploymentService) IntegrationCard(ctx context.Context, id string, settings core.CardSettings) (core.LiveCard, error) {
@@ -39,13 +35,11 @@ func (s *DeploymentService) IntegrationCard(ctx context.Context, id string, sett
 			return core.LiveCard{}, err
 		}
 
-		observation := observations[0]
-		if observation.View != nil && observation.View.State != nil {
-			gameExpires := min(observation.UsageValidUntil, observation.View.UpdatedAt+int64(integrationCardGameFreshFor.Seconds()))
-			if gameExpires > time.Now().Unix() {
-				game = observation.View.State
-				expires = min(expires, gameExpires)
-			}
+		var gameExpires int64
+
+		game, gameExpires = observations[0].current(time.Now().Unix())
+		if game != nil {
+			expires = min(expires, gameExpires)
 		}
 	}
 

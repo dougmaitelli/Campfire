@@ -31,6 +31,8 @@ For a bounded fleet summary, use `GET /monitoring?page=1&page_size=20`. `servers
 
 In paged results, `usage.has_container_error`, `usage.has_disk_error`, and `usage.has_disk_quota_error` report whether each diagnostic is present. The error text is not returned. A `null` measurement still means unavailable, not zero.
 
+Both forms of `GET /monitoring` return `disk_fresh_for_seconds`. A disk reading is current when it has a sample timestamp, has no disk error, and `disk_age_seconds` plus the time elapsed since the snapshot is at most this window. The window is the longer of two minutes or three collection intervals.
+
 Current disk readings include `disk_bytes` and `disk_quota_enforced`.
 `disk_accounting` identifies logical file sizes (`logical` or omitted), filesystem
 project charges (`project`), Btrfs referenced bytes (`qgroup`), or a Spark total

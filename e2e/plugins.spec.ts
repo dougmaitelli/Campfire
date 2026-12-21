@@ -385,6 +385,56 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(page.getByText("No plugins installed")).toBeVisible();
 });
 
+async function reviewActionPlugin(page: Page, name: string) {
+  const drawer = page.getByRole("dialog", { name, exact: true });
+  await drawer.getByRole("tab", { name: "Settings" }).click();
+  await drawer.getByRole("checkbox", { name: /^Survival/ }).check();
+  await drawer.getByRole("button", { name: "Save changes" }).click();
+  await drawer.getByRole("button", { name: "Enable plugin" }).click();
+  return page.getByRole("dialog", { name: "Enable plugin?" });
+}
+
+test("server information grants include all game fields without subscribing to events", async ({
+  page,
+}) => {
+  await openInventory(page);
+  const file = packageFile(
+    {
+      schema: 1,
+      id: "community.gamefeed",
+      name: "Server report",
+      version: "1.0.0",
+      api_version: 1,
+      permissions: [
+        "servers.game_state",
+        "servers.metrics",
+        "servers.settings",
+      ],
+      actions: [{ id: "report", name: "Run report", triggers: ["manual"] }],
+    },
+    true,
+  );
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(file);
+  await install.getByRole("button", { name: "Install plugin" }).click();
+  const approval = await reviewActionPlugin(page, "Server report");
+  const grants = approval.getByRole("list", { name: "Permissions" });
+  await expect(grants.getByRole("listitem")).toHaveText([
+    /servers\.game_state.*player counts.*all custom game fields.*player names/,
+    /servers\.metrics.*CPU, memory and disk usage/,
+    /servers\.settings.*resource limits.*restart policy/,
+  ]);
+  await expect(
+    approval.getByRole("list", { name: "Events it listens to" }),
+  ).toHaveCount(0);
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+  const drawer = page.getByRole("dialog", { name: "Server report" });
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await publish(page, "unexpected");
+  await waitForRuns(page);
+});
+
 test("named actions run only by their declared triggers on an approved server", async ({
   page,
 }) => {
@@ -424,11 +474,7 @@ test("named actions run only by their declared triggers on an approved server", 
   const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
   await expect(drawer).toContainText("Daily report");
   await expect(drawer.getByRole("button", { name: "Run now" })).toHaveCount(0);
-  await drawer.getByRole("tab", { name: "Settings" }).click();
-  await drawer.getByRole("checkbox", { name: /^Survival/ }).check();
-  await drawer.getByRole("button", { name: "Save changes" }).click();
-  await drawer.getByRole("button", { name: "Enable plugin" }).click();
-  const approval = page.getByRole("dialog", { name: "Enable plugin?" });
+  const approval = await reviewActionPlugin(page, "Game feed");
   await expect(approval).toContainText("Scheduled · Manual");
   await expect(approval).toContainText("Preview report");
   await approval.getByRole("button", { name: "Approve and enable" }).click();

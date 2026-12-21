@@ -215,6 +215,11 @@ use `0` only when the count is known to be zero. Lists do not determine the
 built-in player count—publish `players` separately. State has no event ID or
 producer timestamp.
 
+To share the running game's version with panel plugins, publish it as a
+`fields.game_version` string. This is a convention, not a required property.
+Plugins approved for `servers.game_state` can read both built-in counts and
+all custom fields, including lists. Never put credentials in a snapshot.
+
 Publish a complete snapshot periodically, for example every 15 seconds. State
 expires after 60 seconds without an update; events do not refresh it. Only the
 latest snapshot is stored in memory, with no history, and a panel restart clears

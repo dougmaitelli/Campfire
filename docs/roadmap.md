@@ -16,14 +16,13 @@ scope and order may change.
 ## Panel plugins
 
 [Panel plugins](/Campfire/plugins/) can respond to server events. Administrators
-can also schedule declared actions or run them on demand. Existing plugins should
-keep working without gaining access to new data or actions.
+can also schedule declared actions or run them on demand. Plugins can request
+read access to metrics, game state (including player counts and any published
+game version) and selected non-secret settings for assigned servers. Existing
+plugins should keep working without gaining access to new data or actions.
 
 ### Data and requests
 
-- [ ] **More server information** — Let plugins request read access to resource
-      metrics, player counts, game versions and selected non-secret settings.
-      Approve each kind of data separately for selected servers.
 - [ ] **Multi-step HTTPS requests** — Support workflows such as exchanging a
       token and then calling an API. Bound requests, bytes and time across the
       whole run, and avoid repeating a completed write after a later failure.

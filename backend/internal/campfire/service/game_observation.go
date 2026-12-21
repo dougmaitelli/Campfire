@@ -9,11 +9,42 @@ import (
 	"campfire/internal/shared/model"
 )
 
+// External consumers must expire publications without relying on a browser clock.
+const gamePublicationFreshFor = 60 * time.Second
+
 type gameStateObservation struct {
 	View *gamestate.View
-	// UsageValidUntil is the underlying runtime sample's validity boundary,
-	// independent of any consumer's game-state display/publication policy.
+	// UsageValidUntil is the first Unix second when the sample is stale.
 	UsageValidUntil int64
+}
+
+func (o gameStateObservation) current(now int64) (*model.GameState, int64) {
+	if o.View == nil || o.View.State == nil {
+		return nil, 0
+	}
+
+	expires := min(o.UsageValidUntil, o.View.UpdatedAt+int64(gamePublicationFreshFor.Seconds()))
+	if expires <= now {
+		return nil, 0
+	}
+
+	return o.View.State, expires
+}
+
+func (s *DeploymentService) observeGame(id, sparkID string, usage model.ResourceUsage, now int64) gameStateObservation {
+	interval := int64(s.History.Interval.Seconds())
+
+	view := s.monitoredGame(id, sparkID, usage, interval, now)
+	if view == nil {
+		return gameStateObservation{}
+	}
+
+	// Monitoring accepts age == limit. Convert that last valid second to
+	// an exclusive deadline without extending the publication lifetime.
+	return gameStateObservation{
+		View:            &view.View,
+		UsageValidUntil: now + limits.SampleFreshSeconds(interval) - usage.SampleAgeSeconds + 1,
+	}
 }
 
 // cachedGameStates batches stored usage reads and applies the same placement,
@@ -37,7 +68,6 @@ func (s *DeploymentService) cachedGameStates(ctx context.Context, targets []mode
 	}
 
 	now := time.Now().Unix()
-	interval := int64(s.History.Interval.Seconds())
 
 	for index, target := range targets {
 		row, ok := rows[target.ID]
@@ -46,16 +76,7 @@ func (s *DeploymentService) cachedGameStates(ctx context.Context, targets []mode
 		}
 
 		usage := ageResourceUsage(row.Usage, row.ReceivedAt, now)
-
-		view := s.monitoredGame(target.ID, target.SparkID, usage, interval, now)
-		if view == nil {
-			continue
-		}
-
-		result[index] = gameStateObservation{
-			View:            &view.View,
-			UsageValidUntil: now + limits.SampleFreshSeconds(interval) - usage.SampleAgeSeconds,
-		}
+		result[index] = s.observeGame(target.ID, target.SparkID, usage, now)
 	}
 
 	return result, nil

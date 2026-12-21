@@ -40,6 +40,7 @@ type MonitoringSnapshot struct {
 	Allocated             model.ResourceReservation `json:"allocated"`
 	CollectedAt           int64                     `json:"collected_at"`
 	SampleIntervalSeconds int64                     `json:"sample_interval_seconds"`
+	DiskFreshForSeconds   int64                     `json:"disk_fresh_for_seconds"`
 	Servers               []MonitoredServer         `json:"servers"`
 	Sparks                []MonitoredSpark          `json:"sparks,omitempty"`
 	Incomplete            bool                      `json:"incomplete"`
@@ -96,7 +97,11 @@ func (s *DeploymentService) monitoring(ctx context.Context, principal Principal,
 
 	history := s.History
 
-	snapshot := MonitoringSnapshot{CollectedAt: time.Now().Unix(), SampleIntervalSeconds: int64(history.Interval.Seconds()), Servers: []MonitoredServer{}}
+	interval := int64(history.Interval.Seconds())
+	snapshot := MonitoringSnapshot{
+		CollectedAt: time.Now().Unix(), SampleIntervalSeconds: interval,
+		DiskFreshForSeconds: limits.DiskFreshSeconds(interval), Servers: []MonitoredServer{},
+	}
 
 	var (
 		nodes    []model.Spark
@@ -229,8 +234,11 @@ func (s *DeploymentService) monitoring(ctx context.Context, principal Principal,
 	return snapshot, nil
 }
 
-// monitoredGame is shared by monitoring and integration cards so both use the
-// same sample age, connectivity, placement, and publication freshness rules.
+func (s *DeploymentService) sparkConnected(sparkID string) bool {
+	return s.Sparks != nil && s.Sparks.connectivity != nil && s.Sparks.connectivity.Connected(sparkID)
+}
+
+// monitoredGame applies monitoring's sample and connectivity checks to cached game data.
 func (s *DeploymentService) monitoredGame(id, sparkID string, usage model.ResourceUsage, interval, now int64) *GameStateView {
 	return s.monitoredGameView(id, sparkID, usage, interval, now, false)
 }
@@ -241,7 +249,7 @@ func (s *DeploymentService) monitoredGameView(id, sparkID string, usage model.Re
 	}
 
 	fresh := usage.State == model.RuntimeStateRunning && usage.SampledAt > 0 && usage.ContainerError == "" && usage.SampleAgeSeconds <= limits.SampleFreshSeconds(interval)
-	if s.Sparks == nil || s.Sparks.connectivity == nil || !s.Sparks.connectivity.Connected(sparkID) {
+	if !s.sparkConnected(sparkID) {
 		fresh = false
 	}
 
@@ -263,6 +271,7 @@ type MonitoringPage struct {
 	Allocated             model.ResourceReservation                `json:"allocated"`
 	CollectedAt           int64                                    `json:"collected_at"`
 	SampleIntervalSeconds int64                                    `json:"sample_interval_seconds"`
+	DiskFreshForSeconds   int64                                    `json:"disk_fresh_for_seconds"`
 	Incomplete            bool                                     `json:"incomplete"`
 	Servers               pagination.Page[monitoringServerSummary] `json:"servers"`
 	Sparks                *pagination.Page[monitoringSparkSummary] `json:"sparks,omitempty"`
@@ -280,6 +289,7 @@ func (s *DeploymentService) MonitoringPage(ctx context.Context, principal Princi
 
 	return MonitoringPage{
 		Allocated: snapshot.Allocated, CollectedAt: snapshot.CollectedAt, SampleIntervalSeconds: snapshot.SampleIntervalSeconds,
-		Incomplete: snapshot.Incomplete, Servers: window.servers, Sparks: window.sparks,
+		DiskFreshForSeconds: snapshot.DiskFreshForSeconds,
+		Incomplete:          snapshot.Incomplete, Servers: window.servers, Sparks: window.sparks,
 	}, nil
 }

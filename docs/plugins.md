@@ -64,15 +64,18 @@ separate messages. Rotate the token with BotFather if it is exposed.
 
 ## What approval grants
 
-| Permission       | Access                                                                         |
-| ---------------- | ------------------------------------------------------------------------------ |
-| `events.power`   | Power state changes and outcomes of power, installation, and update operations |
-| `events.backups` | Backup and restore outcomes, not archive contents                              |
-| `events.game`    | Published game event text and fields, not uploaded media                       |
-| `events.alerts`  | Console alert summaries and authored guidance, not raw log lines or evidence   |
-| `servers.read`   | The selected server's ID, name, and last observed state                        |
-| `storage`        | Private persistent key/value data for this installation                        |
-| `http`           | One HTTPS GET, POST, or PUT per execution to an explicitly approved host       |
+| Permission           | Access                                                                         |
+| -------------------- | ------------------------------------------------------------------------------ |
+| `events.power`       | Power state changes and outcomes of power, installation, and update operations |
+| `events.backups`     | Backup and restore outcomes, not archive contents                              |
+| `events.game`        | Published game event text and fields, not uploaded media                       |
+| `events.alerts`      | Console alert summaries and authored guidance, not raw log lines or evidence   |
+| `servers.read`       | The selected server's ID, name, and last observed state                        |
+| `servers.metrics`    | Fresh CPU, memory and disk measurements                                        |
+| `servers.game_state` | Player count, capacity and **all** custom fields, including any player names   |
+| `servers.settings`   | CPU, memory and disk limits, restart policy and the game integration switch    |
+| `storage`            | Private persistent key/value data for this installation                        |
+| `http`               | One HTTPS GET, POST, or PUT per execution to an explicitly approved host       |
 
 All requested permissions are approved together. Event filters can narrow these
 categories. The plugin can read its own settings, **including secrets**, and can
@@ -81,6 +84,12 @@ paths, or recipients on those hosts. Requests can carry custom headers such as
 `Authorization` and arbitrary body data. Use dedicated credentials and review the
 publisher's code and data handling. A plugin can retain data it was previously
 authorized to read. Reducing scope is not a way to erase that data.
+
+Game state and game events are separate permissions. A plugin with `servers.game_state`
+can read the latest snapshot on any run, even without listening for game events.
+Check what your game publishes before approving this grant: custom fields can
+include player names, invite codes and other private data. Game state is
+unavailable when publishing is disabled or the snapshot has expired.
 
 There is no access to arbitrary files, environment variables, shell commands,
 Spark, the panel database, or other plugins. Plugins cannot modify servers or

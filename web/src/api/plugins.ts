@@ -18,6 +18,9 @@ export type PluginPermission =
   | "events.game"
   | "events.alerts"
   | "servers.read"
+  | "servers.metrics"
+  | "servers.game_state"
+  | "servers.settings"
   | "storage"
   | "http";
 
