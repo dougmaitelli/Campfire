@@ -448,7 +448,9 @@ func (r *ActivityRepository) AuditPage(ctx context.Context, action, target strin
 // Pending returns a bounded batch for the single panel worker.
 func (r *ActivityRepository) Pending(ctx context.Context) ([]database.ScheduleRun, error) {
 	items := []database.ScheduleRun{}
-	err := r.db.WithContext(ctx).Where("state = ? AND action <> ?", execution.Running, database.ScheduleActionPlugin).Order("polled_at, created_at, id").Limit(100).Find(&items).Error
+	err := r.db.WithContext(ctx).Where("action <> ?", database.ScheduleActionPlugin).
+		Where("state = ? OR (state = ? AND plugin_id <> '')", execution.Running, execution.Queued).
+		Order("polled_at, created_at, id").Limit(100).Find(&items).Error
 
 	return items, err
 }
@@ -485,7 +487,10 @@ func finishExecution(tx *gorm.DB, publisher *EventPublisher, run database.Schedu
 		return result.Error
 	}
 
-	_, err := publisher.Publish(tx.Statement.Context, events.OperationFinished{ServerID: run.ServerID, OperationID: run.ID, UserID: run.UserID, Username: run.Username, Action: run.Action, State: state, BackupMode: run.BackupMode}, now)
+	_, err := publisher.Publish(tx.Statement.Context, events.OperationFinished{
+		ServerID: run.ServerID, OperationID: run.ID, UserID: run.UserID, Username: run.Username,
+		Action: run.Action, State: state, BackupMode: run.BackupMode, PluginID: run.PluginID,
+	}, now)
 
 	return err
 }

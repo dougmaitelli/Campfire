@@ -16,6 +16,7 @@ type ActionMode string
 const (
 	ActionSchedule ActionMode = "schedule"
 	ActionManual   ActionMode = "manual"
+	ActionWebhook  ActionMode = "webhook"
 )
 
 // Action declares a server-scoped operation. SuggestedCron never creates a schedule.
@@ -42,12 +43,12 @@ func (m Manifest) validActions() bool {
 
 		seen[a.ID] = true
 
-		if len(a.Triggers) == 0 || len(a.Triggers) > 2 {
+		if len(a.Triggers) == 0 || len(a.Triggers) > 3 {
 			return false
 		}
 
 		for i, mode := range a.Triggers {
-			if (mode != ActionSchedule && mode != ActionManual) || slices.Contains(a.Triggers[:i], mode) {
+			if (mode != ActionSchedule && mode != ActionManual && mode != ActionWebhook) || slices.Contains(a.Triggers[:i], mode) {
 				return false
 			}
 		}
@@ -87,6 +88,7 @@ type ActionTrigger struct {
 	RunID      string     `json:"run_id"`
 	ScheduleID string     `json:"schedule_id,omitempty"`
 	Mode       ActionMode `json:"mode"`
+	Webhook    *Webhook   `json:"webhook,omitempty"`
 }
 
 // ServerID identifies the grant required for this action.
@@ -102,6 +104,14 @@ func (t *ActionTrigger) Matches(m Manifest) bool {
 		return false
 	}
 
+	if t.Mode == ActionWebhook {
+		return t.ScheduleID == "" && t.Webhook != nil && t.Webhook.valid()
+	}
+
+	if t.Webhook != nil {
+		return false
+	}
+
 	switch t.Mode {
 	case ActionSchedule:
 		return validTriggerID(t.ScheduleID)
@@ -112,7 +122,7 @@ func (t *ActionTrigger) Matches(m Manifest) bool {
 	}
 }
 
-// ReadInput exposes action identifiers, never event data or scheduler internals.
+// ReadInput exposes action identifiers and only the authenticated webhook input.
 func (t *ActionTrigger) ReadInput(key string, out []byte) (int, bool) {
 	switch key {
 	case "trigger.kind":
@@ -126,6 +136,19 @@ func (t *ActionTrigger) ReadInput(key string, out []byte) (int, bool) {
 	case "action.schedule_id":
 		if t.ScheduleID != "" {
 			return readInputText(t.ScheduleID, out)
+		}
+	}
+
+	if t.Mode == ActionWebhook && t.Webhook != nil {
+		switch key {
+		case "webhook.delivery_id":
+			return readInputText(t.Webhook.DeliveryID, out)
+		case "webhook.body":
+			if len(t.Webhook.Body) <= len(out) {
+				copy(out, t.Webhook.Body)
+			}
+
+			return len(t.Webhook.Body), true
 		}
 	}
 

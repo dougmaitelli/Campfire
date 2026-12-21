@@ -1,5 +1,9 @@
 import { Permission } from "../../src/contracts/permissions";
-import { RuntimeState, ActivityFilterKind } from "../../src/contracts/domains";
+import {
+  RuntimeState,
+  ActivityFilterKind,
+  ExecutionState,
+} from "../../src/contracts/domains";
 import { pageFixture } from "../pageFixture";
 import {
   afterAll,
@@ -539,6 +543,47 @@ test("selected event fields and values remain visible after discovery expires", 
   );
 });
 
+test("operations can be filtered by queued status", async () => {
+  const apply = vi.fn();
+  const kind = ActivityFilterKind.Operations;
+  render(
+    <ActivityFilters filter={{ kind }} choices={choices} onApply={apply} />,
+  );
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByLabelText("Status"), "Queued");
+  await user.click(screen.getByRole("button", { name: "Apply filters" }));
+  expect(apply).toHaveBeenCalledWith(
+    expect.objectContaining({ kind, state: ExecutionState.Queued }),
+  );
+});
+
+test("queued operations refresh promptly until they finish", async () => {
+  vi.useFakeTimers();
+  let state = ExecutionState.Queued;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json(
+      pageFixture([
+        {
+          ...entry,
+          key: "operation:old",
+          kind: "operation",
+          title: "restart",
+          state,
+        },
+      ]),
+    ),
+  );
+  await act(async () => {
+    start({ kind: ActivityFilterKind.Operations });
+  });
+  expect(screen.getByRole("table").textContent).toContain("Queued");
+  state = ExecutionState.Succeeded;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(screen.getByRole("table").textContent).toContain("Succeeded");
+});
+
 test.each([
   { state: "pending", label: "Pending", deliveryCheckPending: false },
   { state: "uncertain", label: "Unconfirmed", deliveryCheckPending: true },
@@ -627,6 +672,103 @@ test("Activity offers source filters and discovers choices only for game events"
       ),
     ),
   ).toEqual({ kind: "" });
+});
+
+test("an unscheduled plugin restart identifies the plugin and approving administrator", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({
+      ...entry,
+      key: "operation:old",
+      kind: "operation",
+      title: "restart",
+      state: "failed",
+      operation: { ...operation, trigger: "plugin", plugin_id: "relay" },
+      can_retry_operation: false,
+    }),
+  );
+  render(
+    <ActivityDetailsDrawer
+      server={server}
+      entryKey="operation:old"
+      onClose={vi.fn()}
+      onOpen={vi.fn()}
+      onChanged={vi.fn()}
+    />,
+  );
+  await screen.findByText("Requested by plugin relay");
+  screen.getByText("admin");
+  expect(screen.queryByText("Manual")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a missing operation stops polling without blocking retries on a new entry", async () => {
+  vi.useFakeTimers();
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ error: "Gone" }, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ error: "Busy" }, { status: 503 }))
+    .mockImplementation(async () => Response.json(details));
+  const drawer = (entryKey: string) => (
+    <ActivityDetailsDrawer
+      server={server}
+      entryKey={entryKey}
+      onClose={vi.fn()}
+      onOpen={vi.fn()}
+      onChanged={vi.fn()}
+    />
+  );
+  const view = render(drawer("operation:old"));
+  await act(() => vi.advanceTimersByTimeAsync(30000));
+  screen.getByText("This activity is unavailable.");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+
+  await act(async () => view.rerender(drawer(entry.key)));
+  screen.getByRole("button", { name: "Try again" });
+  expect(screen.queryByText("This activity is unavailable.")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  screen.getByRole("dialog", { name: event.title });
+});
+
+test("an operation disappearing during review clears stale details and retry actions", async () => {
+  vi.useFakeTimers();
+  let missing = false;
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    missing
+      ? Response.json({ error: "Gone" }, { status: 404 })
+      : Response.json({
+          ...entry,
+          key: "operation:old",
+          kind: "operation",
+          title: "restart",
+          state: "failed",
+          operation,
+          can_retry_operation: true,
+        }),
+  );
+  await act(async () => {
+    render(
+      <ActivityDetailsDrawer
+        server={server}
+        entryKey="operation:old"
+        onClose={vi.fn()}
+        onOpen={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+  });
+  screen.getByText(operation.message);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  screen.getByRole("dialog", { name: "Retry operation?" });
+  const reads = fetch.mock.calls.length;
+  missing = true;
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  screen.getByText("This activity is unavailable.");
+  expect(screen.queryByText(operation.message)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Retry operation?" })).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(30000));
+  expect(fetch).toHaveBeenCalledTimes(reads + 1);
 });
 
 test("operation retry requires confirmation and opens the new attempt", async () => {

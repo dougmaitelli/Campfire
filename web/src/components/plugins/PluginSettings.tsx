@@ -9,21 +9,27 @@ import { Textarea } from "../forms/Textarea";
 import { TextInput } from "../forms/TextInput";
 import { ToggleSwitch } from "../forms/ToggleSwitch";
 import { InlineMessage } from "../status/InlineMessage";
+import { pluginFields, webhookField, webhookKey } from "./pluginFields";
 
 function SettingField({
   setting,
   plugin,
   conflict,
+  markShared,
 }: {
   setting: PluginSetting;
   plugin: Plugin;
   conflict: boolean;
+  markShared?: boolean;
 }) {
   const { t } = useTranslation();
   const [clear, setClear] = useState(false);
   const [multiline, setMultiline] = useState(false);
   const { key, type, description, required } = setting;
-  const label = setting.label ?? key;
+  const fieldLabel = setting.label ?? key;
+  const label = markShared
+    ? t("plugins.sharedSetting", { label: fieldLabel })
+    : fieldLabel;
   const name = `setting.${key}`;
   const secret = type === "secret";
   const requiredNow = required && plugin.state === "enabled";
@@ -84,7 +90,20 @@ function SettingField({
               rejectMultiline(event, event.dataTransfer.getData("text/plain"))
             }
             onBeforeInput={(event) => rejectMultiline(event, event.data)}
-            onChange={() => setMultiline(false)}
+            onChange={({ currentTarget }) => {
+              setMultiline(false);
+              if (key !== webhookKey) return;
+              const { value } = currentTarget;
+              const bytes =
+                value.length > 4096
+                  ? value.length
+                  : new TextEncoder().encode(value).length;
+              currentTarget.setCustomValidity(
+                value && (bytes < 32 || bytes > 4096)
+                  ? t("plugins.webhookKeyLength")
+                  : "",
+              );
+            }}
           />
         ) : (
           <TextInput
@@ -135,6 +154,16 @@ export function PluginSettings({
   onSave: (settings: Record<string, string>, ids: string[]) => void;
 }) {
   const { t } = useTranslation();
+  const webhook = webhookField(plugin.manifest);
+  const packageFields = plugin.manifest.settings?.map((setting) => (
+    <SettingField
+      key={setting.key}
+      setting={setting}
+      plugin={plugin}
+      conflict={conflict}
+      markShared={!!webhook}
+    />
+  ));
   const edited = useRef(new Set<string>());
   // The rejected selection can include newly checked servers that were
   // never part of the saved grants.
@@ -147,7 +176,7 @@ export function PluginSettings({
     // Keep untouched values verbatim: controls normalize line endings and
     // cannot distinguish an unset optional switch from an explicit false.
     const settings = { ...plugin.settings };
-    for (const { type, key, required } of plugin.manifest.settings ?? []) {
+    for (const { type, key, required } of pluginFields(plugin.manifest)) {
       const name = `setting.${key}`;
       if (type === "secret") {
         // Omission preserves the saved secret. Only explicit removal clears it.
@@ -192,14 +221,34 @@ export function PluginSettings({
         </InlineMessage>
       )}
       <Fieldset className="form-stack" disabled={busy}>
-        {plugin.manifest.settings?.map((setting) => (
-          <SettingField
-            key={setting.key}
-            setting={setting}
-            plugin={plugin}
-            conflict={conflict}
-          />
-        ))}
+        {webhook && (
+          <Fieldset className="form-stack form-stack-compact">
+            <legend>
+              <strong>{t("plugins.campfireOnly")}</strong>
+            </legend>
+            <SettingField
+              setting={webhook}
+              plugin={plugin}
+              conflict={conflict}
+            />
+          </Fieldset>
+        )}
+        {webhook && packageFields?.length ? (
+          <Fieldset
+            className="form-stack"
+            aria-describedby={`${formID}-package-help`}
+          >
+            <legend>
+              <strong>{t("plugins.packageSettings")}</strong>
+            </legend>
+            <InlineMessage tone="warning" id={`${formID}-package-help`}>
+              {t("plugins.packageSettingsHelp")}
+            </InlineMessage>
+            {packageFields}
+          </Fieldset>
+        ) : (
+          packageFields
+        )}
         <Fieldset className="form-stack form-stack-compact" disabled={conflict}>
           <legend>{t("common.servers")}</legend>
           <p className="field-help">

@@ -64,6 +64,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 		return tx.Migrator().CreateIndex(&Notification{}, "notification_plugin_time")
 	},
 	29: migrateNotificationHistory,
+	30: migratePluginWebhooks,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1
@@ -133,6 +134,30 @@ func ensureColumns(tx *gorm.DB, row any, fields ...string) error {
 	}
 
 	return nil
+}
+
+func migratePluginWebhooks(tx *gorm.DB) error {
+	if err := ensureColumns(tx, &AuditEvent{}, "PluginID", "OperationID"); err != nil {
+		return err
+	}
+
+	if err := ensureTables(tx, &PluginWebhookReceipt{}); err != nil {
+		return err
+	}
+
+	if err := ensureColumns(tx, &Plugin{}, "ApprovedBy"); err != nil {
+		return err
+	}
+
+	if err := ensureColumns(tx, &PluginRun{}, "ServerAction", "ServerActionOutcome", "OperationID"); err != nil {
+		return err
+	}
+
+	if err := ensureColumns(tx, &PluginGrant{}, "OperationToken"); err != nil {
+		return err
+	}
+
+	return ensureColumns(tx, &ScheduleRun{}, "PluginOperationToken")
 }
 
 func migrateNotificationHistory(tx *gorm.DB) error {

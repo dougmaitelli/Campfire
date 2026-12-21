@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { AuditPage } from "../../src/pages/AuditPage";
 import { listAudit } from "../../src/api/activity";
 import type * as ActivityAPI from "../../src/api/activity";
+import { AuditOutcome } from "../../src/contracts/domains";
 import { replaceCurrentRoute } from "../../src/routing/useCurrentPage";
 import { pageFixture } from "../pageFixture";
 
@@ -21,6 +22,30 @@ beforeEach(() => {
   vi.mocked(listAudit).mockImplementation(async (_signal, page) =>
     pageFixture([], page),
   );
+});
+
+test("plugin operations show attribution separately from the server target", async () => {
+  vi.mocked(listAudit).mockResolvedValue(
+    pageFixture([
+      {
+        id: "audit-1",
+        user_id: 1,
+        username: "approver",
+        action: "server.restart",
+        target: "server:game",
+        plugin_id: "maintenance",
+        operation_id: "run-1",
+        outcome: AuditOutcome.Succeeded,
+        status: 0,
+        created_at: 1,
+      },
+    ]),
+  );
+  render(<AuditPage />);
+  expect(await screen.findByText("server:game")).toBeTruthy();
+  expect(screen.getByText("approver")).toBeTruthy();
+  expect(screen.getByText("Plugin: maintenance")).toBeTruthy();
+  expect(screen.getByText("Operation: run-1")).toBeTruthy();
 });
 
 test("URL navigation resets submitted and unsaved Audit drafts to the active filters", async () => {

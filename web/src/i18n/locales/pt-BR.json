@@ -48,6 +48,7 @@
   "serverActivity": {
     "title": "Atividade",
     "details": "Detalhes da atividade",
+    "unavailable": "Esta atividade não está disponível.",
     "type": "Tipo de atividade",
     "summary": "Atividade",
     "textMessage": "Mensagem de texto",
@@ -97,6 +98,7 @@
       "recovered": "Recuperado",
       "created": "Criado em",
       "pending": "Pendente",
+      "queued": "Na fila",
       "running": "Em execução",
       "failed": "Falhou",
       "completed": "Concluído",
@@ -182,7 +184,26 @@
     "suggestedCron": "Expressão cron sugerida",
     "triggers": {
       "manual": "Manual",
-      "schedule": "Agendada"
+      "schedule": "Agendada",
+      "webhook": "Webhook"
+    },
+    "webhooks": "URLs de webhook",
+    "webhookServer": "Servidor do webhook",
+    "webhookHelp": "Quando o plugin estiver ativo, envie JSON assinado por POST para a URL da ação. Use a chave de assinatura da aba Configurações, não um token da API do Campfire.",
+    "campfireOnly": "Apenas o Campfire",
+    "packageSettings": "Configurações do plugin",
+    "packageSettingsHelp": "O plugin fornece os rótulos e as descrições abaixo e pode ler todos os valores desta seção, inclusive os segredos. Nunca insira a chave de assinatura de webhooks aqui.",
+    "sharedSetting": "Compartilhado com o plugin: {{label}}",
+    "webhookKey": "Chave de assinatura de webhooks",
+    "webhookKeyHelp": "Use uma chave aleatória exclusiva (32 a 4096 bytes em UTF-8). Quem tiver essa chave poderá executar todas as ações de webhook em todos os servidores selecionados. O Campfire não a compartilha com o plugin. Salvar uma nova chave invalida a anterior imediatamente.",
+    "webhookKeyLength": "Use uma chave de 32 a 4096 bytes em UTF-8.",
+    "webhookApproval": "Permitir que {{id}} na versão {{version}} use os acessos abaixo. O plugin pode ler o conteúdo dos webhooks, suas configurações e segredos salvos, mas não a chave de assinatura de webhooks.",
+    "requestedBy": "Solicitado pelo plugin {{id}}",
+    "serverAction": {
+      "accepted": "Solicitação aceita. Confira o resultado na atividade do servidor.",
+      "unavailable": "Solicitação aceita. A operação {{id}} não está disponível.",
+      "cooldown": "Solicitação bloqueada pelo intervalo de 5 minutos entre ações no servidor.",
+      "denied": "Solicitação negada."
     },
     "scheduleHelp": "Crie um agendamento na página Agendamentos. Ativar o plugin não cria agendamentos.",
     "actionScopeHelp": "O plugin só pode ser executado nos servidores selecionados. Novos servidores não são incluídos automaticamente.",
@@ -277,7 +298,9 @@
         "read": "Ler o ID, o nome e o estado do servidor",
         "metrics": "Ler o uso de CPU, memória e disco",
         "game_state": "Ler a quantidade de jogadores, a capacidade e todos os campos personalizados do jogo, que podem incluir nomes de jogadores",
-        "settings": "Ler limites de recursos, a política de reinício e se a integração com o jogo está ativa"
+        "settings": "Ler limites de recursos, a política de reinício e se a integração com o jogo está ativa",
+        "power": "Iniciar, parar, reiniciar ou forçar a parada do servidor em nome do administrador que aprovou o plugin. A parada forçada pode causar a perda de dados não salvos.",
+        "backup": "Criar um backup completo em nome do administrador que aprovou o plugin sem parar o servidor"
       },
       "notifications": {
         "send": "Enviar notificações na caixa de entrada que podem compartilhar dados com todos que podem visualizar o servidor. Os alertas push do navegador não incluem a mensagem."
@@ -530,7 +553,9 @@
     "deletedAccount": "Conta excluída",
     "filter": "Filtrar",
     "noAuditRecords": "Nenhum registro de auditoria",
+    "operationReference": "Operação: {{id}}",
     "outcome": "Resultado",
+    "pluginReference": "Plugin: {{id}}",
     "serverID": "server:ID",
     "serverRestart": "server.restart",
     "target": "Alvo",
@@ -1236,6 +1261,7 @@
     "pluginChanged": "A ação ou o pacote salvo não está mais disponível. Escolha uma ação e salve para usar o pacote aprovado atualmente.",
     "pluginHelp": "A ação usa sua conta no painel, mesmo quando o Spark está offline.",
     "scheduleOnly": "Esta ação só pode ser executada por agendamento. A opção Executar agora não está disponível.",
+    "scheduleOrWebhook": "Esta ação pode ser executada por agendamento ou webhook. A opção Executar agora não está disponível.",
     "useSuggestedCron": "Usar expressão cron sugerida: {{cron}}",
     "chooseAFutureDateAndTimeForThisOneOff": "Escolha uma data e hora futuras para este agendamento único.",
     "commandsAreStoredPrivatelyForExecutionWhenEditingACommand": "Os comandos são armazenados de forma privada para execução. Ao editar um agendamento de comando, deixe em branco para manter o comando salvo.",

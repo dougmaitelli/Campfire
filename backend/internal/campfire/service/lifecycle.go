@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"campfire/internal/campfire/agents"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
@@ -300,7 +301,7 @@ func (s *DeploymentService) executeTracked(ctx context.Context, run database.Sch
 	}
 	defer release()
 
-	if _, err := s.Activity.checkExecution(ctx, run); err != nil {
+	if err := s.guardServer(ctx, run.ServerID); err != nil {
 		return model.RuntimeStatus{}, err
 	}
 
@@ -320,6 +321,9 @@ func (s *DeploymentService) executeTracked(ctx context.Context, run database.Sch
 		if requiresStableServer(run.Action) && !status.StoppedOrReady() {
 			return model.RuntimeStatus{}, errServerNotReady
 		}
+	} else if run.PluginID != "" && errors.Is(err, agents.ErrDisconnected) {
+		// Only the status request may have reached Spark, never the mutation.
+		return model.RuntimeStatus{}, agents.ErrDisconnectedBeforeSend
 	} else if run.OnlyWhenRunning || requiresStableServer(run.Action) {
 		return model.RuntimeStatus{}, err
 	}
@@ -327,6 +331,12 @@ func (s *DeploymentService) executeTracked(ctx context.Context, run database.Sch
 	content := run.Content
 	if run.Action == model.ServerActionBackup {
 		content = string(run.BackupMode.Normalized())
+	}
+
+	// The lock serializes server mutations, not changes to the actor or
+	// plugin grant. Recheck both after the potentially slow status RPC.
+	if _, err := s.Activity.checkExecution(ctx, run); err != nil {
+		return model.RuntimeStatus{}, err
 	}
 
 	return s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: run.ServerID, Action: run.Action, Content: content, OperationID: run.ID, BackupOptions: model.BackupOptions{StopServer: run.Action == model.ServerActionBackup && run.BackupStopServer}})

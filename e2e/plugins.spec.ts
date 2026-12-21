@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { crc32 } from "node:zlib";
 import type { Page } from "@playwright/test";
 import type { Plugin, PluginRun } from "../web/src/api/plugins";
@@ -552,6 +553,87 @@ test("an approved plugin action sends a plain-text notification to the server in
   await expect(heading).toContainText(title);
   await expect(notice.getByText(body, { exact: true })).toBeVisible();
   await expect(notice).toContainText("Info · Plugin");
+});
+
+test("a signed webhook requests one tracked restart without exposing its signing key", async ({
+  page,
+}) => {
+  await openInventory(page);
+  const file = packageWasm(
+    {
+      schema: 1,
+      id: "community.gamefeed",
+      name: "Game feed",
+      version: "1.0.0",
+      api_version: 1,
+      permissions: ["servers.power"],
+      actions: [{ id: "deploy", name: "Deploy", triggers: ["webhook"] }],
+    },
+    // handle() returns campfire.server_restart() without reading guest data.
+    Buffer.concat([
+      Buffer.from("0061736d010000000105016000017f021b0108", "hex"),
+      Buffer.from("campfire\x0eserver_restart"),
+      Buffer.from(
+        "000003020100050401010101071302066d656d6f727902000668616e646c650001" +
+          "0a0601040010000b",
+        "hex",
+      ),
+    ]),
+  );
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(file);
+  await install.getByRole("button", { name: "Install plugin" }).click();
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  const key = randomBytes(32).toString("hex");
+  await drawer.getByRole("tab", { name: "Settings" }).click();
+  await drawer.getByLabel("Webhook signing key", { exact: true }).fill(key);
+  await drawer.getByRole("checkbox", { name: /^Survival/ }).check();
+  await drawer.getByRole("button", { name: "Save changes" }).click();
+  await drawer.getByRole("button", { name: "Enable plugin" }).click();
+  const approval = page.getByRole("dialog", { name: "Enable plugin?" });
+  await expect(approval.getByRole("list", { name: "Permissions" })).toHaveText(
+    /servers\.power.*Start, stop, restart or force stop.*unsaved data/,
+  );
+  await expect(approval).toContainText("Webhook");
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  const path =
+    "/api/v1/public/plugins/community.gamefeed/webhooks/deploy/survival";
+  const endpoints = drawer.getByRole("region", { name: "Webhook endpoints" });
+  await expect(endpoints).toContainText(path);
+  await expect(drawer.getByRole("button", { name: "Run now" })).toHaveCount(0);
+  await drawer.getByRole("tab", { name: "Settings" }).click();
+  await expect(drawer.getByLabel("Webhook signing key")).toHaveValue("");
+
+  const body = '{"version":"1.0"}';
+  const send = (id: string) => {
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac("sha256", key)
+      .update(`${timestamp}\n${id}\n${path}\n${body}`)
+      .digest("hex");
+    return page.request.post(path, {
+      data: body,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Campfire-Timestamp": timestamp,
+        "X-Campfire-Delivery": id,
+        "X-Campfire-Signature": signature,
+      },
+    });
+  };
+  expect((await send("first")).status()).toBe(202);
+  expect((await send("first")).status()).toBe(202);
+  expect((await send("second")).status()).toBe(202);
+  await waitForRuns(page, "delivered", "delivered");
+  await drawer.getByRole("tab", { name: "Activity" }).click();
+  const blocked = drawer.getByRole("row", { name: /Request blocked/ });
+  await expect(blocked).toBeVisible();
+  await expect(blocked.getByRole("link")).toHaveCount(0);
+  await drawer.getByRole("link", { name: /Request accepted/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Server restart", exact: true }),
+  ).toContainText("Requested by plugin community.gamefeed");
 });
 
 test("named actions run only by their declared triggers on an approved server", async ({

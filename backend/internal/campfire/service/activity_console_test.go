@@ -187,12 +187,12 @@ func TestConsoleCapabilityIsRecheckedAfterAcquiringExecutionLock(t *testing.T) {
 	assertUnsupportedCommandRun(t, s, runtime, run.ID)
 }
 
-type consoleCapabilityStatusRuntime struct {
+type afterStatusRuntime struct {
 	*activityRuntime
 	afterStatus func()
 }
 
-func (r *consoleCapabilityStatusRuntime) Action(ctx context.Context, node string, request model.RuntimeRequest) (model.RuntimeStatus, error) {
+func (r *afterStatusRuntime) Action(ctx context.Context, node string, request model.RuntimeRequest) (model.RuntimeStatus, error) {
 	status, err := r.activityRuntime.Action(ctx, node, request)
 	if err == nil && request.Action == model.ServerActionStatus {
 		r.afterStatus()
@@ -212,7 +212,7 @@ func TestConsoleCapabilityIsRecheckedImmediatelyBeforeCommandDispatch(t *testing
 
 	changed := false
 
-	s.deployment.Remote = &consoleCapabilityStatusRuntime{
+	s.deployment.Remote = &afterStatusRuntime{
 		activityRuntime: runtime,
 		afterStatus: func() {
 			setScheduledConsoleCommands(t, s, false)

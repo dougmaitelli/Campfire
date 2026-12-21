@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/plugins"
 	pluginruntime "campfire/internal/campfire/plugins/runtime"
 	"campfire/internal/campfire/service/delivery"
+	"campfire/internal/shared/model"
 )
 
 // Start uses dedicated plugin slots outside notification dispatch. A durable lease
@@ -42,7 +43,7 @@ func (s *PluginService) deliverPlugin(ctx context.Context) (bool, error) {
 	}
 
 	result := repository.PluginResult{State: plugins.RunDelivered}
-	err = s.invoke(ctx, *work, func(n plugins.Notice) { result.Notice = &n })
+	err = s.invoke(ctx, *work, &result)
 
 	switch {
 	case errors.Is(err, pluginruntime.ErrUnsafeRetry):
@@ -76,7 +77,7 @@ func (s *PluginService) deliverPlugin(ctx context.Context) (bool, error) {
 	return true, err
 }
 
-func (s *PluginService) invoke(ctx context.Context, w plugins.Work, notify func(plugins.Notice)) error {
+func (s *PluginService) invoke(ctx context.Context, w plugins.Work, result *repository.PluginResult) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 
 	s.mu.Lock()
@@ -108,7 +109,11 @@ func (s *PluginService) invoke(ctx context.Context, w plugins.Work, notify func(
 	in := pluginruntime.Invocation{Manifest: item.Manifest, Trigger: w.Trigger, Settings: values, Server: server}
 
 	if item.Manifest.Allows(plugins.PermissionNotificationsSend) {
-		in.Notify = notify
+		in.Notify = func(n plugins.Notice) { result.Notice = &n }
+	}
+
+	if item.Manifest.AllowsServerActions() {
+		in.ServerAction = func(action model.ServerAction) { result.ServerAction = action }
 	}
 
 	if item.Manifest.Allows(plugins.PermissionStorage) {

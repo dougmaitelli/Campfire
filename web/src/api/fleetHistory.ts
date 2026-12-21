@@ -1,14 +1,17 @@
 import { apiFetch, readJSON } from "./client";
-import type { AuditOutcome } from "../contracts/domains";
+import type { AuditEvent } from "./activity";
 import i18n from "../i18n";
 
-interface Action {
-  id: string;
-  action: string;
-  target: string;
-  outcome: AuditOutcome;
-  created_at: number;
-}
+type Action = Pick<
+  AuditEvent,
+  | "id"
+  | "action"
+  | "target"
+  | "plugin_id"
+  | "operation_id"
+  | "outcome"
+  | "created_at"
+>;
 export interface PersonalHistory {
   items: Action[];
   retention_days: number;

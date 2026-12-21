@@ -21,12 +21,14 @@ import {
   type PluginLifecycleAction,
 } from "../components/plugins/PluginActionDialog";
 import { PluginActivity } from "../components/plugins/PluginActivity";
+import { pluginFields } from "../components/plugins/pluginFields";
 import { PluginManualRun } from "../components/plugins/PluginManualRun";
 import {
   PluginOverview,
   type PluginReview,
 } from "../components/plugins/PluginOverview";
 import { PluginSettings } from "../components/plugins/PluginSettings";
+import { PluginWebhooks } from "../components/plugins/PluginWebhooks";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { useCollection } from "../hooks/useCollection";
 import { useConfirmation } from "../hooks/useConfirmation";
@@ -75,7 +77,11 @@ export function PluginDrawer({
     enabled && tab === "overview"
       ? manifest.actions?.filter(({ triggers }) => triggers.includes("manual"))
       : undefined;
-  const configured = !manifest.settings?.some(
+  const webhooks =
+    tab === "overview"
+      ? manifest.actions?.filter(({ triggers }) => triggers.includes("webhook"))
+      : undefined;
+  const configured = !pluginFields(manifest).some(
     ({ key, type, required }) =>
       required &&
       (type === "secret"
@@ -294,6 +300,14 @@ export function PluginDrawer({
                   ) && (
                     <p className="field-help">{t("plugins.scheduleHelp")}</p>
                   )}
+                {!!webhooks?.length && currentServers && !conflict && (
+                  <PluginWebhooks
+                    key={plugin.revision}
+                    plugin={plugin}
+                    actions={webhooks}
+                    servers={currentServers}
+                  />
+                )}
                 {!!manualActions?.length && currentServers && (
                   <PluginManualRun
                     key={plugin.revision}
@@ -304,7 +318,9 @@ export function PluginDrawer({
                     perform={perform}
                   />
                 )}
-                {(tab === "settings" || !!manualActions?.length) &&
+                {(tab === "settings" ||
+                  !!manualActions?.length ||
+                  !!webhooks?.length) &&
                   !currentServers && (
                     <ContentState
                       loading={servers.loading}

@@ -16,6 +16,7 @@ import { PageHeader } from "../components/layout/PageHeader";
 import { Table } from "../components/table/Table";
 import { Pagination } from "../components/table/Pagination";
 import { AuditOutcome } from "../components/activity/AuditOutcome";
+import { AuditTargetMetadata } from "../components/activity/AuditTargetMetadata";
 
 export function AuditPage() {
   const { t } = useTranslation();
@@ -146,6 +147,7 @@ export function AuditPage() {
                   <ResourceLink href={links.target(item.target)}>
                     {item.target}
                   </ResourceLink>
+                  <AuditTargetMetadata item={item} />
                 </td>
                 <td>
                   <AuditOutcome outcome={item.outcome} />

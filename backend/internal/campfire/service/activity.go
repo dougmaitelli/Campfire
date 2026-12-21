@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"campfire/internal/campfire/agents"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
@@ -22,7 +23,6 @@ import (
 
 type actorKey struct{}
 
-var errSparkOffline = errors.New("spark is offline before dispatch")
 var errSparkDisabled = errors.New("spark is disabled before dispatch")
 var errServerNotRunning = errors.New("schedule requires a running server")
 
@@ -30,6 +30,8 @@ var errServerNotRunning = errors.New("schedule requires a running server")
 func WithActor(ctx context.Context, principal Principal) context.Context {
 	return context.WithValue(ctx, actorKey{}, principal)
 }
+
+const activityWorkers = 4
 
 // ActivityService coordinates recurring work, retained execution history and audits.
 type ActivityService struct {
@@ -41,11 +43,15 @@ type ActivityService struct {
 	wg         sync.WaitGroup
 	mu         sync.Mutex
 	active     map[string]bool
+	checking   map[string]bool
 }
 
 // NewActivityService constructs the single-panel scheduler without starting background work.
 func NewActivityService(store *repository.ActivityRepository, deployment *DeploymentService, auth *AuthService) *ActivityService {
-	return &ActivityService{Store: store, deployment: deployment, auth: auth, active: make(map[string]bool)}
+	return &ActivityService{
+		Store: store, deployment: deployment, auth: auth,
+		active: make(map[string]bool), checking: make(map[string]bool),
+	}
 }
 
 // Start recovers interrupted records and starts bounded background processing.
@@ -80,9 +86,7 @@ func (s *ActivityService) Start(ctx context.Context) error {
 			}
 
 			for _, run := range runs {
-				if s.reserve(run.ServerID) {
-					s.run(ctx, run)
-				}
+				s.dispatchPending(ctx, run)
 			}
 
 			schedules, err := s.Store.DueAfter(ctx, time.Now(), after)
@@ -114,11 +118,17 @@ func (s *ActivityService) Start(ctx context.Context) error {
 	return nil
 }
 
+func (s *ActivityService) dispatchPending(ctx context.Context, run database.ScheduleRun) {
+	if s.reserve(run.ServerID, run.State == execution.Queued) {
+		s.run(ctx, run)
+	}
+}
+
 func (s *ActivityService) dispatchDue(ctx context.Context, item database.Schedule) {
 	// Plugin claims enqueue work transactionally. They neither need a Spark
 	// nor occupy a dispatch slot while the panel worker owns the attempt.
 	plugin := item.Action == database.ScheduleActionPlugin
-	if !plugin && (!s.available(ctx, item.ServerID) || !s.reserve(item.ServerID)) {
+	if !plugin && (!s.available(ctx, item.ServerID) || !s.reserve(item.ServerID, false)) {
 		return
 	}
 
@@ -152,14 +162,39 @@ func (s *ActivityService) available(ctx context.Context, serverID string) bool {
 	return err == nil && !node.Disabled && (s.deployment.Sparks.connectivity == nil || node.Connected)
 }
 
-func (s *ActivityService) reserve(serverID string) bool {
+// Queued plugin work checks authorization, expiry and connectivity in a
+// separate bounded pool. Both pools exclude other work on the same server.
+func (s *ActivityService) reserve(serverID string, queued bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.active[serverID] || len(s.active) >= 4 {
+	if s.active[serverID] || s.checking[serverID] {
 		return false
 	}
 
+	pool := s.active
+	if queued {
+		pool = s.checking
+	}
+
+	if len(pool) >= activityWorkers {
+		return false
+	}
+
+	pool[serverID] = true
+
+	return true
+}
+
+func (s *ActivityService) promote(serverID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.active) >= activityWorkers {
+		return false
+	}
+
+	delete(s.checking, serverID)
 	s.active[serverID] = true
 
 	return true
@@ -168,6 +203,7 @@ func (s *ActivityService) reserve(serverID string) bool {
 func (s *ActivityService) release(serverID string) {
 	s.mu.Lock()
 	delete(s.active, serverID)
+	delete(s.checking, serverID)
 	s.mu.Unlock()
 }
 
@@ -513,7 +549,7 @@ func (s *ActivityService) Retry(ctx context.Context, principal Principal, id str
 // RetryableExecution shares lifecycle eligibility with history controls. Current
 // actor and source permissions are still checked on every retry request.
 func RetryableExecution(run database.ScheduleRun) bool {
-	return slices.Contains([]execution.State{execution.Failed, execution.Interrupted}, run.State) && slices.Contains([]model.ServerAction{model.ServerActionInstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup}, run.Action)
+	return run.PluginID == "" && slices.Contains([]execution.State{execution.Failed, execution.Interrupted}, run.State) && slices.Contains([]model.ServerAction{model.ServerActionInstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup}, run.Action)
 }
 
 func (s *ActivityService) finish(ctx context.Context, run database.ScheduleRun, state execution.State, message string) error {
@@ -540,6 +576,16 @@ func (s *ActivityService) checkExecution(ctx context.Context, run database.Sched
 		return principal, err
 	}
 
+	if run.PluginID != "" {
+		if !principal.CanManagePlugins() {
+			return principal, repository.ErrAccessDenied
+		}
+
+		if err := s.Store.CheckPluginOperation(ctx, run); err != nil {
+			return principal, err
+		}
+	}
+
 	server, err := s.deployment.Servers.Get(ctx, run.ServerID)
 	if err != nil {
 		return principal, err
@@ -559,7 +605,7 @@ func (s *ActivityService) checkExecution(ctx context.Context, run database.Sched
 	}
 
 	if s.deployment.Sparks.connectivity != nil && !node.Connected {
-		return principal, errSparkOffline
+		return principal, agents.ErrDisconnectedBeforeSend
 	}
 
 	return principal, err
@@ -580,10 +626,16 @@ func (s *ActivityService) rejectAttempt(ctx context.Context, run database.Schedu
 		message = "This schedule only runs when the game is running and ready."
 	case errors.Is(err, errServerNotReady):
 		message = errServerNotReady.Error()
-	case errors.Is(err, errSparkOffline):
+	case errors.Is(err, agents.ErrDisconnectedBeforeSend):
 		message = "Spark became unavailable before dispatch."
 	case errors.Is(err, errSparkDisabled):
 		message = "Hosting Spark is disabled; execution was skipped."
+	case errors.Is(err, repository.ErrJobActive):
+		message = "Server is reserved by a transfer or copy; this execution was skipped."
+	case errors.Is(err, repository.ErrServerDeleting):
+		message = "Server deletion is pending; this execution was skipped."
+	case errors.Is(err, repository.ErrPluginOperationExpired):
+		message = "Plugin operation expired before dispatch."
 	case errors.Is(err, ErrServerActive):
 		message = "Server already has an active operation; this execution was skipped."
 	case errors.Is(err, repository.ErrAccessDenied), errors.Is(err, repository.ErrAccessNotFound), errors.Is(err, ErrServerNotFound):
@@ -596,51 +648,82 @@ func (s *ActivityService) rejectAttempt(ctx context.Context, run database.Schedu
 }
 
 func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun) (err error) {
-	if run.State == execution.Dispatching {
-		defer func() {
-			if err == nil {
-				return
-			}
-
-			// A claimed execution must not remain dispatching when its request
-			// disconnects. Never replay a command whose acknowledgement was lost.
-			record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-
-			err = errors.Join(err, s.finish(record, run, execution.Interrupted, "Dispatch could not be confirmed; verify server state before retrying."))
-		}()
+	if run.State != execution.Dispatching && run.State != execution.Queued {
+		return s.pollExecution(ctx, run)
 	}
+
+	queued := run.State == execution.Queued
+
+	principal, preflight := s.checkExecution(ctx, run)
+	if queued {
+		// Sparks reconnect after worker startup. Rotate offline work without
+		// claiming it; checkExecution checks approval and expiry first.
+		if errors.Is(preflight, agents.ErrDisconnectedBeforeSend) {
+			return s.Store.TouchRun(ctx, run.ID)
+		}
+
+		// Reject expired or revoked operations even when all dispatchers
+		// are busy. Leave ready work unclaimed until a slot is free.
+		if preflight == nil && !s.promote(run.ServerID) {
+			return s.Store.TouchRun(ctx, run.ID)
+		}
+
+		claimed, err := s.Store.ClaimPluginOperation(ctx, &run)
+		if err != nil || !claimed {
+			return err
+		}
+	}
+
+	defer func() {
+		if err == nil {
+			return
+		}
+
+		// A claimed execution must not remain dispatching when its request
+		// disconnects. Never replay a command whose acknowledgement was lost.
+		record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+
+		err = errors.Join(err, s.finish(record, run, execution.Interrupted, "Dispatch could not be confirmed; verify server state before retrying."))
+	}()
 
 	if err := s.Store.TouchRun(ctx, run.ID); err != nil {
 		return err
 	}
 
-	if run.State == execution.Dispatching {
-		principal, err := s.checkExecution(ctx, run)
-		if err != nil {
-			if handled, rejectionErr := s.rejectAttempt(ctx, run, err); handled {
-				return rejectionErr
-			}
+	if preflight != nil {
+		if handled, rejectionErr := s.rejectAttempt(ctx, run, preflight); handled {
+			return rejectionErr
+		}
 
+		return preflight
+	}
+
+	status, err := s.deployment.executeTracked(WithActor(ctx, principal), run)
+	if err != nil {
+		if queued && errors.Is(err, agents.ErrDisconnectedBeforeSend) {
+			return s.Store.RequeuePluginOperation(ctx, run.ID)
+		}
+
+		if handled, rejectionErr := s.rejectAttempt(ctx, run, err); handled {
+			return rejectionErr
+		}
+
+		return s.finish(ctx, run, execution.Interrupted, "Dispatch failed; verify server state before retrying.")
+	}
+
+	if status.Busy && run.Action != model.ServerActionCommand {
+		if err := s.Store.UpdateRun(ctx, run.ID, execution.Running, "", time.Now()); err != nil {
 			return err
 		}
+	}
 
-		status, err := s.deployment.executeTracked(WithActor(ctx, principal), run)
-		if err != nil {
-			if handled, rejectionErr := s.rejectAttempt(ctx, run, err); handled {
-				return rejectionErr
-			}
+	return s.observe(ctx, run, status)
+}
 
-			return s.finish(ctx, run, execution.Interrupted, "Dispatch failed; verify server state before retrying.")
-		}
-
-		if status.Busy && run.Action != model.ServerActionCommand {
-			if err := s.Store.UpdateRun(ctx, run.ID, execution.Running, "", time.Now()); err != nil {
-				return err
-			}
-		}
-
-		return s.observe(ctx, run, status)
+func (s *ActivityService) pollExecution(ctx context.Context, run database.ScheduleRun) error {
+	if err := s.Store.TouchRun(ctx, run.ID); err != nil {
+		return err
 	}
 
 	status, err := s.deployment.Action(ctx, run.ServerID, model.ServerActionStatus)

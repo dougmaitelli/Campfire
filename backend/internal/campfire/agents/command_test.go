@@ -11,7 +11,7 @@ import (
 
 func TestCommandTimeoutAndDisconnect(t *testing.T) {
 	hub := &Hub{peers: make(map[string]*peer)}
-	if _, err := hub.Execute(context.Background(), "absent", protocol.Command{}); !errors.Is(err, ErrDisconnected) {
+	if _, err := hub.Execute(context.Background(), "absent", protocol.Command{}); !errors.Is(err, ErrDisconnectedBeforeSend) {
 		t.Fatalf("offline: %v", err)
 	}
 
@@ -29,6 +29,9 @@ func TestCommandTimeoutAndDisconnect(t *testing.T) {
 		t.Fatal("timed out request leaked")
 	}
 
+	// Observe only the next send, even if the first request timed out before queueing.
+	current.outbound = make(chan protocol.Message)
+
 	finished := make(chan error, 1)
 
 	go func() { _, err := hub.Execute(context.Background(), "node", protocol.Command{}); finished <- err }()
@@ -38,11 +41,25 @@ func TestCommandTimeoutAndDisconnect(t *testing.T) {
 
 	select {
 	case err := <-finished:
-		if !errors.Is(err, ErrDisconnected) {
-			t.Fatalf("disconnect: %v", err)
+		if !errors.Is(err, ErrDisconnected) || errors.Is(err, ErrDisconnectedBeforeSend) {
+			t.Fatalf("disconnect after send: %v", err)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("disconnected request blocked")
+	}
+}
+
+func TestDisconnectBeforeQueueing(t *testing.T) {
+	current := &peer{pending: make(map[string]chan protocol.CommandResponse), done: make(chan struct{})}
+	hub := &Hub{peers: map[string]*peer{"node": current}}
+	close(current.done)
+
+	if _, err := hub.Execute(t.Context(), "node", protocol.Command{}); !errors.Is(err, ErrDisconnectedBeforeSend) || !errors.Is(err, ErrDisconnected) {
+		t.Fatal("unsent command was not distinguished from a lost acknowledgement", err)
+	}
+
+	if err := hub.CheckCapabilities("absent"); !errors.Is(err, ErrDisconnectedBeforeSend) {
+		t.Fatal("offline capability check was not classified as pre-dispatch", err)
 	}
 }
 

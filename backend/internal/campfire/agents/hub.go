@@ -381,7 +381,7 @@ func (h *Hub) CheckCapabilities(id string, required ...string) error {
 	h.mu.RUnlock()
 
 	if current == nil {
-		return ErrDisconnected
+		return ErrDisconnectedBeforeSend
 	}
 
 	return protocol.Require(current.info.Capabilities, required...)

@@ -16,6 +16,7 @@ import (
 
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/serverevents"
+	"campfire/internal/shared/model"
 )
 
 func runtimeInvocation() Invocation {
@@ -26,7 +27,7 @@ func runtimeInvocation() Invocation {
 }
 
 // Assemble tiny, real modules without requiring a WASM toolchain in panel CI.
-// Type indices: 0 = handle, 1 = read/put/header/notify, 2 = http.
+// Type indices: 0 = handle and server operations, 1 = read/put/header/notify, 2 = http.
 type testGuest struct {
 	imports                   []string
 	table, memory, data, code []byte
@@ -47,16 +48,18 @@ func (g testGuest) module() []byte {
 		0x60, 8, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f})
 
 	if len(g.imports) != 0 {
-		imports := make([]byte, 1, 1+18*len(g.imports))
-
-		imports[0] = byte(len(g.imports))
+		imports := binary.AppendUvarint(make([]byte, 0, 2+18*len(g.imports)), uint64(len(g.imports)))
 		for _, name := range g.imports {
 			imports = append(imports, "\x08campfire"...)
 			imports = append(imports, wasmVector([]byte(name))...)
 
 			index := byte(1)
-			if name == "http" {
+
+			switch name {
+			case "http":
 				index = 2
+			case "server_start", "server_stop", "server_restart", "server_kill", "server_backup":
+				index = 0
 			}
 
 			imports = append(imports, 0, index)
@@ -76,7 +79,7 @@ func (g testGuest) module() []byte {
 	}
 
 	section(5, g.memory)
-	section(7, append([]byte("\x02\x06memory\x02\x00\x06handle\x00"), byte(len(g.imports))))
+	section(7, binary.AppendUvarint([]byte("\x02\x06memory\x02\x00\x06handle\x00"), uint64(len(g.imports))))
 
 	if g.elements != nil {
 		section(9, g.elements)
@@ -120,6 +123,7 @@ func TestSandboxLinkPolicy(t *testing.T) {
 		"ungranted network":   guest("http"),
 		"ungranted headers":   guest("header"),
 		"ungranted notice":    guest("notify"),
+		"ungranted action":    guest("server_restart"),
 		"unbounded table":     testGuest{table: []byte{1, 0x70, 0, 1}, code: returnZero}.module(),
 		"large table":         testGuest{table: []byte{1, 0x70, 1, 1, 0x81, 0x20}, code: returnZero}.module(),
 		"large memory":        testGuest{memory: []byte{1, 0, 0x81, 4}, code: returnZero}.module(),
@@ -139,12 +143,15 @@ func TestSandboxLinkPolicy(t *testing.T) {
 
 func TestSandboxNotify(t *testing.T) {
 	in := runtimeInvocation()
-	in.Manifest.Permissions = append(in.Manifest.Permissions, "notifications.send", "storage", "http")
+	in.Manifest.Permissions = append(in.Manifest.Permissions, "notifications.send", "storage", "http", "servers.power", "servers.backup")
 	in.Manifest.Network.Hosts = []string{"example.org"}
 
 	// notify("Ready", "Started") alongside every other API v1 import.
 	call := []byte{0x41, 0, 0x41, 5, 0x41, 5, 0x41, 7, 0x10, 4}
-	guest := testGuest{imports: []string{"read", "put", "header", "http", "notify"}, data: []byte("ReadyStarted"), code: call}
+	guest := testGuest{
+		imports: []string{"read", "put", "header", "http", "notify", "server_start", "server_stop", "server_restart", "server_kill", "server_backup"},
+		data:    []byte("ReadyStarted"), code: call,
+	}
 
 	if err := ValidateModule(t.Context(), guest.module(), in.Manifest); err != nil {
 		t.Fatal(err)
@@ -187,6 +194,74 @@ func TestSandboxNotify(t *testing.T) {
 
 	if err := Execute(t.Context(), guest.module(), in); err != nil || len(notices) != 1 || notices[0] != (plugins.Notice{Title: "Ready", Body: "Started"}) {
 		t.Fatalf("notices %v, err %v", notices, err)
+	}
+}
+
+func TestSandboxServerAction(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		grant  string
+		action model.ServerAction
+	}{
+		{"server_start", "servers.power", model.ServerActionStart},
+		{"server_stop", "servers.power", model.ServerActionStop},
+		{"server_restart", "servers.power", model.ServerActionRestart},
+		{"server_kill", "servers.power", model.ServerActionKill},
+		{"server_backup", "servers.backup", model.ServerActionBackup},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			guest := testGuest{imports: []string{tc.name}, code: []byte{0x10, 0}}
+			module := guest.module()
+			in := runtimeInvocation()
+
+			other := "servers.backup"
+			if tc.grant == other {
+				other = "servers.power"
+			}
+
+			in.Manifest.Permissions = []string{"events.power", other}
+			if err := ValidateModule(t.Context(), module, in.Manifest); !errors.Is(err, ErrFailed) {
+				t.Fatalf("linked %s with only %s: %v", tc.name, other, err)
+			}
+
+			in.Manifest.Permissions = []string{"events.power", tc.grant}
+
+			var got model.ServerAction
+
+			in.ServerAction = func(action model.ServerAction) { got = action }
+			if err := Execute(t.Context(), module, in); err != nil || got != tc.action {
+				t.Fatalf("action %v, err %v", got, err)
+			}
+		})
+	}
+}
+
+func TestServerActionSharesOneSlotAcrossGrants(t *testing.T) {
+	in := runtimeInvocation()
+	in.Manifest.Permissions = append(in.Manifest.Permissions, "servers.power", "servers.backup")
+	// Call restart, discard the result and continue even if rejected.
+	guest := testGuest{imports: []string{"server_restart", "server_kill", "server_backup"}, code: []byte{0x10, 0, 0x1a, 0x41, 0}}
+	if err := Execute(t.Context(), guest.module(), in); !errors.Is(err, ErrFailed) {
+		t.Fatalf("missing callback: %v", err)
+	}
+
+	in.ServerAction = func(model.ServerAction) { t.Fatal("published a failed request") }
+
+	for _, tc := range []struct {
+		name string
+		tail []byte
+		want error
+	}{
+		{"repeat", []byte{0x10, 0, 0x1a, 0x41, 0}, ErrFailed},
+		{"another power action", []byte{0x10, 1, 0x1a, 0x41, 0}, ErrFailed},
+		{"backup", []byte{0x10, 2, 0x1a, 0x41, 0}, ErrFailed},
+		{"retry", []byte{0x41, 2}, ErrRetry},
+		{"trap", []byte{0}, ErrFailed},
+	} {
+		guest.code = append([]byte{0x10, 0, 0x1a}, tc.tail...)
+		if err := Execute(t.Context(), guest.module(), in); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
 	}
 }
 
@@ -249,6 +324,29 @@ func TestSandboxActiveSegments(t *testing.T) {
 				t.Errorf("execution returned %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestSandboxImportSectionLimit(t *testing.T) {
+	// Multiple imports can refer to the same host function. The handle
+	// function follows them in the index space, including in table entries.
+	guest := testGuest{
+		imports:  make([]string, sectionEntries+1),
+		table:    []byte{1, 0x70, 1, 1, 1},
+		elements: binary.AppendUvarint([]byte{1, 0, 0x41, 0, 0x0b, 1}, sectionEntries),
+		code:     []byte{0x41, 0},
+	}
+	for i := range guest.imports {
+		guest.imports[i] = "read"
+	}
+
+	if boundedModule(guest.module()) != nil {
+		t.Fatal("oversized import section would reach the decoder")
+	}
+
+	guest.imports = guest.imports[:sectionEntries]
+	if err := Execute(t.Context(), guest.module(), runtimeInvocation()); err != nil {
+		t.Fatalf("valid repeated imports rejected: %v", err)
 	}
 }
 

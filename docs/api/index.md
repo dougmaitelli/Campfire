@@ -49,6 +49,9 @@ Include `server.view` when selecting any other `server.*` scope. Campfire adds p
 
 ## HTTP conventions
 
+[Plugin webhooks](/Campfire/api/administration/#plugin-webhooks) use a signed
+JSON body and a dedicated key instead of a token or browser session.
+
 - Send `Authorization: Bearer <token>` on each authenticated request over HTTPS. Standalone clients can omit cookies, `Origin`, and CSRF headers. Browser session writes use the session cookie and `X-CSRF-Token`. The [/auth and /tokens routes](/Campfire/api/administration/#browser-account-routes) are for the panel's interactive sign-in and account flows.
 - Request bodies use JSON except for [plugin package uploads](/Campfire/api/administration/#plugins), which require an administrator session and raw ZIP bytes. For JSON, send one object with `Content-Type: application/json`. Send `{}` when an endpoint requires an empty object. Requests without a body, such as `GET /servers`, do not need a `Content-Type` header.
 - Responses default to JSON. File downloads use `application/octet-stream`, backup downloads use `application/gzip`, game-event attachments use their recorded media type, and the live console uses `text/event-stream`. Browser OIDC sign-in uses HTTP redirects.

@@ -88,7 +88,7 @@ func TestPluginPackageAdmission(t *testing.T) {
 
 	// Host capabilities alone must not subscribe a plugin to every event.
 	hostOnly := p.Manifest
-	hostOnly.Permissions = []string{"http", "storage", "servers.read", "servers.metrics", "servers.game_state", "servers.settings", "notifications.send"}
+	hostOnly.Permissions = []string{"http", "storage", "servers.read", "servers.metrics", "servers.game_state", "servers.settings", "servers.power", "servers.backup", "notifications.send"}
 	hostOnly.Subscriptions = nil
 
 	if hostOnly.Valid() || trigger.Matches(hostOnly) {

@@ -51,8 +51,9 @@ export interface ActivityEntry {
 export type ActivityPage = Page<ActivityEntry>;
 // Activity also carries open-ended provider states, so membership is checked
 // without pretending every entry is an execution or a job.
-const activeActivityStates: ReadonlySet<string> = new Set<string>([
+export const activeActivityStates: ReadonlySet<string> = new Set<string>([
   ExecutionState.Pending,
+  ExecutionState.Queued,
   ExecutionState.Running,
   ExecutionState.Dispatching,
   JobStatus.Cancelling,

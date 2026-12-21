@@ -13,6 +13,18 @@ import (
 	"campfire/internal/shared/utils"
 )
 
+const minWebhookSecretBytes = 32
+
+// The reserved key cannot be declared by a package. Include it only when
+// editing credentials, never when resolving settings for a guest.
+func configurationFields(m plugins.Manifest) []plugins.Setting {
+	if !m.HasWebhooks() {
+		return m.Settings
+	}
+
+	return append(slices.Clip(m.Settings), plugins.Setting{Key: plugins.WebhookSecretKey, Type: "secret", Required: true})
+}
+
 // Configure replaces ordinary settings. Only an explicit empty secret clears
 // an existing credential. Never persist a credential as a public setting.
 func (s *PluginService) Configure(ctx context.Context, id, revision string, c plugins.Config) (plugins.View, error) {
@@ -25,7 +37,8 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 		return plugins.View{}, plugins.ErrConflict
 	}
 
-	if len(c.ServerIDs) > 256 || len(c.Settings) > len(item.Manifest.Settings) {
+	fields := configurationFields(item.Manifest)
+	if len(c.ServerIDs) > 256 || len(c.Settings) > len(fields) {
 		return plugins.View{}, plugins.ErrInvalid
 	}
 
@@ -42,7 +55,7 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 	remaining := len(c.Settings)
 	changesSecrets := false
 
-	for _, field := range item.Manifest.Settings {
+	for _, field := range fields {
 		value, ok := c.Settings[field.Key]
 		if item.State == plugins.Enabled && field.Required && value == "" && (ok || previous[field.Key] == "") {
 			return plugins.View{}, plugins.ErrInvalid
@@ -66,7 +79,7 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 			continue
 		}
 
-		if !field.Accepts(value) {
+		if !field.Accepts(value) || (field.Key == plugins.WebhookSecretKey && len(value) < minWebhookSecretBytes) {
 			return plugins.View{}, plugins.ErrInvalid
 		}
 
@@ -91,7 +104,7 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 
 	track := func(ref string) error { return s.store.TrackSecret(ctx, ref) }
 
-	for _, field := range item.Manifest.Settings {
+	for _, field := range fields {
 		if field.Type != "secret" || c.Settings[field.Key] == "" {
 			continue
 		}

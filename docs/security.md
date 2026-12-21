@@ -13,7 +13,10 @@ The supplied panel container runs as UID/GID `10001`, with a read-only root file
 
 Review [panel plugins](/Campfire/plugins/#what-approval-grants) before enabling
 them. A plugin can send its own secrets and selected server data to approved
-hosts. Use dedicated credentials and protect the database and panel state together.
+hosts. Anyone with a [webhook signing key](/Campfire/plugins/#inbound-webhooks)
+can trigger the installation's webhook actions, including any that request
+power operations (including force stop) or backups if approved. Use dedicated credentials and protect the
+database and panel state together.
 
 For filesystem requirements, hard game-data limits, and host capacity planning,
 see [Spark disk quotas and host storage](/Campfire/spark-agent/#disk-quotas-and-host-storage).

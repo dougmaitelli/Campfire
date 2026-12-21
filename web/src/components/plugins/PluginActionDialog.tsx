@@ -24,13 +24,19 @@ export function PluginActionDialog({
 }: Props) {
   const { t } = useTranslation();
   const { id, version } = plugin.manifest;
+  const webhook = plugin.manifest.actions?.some(({ triggers }) =>
+    triggers.includes("webhook"),
+  );
   return (
     <ConfirmDialog
       {...props}
       title={t(`plugins.${action}Title`)}
       description={
         action === "enable"
-          ? t("plugins.approvalHelp", { id, version })
+          ? t(webhook ? "plugins.webhookApproval" : "plugins.approvalHelp", {
+              id,
+              version,
+            })
           : t(`plugins.${action}Help`, { id })
       }
       confirmLabel={t(

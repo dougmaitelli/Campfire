@@ -2,6 +2,7 @@ package repository
 
 import (
 	"crypto/rand"
+	"maps"
 	"slices"
 	"time"
 
@@ -54,29 +55,58 @@ func savePluginScope(tx *gorm.DB, current database.Plugin, item plugins.Installa
 	}
 
 	if !changed {
+		// Enabling cannot also change server assignments. Stamp every existing
+		// grant with this approval, but keep the stamp on live settings edits.
+		if current.State != plugins.Enabled && item.Manifest.AllowsServerActions() {
+			return tx.Model(&database.PluginGrant{}).Where("plugin_id = ?", current.ID).Update("operation_token", item.Generation).Error
+		}
+
 		return nil
 	}
 
-	if err := tx.Where("plugin_id = ?", current.ID).Delete(&database.PluginGrant{}).Error; err != nil || count == 0 {
+	if err := tx.Where("plugin_id = ?", current.ID).Delete(&database.PluginGrant{}).Error; err != nil {
 		return err
 	}
 
-	tokens := make(map[string]string, len(current.Grants))
-	for _, grant := range current.Grants {
-		tokens[grant.ServerID] = grant.Token
+	previous := make(map[string]*database.PluginGrant, len(current.Grants))
+	for i := range current.Grants {
+		grant := &current.Grants[i]
+		previous[grant.ServerID] = grant
 	}
 
 	grants := make([]database.PluginGrant, len(item.ServerIDs))
 	for i, server := range item.ServerIDs {
-		token := tokens[server]
-		if token == "" {
-			token = rand.Text()
-		}
+		grant := &grants[i]
+		grant.PluginID, grant.ServerID, grant.Position = current.ID, server, i
 
-		grants[i] = database.PluginGrant{PluginID: current.ID, ServerID: server, Token: token, Position: i}
+		if old := previous[server]; old != nil {
+			grant.Token, grant.OperationToken = old.Token, old.OperationToken
+
+			delete(previous, server)
+		} else {
+			grant.Token = rand.Text()
+			grant.OperationToken = item.Generation
+		}
+	}
+
+	if len(previous) != 0 {
+		if err := clearFailedPluginPayloads(tx.Where("plugin_id = ? AND server_id IN ?", current.ID, slices.Collect(maps.Keys(previous)))); err != nil {
+			return err
+		}
+	}
+
+	if len(grants) == 0 {
+		return nil
 	}
 
 	return tx.Create(&grants).Error
+}
+
+// Failed runs retain private input only for retry under the original grant.
+// Removing that grant is permanent; disabling the plugin alone is not.
+func clearFailedPluginPayloads(runs *gorm.DB) error {
+	return runs.Model(&database.PluginRun{}).Where("state = ? AND payload IS NOT NULL", plugins.RunFailed).
+		UpdateColumn("payload", nil).Error
 }
 
 // Revoke the scope before the destructive RPC. Returning only grants actually
@@ -97,6 +127,10 @@ func revokeServerPlugins(tx *gorm.DB, server string) error {
 			Updates(map[string]any{"generation": rand.Text(), "updated_at": now}).Error; err != nil {
 			return err
 		}
+	}
+
+	if err := clearFailedPluginPayloads(tx.Where("server_id = ?", server)); err != nil {
+		return err
 	}
 
 	if err := pauseSchedules(tx.Where("server_id = ? AND action = ?", server, database.ScheduleActionPlugin)); err != nil {

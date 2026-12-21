@@ -79,7 +79,13 @@ export function SchedulePluginFields({
         </>
       )}
       {action && !action.triggers.includes("manual") && (
-        <p className="field-help">{t("scheduleDrawer.scheduleOnly")}</p>
+        <p className="field-help">
+          {t(
+            action.triggers.includes("webhook")
+              ? "scheduleDrawer.scheduleOrWebhook"
+              : "scheduleDrawer.scheduleOnly",
+          )}
+        </p>
       )}
       {suggestion && onUseCron && (
         <div className="form-inline page-inset">

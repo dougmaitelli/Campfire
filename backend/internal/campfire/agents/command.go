@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
@@ -12,6 +13,10 @@ import (
 
 // ErrDisconnected means the assigned Spark has no usable authenticated session.
 var ErrDisconnected = errors.New("spark disconnected")
+
+// ErrDisconnectedBeforeSend guarantees the command never entered Spark's outbound queue.
+// ErrDisconnected alone can also mean the acknowledgement was lost.
+var ErrDisconnectedBeforeSend = fmt.Errorf("%w before dispatch", ErrDisconnected)
 
 func validResponse(response protocol.CommandResponse) bool {
 	count := 0
@@ -172,7 +177,7 @@ func (h *Hub) execute(ctx context.Context, id string, command protocol.Command, 
 	h.mu.RUnlock()
 
 	if current == nil || (expected != nil && current != expected) {
-		return protocol.CommandResponse{}, ErrDisconnected
+		return protocol.CommandResponse{}, ErrDisconnectedBeforeSend
 	}
 
 	if err := protocol.RequireCommand(current.info.Capabilities, command); err != nil {
@@ -206,7 +211,7 @@ func (h *Hub) execute(ctx context.Context, id string, command protocol.Command, 
 	select {
 	case current.outbound <- message:
 	case <-current.done:
-		return protocol.CommandResponse{}, ErrDisconnected
+		return protocol.CommandResponse{}, ErrDisconnectedBeforeSend
 	case <-ctx.Done():
 		return protocol.CommandResponse{}, ctx.Err()
 	}

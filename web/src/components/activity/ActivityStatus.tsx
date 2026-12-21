@@ -1,6 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { StatusPill, type StatusTone } from "../status/StatusPill";
-import type { ActivityEntry } from "../../api/serverActivity";
+import {
+  activeActivityStates,
+  type ActivityEntry,
+} from "../../api/serverActivity";
 import i18n from "../../i18n";
 import { ServerAction, ActivityEntryKind } from "../../contracts/domains";
 import { isEnumValue } from "../../utils/validation";
@@ -29,7 +32,7 @@ export function ActivityStatus({ state }: { state: string }) {
     ? "negative"
     : ["completed", "delivered", "succeeded", "recovered"].includes(state)
       ? "positive"
-      : ["running", "dispatching", "pending", "cancelling"].includes(state)
+      : activeActivityStates.has(state)
         ? "pending"
         : ["active", "raised", "uncertain"].includes(state)
           ? "warning"

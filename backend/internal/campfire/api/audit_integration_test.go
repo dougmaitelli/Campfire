@@ -28,6 +28,40 @@ func assertAuditOutcome(t *testing.T, f *accessFixture, action audit.Action, out
 	return rows[0]
 }
 
+func TestAuditServerFilterIncludesPluginOperations(t *testing.T) {
+	f := newAccessFixtureWithAudit(t, true)
+
+	rows := []database.AuditEvent{
+		{ID: "operation", Target: "server:game", Action: "server.restart", Username: "approver", PluginID: "maintenance", OperationID: "run-1", Outcome: audit.Succeeded, CreatedAt: 3},
+		{ID: "request", Target: "server:game", Action: "server.restart", APITokenID: 7, Status: http.StatusAccepted, Outcome: audit.Accepted, CreatedAt: 2},
+		{ID: "other", Target: "server:game2", Action: "server.restart", Outcome: audit.Succeeded, CreatedAt: 1},
+	}
+	if err := f.db.ORM().Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	response := request(f.admin, "GET", "/api/v1/audit?target=server:game", "")
+	if response.Code != http.StatusOK {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	var items []map[string]json.RawMessage
+	if err := unmarshalPageItems(response.Body.Bytes(), &items); err != nil || len(items) != 2 {
+		t.Fatal("expected only exact server matches", response.Body, err)
+	}
+
+	operation, ordinary := items[0], items[1]
+	if string(operation["plugin_id"]) != `"maintenance"` || string(operation["operation_id"]) != `"run-1"` ||
+		string(operation["username"]) != `"approver"` || string(operation["target"]) != `"server:game"` {
+		t.Fatal("missing plugin attribution", response.Body)
+	}
+
+	if ordinary["plugin_id"] != nil || ordinary["operation_id"] != nil ||
+		string(ordinary["api_token_id"]) != "7" || string(ordinary["status"]) != "202" {
+		t.Fatal("unexpected request metadata", response.Body)
+	}
+}
+
 func TestAuditLogicalFileActionsAndSensitiveMetadata(t *testing.T) {
 	f := newAccessFixtureWithAudit(t, true)
 	member, _ := f.user("audit-member", database.UserRole)

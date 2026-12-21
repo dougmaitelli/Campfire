@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/shared/model"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -14,14 +15,19 @@ import (
 
 // Invocation contains only values and operations scoped to one execution.
 type Invocation struct {
-	Manifest   plugins.Manifest
-	Trigger    plugins.Trigger
-	Settings   map[string]string
-	Server     ServerInfo
-	Get        func(string) ([]byte, error)
-	Put        func(string, []byte) error
-	BeforeSend func() error
-	Notify     func(plugins.Notice)
+	Manifest     plugins.Manifest
+	Trigger      plugins.Trigger
+	Settings     map[string]string
+	Server       ServerInfo
+	Get          func(string) ([]byte, error)
+	Put          func(string, []byte) error
+	BeforeSend   func() error
+	Notify       func(plugins.Notice)
+	ServerAction func(model.ServerAction)
+}
+
+var serverActions = [...]model.ServerAction{
+	model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionBackup,
 }
 
 func (s *sandbox) bindHost(ctx context.Context, r wazero.Runtime) error {
@@ -39,6 +45,16 @@ func (s *sandbox) bindHost(ctx context.Context, r wazero.Runtime) error {
 
 	if s.Manifest.Allows(plugins.PermissionNotificationsSend) {
 		host.NewFunctionBuilder().WithFunc(s.notify).Export("notify")
+	}
+
+	// Bind the operation at link time. The guest supplies neither an action
+	// argument nor a target server, and cannot import unapproved operations.
+	for _, action := range serverActions {
+		if s.Manifest.Allows(plugins.ServerActionPermission(action)) {
+			host.NewFunctionBuilder().WithFunc(func(ctx context.Context) int32 {
+				return s.stageServerAction(ctx, action)
+			}).Export("server_" + string(action))
+		}
 	}
 
 	_, err := host.Instantiate(ctx)
@@ -180,6 +196,21 @@ func (s *sandbox) notify(ctx context.Context, mod api.Module, titlePtr, titleLen
 
 	s.notice = notice
 	s.hostErr = nil
+
+	return 0
+}
+
+func (s *sandbox) stageServerAction(ctx context.Context, action model.ServerAction) int32 {
+	if s.hostErr != nil {
+		return -2
+	}
+
+	if ctx.Err() != nil || s.ServerAction == nil || s.action != "" {
+		s.hostErr = ErrFailed
+		return -2
+	}
+
+	s.action = action
 
 	return 0
 }

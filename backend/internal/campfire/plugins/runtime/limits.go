@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	memoryPages  = (32 << 20) / 65536
-	tableEntries = 4096
-	maxImports   = 5
+	memoryPages      = (32 << 20) / 65536
+	tableEntries     = 4096
+	sectionEntries   = 4096
+	maxFunctionIndex = 2*sectionEntries - 1 // Imported functions precede module-defined functions.
 )
 
 // Wazero's page limit applies only to linear memory. Its binary decoder can
@@ -103,7 +104,7 @@ func boundedModule(wasm []byte) []byte {
 }
 
 func boundedSection(id byte, r wasmReader) bool {
-	count := r.count(4096)
+	count := r.count(sectionEntries)
 
 	switch id {
 	case 1: // Numeric function signatures, at most one result per call.
@@ -113,16 +114,12 @@ func boundedSection(id byte, r wasmReader) bool {
 			}
 		}
 	case 2: // Only function imports. Linking checks the exact names and signatures.
-		if count > maxImports {
-			return false
-		}
-
 		for range count {
-			if string(r.vector(8)) != "campfire" || r.vector(6) == nil || r.octet() != 0 {
+			if string(r.vector(8)) != "campfire" || r.vector(128) == nil || r.octet() != 0 {
 				return false
 			}
 
-			r.count(4095)
+			r.count(sectionEntries - 1)
 		}
 	case 3, 6: // Function indices and globals have no nested vectors.
 		return r != nil && len(r) <= 64<<10
@@ -152,7 +149,7 @@ func boundedSection(id byte, r wasmReader) bool {
 		for range count {
 			r.vector(128)
 			r.octet()
-			r.count(8192)
+			r.count(maxFunctionIndex)
 		}
 	case 9, 11: // Active element/data segments with i32.const offsets.
 		remaining := uint32(tableEntries)
@@ -186,7 +183,7 @@ func boundedSection(id byte, r wasmReader) bool {
 
 				remaining -= n
 				for range n {
-					r.count(4095 + maxImports)
+					r.count(maxFunctionIndex)
 				}
 			}
 		}

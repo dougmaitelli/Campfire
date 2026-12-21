@@ -48,6 +48,7 @@
   "serverActivity": {
     "title": "Activity",
     "details": "Activity details",
+    "unavailable": "This activity is unavailable.",
     "type": "Activity type",
     "summary": "Activity",
     "textMessage": "Text message",
@@ -97,6 +98,7 @@
       "recovered": "Recovered",
       "created": "Created",
       "pending": "Pending",
+      "queued": "Queued",
       "running": "Running",
       "failed": "Failed",
       "completed": "Complete",
@@ -182,7 +184,26 @@
     "suggestedCron": "Suggested cron",
     "triggers": {
       "manual": "Manual",
-      "schedule": "Scheduled"
+      "schedule": "Scheduled",
+      "webhook": "Webhook"
+    },
+    "webhooks": "Webhook endpoints",
+    "webhookServer": "Webhook server",
+    "webhookHelp": "When the plugin is enabled, send signed JSON by POST to the action URL. Use the signing key from Settings, not a Campfire API token.",
+    "campfireOnly": "Campfire only",
+    "packageSettings": "Plugin settings",
+    "packageSettingsHelp": "The plugin supplies the labels and descriptions below and can read every value in this section, including secrets. Never enter the webhook signing key here.",
+    "sharedSetting": "Shared with plugin: {{label}}",
+    "webhookKey": "Webhook signing key",
+    "webhookKeyHelp": "Use a unique random key (32–4096 UTF-8 bytes). Anyone with this key can trigger all webhook actions on all selected servers. Campfire never shares it with the plugin. Saving a replacement invalidates the old key immediately.",
+    "webhookKeyLength": "Use a key between 32 and 4096 UTF-8 bytes.",
+    "webhookApproval": "Allow {{id}} version {{version}} to use the access below. The plugin can read webhook bodies and its saved settings and secrets, but not the webhook signing key.",
+    "requestedBy": "Requested by plugin {{id}}",
+    "serverAction": {
+      "accepted": "Request accepted. Check server activity for the result.",
+      "unavailable": "Request accepted. Operation {{id}} is unavailable.",
+      "cooldown": "Request blocked by the 5-minute server cooldown.",
+      "denied": "Request denied."
     },
     "scheduleHelp": "Create a schedule on the Schedules page. Enabling the plugin does not create schedules.",
     "actionScopeHelp": "The plugin can run only for selected servers. New servers are not included automatically.",
@@ -277,7 +298,9 @@
         "read": "Read the server ID, name and state",
         "metrics": "Read CPU, memory and disk usage",
         "game_state": "Read player counts, capacity and all custom game fields, which may include player names",
-        "settings": "Read resource limits, restart policy and whether game integration is enabled"
+        "settings": "Read resource limits, restart policy and whether game integration is enabled",
+        "power": "Start, stop, restart or force stop the server as the approving administrator. A force stop can cause unsaved data to be lost.",
+        "backup": "Create a full backup as the approving administrator without stopping the server"
       },
       "notifications": {
         "send": "Send inbox notifications that can share data with everyone who can view the server. Browser push alerts do not include the message."
@@ -530,7 +553,9 @@
     "deletedAccount": "Deleted account",
     "filter": "Filter",
     "noAuditRecords": "No audit records",
+    "operationReference": "Operation: {{id}}",
     "outcome": "Outcome",
+    "pluginReference": "Plugin: {{id}}",
     "serverID": "server:ID",
     "serverRestart": "server.restart",
     "target": "Target",
@@ -1236,6 +1261,7 @@
     "pluginChanged": "The saved action or package is no longer available. Choose an action and save to use the currently approved package.",
     "pluginHelp": "Runs on the panel as your account, even when Spark is offline.",
     "scheduleOnly": "This action can only run on a schedule. Run now is not available.",
+    "scheduleOrWebhook": "This action runs on a schedule or by webhook. Run now is not available.",
     "useSuggestedCron": "Use suggested cron: {{cron}}",
     "chooseAFutureDateAndTimeForThisOneOff": "Choose a future date and time for this one-off schedule.",
     "commandsAreStoredPrivatelyForExecutionWhenEditingACommand": "Commands are stored privately for execution. When editing a command schedule, leave this blank to keep its stored command.",

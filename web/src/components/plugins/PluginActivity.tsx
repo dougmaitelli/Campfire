@@ -1,10 +1,17 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { pluginActivity, retryPluginRun } from "../../api/plugins";
+import {
+  pluginActivity,
+  type PluginRun,
+  retryPluginRun,
+} from "../../api/plugins";
+import { serverActivityURL } from "../../api/serverActivity";
+import { ActivityFilterKind } from "../../contracts/domains";
 import { usePagedCollection } from "../../hooks/usePagedCollection";
 import { usePagination } from "../../hooks/usePagination";
 import { formattingLocale } from "../../i18n";
 import { Button } from "../forms/Button";
+import { operationLabel } from "../servers/operationMessage";
 import { InlineMessage } from "../status/InlineMessage";
 import { Pagination } from "../table/Pagination";
 import { Table } from "../table/Table";
@@ -28,6 +35,33 @@ export function PluginActivity({
   );
   const history = usePagedCollection(load, navigation.page);
   const locale = formattingLocale();
+
+  function serverAction(run: PluginRun) {
+    if (!run.server_action) return null;
+    const outcome = run.server_action_outcome;
+    const operationID = outcome === "accepted" && run.operation_id;
+    return (
+      <span className="row-description">
+        {operationLabel(run.server_action)}
+        {outcome && " · "}
+        {operationID && run.operation_available ? (
+          <a
+            href={serverActivityURL(
+              run.server_id,
+              { kind: ActivityFilterKind.Operations },
+              `operation:${operationID}`,
+            )}
+          >
+            {t("plugins.serverAction.accepted")}
+          </a>
+        ) : operationID ? (
+          t("plugins.serverAction.unavailable", { id: operationID })
+        ) : (
+          outcome && t(`plugins.serverAction.${outcome}`)
+        )}
+      </span>
+    );
+  }
 
   return (
     <>
@@ -82,6 +116,7 @@ export function PluginActivity({
                     {t(`plugins.notice.${run.notice_outcome}`)}
                   </span>
                 )}
+                {serverAction(run)}
                 {run.error && <InlineMessage>{run.error}</InlineMessage>}
                 {run.state === "failed" && run.can_retry && (
                   <Button

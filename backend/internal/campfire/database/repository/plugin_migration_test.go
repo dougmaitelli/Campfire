@@ -290,6 +290,9 @@ func TestPluginActionUpgradePreservesPendingEventsAndSchedules(t *testing.T) {
 		"schedules DROP COLUMN plugin_id", "schedules DROP COLUMN plugin_digest", "schedules DROP COLUMN plugin_action", "schedules DROP COLUMN plugin_manual",
 		"schedule_runs DROP COLUMN plugin_id", "schedule_runs DROP COLUMN plugin_digest", "schedule_runs DROP COLUMN plugin_action",
 		"plugin_runs DROP COLUMN action_user_id", "plugin_runs DROP COLUMN schedule_run_id",
+		"plugins DROP COLUMN approved_by", "schedule_runs DROP COLUMN plugin_operation_token", "plugin_grants DROP COLUMN operation_token",
+		"audit_events DROP COLUMN plugin_id", "audit_events DROP COLUMN operation_id",
+		"plugin_runs DROP COLUMN server_action", "plugin_runs DROP COLUMN server_action_outcome", "plugin_runs DROP COLUMN operation_id",
 	} {
 		if err := db.ORM().Exec("ALTER TABLE " + column).Error; err != nil {
 			t.Fatal(err)
@@ -316,9 +319,15 @@ func TestPluginActionUpgradePreservesPendingEventsAndSchedules(t *testing.T) {
 		t.Fatal("migration changed existing schedule", got, err)
 	}
 
-	work := claimPlugin(t, repository.NewPluginRepository(upgraded.ORM()))
+	store = repository.NewPluginRepository(upgraded.ORM())
+
+	work := claimPlugin(t, store)
 	if _, ok := work.Trigger.(*plugins.EventTrigger); !ok || work.Type != "player.joined" {
 		t.Fatal("pending event was not recoverable", work)
+	}
+
+	if runs := pluginActivity(t, store, work.PluginID); len(runs) != 1 || runs[0].ID != work.ID || runs[0].OperationID != "" {
+		t.Fatal("legacy event missing or linked to an operation", runs)
 	}
 }
 
@@ -326,7 +335,7 @@ func TestPluginUpgradePreservesIntegrationsAndLimitsInstallations(t *testing.T) 
 	db, _, source := integrationStore(t)
 
 	ctx := t.Context()
-	if err := db.ORM().Migrator().DropTable(&database.PluginSecretCleanup{}, &database.PluginValue{}, &database.PluginRun{}, &database.PluginGrant{}, &database.Plugin{}); err != nil {
+	if err := db.ORM().Migrator().DropTable(&database.PluginWebhookReceipt{}, &database.PluginSecretCleanup{}, &database.PluginValue{}, &database.PluginRun{}, &database.PluginGrant{}, &database.Plugin{}); err != nil {
 		t.Fatal(err)
 	}
 

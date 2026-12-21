@@ -3,7 +3,7 @@ title: Plugin development
 description: Build and test sandboxed event handlers and server actions with TinyGo or another compiler targeting Campfire's WebAssembly API v1.
 ---
 
-A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state, send inbox notifications and make HTTPS requests to approved destinations. It cannot run commands, change servers, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
+A plugin handles **one server event or action per invocation** in the panel. It can read its settings, keep private state, send inbox notifications, make HTTPS requests to approved destinations and request approved power operations or backups. It cannot run commands, supply browser code or talk to Spark directly. No Campfire rebuild, Go imports or extra service is required.
 
 ## Build the Telegram example
 
@@ -96,13 +96,15 @@ Declare up to 32 `actions`. Each runs against one server assigned by an administ
 }
 ```
 
-Give each action a stable, unique `id` matching `^[a-z][a-z0-9_-]{0,63}$`, a nonblank `name` (128 bytes) and an optional `description` (512 bytes). Include one or both `triggers`, without duplicates:
+Give each action a stable, unique `id` matching `^[a-z][a-z0-9_-]{0,63}$`, a nonblank `name` (128 bytes) and an optional `description` (512 bytes). Include one or more `triggers`, without duplicates:
 
 - `manual` lets an administrator invoke the action directly.
 - `schedule` lets an administrator create a one-off or recurring schedule. The optional `suggested_cron` is a five-field expression of up to 256 bytes, not a registration. Installing or enabling the plugin never creates schedules. The administrator chooses the timing and time zone.
-- With both, administrators can also use **Run now** on the schedule. This is a `manual` invocation with a schedule ID, not a scheduled tick.
+- `webhook` lets a service send a [signed callback](/Campfire/api/administration/#plugin-webhooks). No additional permission or outbound `http` access is required.
 
-The [backup digest example](https://github.com/dougmaitelli/Campfire/tree/master/plugins/examples/digest) combines both triggers with `events.backups`. Its `handle` reads `trigger.kind` first. Successful backup events update private storage, keyed by server ID. The `report` action posts the latest observed event ID to ntfy.sh, or reports that none has been observed. It does not query historical backups or start a backup.
+With `manual` and `schedule`, administrators can also use **Run now** on the schedule. This is a `manual` invocation with a schedule ID, not a scheduled tick.
+
+The [backup digest example](https://github.com/dougmaitelli/Campfire/tree/master/plugins/examples/digest) combines these two triggers with `events.backups`. Its `handle` reads `trigger.kind` first. Successful backup events update private storage, keyed by server ID. The `report` action posts the latest observed event ID to ntfy.sh, or reports that none has been observed. It does not query historical backups or start a backup.
 
 ```sh
 plugins/build.sh plugins/examples/digest .cache/plugins/digest.campfire-plugin
@@ -139,13 +141,14 @@ All configured values are read as text: `string`, `secret`, `boolean` (`true` or
 
 Any language can target this ABI. Export linear memory as `memory` and a function `handle() -> i32`. Do not include a start section. Each invocation receives fresh memory and no filesystem, environment, sockets, clock, database or other plugins' state. The only available imports are functions from module `campfire`. All arguments and results are `i32`; pointers are offsets in linear memory and lengths are **bytes**, not characters. Text is UTF-8 without a terminator.
 
-| Import   | Arguments                                                             | Permission           |
-| -------- | --------------------------------------------------------------------- | -------------------- |
-| `read`   | `keyPtr, keyLen, outPtr, outCap`                                      | Checked by key       |
-| `put`    | `keyPtr, keyLen, valuePtr, valueLen`                                  | `storage`            |
-| `notify` | `titlePtr, titleLen, bodyPtr, bodyLen`                                | `notifications.send` |
-| `header` | `namePtr, nameLen, valuePtr, valueLen`                                | `http`               |
-| `http`   | `method, urlPtr, urlLen, bodyPtr, bodyLen, outPtr, outCap, outLenPtr` | `http`               |
+| Import         | Arguments                                                             | Permission           |
+| -------------- | --------------------------------------------------------------------- | -------------------- |
+| `read`         | `keyPtr, keyLen, outPtr, outCap`                                      | Checked by key       |
+| `put`          | `keyPtr, keyLen, valuePtr, valueLen`                                  | `storage`            |
+| `notify`       | `titlePtr, titleLen, bodyPtr, bodyLen`                                | `notifications.send` |
+| Server actions | None. See [server operations](#request-a-server-operation).           | Checked by operation |
+| `header`       | `namePtr, nameLen, valuePtr, valueLen`                                | `http`               |
+| `http`         | `method, urlPtr, urlLen, bodyPtr, bodyLen, outPtr, outCap, outLenPtr` | `http`               |
 
 ### Read input
 
@@ -153,7 +156,7 @@ Any language can target this ABI. Export linear memory as `memory` and a functio
 
 | Key                                                                                        | Value                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trigger.kind`                                                                             | `event`, `schedule` or `manual`. Read this before choosing event or action keys.                                                                                  |
+| `trigger.kind`                                                                             | `event`, `schedule`, `manual` or `webhook`. Read this before choosing event or action keys.                                                                       |
 | `action.id`, `action.server_id`, `action.run_id`                                           | Action ID (64 bytes), assigned server and logical run IDs (up to 256 bytes each).                                                                                 |
 | `action.schedule_id`                                                                       | Schedule ID (up to 256 bytes) for scheduled runs and **Run now** only.                                                                                            |
 | `event`                                                                                    | JSON snapshot: `id`, `server_id`, `category`, `type`, `title`, optional `body`, `occurred_at` (Unix seconds), `data` (scalar fields) and optional `field_labels`. |
@@ -162,7 +165,26 @@ Any language can target this ABI. Export linear memory as `memory` and a functio
 | `server.id`, `server.name`, `server.state`                                                 | Basic information about **only** the trigger's server, requiring `servers.read`.                                                                                  |
 | `storage.<key>`                                                                            | Private bytes previously written with `put`, requiring `storage`.                                                                                                 |
 
-Event inputs are unavailable on actions, and action inputs are unavailable on events. Reading a key outside its trigger, including `action.schedule_id` on a standalone manual run, returns `sdk.Invalid`. The same `handle` export and imports work for all three kinds.
+Event inputs are unavailable on actions, and action inputs are unavailable on events. Reading a key outside its trigger, including `action.schedule_id` on a standalone manual run, returns `sdk.Invalid`. The same `handle` export and imports work for all triggers.
+
+### Handle a webhook
+
+To accept the [example callback](/Campfire/api/administration/#plugin-webhooks), include this entry in the `actions` array of the `community.deploy` manifest:
+
+```json
+{
+  "id": "release",
+  "name": "Process release",
+  "triggers": ["webhook"]
+}
+```
+
+When `trigger.kind` is `webhook`, read `action.id`, `action.server_id` and `action.run_id` as for other actions. Two additional keys are available:
+
+- `webhook.body`: the original UTF-8 JSON bytes, up to 64 KiB. Validate the application's fields before acting. A valid signature does not validate the contents.
+- `webhook.delivery_id`: the sender's delivery ID, up to 128 ASCII bytes. It is not the panel's run ID.
+
+Campfire authenticates the sender before queuing the invocation. The administrator sets `_webhook_secret` on the installation. Do not declare it in `settings`; neither the key nor request headers are available to the plugin. The sender receives an asynchronous acknowledgement, not the return value of `handle`. Do not copy sensitive payloads into messages, storage or outbound requests.
 
 ### Read server information
 
@@ -239,6 +261,33 @@ fails or retries. On success it checks the grant again and applies the
 are not retried. Campfire adds the plugin ID and server name. Everyone with
 server view access can see the message, so never include secrets or private
 player data. No `http` permission or external service is needed.
+
+### Request a server operation
+
+Declare `servers.power` for all power controls or `servers.backup` for full backups. Neither grants the other or requires `servers.read`. The target is always the server that triggered this invocation.
+
+Each operation has a dedicated function that takes no arguments. Campfire rejects packages that import operations without the required permission.
+
+| SDK call                | WebAssembly import | Operation                                |
+| ----------------------- | ------------------ | ---------------------------------------- |
+| `sdk.StartServer()`     | `server_start`     | Start                                    |
+| `sdk.StopServer()`      | `server_stop`      | Stop gracefully                          |
+| `sdk.RestartServer()`   | `server_restart`   | Restart                                  |
+| `sdk.ForceStopServer()` | `server_kill`      | Force stop, risking loss of unsaved data |
+| `sdk.BackupServer()`    | `server_backup`    | Full backup without stopping the server  |
+
+For example, after matching a dedicated backup action:
+
+```go
+if !sdk.BackupServer() {
+    return sdk.Failed
+}
+return sdk.OK
+```
+
+Request at most one operation per invocation. A second call, even to a different operation, returns `-2` (`false`) and fails the invocation even if ignored.
+
+`0` (`true`) means **staged**, not accepted. Campfire discards the request on failure or retry. On success it checks authorization. While an operation is pending and for five minutes after it finishes, Campfire blocks further plugin operations on that server, across all plugins, power controls and backups. Campfire never retries a dispatched operation. Check [plugin activity](/Campfire/plugins/#server-actions) for the decision and server **Activity** for the result. If you also subscribe to operation outcomes, filter them to avoid triggering another operation in response to your own.
 
 ### Send requests and report the outcome
 

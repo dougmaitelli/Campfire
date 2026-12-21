@@ -172,10 +172,12 @@ downloading, and schedule viewing.
   Setting up global Discord connections requires Admin access; an API token must
   also have full-access scope. See [Discord integration](/Campfire/discord/).
 - **Panel plugins:** [plugin management](/Campfire/plugins/) requires an Admin
-  browser session. This includes plugin actions, schedules and their execution
+  browser session. This includes manual actions, schedules and their execution
   history. Tokens and **View as** cannot manage plugins. Each plugin
   needs approval for its permissions and network hosts. Administrators grant
   access to individual servers by saving the server selection.
+  [Webhook actions](/Campfire/api/administration/#plugin-webhooks) authenticate
+  senders separately with a signing key for that installation.
 - **Copies:** creating a copy requires `servers.create`, source
   `server.configure`, and provisioning access on the destination Spark. Including
   game files also requires source `server.files.read`.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/shared/model"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -48,6 +49,7 @@ type sandbox struct {
 	requestBytes  uint32
 	responseBytes int64
 	notice        plugins.Notice
+	action        model.ServerAction
 	wrote         bool
 	hostErr       error
 }
@@ -104,6 +106,10 @@ func (s *sandbox) run(ctx context.Context, wasm []byte, execute bool) error {
 	case s.hostErr == nil && err == nil && ctx.Err() == nil && result[0] == 0:
 		if s.notice.Title != "" {
 			s.Notify(s.notice)
+		}
+
+		if s.action != "" {
+			s.ServerAction(s.action)
 		}
 
 		return nil

@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"sync"
 	"time"
 
 	"campfire/internal/campfire/database/repository"
@@ -132,16 +131,8 @@ func (a *API) retryStatusPageCard(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Global rate and concurrency bounds also work behind reverse proxies without
-// trusting forwarded addresses or retaining an attacker-controlled client map.
 func (a *API) publicStatusHandler() http.HandlerFunc {
-	var (
-		mu     sync.Mutex
-		window time.Time
-	)
-
-	count := 0
-	slots := make(chan struct{}, 16)
+	limit := newPublicRequestLimit()
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -149,35 +140,14 @@ func (a *API) publicStatusHandler() http.HandlerFunc {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-		mu.Lock()
 
-		now := time.Now()
-		if now.Sub(window) >= time.Second {
-			window = now
-			count = 0
-		}
-
-		allowed := count < 100
-		if allowed {
-			count++
-		}
-		mu.Unlock()
-
-		if allowed {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				allowed = false
-			}
-		}
-
-		if !allowed {
+		if !limit.acquire() {
 			w.Header().Set("Retry-After", "1")
 			writeMessage(w, http.StatusTooManyRequests, statusRate, nil)
 
 			return
 		}
+		defer limit.release()
 
 		if a.statusPages == nil {
 			writeError(w, statuspage.ErrNotFound)

@@ -8,6 +8,7 @@ type Trigger string
 const (
 	Manual    Trigger = "manual"
 	Scheduled Trigger = "schedule"
+	Plugin    Trigger = "plugin"
 )
 
 // State tracks an execution attempt from dispatch through its terminal result.

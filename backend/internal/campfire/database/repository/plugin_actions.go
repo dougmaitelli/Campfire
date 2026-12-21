@@ -44,17 +44,24 @@ func pluginAdministrators(tx *gorm.DB) *gorm.DB {
 }
 
 // Queue admission, retries, invocation and host operations all require the
-// initiating administrator to remain active. Server events have no actor.
+// initiating administrator to remain active. Events and webhooks have no actor.
 func pluginRunAuthority(tx *gorm.DB) clause.Expr {
 	return gorm.Expr("(plugin_runs.action_user_id = 0 OR EXISTS (?))", pluginAdministrators(tx).Where("users.id = plugin_runs.action_user_id"))
 }
 
+func actionGrant(tx *gorm.DB, id, server string) *gorm.DB {
+	return pluginGrants(tx).Where("plugins.id = ? AND g.server_id = ?", id, server).Limit(1)
+}
+
 func actionTarget(tx *gorm.DB, id, server string, userID int64) (pluginTarget, error) {
+	query := actionGrant(tx, id, server).Where("EXISTS (?)", pluginAdministrators(tx).Where("users.id = ?", userID))
+	return readActionTarget(query)
+}
+
+func readActionTarget(query *gorm.DB) (pluginTarget, error) {
 	var target pluginTarget
 
-	err := pluginGrants(tx).Where("plugins.id = ? AND g.server_id = ?", id, server).
-		Where("EXISTS (?)", pluginAdministrators(tx).Where("users.id = ?", userID)).
-		Select("plugins.id, plugins.generation, plugins.digest, plugins.manifest, g.token AS grant_token").Limit(1).Find(&target).Error
+	err := query.Select("plugins.id, plugins.generation, plugins.digest, plugins.manifest, g.token AS grant_token").Find(&target).Error
 	if err == nil && target.ID == "" {
 		err = plugins.ErrConflict
 	}
@@ -94,8 +101,24 @@ func actionType(trigger *plugins.ActionTrigger) string {
 }
 
 func enqueueAction(tx *gorm.DB, target *pluginTarget, trigger *plugins.ActionTrigger, userID, now int64) error {
-	if !trigger.Matches(target.Manifest) {
+	if (userID == 0) != (trigger.Mode == plugins.ActionWebhook) {
 		return plugins.ErrConflict
+	}
+
+	if !trigger.Matches(target.Manifest) {
+		// Only distinguish a malformed body for an authenticated, granted action.
+		if trigger.Mode == plugins.ActionWebhook && target.Manifest.AllowsAction(trigger.ActionID, trigger.Mode) {
+			return plugins.ErrInvalid
+		}
+
+		return plugins.ErrConflict
+	}
+
+	if trigger.Mode == plugins.ActionWebhook {
+		accepted, err := recordWebhook(tx, target.ID, trigger.Webhook.DeliveryID, now)
+		if err != nil || !accepted {
+			return err
+		}
 	}
 
 	var size pluginQueueSize
@@ -135,7 +158,7 @@ func enqueueAction(tx *gorm.DB, target *pluginTarget, trigger *plugins.ActionTri
 func matchingActionTrigger(row database.PluginRun, manifest plugins.Manifest) plugins.Trigger {
 	var trigger plugins.ActionTrigger
 	if json.Unmarshal(row.Payload, &trigger) != nil || trigger.Server != row.ServerID || row.EventID != "action:"+trigger.RunID ||
-		row.Type != actionType(&trigger) || !trigger.Matches(manifest) {
+		row.Type != actionType(&trigger) || (row.ActionUserID == 0) != (trigger.Mode == plugins.ActionWebhook) || !trigger.Matches(manifest) {
 		return nil
 	}
 

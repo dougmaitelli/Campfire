@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"campfire/internal/campfire/database"
@@ -223,7 +224,7 @@ func recoverPluginTrigger(tx *gorm.DB, row database.PluginRun) (plugins.Trigger,
 }
 
 func matchingPluginTrigger(row database.PluginRun, manifest plugins.Manifest) plugins.Trigger {
-	if row.ActionUserID != 0 {
+	if row.ActionUserID != 0 || strings.HasPrefix(row.EventID, "action:") {
 		return matchingActionTrigger(row, manifest)
 	}
 

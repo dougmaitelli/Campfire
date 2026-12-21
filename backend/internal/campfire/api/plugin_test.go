@@ -61,6 +61,35 @@ func withPluginRevision(handler http.Handler, revision string) http.Handler {
 	})
 }
 
+func pluginArchive(t *testing.T, manifest string) []byte {
+	t.Helper()
+
+	var data bytes.Buffer
+
+	archive := zip.NewWriter(&data)
+	for name, content := range map[string]string{
+		"manifest.json": manifest,
+		// One memory page and a handle() export that returns success.
+		"plugin.wasm": "\x00asm\x01\x00\x00\x00\x01\x05\x01\x60\x00\x01\x7f\x03\x02\x01\x00\x05\x04\x01\x01\x01\x01" +
+			"\x07\x13\x02\x06memory\x02\x00\x06handle\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b",
+	} {
+		entry, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := entry.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return data.Bytes()
+}
+
 func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	var (
 		deployment *service.DeploymentService
@@ -89,30 +118,9 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 		secret = "private-plugin-token"
 	)
 
-	var data bytes.Buffer
+	data := pluginArchive(t, `{"schema":1,"id":"test.events","name":"Events","description":"Report power events","version":"1.0.0","author":"Example","api_version":1,"permissions":["events.power","http"],"actions":[{"id":"report","name":"Report","triggers":["manual","schedule"]}],"network":{"hosts":["events.example.com"]},"settings":[{"key":"token","type":"secret","required":true}]}`)
 
-	archive := zip.NewWriter(&data)
-	for name, content := range map[string]string{
-		"manifest.json": `{"schema":1,"id":"test.events","name":"Events","description":"Report power events","version":"1.0.0","author":"Example","api_version":1,"permissions":["events.power","http"],"actions":[{"id":"report","name":"Report","triggers":["manual","schedule"]}],"network":{"hosts":["events.example.com"]},"settings":[{"key":"token","type":"secret","required":true}]}`,
-		// One memory page and a handle() export that returns success.
-		"plugin.wasm": "\x00asm\x01\x00\x00\x00\x01\x05\x01\x60\x00\x01\x7f\x03\x02\x01\x00\x05\x04\x01\x01\x01\x01" +
-			"\x07\x13\x02\x06memory\x02\x00\x06handle\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b",
-	} {
-		entry, err := archive.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if _, err := entry.Write([]byte(content)); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := archive.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	req := httptest.NewRequestWithContext(t.Context(), "POST", base, &data)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", base, bytes.NewReader(data))
 	req.Header.Set("Content-Type", "application/zip")
 
 	response = httptest.NewRecorder()

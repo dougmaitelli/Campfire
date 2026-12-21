@@ -15,6 +15,7 @@ import {
   PluginAccess,
   PluginMetadata,
 } from "../components/plugins/PluginAccess";
+import { pluginFields, webhookKey } from "../components/plugins/pluginFields";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { usePluginAction } from "../hooks/usePluginAction";
 import { useNavigationGuard } from "../hooks/useNavigationGuard";
@@ -51,19 +52,22 @@ export function PluginPackageDrawer({
   );
   const target = rollback ? plugin?.previous_manifest : preview?.manifest;
   const nextVersion = target?.version;
+  const targetFields = target && pluginFields(target);
   const lostKeys =
-    plugin && target
-      ? plugin.manifest.settings
-          ?.filter(
+    plugin && targetFields
+      ? pluginFields(plugin.manifest)
+          .filter(
             ({ key, type }) =>
               (type === "secret"
                 ? plugin.configured_secrets?.includes(key)
                 : plugin.settings && Object.hasOwn(plugin.settings, key)) &&
-              !target.settings?.some(
+              !targetFields.some(
                 (field) => field.key === key && field.type === type,
               ),
           )
-          .map(({ key }) => key)
+          .map(({ key }) =>
+            key === webhookKey ? t("plugins.webhookKey") : key,
+          )
       : undefined;
 
   async function inspect(file: File) {

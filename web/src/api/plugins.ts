@@ -8,6 +8,7 @@ import {
   readJSONArray,
 } from "./client";
 import { RequestTimeout } from "../config/policies";
+import type { ServerAction } from "../contracts/domains";
 import type { ServerIntegrationInput } from "./integrations";
 import { pageQuery, readPage } from "./pagination";
 import { listServers } from "./servers";
@@ -21,6 +22,8 @@ export type PluginPermission =
   | "servers.metrics"
   | "servers.game_state"
   | "servers.settings"
+  | "servers.power"
+  | "servers.backup"
   | "notifications.send"
   | "storage"
   | "http";
@@ -37,7 +40,7 @@ export interface PluginAction {
   id: string;
   name: string;
   description?: string;
-  triggers: ("schedule" | "manual")[];
+  triggers: ("schedule" | "manual" | "webhook")[];
   suggested_cron?: string;
 }
 
@@ -99,6 +102,15 @@ export interface PluginRun {
   can_retry: boolean;
   retry_blocked?: string;
   notice_outcome?: "created" | "duplicate" | "rate_limited";
+  server_action?:
+    | ServerAction.Start
+    | ServerAction.Stop
+    | ServerAction.Restart
+    | ServerAction.Kill
+    | ServerAction.Backup;
+  server_action_outcome?: "accepted" | "cooldown" | "denied";
+  operation_id?: string;
+  operation_available?: boolean;
   error?: string;
   created_at: number;
   updated_at: number;
@@ -106,6 +118,14 @@ export interface PluginRun {
 
 const base = "/api/v1/plugins";
 const pluginURL = (id: string) => `${base}/${encodeURIComponent(id)}`;
+
+export function pluginWebhookURL(
+  id: string,
+  actionID: string,
+  serverID: string,
+) {
+  return `${window.location.origin}/api/v1/public/plugins/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(actionID)}/${encodeURIComponent(serverID)}`;
+}
 
 function readSignal(signal: AbortSignal) {
   return AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]);

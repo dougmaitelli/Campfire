@@ -1,12 +1,16 @@
 package database
 
-import "campfire/internal/campfire/plugins"
+import (
+	"campfire/internal/campfire/plugins"
+	"campfire/internal/shared/model"
+)
 
 // Plugin holds the configured scope and package metadata, never secret values.
 // A generation identifies one immutable lifecycle/configuration revision.
 type Plugin struct {
 	ID                   string                    `gorm:"type:text;primaryKey"`
 	Generation           string                    `gorm:"type:text;not null"`
+	ApprovedBy           int64                     `gorm:"not null;default:0"`
 	State                plugins.InstallationState `gorm:"type:text;not null"`
 	Manifest             plugins.Manifest          `gorm:"serializer:json;type:text;not null"`
 	Digest               string                    `gorm:"type:text;not null"`
@@ -37,6 +41,9 @@ type PluginGrant struct {
 	Token    string `gorm:"type:text;not null"`
 	Position int    `gorm:"not null"`
 	Server   Server `gorm:"foreignKey:ServerID;constraint:OnDelete:CASCADE"`
+	// Unlike a retryable plugin run, an accepted server operation must not
+	// survive disabling and reapproving the same package and server.
+	OperationToken string `gorm:"type:text;not null;default:''"`
 }
 
 // PluginRun doubles as the outbox and bounded activity history. NextAttemptAt
@@ -67,7 +74,10 @@ type PluginRun struct {
 	CreatedAt     int64  `gorm:"not null;autoCreateTime:false"`
 	UpdatedAt     int64  `gorm:"not null;autoUpdateTime:false"`
 
-	NoticeOutcome plugins.NoticeOutcome `gorm:"type:text;not null;default:''"`
+	NoticeOutcome       plugins.NoticeOutcome       `gorm:"type:text;not null;default:''"`
+	ServerAction        model.ServerAction          `gorm:"type:text;not null;default:''"`
+	ServerActionOutcome plugins.ServerActionOutcome `gorm:"type:text;not null;default:''"`
+	OperationID         string                      `gorm:"type:text;not null;default:''"`
 }
 
 // PluginValue is scoped by installation. The covering index lets quota checks

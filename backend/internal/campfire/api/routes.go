@@ -238,6 +238,7 @@ func (a *API) Handler() http.Handler {
 
 	root.HandleFunc("GET /api/v1/public/themes", a.themeCatalogHandler())
 	root.HandleFunc("GET /api/v1/public/status-pages/{slug}", a.publicStatusHandler())
+	root.HandleFunc("POST /api/v1/public/plugins/{id}/webhooks/{actionID}/{serverID}", a.pluginWebhookHandler())
 	root.Handle("/", a.auditRequests(mux, a.authenticate(browserOrToken, operations)))
 
 	return negotiateLanguage(root)

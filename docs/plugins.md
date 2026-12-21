@@ -4,8 +4,9 @@ description: Install, approve, schedule, and troubleshoot panel plugins.
 ---
 
 A panel plugin can receive selected server events, run on a schedule or respond
-to a manual request. It runs in Campfire, not on Spark or inside a game. You don't
-need to restart the panel. Discord and Apprise continue to work independently.
+to a manual request or signed webhook. It runs in Campfire, not on Spark or
+inside a game. You don't need to restart the panel. Discord and Apprise
+continue to work independently.
 
 ## Install and approve
 
@@ -38,17 +39,40 @@ redirect pending messages. Disable the plugin first to discard queued work.
 
 A plugin author chooses the events the plugin understands and declares any
 named actions. Enabling a plugin grants its event subscriptions immediately,
-but it never creates a schedule. An action can support either or both modes:
+but it never creates a schedule. An action can support any combination of:
 
 - **Manual:** open the enabled plugin, select an assigned server and run the
   action. Check **Activity** for the result. This does not create a schedule.
 - **Scheduled:** use [Schedules](/Campfire/schedules/#plugin-actions) to choose a
   server, action and time. A suggested time is optional. Only an action that
   also supports manual runs offers **Run now** on its schedule.
+- **Webhook:** an external service signs a request for one action and one
+  assigned server. The service gets an acknowledgement, not the action result.
 
 For example, the [backup digest](/Campfire/plugin-development/#named-actions)
 remembers successful backup events as they arrive. Schedule **Send backup digest**
 to report the last one each morning without starting a backup.
+
+## Inbound webhooks
+
+If any action supports webhooks, set a signing secret before enabling the
+plugin. Generate a new random value, for example with `openssl rand -hex 32`.
+Copy the output as text without the final newline into both the panel and the
+sender's secret store. Campfire encrypts this secret and does not give it to
+the plugin.
+
+**Anyone with this key can invoke every webhook action on every server
+assigned to this installation.** Review those actions and any server permissions
+before sharing it. Replace the key in both places if exposed. Disable the
+plugin to cancel queued work; rotating a key is not a way to recall a request.
+Updating to a package with no webhook actions retires the signing key.
+
+In **Overview**, select a server under **Webhook endpoints** and copy the
+action's URL. Use the [signing example](/Campfire/api/administration/#plugin-webhooks)
+to send a callback over HTTPS. A bot that needs to answer an interaction immediately
+should acknowledge it itself and send a separate signed request to Campfire.
+The plugin receives the JSON body, so exclude credentials and unnecessary
+personal data. Check **Activity** for the result.
 
 ## Telegram example
 
@@ -74,12 +98,14 @@ separate messages. Rotate the token with BotFather if it is exposed.
 | `servers.metrics`    | Fresh CPU, memory and disk measurements                                        |
 | `servers.game_state` | Player count, capacity and **all** custom fields, including any player names   |
 | `servers.settings`   | CPU, memory and disk limits, restart policy and the game integration switch    |
+| `servers.power`      | Start, stop, restart or force stop the triggering server                       |
+| `servers.backup`     | Request a full backup without stopping the triggering server                   |
 | `notifications.send` | Send inbox messages to everyone with view access to the current server         |
 | `storage`            | Private persistent key/value data for this installation                        |
 | `http`               | Up to five HTTPS requests (GET, POST or PUT) per run to approved hosts         |
 
 All requested permissions are approved together. Event filters can narrow these
-categories. The plugin can read its own settings, **including secrets**, and can
+categories. The plugin can read its declared settings, **including secrets**, and can
 send data it receives to any approved host. Approval restricts hosts, not accounts,
 paths, or recipients on those hosts. Requests can carry custom headers such as
 `Authorization` and arbitrary body data. Use dedicated credentials and review the
@@ -93,8 +119,41 @@ include player names, invite codes and other private data. Game state is
 unavailable when publishing is disabled or the snapshot has expired.
 
 There is no access to arbitrary files, environment variables, shell commands,
-Spark, the panel database, or other plugins. Plugins cannot modify servers or
-inject browser code. Network requests exclude private addresses and redirects.
+Spark, the panel database, or other plugins. Plugins cannot inject browser
+code. Network requests exclude private addresses and redirects.
+
+## Server actions
+
+`servers.power` grants all four power controls: start, stop, restart and force
+stop. **Force stop can lose unsaved data.** Even if a plugin normally only
+starts the server, approve this permission only if you trust it to stop the
+server too. Listening to `events.power` does not grant control.
+
+`servers.backup` separately allows full backups without stopping the game.
+Both permissions apply to **all triggers** for the plugin, not just one named
+action. A run may request only one operation, on its own server.
+
+Campfire considers the request only if the plugin finishes successfully.
+Check plugin **Activity** for the decision:
+
+- **Accepted:** Campfire queued the operation under the administrator who
+  approved the plugin. Follow the link to the operation in server **Activity**
+  for the result. If the server or operation record is gone, the operation ID
+  remains available for comparison with the audit log.
+- **Cooldown:** A plugin operation on this server is queued, running or
+  finished less than five minutes ago. All operations and plugins share this
+  limit.
+- **Denied:** Campfire did not authorize the operation. Check the approving
+  administrator's access, the plugin's grants and the server assignment.
+
+A successful plugin run does not mean the operation was accepted or completed.
+If Spark disconnects before Campfire sends the operation, including during
+the status check, the request waits for reconnection. Requests expire if
+not dispatched within five minutes. Before dispatch, Campfire
+rechecks the approving administrator's access, the server assignment and
+the plugin approval. Changing another server's assignment does not cancel
+the request. Disabling the plugin or removing and reassigning the target
+server invalidates it. Campfire does not retry a dispatched operation.
 
 ## Inbox notifications
 
@@ -157,6 +216,9 @@ After five consecutive terminal failures, Campfire suspends the plugin and
 notifies administrators. Review its activity, fix the configuration or package,
 and explicitly enable it again. **Retry** is available only for eligible
 failures that still match the enabled package and server scope.
+Removing a server from the plugin or deleting the server discards the saved
+input for its failed runs. Reassigning the server does not restore retries.
+Temporarily disabling the plugin keeps that input for eligible retries.
 
 The panel supports up to 32 installations. Each has one execution at a time,
 32 MiB of WebAssembly memory, a five-second execution limit, and up to 10 MiB of

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/agents"
+	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
@@ -20,7 +22,7 @@ func TestExecutionRejectionsAreClassifiedInOnePlace(t *testing.T) {
 	}{
 		{"unsupported commands", errConsoleCommandsUnsupported, execution.Failed, "This game does not support console commands."},
 		{"not running", errServerNotRunning, execution.Skipped, "This schedule only runs when the game is running and ready."},
-		{"offline", errSparkOffline, execution.Failed, "Spark became unavailable before dispatch."},
+		{"offline", agents.ErrDisconnectedBeforeSend, execution.Failed, "Spark became unavailable before dispatch."},
 		{"disabled", errSparkDisabled, execution.Failed, "Hosting Spark is disabled; execution was skipped."},
 		{"busy", ErrServerActive, execution.Failed, "Server already has an active operation; this execution was skipped."},
 		{"access denied", repository.ErrAccessDenied, execution.Failed, "Execution permission was revoked or the server was removed."},
@@ -59,6 +61,34 @@ func TestExecutionRejectionsAreClassifiedInOnePlace(t *testing.T) {
 				}
 			} else if final.State != test.state || final.Message != test.message {
 				t.Fatal("incorrect rejection result", final)
+			}
+		})
+	}
+}
+
+func TestTrackedOperationsRespectJobReservations(t *testing.T) {
+	for _, kind := range []model.JobType{model.JobTransfer, model.JobCopy} {
+		t.Run(string(kind), func(t *testing.T) {
+			s, db, runtime, item, admin := pluginOperationFixture(t, model.ServerActionStart)
+			ctx := t.Context()
+			run := invokePluginOperation(t, s, admin, item)
+
+			job := database.ServerJob{
+				ID: "reserved", Type: kind, Status: model.JobPending, Step: model.JobPreparing, Attempt: 1,
+				SourceServerID: run.ServerID, TargetServerID: "target", SourceSparkID: "node", TargetSparkID: "offline", Data: "{}",
+			}
+			if err := db.ORM().Create(&job).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			activity := s.deployment.Activity
+			if err := activity.process(ctx, run); err != nil {
+				t.Fatal(err)
+			}
+
+			saved, err := activity.Store.Run(ctx, run.ID)
+			if err != nil || saved.State != execution.Failed || runtime.calls != 0 || saved.Message != "Server is reserved by a transfer or copy; this execution was skipped." {
+				t.Fatal("reserved source was not protected", saved, runtime.calls, err)
 			}
 		})
 	}

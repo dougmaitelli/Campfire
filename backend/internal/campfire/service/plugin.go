@@ -276,12 +276,14 @@ func replacePlugin(item plugins.Installation, m plugins.Manifest, digest, hash s
 	old := item.Manifest
 	item.PreviousManifest, item.PreviousDigest, item.PreviousModuleDigest = old, item.Digest, item.ModuleDigest
 	item.Manifest, item.Digest, item.ModuleDigest, item.State = m, digest, hash, plugins.Disabled
+	item.ApprovedBy = 0
 	previous := item.Secrets
 	item.Secrets = make(map[string]string)
 	settings := make(map[string]string)
 
-	for _, field := range m.Settings {
-		if !slices.ContainsFunc(old.Settings, func(f plugins.Setting) bool { return f.Key == field.Key && f.Type == field.Type }) {
+	oldFields := configurationFields(old)
+	for _, field := range configurationFields(m) {
+		if !slices.ContainsFunc(oldFields, func(f plugins.Setting) bool { return f.Key == field.Key && f.Type == field.Type }) {
 			continue
 		}
 
@@ -335,6 +337,26 @@ func (s *PluginService) Enable(ctx context.Context, id, revision string, a plugi
 		return plugins.View{}, err
 	}
 
+	if m.HasWebhooks() {
+		ref := item.Secrets[plugins.WebhookSecretKey]
+		if ref == "" {
+			return plugins.View{}, plugins.ErrInvalid
+		}
+
+		if _, err := s.secrets.Get(ref); err != nil {
+			return plugins.View{}, plugins.ErrUnavailable
+		}
+	}
+
+	if m.AllowsServerActions() {
+		actor, _ := ctx.Value(actorKey{}).(Principal)
+		if !actor.CanManagePlugins() {
+			return plugins.View{}, repository.ErrAccessDenied
+		}
+
+		item.ApprovedBy = actor.UserID
+	}
+
 	item.State = plugins.Enabled
 
 	return s.save(ctx, item)
@@ -348,6 +370,7 @@ func (s *PluginService) Disable(ctx context.Context, id, revision string) (plugi
 	}
 
 	item.State = plugins.Disabled
+	item.ApprovedBy = 0
 
 	return s.save(ctx, item)
 }

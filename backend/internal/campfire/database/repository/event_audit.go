@@ -83,7 +83,15 @@ func auditOperations(tx *gorm.DB, finished []events.OperationFinished, now int64
 
 	rows := make([]database.AuditEvent, len(finished))
 	for i, event := range finished {
-		rows[i] = database.AuditEvent{ID: rand.Text(), UserID: actors[event.UserID], Username: event.Username, Action: audit.ResourceAction("server", string(event.Action)), Target: "server:" + event.ServerID, Outcome: audit.Outcome(event.State), CreatedAt: now}
+		rows[i] = database.AuditEvent{
+			ID: rand.Text(), UserID: actors[event.UserID], Username: event.Username,
+			Action: audit.ResourceAction("server", string(event.Action)), Target: "server:" + event.ServerID,
+			Outcome: audit.Outcome(event.State), CreatedAt: now,
+		}
+		if event.PluginID != "" && event.Action != database.ScheduleActionPlugin {
+			rows[i].PluginID = event.PluginID
+			rows[i].OperationID = event.OperationID
+		}
 	}
 
 	return tx.Create(&rows).Error

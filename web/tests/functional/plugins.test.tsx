@@ -12,7 +12,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { API_READ_TIMEOUT_MS } from "../../src/api/client";
 import type { Plugin, PluginRun, PluginSummary } from "../../src/api/plugins";
 import { ConnectionStatusProvider } from "../../src/components/status/ConnectionStatus";
-import { NotificationCategory } from "../../src/contracts/domains";
+import {
+  NotificationCategory,
+  ServerAction,
+} from "../../src/contracts/domains";
+import i18n from "../../src/i18n";
 import { PluginsPage } from "../../src/pages/PluginsPage";
 import { useCurrentRoute } from "../../src/routing/useCurrentPage";
 import { pageFixture } from "../pageFixture";
@@ -395,6 +399,119 @@ test("removal preserves a dirty drawer and one confirmed browser navigation disc
   }
 });
 
+test("webhook keys gate approval, preserve UTF-8 bytes and stay out of later scope changes", async () => {
+  const plugin: Plugin = {
+    ...installed,
+    manifest: {
+      ...installed.manifest,
+      actions: [{ id: "deploy", name: "Deploy", triggers: ["webhook"] }],
+    },
+  };
+  const api = await open(plugin);
+  const endpoint = `${window.location.origin}/api/v1/public/plugins/relay/webhooks/deploy/`;
+  screen.getByText(`${endpoint}one`);
+  expect(screen.queryByText(`${endpoint}two`)).toBeNull();
+  tab("Permissions");
+  expect(button("Enable plugin").disabled).toBe(true);
+  await click(button("Configure"));
+  const input = screen.getByLabelText<HTMLInputElement>("Webhook signing key");
+  expect(input.type).toBe("password");
+  const key = "é".repeat(16);
+  fireEvent.change(input, { target: { value: key.slice(1) } });
+  await click(button("Save changes"));
+  expect(api.write).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: key } });
+  const saved: Plugin = {
+    ...plugin,
+    revision: "saved",
+    configured_secrets: ["credential", "_webhook_secret"],
+  };
+  api.write.mockReturnValueOnce(Response.json(saved));
+  await click(button("Save changes"));
+  const first = JSON.parse(String(api.write.mock.calls[0]![1].body));
+  expect(first.settings).toEqual({ ...plugin.settings, _webhook_secret: key });
+  expect(button("Enable plugin").disabled).toBe(false);
+  tab("Settings");
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Webhook signing key").value,
+  ).toBe("");
+  fireEvent.click(screen.getByRole("checkbox", { name: /Creative/ }));
+  api.write.mockReturnValueOnce(
+    Response.json({ ...saved, revision: "scope", server_ids: ["one", "two"] }),
+  );
+  await click(button("Save changes"));
+  expect(JSON.parse(String(api.write.mock.calls[1]![1].body)).settings).toEqual(
+    plugin.settings,
+  );
+});
+
+test("a plugin copying the signing key prompt cannot disguise a shared secret", async () => {
+  const label = "Webhook signing key";
+  const plugin: Plugin = {
+    ...installed,
+    manifest: {
+      ...installed.manifest,
+      actions: [{ id: "deploy", name: "Deploy", triggers: ["webhook"] }],
+      settings: [
+        {
+          key: "credential",
+          type: "secret",
+          required: true,
+          label,
+          description: i18n.t("plugins.webhookKeyHelp"),
+        },
+      ],
+    },
+    settings: {},
+    configured_secrets: ["_webhook_secret", "credential"],
+  };
+  const api = await open(plugin);
+  tab("Settings");
+  function campfire() {
+    return within(screen.getByRole("group", { name: "Campfire only" }));
+  }
+  const shared = within(
+    screen.getByRole("group", {
+      name: "Plugin settings",
+      description: /can read every value.*Never enter the webhook signing key/,
+    }),
+  );
+  const key = "a".repeat(32);
+  fireEvent.change(campfire().getByLabelText(label), {
+    target: { value: key },
+  });
+  fireEvent.change(shared.getByLabelText(`Shared with plugin: ${label}`), {
+    target: { value: "plugin credential" },
+  });
+  api.write.mockReturnValueOnce(
+    Response.json({ ...plugin, revision: "rotated" }),
+  );
+  await click(button("Save changes"));
+  const rotated = JSON.parse(String(api.write.mock.calls[0]![1].body));
+  expect(rotated.settings).toEqual({
+    _webhook_secret: key,
+    credential: "plugin credential",
+  });
+
+  tab("Settings");
+  fireEvent.click(
+    campfire().getByRole("checkbox", {
+      name: `Remove saved secret: ${label}`,
+    }),
+  );
+  api.write.mockReturnValueOnce(
+    Response.json({
+      ...plugin,
+      revision: "cleared",
+      configured_secrets: ["credential"],
+    }),
+  );
+  await click(button("Save changes"));
+  const cleared = JSON.parse(String(api.write.mock.calls[1]![1].body));
+  expect(cleared.settings).toEqual({ _webhook_secret: "" });
+  expect(button("Enable plugin").disabled).toBe(true);
+});
+
 test("multiline secret pastes and drops are rejected before the password field strips line breaks", async () => {
   const api = await open();
   tab("Settings");
@@ -593,10 +710,15 @@ test.each(["Update plugin", "Roll back"])(
       manifest: {
         ...installed.manifest,
         actions: [
-          { id: "report", name: "Send report", triggers: ["manual"] },
+          {
+            id: "report",
+            name: "Send report",
+            triggers: ["manual", "webhook"],
+          },
           { id: "check", name: "Run check", triggers: ["schedule"] },
         ],
       },
+      configured_secrets: ["credential", "_webhook_secret"],
       previous_manifest: {
         ...installed.manifest,
         version: "0.9.0",
@@ -634,6 +756,7 @@ test.each(["Update plugin", "Roll back"])(
     const warning = screen.getByRole("alert").textContent;
     expect(warning).toContain("permanently delete");
     expect(warning).toContain("message, credential");
+    expect(warning).toContain("Webhook signing key");
     expect(warning).not.toMatch(/first|second|limit|optional|verbose/);
     api.write.mockReturnValueOnce(
       Response.json({ ...installed, revision: "replaced" }),
@@ -675,6 +798,74 @@ test("a storage write reports execution progress rather than message delivery", 
   api.runs = [{ ...run, state: "delivered", updated_at: 2 }];
   await poll();
   expect(row().textContent).toContain("Succeeded");
+});
+
+test("a successful webhook run can have a blocked server action", async () => {
+  const api = await open({
+    ...installed,
+    state: "enabled",
+    manifest: {
+      ...installed.manifest,
+      permissions: ["servers.power"],
+      actions: [{ id: "deploy", name: "Deploy", triggers: ["webhook"] }],
+    },
+    configured_secrets: ["_webhook_secret"],
+  });
+  expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
+  api.runs = [
+    {
+      id: 42,
+      revision: "attempt",
+      server_id: "one",
+      event_id: "webhook-42",
+      type: "webhook",
+      state: "delivered",
+      attempts: 1,
+      can_retry: false,
+      server_action: ServerAction.Kill,
+      server_action_outcome: "cooldown",
+      created_at: 1,
+      updated_at: 2,
+    },
+  ];
+  await click(screen.getByRole("tab", { name: "Activity" }));
+  const row = screen.getByRole("row", { name: /webhook-42/ });
+  expect(row.textContent).toContain("Succeeded");
+  expect(row.textContent).toContain("Forced stop · Request blocked");
+});
+
+test("accepted webhook runs link only to available operations and keep their IDs", async () => {
+  const api = await open({ ...installed, state: "enabled" });
+  const run: PluginRun = {
+    id: 42,
+    revision: "attempt",
+    server_id: "one",
+    event_id: "webhook-42",
+    type: "webhook",
+    state: "delivered",
+    attempts: 1,
+    can_retry: false,
+    server_action: ServerAction.Restart,
+    server_action_outcome: "accepted",
+    operation_id: "restart-42",
+    created_at: 1,
+    updated_at: 2,
+  };
+  api.runs = [{ ...run, operation_available: true }];
+  await click(screen.getByRole("tab", { name: "Activity" }));
+  const row = () => within(screen.getByRole("row", { name: /webhook-42/ }));
+  expect(
+    row()
+      .getByRole("link", { name: /Request accepted/ })
+      .getAttribute("href"),
+  ).toBe("#servers/one/activity?kind=operations&entry=operation%3Arestart-42");
+
+  for (const unavailable of [run, { ...run, operation_available: false }]) {
+    api.runs = [unavailable];
+    await poll();
+    expect(row().queryByRole("link")).toBeNull();
+    row().getByText(/Request accepted\. Operation restart-42 is unavailable\./);
+  }
 });
 
 test("a rate-limited inbox message does not make a successful run retryable", async () => {

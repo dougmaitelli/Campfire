@@ -80,9 +80,10 @@ test("a paused one-off requires explicit action selection after an upgrade with 
               id: "send",
               name: "Send announcement",
               description: "Post a notice to the server.",
-              triggers: ["schedule"],
+              triggers: ["schedule", "webhook"],
               suggested_cron: "0 7 * * *",
             },
+            { id: "deploy", name: "Deploy", triggers: ["webhook"] },
           ],
         },
       ]);
@@ -109,10 +110,11 @@ test("a paused one-off requires explicit action selection after an upgrade with 
   expect(save.disabled).toBe(true);
   expect(screen.getByText("new-package")).toBeDefined();
   openActionMenu("Plugin action");
-  fireEvent.click(
-    await screen.findByRole("option", { name: /Send announcement/ }),
-  );
+  const send = await screen.findByRole("option", { name: /Send announcement/ });
+  expect(screen.queryByRole("option", { name: /Deploy/ })).toBeNull();
+  fireEvent.click(send);
   screen.getByText("Post a notice to the server.");
+  screen.getByText(/runs on a schedule or by webhook/);
   expect(screen.queryByText(/Use suggested cron/)).toBeNull();
   expect(save.disabled).toBe(false);
   await act(async () => {

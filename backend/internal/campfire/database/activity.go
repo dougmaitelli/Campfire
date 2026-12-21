@@ -58,6 +58,7 @@ type ScheduleRun struct {
 	PluginID                string               `gorm:"type:text;not null;default:''" json:"plugin_id,omitempty"`
 	PluginAction            string               `gorm:"type:text;not null;default:''" json:"plugin_action,omitempty"`
 	PluginDigest            string               `gorm:"type:text;not null;default:''" json:"plugin_digest,omitempty"`
+	PluginOperationToken    string               `gorm:"type:text;not null;default:''" json:"-"`
 	Content                 string               `gorm:"type:text;not null" json:"-"`
 	State                   execution.State      `gorm:"type:text;not null;index;index:idx_schedule_runs_schedule_state,priority:2" json:"state"`
 	Message                 string               `gorm:"type:text;not null" json:"message"`
@@ -69,14 +70,16 @@ type ScheduleRun struct {
 
 // AuditEvent stores allowlisted metadata, never request or response bodies.
 type AuditEvent struct {
-	APITokenID int64         `gorm:"not null;default:0" json:"api_token_id,omitempty"`
-	ID         string        `gorm:"type:text;primaryKey" json:"id"`
-	UserID     *int64        `gorm:"index" json:"user_id"`
-	User       *User         `gorm:"foreignKey:UserID;constraint:OnDelete:RESTRICT" json:"user,omitempty"`
-	Username   string        `gorm:"type:text;not null" json:"username"`
-	Action     audit.Action  `gorm:"type:text;not null;index" json:"action"`
-	Target     string        `gorm:"type:text;not null;index" json:"target"`
-	Outcome    audit.Outcome `gorm:"type:text;not null" json:"outcome"`
-	Status     int           `gorm:"not null" json:"status"`
-	CreatedAt  int64         `gorm:"not null;autoCreateTime:false;index" json:"created_at"`
+	APITokenID  int64         `gorm:"not null;default:0" json:"api_token_id,omitempty"`
+	ID          string        `gorm:"type:text;primaryKey" json:"id"`
+	UserID      *int64        `gorm:"index" json:"user_id"`
+	User        *User         `gorm:"foreignKey:UserID;constraint:OnDelete:RESTRICT" json:"user,omitempty"`
+	Username    string        `gorm:"type:text;not null" json:"username"`
+	Action      audit.Action  `gorm:"type:text;not null;index" json:"action"`
+	Target      string        `gorm:"type:text;not null;index" json:"target"`
+	PluginID    string        `gorm:"type:text;not null;default:''" json:"plugin_id,omitempty"`
+	OperationID string        `gorm:"type:text;not null;default:''" json:"operation_id,omitempty"`
+	Outcome     audit.Outcome `gorm:"type:text;not null" json:"outcome"`
+	Status      int           `gorm:"not null" json:"status"`
+	CreatedAt   int64         `gorm:"not null;autoCreateTime:false;index" json:"created_at"`
 }

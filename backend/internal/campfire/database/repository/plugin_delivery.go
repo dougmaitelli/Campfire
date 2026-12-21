@@ -9,6 +9,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
 	"campfire/internal/campfire/plugins"
+	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
 )
@@ -178,6 +179,12 @@ func updatePluginRun(tx *gorm.DB, row *database.PluginRun, state plugins.RunStat
 		changes["notice_outcome"] = row.NoticeOutcome
 	}
 
+	if row.ServerAction != "" {
+		changes["server_action"] = row.ServerAction
+		changes["server_action_outcome"] = row.ServerActionOutcome
+		changes["operation_id"] = row.OperationID
+	}
+
 	if state != plugins.RunPending && !retryablePluginFailure(state, message) {
 		changes["payload"] = nil
 	}
@@ -185,16 +192,16 @@ func updatePluginRun(tx *gorm.DB, row *database.PluginRun, state plugins.RunStat
 	return tx.Model(&database.PluginRun{}).Where("id = ?", row.ID).Updates(changes).Error
 }
 
-// PluginResult separates a guest-authored inbox message from the sanitized
-// execution status stored in plugin and schedule activity.
+// PluginResult keeps staged effects private until the invocation succeeds.
 type PluginResult struct {
-	State   plugins.RunState
-	Message string
-	Retry   bool
-	Notice  *plugins.Notice
+	State        plugins.RunState
+	Message      string
+	Retry        bool
+	Notice       *plugins.Notice
+	ServerAction model.ServerAction
 }
 
-// Finish publishes a staged notice and settles the lease in one transaction.
+// Finish publishes staged effects and settles the lease in one transaction.
 // Retry is reserved for known failures, including definitive provider rejection.
 func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, result PluginResult) (bool, error) {
 	state, message := result.State, result.Message
@@ -227,6 +234,12 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, result Pl
 			}
 
 			row.NoticeOutcome = outcome
+		}
+
+		if state == plugins.RunDelivered && result.ServerAction != "" {
+			if err := queuePluginOperation(tx, w, result.ServerAction, &row, now); err != nil {
+				return err
+			}
 		}
 
 		if state == plugins.RunCancelled && row.State == plugins.RunSending {

@@ -55,6 +55,7 @@ func (PowerStateChanged) applicationEvent() {}
 // Commands and runtime error details are deliberately absent.
 type OperationFinished struct {
 	ServerID, OperationID string
+	PluginID              string
 	UserID                int64
 	Username              string
 	Action                model.ServerAction

@@ -252,7 +252,8 @@ behavior and recovery, and [Notifications](/Campfire/notifications/) for monitor
 and Activity workflows.
 
 [Panel plugins](/Campfire/plugins/) can subscribe to the same server events.
-Events, scheduled actions and manual requests share a bounded plugin queue.
+Events, scheduled actions, manual requests and authenticated webhooks share
+a bounded plugin queue.
 The panel records a scheduled execution and its queued action together. The
 plugin worker reports its outcome; Spark does not dispatch or recover it.
 Each invocation runs in a fresh WebAssembly sandbox after the queue entry
@@ -262,6 +263,9 @@ can perform arbitrary writes, so the worker does not treat them as notifications
 An approved [plugin inbox message](/Campfire/plugins/#inbox-notifications)
 commits with the successful run. It uses normal server recipients and browser
 push without generating another event that plugins can subscribe to.
+An approved [server action](/Campfire/plugins/#server-actions) can queue a
+power operation or backup after a successful run. The operation has its own execution
+and outcome, separate from the plugin's.
 A failed execution that may already have made a change cannot be replayed.
 The panel stores immutable WebAssembly files on its state volume. The database
 selects the current and rollback versions and holds the SHA-256 checksums used

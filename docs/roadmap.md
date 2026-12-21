@@ -24,25 +24,34 @@ Plugins can make up to five HTTPS requests per execution, for example to
 exchange a token and then call an API. With explicit approval they can
 also [notify server viewers](/Campfire/plugins/#inbox-notifications) in Campfire.
 
-### Panel interaction
+### Available now
 
-- [ ] **Dashboard widgets** — Display plugin data as values, tables or charts
-      using Campfire components. Respect each viewer’s server access.
-- [ ] **Plugin pages** — Let plugins compose dedicated views and forms from
-      panel components, without running plugin-supplied browser code.
-- [ ] **Delegated actions** — Let administrators grant other users access to
-      specific plugin actions. Check both the user’s access and the plugin’s grants.
+- [x] **[Inbound webhooks](/Campfire/api/administration/#plugin-webhooks)** — Queue
+      plugin actions from signed callbacks with size, rate and replay limits.
+- [x] **[Server actions](/Campfire/plugins/#server-actions)** — Request approved
+      power operations or backups with permission checks, a cooldown and server activity records.
 
-### External services and privileged operations
+### Next
 
-- [ ] **Inbound webhooks** — Accept authenticated callbacks for interactive
-      bots and external services. Limit request size and rate, and prevent
-      replayed requests from triggering duplicate work.
-- [ ] **Server actions** — Let plugins request approved operations such as
-      restarts or backups through Campfire’s automation controls, with permission
-      checks, cooldowns and an audit trail.
-- [ ] **Server file access** — Support tasks such as mod installation and file
-      synchronization with separate read and write grants for selected paths.
+- [ ] **Delegated actions** — Let administrators grant users and roles access
+      to specific plugin actions on selected servers. Check both the user’s
+      access and the plugin’s grants when the action runs.
+
+### Later: Panel extensions
+
+Plugins will describe their views and fields using a shared format. Campfire
+will render them with native panel components, enforce the viewer’s permissions
+and keep plugin-supplied JavaScript out of the browser.
+
+- [ ] **Custom pages** — Add plugin-defined pages to the sidebar for dedicated
+      views and forms.
+- [ ] **Server console tabs** — Let plugins add tabs that show data and actions
+      for the selected server.
+- [ ] **Form extensions** — Let plugins add fields to existing forms, such as
+      server configuration.
+
+### Longer term
+
 - [ ] **Authentication providers** — Allow additional sign-in providers with
       explicit account linking and a local administrator recovery path.
 

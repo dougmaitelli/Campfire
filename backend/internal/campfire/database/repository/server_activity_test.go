@@ -158,6 +158,26 @@ func TestServerActivityFiltersAndCursorApplyBeforePagination(t *testing.T) {
 	}
 }
 
+func TestServerActivityFiltersQueuedOperations(t *testing.T) {
+	db, _ := integrationEventStore(t)
+	store := repository.NewServerActivityRepository(db.ORM())
+
+	for _, state := range []execution.State{execution.Queued, execution.Running} {
+		run := database.ScheduleRun{ID: string(state), ServerID: "first", Action: model.ServerActionRestart, State: state, CreatedAt: 99}
+		if err := db.ORM().Create(&run).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	access := repository.ServerActivityAccess{ManualOperations: true}
+	filter := repository.ServerActivityFilter{Kind: "operations", State: string(execution.Queued)}
+
+	page, err := store.List(t.Context(), "first", access, filter)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Key != "operation:queued" {
+		t.Fatal("expected only the queued operation", page, err)
+	}
+}
+
 func TestServerActivityRedactsEvidenceAndRestrictedOperationsBeforeCounting(t *testing.T) {
 	db, _ := integrationEventStore(t)
 	store := repository.NewServerActivityRepository(db.ORM())

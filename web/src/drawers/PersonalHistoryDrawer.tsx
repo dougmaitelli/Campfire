@@ -4,6 +4,7 @@ import { ResourceDetailsDrawer } from "./ResourceDetailsDrawer";
 import { Button } from "../components/forms/Button";
 import { useResourceDetails } from "../hooks/useResourceDetails";
 import { AuditOutcome } from "../components/activity/AuditOutcome";
+import { AuditTargetMetadata } from "../components/activity/AuditTargetMetadata";
 import { readPersonalHistory } from "../api/fleetHistory";
 export function PersonalHistoryDrawer({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -47,7 +48,10 @@ export function PersonalHistoryDrawer({ onClose }: { onClose: () => void }) {
                         )}
                       </td>
                       <td>{a.action}</td>
-                      <td>{a.target || "—"}</td>
+                      <td>
+                        {a.target || "—"}
+                        <AuditTargetMetadata item={a} />
+                      </td>
                       <td>
                         <AuditOutcome outcome={a.outcome} />
                       </td>

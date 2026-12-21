@@ -9,7 +9,7 @@ import type { Server } from "../../api/servers";
 import { changeJob } from "../../api/jobs";
 import { retryExecution } from "../../api/activity";
 import { dismissLogAlert } from "../../api/logAlerts";
-import { API_READ_TIMEOUT_MS } from "../../api/client";
+import { APIError, API_READ_TIMEOUT_MS } from "../../api/client";
 import { useCollection } from "../../hooks/useCollection";
 import { useConfirmation } from "../../hooks/useConfirmation";
 import { canPerformServer } from "../../permissions";
@@ -33,53 +33,86 @@ import {
 } from "./GameEventDetails";
 import "../jobs/job-list.css";
 
-export function ActivityDetailsDrawer({
-  server,
-  entryKey,
-  onClose,
-  onOpen,
-  onChanged,
-}: {
+interface Props {
   server: Server;
   entryKey: string;
   onClose: () => void;
   onOpen: (key: string) => void;
   onChanged: () => Promise<void>;
-}) {
+}
+
+export function ActivityDetailsDrawer(props: Props) {
+  return (
+    <ActivityEntryDrawer
+      key={`${props.server.id}/${props.entryKey}`}
+      {...props}
+    />
+  );
+}
+
+function ActivityEntryDrawer({
+  server,
+  entryKey,
+  onClose,
+  onOpen,
+  onChanged,
+}: Props) {
   const { t, i18n } = useTranslation();
   const links = useResourceLinks();
   const confirmation = useConfirmation();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const pending = useRef(false);
-  const mounted = useRef(false);
+  const active = useRef(false);
   useEffect(() => {
-    mounted.current = true;
+    active.current = true;
     return () => {
-      mounted.current = false;
+      active.current = false;
     };
   }, []);
   const [poll, setPoll] = useState(2000);
   const load = useCallback(
     async (signal: AbortSignal) => {
-      const value = await readActivityDetails(
-        server.id,
-        entryKey,
-        AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]),
-      );
-      if (!signal.aborted) setPoll(activityInProgress(value) ? 2000 : 10000);
-      return [{ ...value, id: value.key }];
+      // Changing the interval to zero still starts a one-shot collection read.
+      if (!active.current) return [];
+      try {
+        const value = await readActivityDetails(
+          server.id,
+          entryKey,
+          AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]),
+        );
+        if (!signal.aborted) setPoll(activityInProgress(value) ? 2000 : 10000);
+        return [{ ...value, id: value.key }];
+      } catch (cause) {
+        if (!(cause instanceof APIError && cause.status === 404)) throw cause;
+        if (!signal.aborted) {
+          active.current = false;
+          setPoll(0);
+        }
+        return [];
+      }
     },
     [server.id, entryKey],
   );
   const { items, loading, error, refresh } = useCollection(load, poll);
+  if (!poll) {
+    return (
+      <ResourceDetailsDrawer
+        title={t("serverActivity.details")}
+        onClose={onClose}
+        contentClassName="activity-details"
+      >
+        <ContentState emptyMessage={t("serverActivity.unavailable")} />
+      </ResourceDetailsDrawer>
+    );
+  }
   const details = items[0];
   async function change<T>(
     action: () => Promise<T>,
     onSuccess?: (value: T) => void,
   ) {
     const route = window.location.hash;
-    const isCurrent = () => mounted.current && window.location.hash === route;
+    const isCurrent = () => active.current && window.location.hash === route;
     if (!isCurrent() || pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -99,7 +132,7 @@ export function ActivityDetailsDrawer({
       );
     } finally {
       pending.current = false;
-      if (mounted.current) setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
   async function retryOperation() {
@@ -237,11 +270,15 @@ export function ActivityDetailsDrawer({
                     </ResourceLink>
                   </DetailItem>
                   <DetailItem label={t("serverActivity.trigger")}>
-                    {t(
-                      details.operation.schedule_id
-                        ? "serverActivity.scheduled"
-                        : "serverActivity.manual",
-                    )}
+                    {details.operation.trigger === "plugin"
+                      ? t("plugins.requestedBy", {
+                          id: details.operation.plugin_id,
+                        })
+                      : t(
+                          details.operation.schedule_id
+                            ? "serverActivity.scheduled"
+                            : "serverActivity.manual",
+                        )}
                   </DetailItem>
                   {!!details.operation.started_at && (
                     <DetailItem label={t("serverActivity.started")}>

@@ -1,4 +1,8 @@
-import { ActivityFilterKind } from "../../contracts/domains";
+import {
+  ActivityFilterKind,
+  ExecutionState,
+  JobStatus,
+} from "../../contracts/domains";
 import { useState, useRef, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { ActivityChoices, ActivityFilter } from "../../api/serverActivity";
@@ -31,16 +35,17 @@ const statusOptions = {
   "": [],
   [ActivityFilterKind.Game]: [],
   [ActivityFilterKind.Operations]: [
-    "pending",
-    "running",
-    "failed",
-    "completed",
-    "cancelled",
-    "cancelling",
-    "dispatching",
-    "succeeded",
-    "interrupted",
-    "skipped",
+    ExecutionState.Pending,
+    ExecutionState.Queued,
+    ExecutionState.Running,
+    ExecutionState.Failed,
+    JobStatus.Completed,
+    ExecutionState.Cancelled,
+    JobStatus.Cancelling,
+    ExecutionState.Dispatching,
+    ExecutionState.Succeeded,
+    ExecutionState.Interrupted,
+    ExecutionState.Skipped,
     "dispatch_failed",
   ],
   [ActivityFilterKind.Alert]: [

@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"campfire/internal/campfire/serverevents"
+	"campfire/internal/shared/model"
 )
 
 // MaxPackageBytes bounds the upload and the sum of uncompressed members.
@@ -65,6 +66,8 @@ const (
 	PermissionServerMetrics     = "servers.metrics"
 	PermissionServerGameState   = "servers.game_state"
 	PermissionServerSettings    = "servers.settings"
+	PermissionServerPower       = "servers.power"
+	PermissionServerBackup      = "servers.backup"
 	PermissionStorage           = "storage"
 	PermissionHTTP              = "http"
 	PermissionNotificationsSend = "notifications.send"
@@ -82,6 +85,7 @@ type Installation struct {
 	Failures                           int
 	UpdatedAt                          int64
 	Generation                         string
+	ApprovedBy                         int64
 }
 
 // Summary is the polled inventory projection, without configuration or grants.
@@ -142,7 +146,11 @@ type Run struct {
 	CreatedAt    int64    `json:"created_at"`
 	UpdatedAt    int64    `json:"updated_at"`
 
-	NoticeOutcome NoticeOutcome `json:"notice_outcome,omitempty"`
+	NoticeOutcome       NoticeOutcome       `json:"notice_outcome,omitempty"`
+	ServerAction        model.ServerAction  `json:"server_action,omitempty"`
+	ServerActionOutcome ServerActionOutcome `json:"server_action_outcome,omitempty"`
+	OperationID         string              `json:"operation_id,omitempty"`
+	OperationAvailable  bool                `json:"operation_available,omitempty"`
 }
 
 // Trigger binds one attempt's input to its authorization and guest projection.

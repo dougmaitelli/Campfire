@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/pagination"
@@ -48,7 +49,12 @@ func (f ServerActivityFilter) Validate() error {
 		return ErrActivityInput
 	}
 
-	if !slices.Contains([]string{"", "active", "dismissed", "archived", "raised", "recovered", "pending", "running", "dispatching", "failed", "completed", "cancelled", "cancelling", "succeeded", "interrupted", "skipped", "delivered", "uncertain", "created", "dispatch_failed"}, f.State) || !(GameEventQuery{Type: f.GameType, Fields: f.Fields}).ValidFilters() {
+	if !slices.Contains([]string{
+		"", "active", "dismissed", "archived", "raised", "recovered",
+		string(execution.Pending), string(execution.Queued), string(execution.Running), string(execution.Dispatching),
+		string(execution.Failed), string(execution.Cancelled), string(execution.Succeeded), string(execution.Interrupted), string(execution.Skipped),
+		"completed", "cancelling", "delivered", "uncertain", "created", "dispatch_failed",
+	}, f.State) || !(GameEventQuery{Type: f.GameType, Fields: f.Fields}).ValidFilters() {
 		return ErrActivityInput
 	}
 

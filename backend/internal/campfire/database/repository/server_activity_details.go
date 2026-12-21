@@ -11,6 +11,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/events"
+	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
 	"campfire/internal/campfire/serverevents"
@@ -157,6 +158,11 @@ func (r *ServerActivityRepository) Details(ctx context.Context, serverID, key st
 		var run database.ScheduleRun
 		if err := db.Omit("Content").Where("server_id = ? AND id = ?", serverID, id).Take(&run).Error; err != nil {
 			return details, err
+		}
+
+		if run.PluginID != "" {
+			run.Trigger = execution.Plugin
+			run.PluginDigest = ""
 		}
 
 		details.Operation = &run

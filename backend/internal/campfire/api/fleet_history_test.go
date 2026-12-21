@@ -20,13 +20,22 @@ func TestPersonalHistoryIsScopedBoundedAndBrowserOnly(t *testing.T) {
 	now := time.Now().Unix()
 	for i := range 52 {
 		row := database.AuditEvent{ID: fmt.Sprintf("own-%02d", i), UserID: &me.ID, Action: "server.start", CreatedAt: now + int64(i), Outcome: audit.Succeeded}
+		if i == 51 {
+			row.Target = "server:game"
+			row.PluginID = "maintenance"
+			row.OperationID = "run-1"
+		}
+
 		if err := f.db.ORM().Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	for _, id := range []*int64{nil, &other.ID} {
-		row := database.AuditEvent{ID: fmt.Sprint("excluded-", id), UserID: id, Username: me.Username, Action: "other.private", CreatedAt: now + 1000}
+		row := database.AuditEvent{
+			ID: fmt.Sprint("excluded-", id), UserID: id, Username: me.Username,
+			Action: "other.private", PluginID: "private-plugin", OperationID: "private-run", CreatedAt: now + 1000,
+		}
 		if err := f.db.ORM().Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -41,6 +50,16 @@ func TestPersonalHistoryIsScopedBoundedAndBrowserOnly(t *testing.T) {
 	}
 	if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &result) != nil || len(result.Items) != 50 || result.Items[0].ID != "own-51" || strings.Contains(resp.Body.String(), "other.private") {
 		t.Fatal(resp.Code, resp.Body)
+	}
+
+	first := result.Items[0]
+	if first.Target != "server:game" || first.PluginID != "maintenance" || first.OperationID != "run-1" {
+		t.Fatalf("missing personal operation attribution: %+v", first)
+	}
+
+	body := resp.Body.String()
+	if strings.Count(body, `"plugin_id":`) != 1 || strings.Count(body, `"operation_id":`) != 1 || strings.Contains(body, "private-") {
+		t.Fatalf("unexpected attribution in personal history: %s", body)
 	}
 
 	_, preview := previewAs(t, f.admin, me.ID)

@@ -65,7 +65,7 @@ export interface Execution extends Partial<PluginTarget> {
   id: string;
   schedule_id: string;
   retry_of: string;
-  trigger: "manual" | "schedule";
+  trigger: "manual" | "schedule" | "plugin";
   recurring: boolean;
   server_id: string;
   server_name: string;
@@ -86,6 +86,8 @@ export interface AuditEvent {
   username: string;
   action: string;
   target: string;
+  plugin_id?: string;
+  operation_id?: string;
   outcome: AuditOutcome;
   status: number;
   created_at: number;

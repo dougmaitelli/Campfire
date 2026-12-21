@@ -18,6 +18,11 @@ func TestActionAdmission(t *testing.T) {
 		t.Fatal("rejected schedule-only package")
 	}
 
+	m.Actions[0].Triggers = []plugins.ActionMode{plugins.ActionWebhook, plugins.ActionManual, plugins.ActionSchedule}
+	if !m.Valid() || !m.HasWebhooks() {
+		t.Fatal("rejected multi-trigger action")
+	}
+
 	for _, change := range []func(*plugins.Action){
 		func(a *plugins.Action) { a.ID = "../report" },
 		func(a *plugins.Action) { a.ID = strings.Repeat("a", 65) },
@@ -26,6 +31,9 @@ func TestActionAdmission(t *testing.T) {
 		func(a *plugins.Action) { a.Triggers = nil },
 		func(a *plugins.Action) {
 			a.Triggers = []plugins.ActionMode{plugins.ActionSchedule, plugins.ActionSchedule}
+		},
+		func(a *plugins.Action) {
+			a.Triggers = []plugins.ActionMode{plugins.ActionWebhook, plugins.ActionSchedule, plugins.ActionWebhook}
 		},
 		func(a *plugins.Action) { a.Triggers = []plugins.ActionMode{plugins.ActionSchedule, "event"} },
 		func(a *plugins.Action) { a.SuggestedCron = "0 0 31 2 *" },
@@ -64,6 +72,50 @@ func TestActionAdmission(t *testing.T) {
 	m.Permissions = []string{"events.backups"}
 	if !m.Valid() {
 		t.Fatal("rejected hybrid manifest at action count limit")
+	}
+}
+
+func TestWebhookActionBoundaries(t *testing.T) {
+	const now = 1700000000
+
+	for _, offset := range []int64{-301, -300, 300, 301} {
+		req := plugins.WebhookRequest{Timestamp: now + offset}
+		if req.Fresh(now) != (offset >= -300 && offset <= 300) {
+			t.Errorf("incorrect webhook timestamp tolerance at offset %d", offset)
+		}
+	}
+
+	m := plugins.Manifest{Actions: []plugins.Action{{ID: "send", Triggers: []plugins.ActionMode{plugins.ActionWebhook, plugins.ActionManual, plugins.ActionSchedule}}}}
+
+	run := plugins.ActionTrigger{ActionID: "send", Server: "oak", RunID: "run", Mode: plugins.ActionWebhook}
+	if run.Matches(m) {
+		t.Fatal("accepted webhook without input")
+	}
+
+	run.Webhook = &plugins.Webhook{DeliveryID: "one", Body: []byte(" 123 ")}
+	if !run.Matches(m) {
+		t.Fatal("rejected scalar JSON")
+	}
+
+	short := []byte("----")
+	if n, ok := run.ReadInput("webhook.body", short); !ok || n != 5 || string(short) != "----" {
+		t.Fatal("undersized buffer received partial webhook input")
+	}
+
+	run.ScheduleID = "daily"
+	if run.Matches(m) {
+		t.Fatal("combined scheduler and webhook authority")
+	}
+
+	for _, mode := range []plugins.ActionMode{plugins.ActionManual, plugins.ActionSchedule} {
+		run.Mode = mode
+		if run.Matches(m) {
+			t.Fatal("accepted webhook input on another trigger", mode)
+		}
+
+		if _, ok := run.ReadInput("webhook.body", nil); ok {
+			t.Fatal("leaked webhook input to another trigger", mode)
+		}
 	}
 }
 

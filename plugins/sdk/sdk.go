@@ -32,6 +32,9 @@ func read(key *byte, keyLen uint32, out *byte, capacity uint32) int32
 
 // Read returns the full size, Missing or Invalid. No bytes are copied if the
 // value does not fit. Use a nil buffer to query the size.
+// For trigger.kind "webhook", read action.id, action.server_id, action.run_id,
+// webhook.delivery_id and webhook.body (original JSON bytes, up to 64 KiB).
+// The signing key and request headers are never available.
 // server.metrics, server.settings and server.game_state are JSON snapshots.
 // In server.metrics, disk_accounting accompanies disk_bytes when available.
 // A missing player count is not zero. Read server.game_state.players and
@@ -58,6 +61,40 @@ func notify(title *byte, titleLen uint32, body *byte, bodyLen uint32) int32
 func Notify(title, body string) bool {
 	return notify(unsafe.StringData(title), uint32(len(title)), unsafe.StringData(body), uint32(len(body))) == 0
 }
+
+// Server operations share one slot per invocation. A true result means staged,
+// not executed. The panel considers the request only if the handler succeeds.
+
+//go:wasmimport campfire server_start
+func serverStart() int32
+
+// StartServer requests a start on the triggering server. Requires servers.power.
+func StartServer() bool { return serverStart() == 0 }
+
+//go:wasmimport campfire server_stop
+func serverStop() int32
+
+// StopServer requests a graceful stop. Requires servers.power.
+func StopServer() bool { return serverStop() == 0 }
+
+//go:wasmimport campfire server_restart
+func serverRestart() int32
+
+// RestartServer requests a restart. Requires servers.power.
+func RestartServer() bool { return serverRestart() == 0 }
+
+//go:wasmimport campfire server_kill
+func serverKill() int32
+
+// ForceStopServer requests an immediate stop, risking loss of unsaved data.
+// Requires servers.power.
+func ForceStopServer() bool { return serverKill() == 0 }
+
+//go:wasmimport campfire server_backup
+func serverBackup() int32
+
+// BackupServer requests a full backup without stopping. Requires servers.backup.
+func BackupServer() bool { return serverBackup() == 0 }
 
 //go:wasmimport campfire header
 func header(name *byte, nameLen uint32, value *byte, valueLen uint32) int32

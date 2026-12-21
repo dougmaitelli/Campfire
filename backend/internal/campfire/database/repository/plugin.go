@@ -55,7 +55,7 @@ func installation(row database.Plugin) plugins.Installation {
 	}
 
 	return plugins.Installation{
-		Manifest: row.Manifest, Digest: row.Digest, State: row.State, Generation: row.Generation,
+		Manifest: row.Manifest, Digest: row.Digest, State: row.State, Generation: row.Generation, ApprovedBy: row.ApprovedBy,
 		PreviousManifest: row.PreviousManifest, PreviousDigest: row.PreviousDigest,
 		ModuleDigest: row.ModuleDigest, PreviousModuleDigest: row.PreviousModuleDigest,
 		Settings: row.Settings, Secrets: row.SecretRefs, ServerIDs: servers,
@@ -66,7 +66,7 @@ func installation(row database.Plugin) plugins.Installation {
 func pluginRow(item plugins.Installation) database.Plugin {
 	return database.Plugin{
 		ID: item.Manifest.ID, Manifest: item.Manifest, Digest: item.Digest, ModuleDigest: item.ModuleDigest,
-		State: item.State, Generation: item.Generation,
+		State: item.State, Generation: item.Generation, ApprovedBy: item.ApprovedBy,
 		Settings: item.Settings, SecretRefs: item.Secrets,
 		Failures: item.Failures, Error: item.Error, UpdatedAt: item.UpdatedAt,
 	}
@@ -333,7 +333,13 @@ func (r *PluginRepository) Activity(ctx context.Context, id string, p pagination
 		}
 
 		query := tx.Model(&database.PluginRun{}).Where("plugin_id = ?", id).Order("id DESC").
-			Select("id, revision, server_id, event_id, type, state, error, attempts, created_at, updated_at, notice_outcome")
+			Select(`id, revision, server_id, event_id, type, state, error, attempts, created_at, updated_at,
+				notice_outcome, server_action, server_action_outcome, operation_id,
+				operation_id <> '' AND EXISTS (
+					SELECT 1 FROM schedule_runs r JOIN servers s ON s.id = r.server_id
+					WHERE r.id = plugin_runs.operation_id AND r.server_id = plugin_runs.server_id
+						AND s.deletion_pending = false
+				) AS operation_available`)
 
 		page, err = pagination.Read[plugins.Run](query, p)
 		if err != nil {
