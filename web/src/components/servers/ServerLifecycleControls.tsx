@@ -17,6 +17,7 @@ export function ServerLifecycleControls({
   canReinstall,
   canOperate = true,
   actions = [],
+  onMenuOpen,
   onAction,
 }: {
   status: RuntimeStatus | undefined;
@@ -24,6 +25,7 @@ export function ServerLifecycleControls({
   canReinstall: boolean;
   canOperate?: boolean;
   actions?: ActionMenuItem[];
+  onMenuOpen?: (() => void) | undefined;
   onAction: (action: ServerControlAction) => void;
 }) {
   const { t } = useTranslation();
@@ -122,7 +124,11 @@ export function ServerLifecycleControls({
         </>
       )}
       {items.length > 0 && (
-        <ActionMenu label={t("common.moreServerActions")} items={items} />
+        <ActionMenu
+          label={t("common.moreServerActions")}
+          items={items}
+          onOpen={onMenuOpen}
+        />
       )}
     </>
   );

@@ -111,7 +111,9 @@ Send a `.campfire-plugin` ZIP as the raw request body (up to 16 MiB), not a mult
 
 Action options contain `plugin_id`, `plugin_name`, `plugin_digest` and the manifest's [actions](/Campfire/plugin-development/#named-actions). Use `schedule` actions with the [schedules API](/Campfire/api/automation/#plugin-actions). For a direct `manual` action, review the plugin view and send its `revision` header as above. For `webhook`, use the [signed endpoint](#plugin-webhooks). A `202` means accepted, not completed. Check plugin activity for `manual.<actionID>`, `schedule.<actionID>` or `webhook.<actionID>` runs. The `event_id` for an action is `action:` followed by its invocation ID.
 
-For an accepted direct action, the `plugin.run` audit record identifies the administrator and has the target `plugin:<id> action:<actionID> server:<serverID> run:<invocationID>`. Match `run:<invocationID>` to `event_id` `action:<invocationID>` in Plugin Activity, not to the numeric run `id`.
+Both direct action endpoints share the [same limits](/Campfire/api/servers/#manual-plugin-actions). Wait before retrying a `429` (`plugin.manual_limit`) or `409` (`plugin.queue_full`).
+
+For an accepted direct action, including a [delegated server action](/Campfire/api/servers/#manual-plugin-actions), the `plugin.run` audit record identifies the caller and has the target `plugin:<id> action:<actionID> server:<serverID> run:<invocationID>`. Match `run:<invocationID>` to `event_id` `action:<invocationID>` in Plugin Activity, not to the numeric run `id`.
 
 A plugin view includes `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. When available, `previous_manifest` describes the rollback package, including its subscription filters and setting definitions, not old configuration values. Disable an enabled plugin before replacing or rolling back the package, or removing it. Warn before losing configured values whose keys or types change, and ask for confirmation before removal.
 
@@ -267,4 +269,4 @@ When starting OIDC from a notification, use `?inbox=true` on GET or `"inbox": tr
 | `POST /tokens`                          | Send `name`, `expires_in_days`, `scopes`, and optionally `allowed_ips` (up to 64 IPv4/IPv6 address or CIDR strings; omitted or `[]` allows any peer). Returns `201` with `token` metadata and the one-time `secret`. |
 | `DELETE /tokens/{tokenID}`              | Revoke a personal API token. Returns `204`.                                                                                                                                                                          |
 
-Personal history includes `plugin_id` and `operation_id` for server operations a plugin requested under your approval. These match the [audit log](/Campfire/api/automation/#audit) fields.
+Personal history includes `plugin_id` and `operation_id` for operations requested by your direct plugin runs or by automated triggers under your approval. These match the [audit log](/Campfire/api/automation/#audit) fields.

@@ -147,7 +147,7 @@ func auditRouteTarget(r *http.Request, pattern, target string) string {
 
 		switch part {
 		case "{id}":
-			if strings.Contains(pattern, "/plugins/{id}") {
+			if strings.Contains(pattern, "/plugins/{id}") && !strings.HasSuffix(pattern, "/actions/{actionID}") {
 				id, err := url.PathUnescape(parts[i])
 				if err == nil && safeAuditIdentifier(id) != "" {
 					target = "plugin:" + id
@@ -178,6 +178,42 @@ func auditRouteTarget(r *http.Request, pattern, target string) string {
 	}
 
 	return target
+}
+
+// Keep route parameters out of pending rows. Accepted runs set their own
+// target; for rejections, only retain identifiers confirmed by the catalog.
+func (a *API) auditPluginRun(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		next(w, r)
+
+		event := requestAuditEvent(r)
+		if event == nil || strings.HasPrefix(event.Target, "plugin:") {
+			return
+		}
+
+		id, server := r.PathValue("pluginID"), r.PathValue("id")
+		if id == "" {
+			if !currentUser(r).CanManagePlugins() {
+				return
+			}
+
+			id, server = server, ""
+		}
+
+		if safeAuditIdentifier(id) == "" {
+			return
+		}
+
+		target, err := a.activity.Store.PluginRunAuditTarget(r.Context(), id, server, r.PathValue("actionID"))
+		if err != nil {
+			slog.Error("resolve rejected plugin run audit target", "id", event.ID, "error", err)
+			return
+		}
+
+		if target != "" {
+			event.Target = target
+		}
+	}
 }
 
 func auditGrantTarget(r *http.Request, kind string, input service.AccessGrantInput) {

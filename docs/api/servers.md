@@ -93,6 +93,33 @@ runtime image. Check Docker and Spark storage, then restart Spark to retry.
 Only `stop` and `kill` can supersede pending recovery; either cancels recovery
 and keeps the previous image selected.
 
+## Manual plugin actions
+
+Both routes require the caller's own browser session and `server.plugins.run`
+on the server. API tokens (including `*`) and **View as** are not accepted.
+
+| Method and path                                            | Request and result                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------------------- |
+| `GET /servers/{id}/plugins/actions`                        | List enabled plugins with manual actions assigned to this server. |
+| `POST /servers/{id}/plugins/{pluginID}/actions/{actionID}` | Send `X-Plugin-Revision` and no body. Returns `202` with no body. |
+
+Each list entry contains `plugin_id`, `plugin_name`, an opaque `revision` and
+`actions` with `id`, `name` and optional `description`. Send the reviewed
+`revision` as `X-Plugin-Revision` with the session's `X-CSRF-Token`. A missing
+revision returns `400`. On `409` with `plugin.queue_full`, wait for pending
+work to finish. For other `409` responses, reload and review the action before
+submitting again. A `202` confirms queueing, not success.
+
+Direct runs share a limit of 10 per caller per plugin in a rolling minute
+across all servers and both run endpoints. `429` (`plugin.manual_limit`)
+means the caller must wait before submitting another run. Rejected requests
+do not count toward the limit.
+
+The permission covers [all manual actions](/Campfire/plugins/#delegate-manual-actions)
+on this server. Power requests still require `server.operate` and backup requests
+require `server.backups.create`. These routes do not grant access to plugin
+settings, schedules, activity or retries.
+
 ## Console
 
 | Method and path                                   | Scope                  | Request and result                                                                         |

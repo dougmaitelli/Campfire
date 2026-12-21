@@ -22,9 +22,11 @@ export function ActionMenu({
   variant = "default",
   size = "default",
   disabled = false,
+  onOpen,
 }: {
   label: string;
   items: ActionMenuItem[];
+  onOpen?: (() => void) | undefined;
   iconOnly?: boolean;
   size?: ComponentProps<typeof Button>["size"];
   variant?: ComponentProps<typeof Button>["variant"];
@@ -74,6 +76,7 @@ export function ActionMenu({
         tabIndex={-1}
         onToggle={(event) => {
           if (event.newState === "open") {
+            onOpen?.();
             (
               event.currentTarget.querySelector<HTMLButtonElement>(
                 "button:not(:disabled)",

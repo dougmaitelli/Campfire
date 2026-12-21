@@ -1,10 +1,10 @@
-import type { AuthenticatedSession } from "./contracts/auth";
+import type { AuthState } from "./contracts/auth";
 import { Permission } from "./contracts/permissions";
 import { ScheduleAction, ServerAction } from "./contracts/domains";
 import { isEnumValue } from "./utils/validation";
 
 interface Principal extends Partial<
-  Pick<AuthenticatedSession, "admin" | "view_as">
+  Pick<AuthState, "authenticated" | "admin" | "view_as">
 > {
   permissions?: readonly Permission[];
 }
@@ -54,6 +54,7 @@ const serverRequirements = {
 type ServerOperation =
   | keyof typeof serverRequirements
   | "manageAccess"
+  | "runPlugins"
   | "edit"
   | "transfer"
   | "updateEmber";
@@ -108,6 +109,12 @@ export function canPerformServer(
   switch (operation) {
     case "manageAccess":
       return server.can_manage_access === true;
+    case "runPlugins":
+      return (
+        principal?.authenticated === true &&
+        !principal.view_as &&
+        server.permissions.includes(Permission.ServerPluginsRun)
+      );
     case "edit":
       return (
         canPerformServer(server, "configure") ||

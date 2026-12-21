@@ -33,6 +33,7 @@ var server = []Definition{
 	{ServerSchedulesRead, "Schedules", "View schedules and execution history", []ID{ServerOperate}},
 	{ServerSchedulesManage, "Schedules", "Create, edit, enable, and remove schedules", []ID{ServerSchedulesRead}},
 	{ServerSchedulesRun, "Schedules", "Run schedules and retry their executions", []ID{ServerSchedulesRead}},
+	{ServerPluginsRun, "Plugins", "Run all current and future manual plugin actions on this server", []ID{ServerView}},
 	{ServerDelete, "Server", "Delete the server and its game data", []ID{ServerOperate}},
 }
 
@@ -44,6 +45,11 @@ func Catalog() []Definition {
 	}
 
 	return result
+}
+
+// TokenCatalog omits actions that require the user's own browser session.
+func TokenCatalog() []Definition {
+	return slices.DeleteFunc(Catalog(), func(item Definition) bool { return item.ID == ServerPluginsRun })
 }
 
 // All lists the grants available to server owners.

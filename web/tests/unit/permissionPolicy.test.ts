@@ -193,6 +193,7 @@ describe("UI permission policy", () => {
 
   it("limits plugin schedules to actual admins and Run now to manual triggers", () => {
     const subject = server(
+      Permission.ServerPluginsRun,
       Permission.ServerSchedulesManage,
       Permission.ServerSchedulesRun,
       Permission.ServerOperate,

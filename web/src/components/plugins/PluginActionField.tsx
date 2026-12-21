@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { PluginAction } from "../../api/plugins";
+import type { PluginActionSummary } from "../../api/plugins";
 import { FormField } from "../forms/FormField";
 import { Select } from "../forms/Select";
 
@@ -9,8 +9,8 @@ export function PluginActionField({
   disabled,
   onChange,
 }: {
-  actions: PluginAction[];
-  value: PluginAction | undefined;
+  actions: PluginActionSummary[];
+  value: PluginActionSummary | undefined;
   disabled: boolean;
   onChange: (id: string) => void;
 }) {

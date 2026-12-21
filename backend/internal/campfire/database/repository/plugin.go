@@ -392,7 +392,7 @@ func pluginRetryOptions(tx *gorm.DB, item database.Plugin, runs []plugins.Run) e
 		return err
 	}
 
-	full, err := pluginQueueFull(tx, item.ID)
+	active, err := activePluginRuns(tx, item.ID)
 	if err != nil {
 		return err
 	}
@@ -403,7 +403,7 @@ func pluginRetryOptions(tx *gorm.DB, item database.Plugin, runs []plugins.Run) e
 		}
 
 		run := failed[row.ID]
-		if full {
+		if pluginQueueAtCapacity(active, directPluginAction(&row)) {
 			run.RetryBlocked = "plugin.queue_full"
 		} else {
 			run.CanRetry, run.RetryBlocked = true, ""
@@ -413,10 +413,10 @@ func pluginRetryOptions(tx *gorm.DB, item database.Plugin, runs []plugins.Run) e
 	return nil
 }
 
-func pluginQueueFull(tx *gorm.DB, id string) (bool, error) {
+func activePluginRuns(tx *gorm.DB, id string) (int, error) {
 	var active int64
 
 	err := tx.Model(&database.PluginRun{}).Where("plugin_id = ? AND state IN ?", id, plugins.ActiveStates()).Count(&active).Error
 
-	return active >= pluginQueueLimit, err
+	return int(active), err
 }

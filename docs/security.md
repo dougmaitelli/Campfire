@@ -13,7 +13,9 @@ The supplied panel container runs as UID/GID `10001`, with a read-only root file
 
 Review [panel plugins](/Campfire/plugins/#what-approval-grants) before enabling
 them. A plugin can send its own secrets and selected server data to approved
-hosts. Anyone with a [webhook signing key](/Campfire/plugins/#inbound-webhooks)
+hosts. [Delegating manual actions](/Campfire/plugins/#delegate-manual-actions)
+lets users trigger those requests with the plugin's credentials, including
+actions added later. Anyone with a [webhook signing key](/Campfire/plugins/#inbound-webhooks)
 can trigger the installation's webhook actions, including any that request
 power operations (including force stop) or backups if approved. Use dedicated credentials and protect the
 database and panel state together.

@@ -44,9 +44,10 @@ func (s *ActivityService) pruneHistory(ctx context.Context, now time.Time) (bool
 	}
 
 	return s.Store.PruneHistory(ctx, repository.HistoryCutoffs{
-		Audit:         cutoff(time.Duration(s.Retention.AuditDays) * limits.Day),
-		Operations:    cutoff(time.Duration(s.Retention.OperationDays) * limits.Day),
-		Notifications: cutoff(s.Retention.NotificationAge()),
+		Audit:            cutoff(time.Duration(s.Retention.AuditDays) * limits.Day),
+		Operations:       cutoff(time.Duration(s.Retention.OperationDays) * limits.Day),
+		Notifications:    cutoff(s.Retention.NotificationAge()),
+		PluginReceiptsAt: now,
 	})
 }
 

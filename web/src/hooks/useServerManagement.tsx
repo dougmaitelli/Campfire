@@ -4,11 +4,16 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { API_READ_TIMEOUT_MS } from "../api/client";
+import { listServerPluginActions } from "../api/plugins";
+import { ServerPluginActionDialog } from "../components/servers/ServerPluginActionDialog";
+import { OperationBanner } from "../components/status/OperationBanner";
+import { useResourceDetails } from "./useResourceDetails";
 import { serverOptions, type ServerOptions } from "../api/access";
 import { getCopyTemplate, type CopyTemplate } from "../api/copies";
 import { canPerformServer } from "../permissions";
@@ -71,6 +76,27 @@ export function useServerManagement(
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   const serverID = server?.id;
+  const canRunPlugins = canPerformServer(server, "runPlugins", session);
+  const loadPlugins = useMemo(
+    () =>
+      canRunPlugins && serverID
+        ? (signal: AbortSignal) => listServerPluginActions(serverID, signal)
+        : null,
+    [canRunPlugins, serverID],
+  );
+  const plugins = useResourceDetails(loadPlugins);
+  const [pluginRun, setPluginRun] = useState<"choose" | "queued" | null>(null);
+  // With no actions there is no dialog refresh button, and for viewers
+  // there may not even be a menu. Rediscover on return without polling.
+  const discoverPlugins =
+    plugins.data?.length === 0 && pluginRun !== "choose"
+      ? plugins.refresh
+      : undefined;
+  useEffect(() => {
+    if (!discoverPlugins) return;
+    window.addEventListener("focus", discoverPlugins);
+    return () => window.removeEventListener("focus", discoverPlugins);
+  }, [discoverPlugins]);
   const refresh = useCallback(async () => {
     if (!serverID) return;
     onSaved(
@@ -258,6 +284,19 @@ export function useServerManagement(
           } satisfies ActionMenuItem,
         ]
       : []),
+    ...(plugins.data?.length || plugins.error
+      ? [
+          {
+            label: t("plugins.runOnServer"),
+            icon: "plugins",
+            disabled: busy,
+            onSelect: () => {
+              plugins.refresh();
+              setPluginRun("choose");
+            },
+          } satisfies ActionMenuItem,
+        ]
+      : []),
     ...(canPerformServer(server, "delete")
       ? [
           {
@@ -273,6 +312,7 @@ export function useServerManagement(
 
   return {
     actions,
+    onMenuOpen: discoverPlugins,
     busy,
     error,
     dismissError: () => setError(null),
@@ -283,6 +323,21 @@ export function useServerManagement(
     dialogs: server && (
       <Suspense fallback={null}>
         {confirmation.dialog}
+        {canRunPlugins && pluginRun === "choose" && (
+          <ServerPluginActionDialog
+            server={server}
+            options={plugins.data}
+            loadError={plugins.error}
+            refresh={plugins.refresh}
+            onClose={() => setPluginRun(null)}
+            onQueued={() => setPluginRun("queued")}
+          />
+        )}
+        {canRunPlugins && pluginRun === "queued" && (
+          <OperationBanner tone="success" onDismiss={() => setPluginRun(null)}>
+            {t("plugins.serverQueued")}
+          </OperationBanner>
+        )}
         {editor && (
           <ServerDrawer
             server={editor.server}

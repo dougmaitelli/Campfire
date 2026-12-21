@@ -8,6 +8,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/execution"
+	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
 
@@ -34,14 +35,26 @@ func queuePluginOperation(tx *gorm.DB, w plugins.Work, action model.ServerAction
 		Manifest       plugins.Manifest `gorm:"serializer:json"`
 		OperationToken string
 		Digest         string
-		ApprovedBy     int64
+		UserID         int64
 		Username       string
 		ServerName     string
 	}
 
-	admin := pluginAdministrators(tx).Select("username").Where("users.id = plugins.approved_by")
-	if err := authorizedPlugin(tx, w).
-		Select("plugins.manifest, g.operation_token, plugins.digest, plugins.approved_by, s.name AS server_name, (?) AS username", admin).
+	// Direct invocations cannot borrow the approving administrator's power
+	// or backup access. Other triggers continue to execute as the approver.
+	query := authorizedPlugin(tx, w)
+	actor := pluginAdministrators(tx).Where("users.id = plugins.approved_by")
+
+	var required model.PermissionID
+
+	if directPluginAction(row) {
+		query = query.Where("EXISTS (?)", actor)
+		actor = pluginActors(tx, accessperm.Action(action)).Where("users.id = ?", row.ActionUserID)
+		required = accessperm.ServerPluginsRun
+	}
+
+	if err := query.Joins("JOIN users actor ON actor.id = (?)", actor.Select("users.id")).
+		Select("plugins.manifest, g.operation_token, plugins.digest, s.name AS server_name, actor.id AS user_id, actor.username").
 		Limit(1).Find(&target).Error; err != nil {
 		return err
 	}
@@ -66,8 +79,9 @@ func queuePluginOperation(tx *gorm.DB, w plugins.Work, action model.ServerAction
 
 	run := database.ScheduleRun{
 		ID: rand.Text(), State: execution.Queued, Action: row.ServerAction, CreatedAt: now,
-		ServerID: w.ServerID, ServerName: target.ServerName, UserID: target.ApprovedBy, Username: target.Username,
+		ServerID: w.ServerID, ServerName: target.ServerName, UserID: target.UserID, Username: target.Username,
 		PluginID: w.PluginID, PluginDigest: target.Digest, PluginOperationToken: target.OperationToken,
+		AuthorizationPermission: required,
 	}
 	if err := tx.Create(&run).Error; err != nil {
 		return err
@@ -111,10 +125,24 @@ func (r *ActivityRepository) CheckPluginOperation(ctx context.Context, run datab
 		return ErrPluginOperationExpired
 	}
 
+	tx := r.db.WithContext(ctx)
+	query := pluginGrants(tx).Select("plugins.id").
+		Where("plugins.id = ? AND g.operation_token = ? AND plugins.digest = ? AND g.server_id = ?",
+			run.PluginID, run.PluginOperationToken, run.PluginDigest, run.ServerID).
+		Where("EXISTS (?)", pluginAdministrators(tx).Where("users.id = plugins.approved_by"))
+
+	if run.AuthorizationPermission == accessperm.ServerPluginsRun {
+		// Both grants must coexist in this snapshot, even if they come from
+		// different roles or changed since the service's native access check.
+		query = query.
+			Where("EXISTS (?)", pluginActors(tx, accessperm.ServerPluginsRun).Where("users.id = ?", run.UserID)).
+			Where("EXISTS (?)", pluginActors(tx, accessperm.Action(run.Action)).Where("users.id = ?", run.UserID))
+	} else {
+		query = query.Where("plugins.approved_by = ?", run.UserID)
+	}
+
 	var current database.Plugin
-	if err := pluginGrants(r.db.WithContext(ctx)).Select("plugins.id").
-		Where("plugins.id = ? AND g.operation_token = ? AND plugins.digest = ? AND plugins.approved_by = ? AND g.server_id = ?",
-			run.PluginID, run.PluginOperationToken, run.PluginDigest, run.UserID, run.ServerID).Limit(1).Find(&current).Error; err != nil {
+	if err := query.Limit(1).Find(&current).Error; err != nil {
 		return err
 	}
 

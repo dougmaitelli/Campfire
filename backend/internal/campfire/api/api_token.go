@@ -16,7 +16,7 @@ func (a *API) listAPITokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"tokens": items, "scopes": service.APITokenScopes, "permissions": accessperm.Catalog()})
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": items, "scopes": service.APITokenScopes, "permissions": accessperm.TokenCatalog()})
 }
 
 func (a *API) createAPIToken(w http.ResponseWriter, r *http.Request) {

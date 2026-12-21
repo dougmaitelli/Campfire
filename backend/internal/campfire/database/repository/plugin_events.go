@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	pluginQueueLimit   = 256
 	pluginHistoryLimit = 1024
 	pluginTrimBatch    = 64
 )
@@ -37,6 +36,7 @@ type queuedPluginRun struct {
 type pluginTarget struct {
 	database.Plugin
 	GrantToken string
+	CallerRole int64
 	matched    bool
 }
 

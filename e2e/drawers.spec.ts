@@ -10,7 +10,9 @@ test("drawer Save actions disable until required fields are provided", async ({
     .getByRole("button", { name: "+ Create role", exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "Create role", exact: true });
-  await expect(dialog.getByRole("checkbox")).toHaveCount(18);
+  await expect(
+    dialog.getByRole("checkbox", { name: "View server", exact: true }),
+  ).toBeChecked();
   const save = dialog.getByRole("button", { name: "Save role", exact: true });
   await expect(save).toBeEnabled();
   await dialog.getByLabel("Name", { exact: true }).fill("");

@@ -9,6 +9,7 @@ import type { Server } from "../../api/servers";
 import { NotificationCategory } from "../../contracts/domains";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 import { ChangeIndicator } from "../status/ChangeIndicator";
+import { InlineMessage } from "../status/InlineMessage";
 import { PluginActions } from "./PluginActions";
 import "./plugin-access.css";
 
@@ -155,6 +156,21 @@ export function PluginAccess({
   );
 }
 
+export function PluginDelegationWarning({
+  manifest,
+}: {
+  manifest: PluginManifest;
+}) {
+  const { t } = useTranslation();
+  if (!manifest.actions?.some(({ triggers }) => triggers.includes("manual")))
+    return null;
+  return (
+    <InlineMessage tone="warning">
+      {t("plugins.delegationWarning")}
+    </InlineMessage>
+  );
+}
+
 export function PluginApproval({
   plugin,
   servers,
@@ -171,6 +187,7 @@ export function PluginApproval({
           <PluginActions manifest={manifest} />
         </DetailsList>
       )}
+      <PluginDelegationWarning manifest={manifest} />
       <PluginScope ids={plugin.server_ids ?? []} servers={servers} />
     </>
   );

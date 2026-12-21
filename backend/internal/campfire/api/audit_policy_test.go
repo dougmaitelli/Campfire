@@ -180,6 +180,8 @@ func TestDownloadAuditCompletionAndWriteFailures(t *testing.T) {
 
 func TestSensitiveAuditRouteTargets(t *testing.T) {
 	for _, tc := range []struct{ pattern, path, target, want string }{
+		{"POST /api/v1/servers/{id}/plugins/{pluginID}/actions/{actionID}", "/api/v1/servers/game/plugins/community.report/actions/send", "server:game", "server:game"},
+		{"POST /api/v1/plugins/{id}/actions/{actionID}", "/api/v1/plugins/community.report/actions/send", "api", "api"},
 		{"DELETE /api/v1/servers/{id}/access/grants/{grantID}", "/api/v1/servers/game/access/grants/4", "server:game", "server:game grant:4"},
 		{"DELETE /api/v1/servers/{id}/members/{userID}", "/api/v1/servers/game/members/8", "server:game", "server:game user:8"},
 		{"GET /api/v1/servers/{id}/backups/{name}", "/api/v1/servers/game/backups/game.tar.gz", "server:game", "server:game backup:game.tar.gz"},

@@ -46,6 +46,15 @@ type PluginGrant struct {
 	OperationToken string `gorm:"type:text;not null;default:''"`
 }
 
+// PluginManualReceipt keeps the rolling caller budget independent of activity
+// pruning. It stores no action data and expires after the admission window.
+type PluginManualReceipt struct {
+	RunID      string `gorm:"type:text;primaryKey"`
+	PluginID   string `gorm:"type:text;not null;index:plugin_manual_rate,priority:1"`
+	UserID     int64  `gorm:"not null;index:plugin_manual_rate,priority:2"`
+	AcceptedAt int64  `gorm:"not null;index;index:plugin_manual_rate,priority:3"`
+}
+
 // PluginRun doubles as the outbox and bounded activity history. NextAttemptAt
 // is a due time for pending work and a lease deadline while running or sending.
 type PluginRun struct {
@@ -57,9 +66,10 @@ type PluginRun struct {
 	Digest     string `gorm:"type:text;not null"`
 	ServerID   string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:2"`
 	GrantToken string `gorm:"type:text;not null"`
-	// Events have no initiating administrator. Actions retain their authority
-	// and optional execution link independently of schedule definition changes.
+	// Direct actions retain the caller. Scheduled actions retain the admin
+	// and execution link. Events and webhooks have no initiating user.
 	ActionUserID  int64  `gorm:"not null;default:0"`
+	Delegated     bool   `gorm:"not null;default:false"`
 	ScheduleRunID string `gorm:"type:text;not null;default:''"`
 	EventID       string `gorm:"type:text;not null;uniqueIndex:plugin_event,priority:3"`
 	Type          string `gorm:"type:text;not null"`

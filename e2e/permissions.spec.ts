@@ -138,7 +138,11 @@ test("permission tree adds prerequisites and clears dependent grants without con
     confirmations.push(confirmation.message());
     await confirmation.accept();
   });
-  await expect(dialog.getByRole("checkbox")).toHaveCount(18);
+  const pluginActions = dialog.getByRole("checkbox", {
+    name: "Run plugin actions",
+    exact: true,
+  });
+  await expect(pluginActions).not.toBeChecked();
   const deleteServer = dialog.getByRole("checkbox", {
     name: "Delete server",
     exact: true,
@@ -176,7 +180,10 @@ test("permission tree adds prerequisites and clears dependent grants without con
   await write.check();
   await write.uncheck();
   await expect(restore).toBeChecked();
+  await pluginActions.check();
   await operate.uncheck();
+  await expect(pluginActions).toBeChecked();
+  await pluginActions.uncheck();
   await expect(restore).not.toBeChecked();
   for (const name of [
     "Configure server",

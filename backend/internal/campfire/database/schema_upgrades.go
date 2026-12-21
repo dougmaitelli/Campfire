@@ -5,6 +5,7 @@ import (
 
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
+	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/plugins"
 
 	"gorm.io/gorm"
@@ -65,6 +66,16 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	},
 	29: migrateNotificationHistory,
 	30: migratePluginWebhooks,
+	31: func(tx *gorm.DB) error {
+		return tx.FirstOrCreate(&RolePermission{RoleID: OwnerRole, Permission: accessperm.ServerPluginsRun}).Error
+	},
+	32: func(tx *gorm.DB) error {
+		if err := ensureTables(tx, &PluginManualReceipt{}); err != nil {
+			return err
+		}
+
+		return ensureColumns(tx, &PluginRun{}, "Delegated")
+	},
 }
 
 const schemaVersion = len(schemaUpgrades) - 1

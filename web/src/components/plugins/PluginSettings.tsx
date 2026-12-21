@@ -9,6 +9,7 @@ import { Textarea } from "../forms/Textarea";
 import { TextInput } from "../forms/TextInput";
 import { ToggleSwitch } from "../forms/ToggleSwitch";
 import { InlineMessage } from "../status/InlineMessage";
+import { PluginDelegationWarning } from "./PluginAccess";
 import { pluginFields, webhookField, webhookKey } from "./pluginFields";
 
 function SettingField({
@@ -258,6 +259,7 @@ export function PluginSettings({
                 : "plugins.scopeHelp",
             )}
           </p>
+          <PluginDelegationWarning manifest={plugin.manifest} />
           {servers.length === 0 && (
             <p className="field-help">{t("plugins.noServers")}</p>
           )}

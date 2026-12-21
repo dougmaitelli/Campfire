@@ -404,9 +404,18 @@ func (s *PluginService) Actions(ctx context.Context, server string) ([]repositor
 	return s.store.Actions(ctx, server)
 }
 
+// ManualActions lists only actions the caller can invoke directly on this server.
+func (s *PluginService) ManualActions(ctx context.Context, principal Principal, server string) ([]repository.ManualPluginActions, error) {
+	if !principal.ownSession() {
+		return nil, repository.ErrAccessDenied
+	}
+
+	return s.store.ManualActions(ctx, server, principal.UserID)
+}
+
 // RunAction queues a single manual invocation and returns its invocation ID.
 func (s *PluginService) RunAction(ctx context.Context, principal Principal, id, revision, server, action string) (string, error) {
-	if !principal.CanManagePlugins() {
+	if !principal.ownSession() {
 		return "", repository.ErrAccessDenied
 	}
 

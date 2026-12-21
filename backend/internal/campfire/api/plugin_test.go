@@ -90,6 +90,189 @@ func pluginArchive(t *testing.T, manifest string) []byte {
 	return data.Bytes()
 }
 
+func TestServerPluginActions(t *testing.T) {
+	var (
+		deployment *service.DeploymentService
+		activity   *service.ActivityService
+	)
+
+	f := newAccessFixtureWithServices(t, true, func(d *service.DeploymentService, a *service.ActivityService) {
+		deployment, activity = d, a
+	})
+	_, _, input := serverFixture(t, f.admin)
+	createServer := func() string {
+		t.Helper()
+
+		response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+		var server model.Server
+		if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &server) != nil {
+			t.Fatal(response.Code, response.Body)
+		}
+
+		return server.ID
+	}
+
+	server := createServer()
+	input.Name, input.Ports[0].HostPort = "Second", 25566
+	other := createServer()
+
+	const (
+		base = "/api/v1/servers/"
+		list = "/plugins/actions"
+		run  = "/plugins/test.events/actions/report"
+	)
+
+	path := base + server
+	expectAccess(t, f.admin, "GET", path+list, "", http.StatusServiceUnavailable)
+	expectAccess(t, f.admin, "POST", path+run, "", http.StatusServiceUnavailable)
+
+	ctx := t.Context()
+	setup := service.NewPluginService(f.db.ORM(), t.TempDir(), deployment)
+	t.Cleanup(setup.Close)
+
+	view, err := setup.Install(ctx, pluginArchive(t, `{"schema":1,"id":"test.events","name":"Events","version":"1.0.0","api_version":1,
+		"actions":[{"id":"report","name":"Report","description":"Send report","triggers":["manual","schedule"],"suggested_cron":"0 3 * * *"},
+		{"id":"daily","name":"Daily","triggers":["schedule"]},{"id":"hook","name":"Hook","triggers":["webhook"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	view, err = setup.Configure(ctx, view.Manifest.ID, view.Revision, plugins.Config{
+		Digest: view.Digest, ServerIDs: []string{server, other},
+		Settings: map[string]string{plugins.WebhookSecretKey: "private-webhook-key-with-32-bytes"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stale := view.Revision
+
+	view, err = setup.Enable(ctx, view.Manifest.ID, stale, plugins.Approval{Digest: view.Digest})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	panel := api.New(nil, nil, nil).WithActivity(activity).WithPlugins(setup)
+	admin := authenticatedTestAPI(t, f.db, panel)
+	f.panel = panel.Handler()
+	user, member := f.user("plugin-runner", database.UserRole)
+	response := request(f.admin, "POST", "/api/v1/roles", `{"name":"Reporter","scope":"server","permissions":["server.view"]}`)
+
+	var role service.RoleView
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &role) != nil {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	expectAccess(t, f.admin, "POST", path+"/access/grants", fmt.Sprintf(`{"username":%q,"access_role_id":%d}`, user.Username, role.ID), http.StatusNoContent)
+
+	denied := func(handler http.Handler, endpoint string, code int) {
+		t.Helper()
+		expectAccess(t, handler, "GET", endpoint+list, "", code)
+		expectAccess(t, withPluginRevision(handler, view.Revision), "POST", endpoint+run, "", code)
+	}
+
+	denied(member, path, http.StatusForbidden)
+
+	assertRejected := func(status int) {
+		t.Helper()
+
+		target := "server:" + server + " plugin:test.events action:report"
+
+		var count int64
+		if err := f.db.ORM().Model(&database.AuditEvent{}).
+			Where("action = ? AND outcome = ? AND user_id = ? AND status = ? AND target = ?", "plugin.run", audit.Failed, user.ID, status, target).
+			Count(&count).Error; err != nil || count != 1 {
+			t.Fatal("rejected request lost its caller or action target", status, count, err)
+		}
+	}
+	assertRejected(http.StatusForbidden)
+
+	history := request(member, "GET", "/api/v1/auth/profile/history", "")
+	if history.Code != http.StatusOK || !strings.Contains(history.Body.String(), "server:"+server) || strings.Contains(history.Body.String(), "test.events") {
+		t.Fatal("personal history disclosed a denied plugin or lost the server", history.Code)
+	}
+
+	expectAccess(t, f.admin, "PUT", fmt.Sprintf("/api/v1/roles/%d", role.ID), `{"name":"Reporter","scope":"server","permissions":["server.plugins.run"]}`, http.StatusOK)
+	denied(member, base+other, http.StatusNotFound)
+
+	_, preview := previewAs(t, admin, user.ID)
+	_, token := createTestAPIToken(t, member, `["*"]`)
+
+	denied(preview, path, http.StatusForbidden)
+	denied(bearerAPI(f.panel, token), path, http.StatusForbidden)
+
+	reviewed := withPluginRevision(member, view.Revision)
+	expectAccess(t, member, "GET", "/api/v1/plugins/actions/options?server_id="+server, "", http.StatusForbidden)
+	expectAccess(t, reviewed, "POST", "/api/v1/plugins/test.events/actions/report", fmt.Sprintf(`{"server_id":%q}`, server), http.StatusForbidden)
+	expectAccess(t, reviewed, "POST", "/api/v1/plugins/test.events/activity/1/retry", `{}`, http.StatusForbidden)
+
+	response = request(member, "GET", path+list, "")
+
+	var options []struct {
+		ID       string `json:"plugin_id"`
+		Name     string `json:"plugin_name"`
+		Revision string `json:"revision"`
+		Actions  []struct {
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"actions"`
+	}
+
+	decoder := json.NewDecoder(response.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&options); err != nil || response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
+		len(options) != 1 || options[0].ID != view.Manifest.ID || options[0].Name != "Events" || options[0].Revision != view.Revision ||
+		len(options[0].Actions) != 1 || options[0].Actions[0].ID != "report" || options[0].Actions[0].Name != "Report" || options[0].Actions[0].Description != "Send report" {
+		t.Fatal("expected only public manual action fields", response.Code, err, options)
+	}
+
+	expectAccess(t, member, "POST", path+run, "", http.StatusBadRequest)
+	expectAccess(t, withPluginRevision(member, stale), "POST", path+run, "", http.StatusConflict)
+	expectAccess(t, reviewed, "POST", path+"/plugins/test.events/actions/daily", "", http.StatusConflict)
+	expectAccess(t, reviewed, "POST", path+"/plugins/test.events/actions/hook", "", http.StatusConflict)
+
+	const unverified = "private-credential"
+
+	expectAccess(t, reviewed, "POST", path+"/plugins/test.events/actions/"+unverified, "", http.StatusConflict)
+	expectAccess(t, reviewed, "POST", path+"/plugins/"+unverified+"/actions/report", "", http.StatusConflict)
+	expectAccess(t, withPluginRevision(admin, view.Revision), "POST", "/api/v1/plugins/"+unverified+"/actions/report", fmt.Sprintf(`{"server_id":%q}`, server), http.StatusConflict)
+
+	var leaked int64
+	if err := f.db.ORM().Model(&database.AuditEvent{}).Where("target LIKE ?", "%"+unverified+"%").Count(&leaked).Error; err != nil || leaked != 0 {
+		t.Fatal("audit retained unverified identifiers", leaked, err)
+	}
+
+	expectAccess(t, reviewed, "POST", path+run, "", http.StatusAccepted)
+
+	var runs []database.PluginRun
+	if err := f.db.ORM().Find(&runs).Error; err != nil || len(runs) != 1 || runs[0].Type != "manual.report" ||
+		runs[0].ServerID != server || runs[0].ActionUserID != user.ID || runs[0].State != plugins.RunPending {
+		t.Fatal("expected one pending manual action under the delegated user", err)
+	}
+
+	runID, ok := strings.CutPrefix(runs[0].EventID, "action:")
+	target := "plugin:test.events action:report server:" + server + " run:" + runID
+
+	event := assertAuditOutcome(t, f, "plugin.run", audit.Accepted, target)
+	if !ok || runID == "" || event.Target != target || event.UserID == nil || *event.UserID != user.ID {
+		t.Fatal("audit record did not identify the delegated caller and invocation")
+	}
+
+	assertRejected(http.StatusConflict)
+
+	for range 9 {
+		expectAccess(t, reviewed, "POST", path+run, "", http.StatusAccepted)
+	}
+
+	limited := request(reviewed, "POST", path+run, "")
+	if limited.Code != http.StatusTooManyRequests || !strings.Contains(limited.Body.String(), "plugin.manual_limit") {
+		t.Fatal("manual action limit was not reported", limited.Code, limited.Body)
+	}
+}
+
 func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	var (
 		deployment *service.DeploymentService

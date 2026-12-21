@@ -79,6 +79,12 @@ func TestAPITokensInheritPermissionsAndRestrictAdmin(t *testing.T) {
 		t.Fatal("secret leaked", listing.Code, listing.Body)
 	}
 
+	if strings.Contains(listing.Body.String(), "server.plugins.run") {
+		t.Fatal("browser-only plugin actions advertised as an API token scope")
+	}
+
+	expectAccess(t, browser, "POST", "/api/v1/tokens", `{"name":"plugins","expires_in_days":30,"scopes":["server.plugins.run"]}`, http.StatusBadRequest)
+
 	_, other := f.user("other", database.UserRole)
 	expectAccess(t, other, "DELETE", fmt.Sprintf("/api/v1/tokens/%d", token.ID), "", http.StatusNotFound)
 	_, scoped := createTestAPIToken(t, f.admin, `["server.view"]`)

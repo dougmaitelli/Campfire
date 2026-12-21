@@ -30,12 +30,9 @@ also [notify server viewers](/Campfire/plugins/#inbox-notifications) in Campfire
       plugin actions from signed callbacks with size, rate and replay limits.
 - [x] **[Server actions](/Campfire/plugins/#server-actions)** — Request approved
       power operations or backups with permission checks, a cooldown and server activity records.
-
-### Next
-
-- [ ] **Delegated actions** — Let administrators grant users and roles access
-      to specific plugin actions on selected servers. Check both the user’s
-      access and the plugin’s grants when the action runs.
+- [x] **[Delegated actions](/Campfire/plugins/#delegate-manual-actions)** — Grant
+      users and roles access to all manual plugin actions on selected servers.
+      Power and backup requests also require the caller's normal server permissions.
 
 ### Later: Panel extensions
 

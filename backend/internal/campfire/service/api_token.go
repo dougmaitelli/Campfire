@@ -17,8 +17,22 @@ import (
 	"campfire/internal/shared/model"
 )
 
-// APITokenScopes is the existing permission vocabulary plus all current access.
-var APITokenScopes = append([]model.PermissionID{accessperm.AllAccess, accessperm.ServersCreate, accessperm.ServersManageAll, accessperm.SparksManage, accessperm.EmbersManage, accessperm.UsersManage, accessperm.RolesManage, accessperm.AuditView, accessperm.NotificationsRead, accessperm.NotificationsWrite, accessperm.NotificationsManage}, accessperm.All()...)
+// APITokenScopes lists platform and server permissions available to tokens.
+var APITokenScopes = func() []model.PermissionID {
+	platform := []model.PermissionID{
+		accessperm.AllAccess, accessperm.ServersCreate, accessperm.ServersManageAll, accessperm.SparksManage,
+		accessperm.EmbersManage, accessperm.UsersManage, accessperm.RolesManage, accessperm.AuditView,
+		accessperm.NotificationsRead, accessperm.NotificationsWrite, accessperm.NotificationsManage,
+	}
+	server := accessperm.TokenCatalog()
+	scopes := slices.Grow(platform, len(server))
+
+	for _, item := range server {
+		scopes = append(scopes, item.ID)
+	}
+
+	return scopes
+}()
 
 // CreateAPIToken returns a secret exactly once. Scopes restrict live user access
 // and cannot independently grant any platform permission or server membership.

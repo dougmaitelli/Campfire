@@ -28,6 +28,8 @@ func (a *API) WithPlugins(s *service.PluginService) *API {
 }
 
 func (a *API) pluginAdmin(next http.HandlerFunc) http.HandlerFunc {
+	handle := a.pluginRequest(next)
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		p := currentUser(r)
 		if !p.CanManagePlugins() {
@@ -35,12 +37,18 @@ func (a *API) pluginAdmin(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
+		handle(w, r)
+	}
+}
+
+func (a *API) pluginRequest(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+
 		if a.plugins == nil {
 			writeError(w, plugins.ErrUnavailable)
 			return
 		}
-
-		w.Header().Set("Cache-Control", "no-store")
 
 		if r.PathValue("id") != "" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(pluginRevision) == "" {
 			writeError(w, plugins.ErrInvalid)
@@ -93,6 +101,20 @@ func (a *API) pluginActions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
+func (a *API) serverPluginActions(w http.ResponseWriter, r *http.Request) {
+	items, err := a.plugins.ManualActions(r.Context(), currentUser(r), r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (a *API) runServerPluginAction(w http.ResponseWriter, r *http.Request) {
+	a.queuePluginAction(w, r, r.PathValue("pluginID"), r.PathValue("id"))
+}
+
 func (a *API) runPluginAction(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ServerID string `json:"server_id"`
@@ -106,15 +128,19 @@ func (a *API) runPluginAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, action := r.PathValue("id"), r.PathValue("actionID")
+	a.queuePluginAction(w, r, r.PathValue("id"), input.ServerID)
+}
 
-	runID, err := a.plugins.RunAction(r.Context(), currentUser(r), id, r.Header.Get(pluginRevision), input.ServerID, action)
+func (a *API) queuePluginAction(w http.ResponseWriter, r *http.Request, id, serverID string) {
+	action := r.PathValue("actionID")
+
+	runID, err := a.plugins.RunAction(r.Context(), currentUser(r), id, r.Header.Get(pluginRevision), serverID, action)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
-	auditTarget(r, "plugin:"+id+" action:"+action+" server:"+input.ServerID+" run:"+runID)
+	auditTarget(r, "plugin:"+id+" action:"+action+" server:"+serverID+" run:"+runID)
 	w.WriteHeader(http.StatusAccepted)
 }
 

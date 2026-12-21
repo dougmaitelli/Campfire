@@ -215,7 +215,7 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, result Pl
 		now := time.Now().Unix()
 
 		var row database.PluginRun
-		if err := pluginLease(tx, w, now).Select("id", "plugin_id", "state", "attempts", "schedule_run_id").Limit(1).Find(&row).Error; err != nil {
+		if err := pluginLease(tx, w, now).Select("id", "plugin_id", "state", "attempts", "schedule_run_id", "action_user_id", "delegated").Limit(1).Find(&row).Error; err != nil {
 			return err
 		}
 
@@ -226,7 +226,7 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, result Pl
 		if state == plugins.RunDelivered && result.Notice != nil {
 			outcome, err := publishPluginNotice(tx, w, *result.Notice, now)
 			if errors.Is(err, plugins.ErrConflict) {
-				// Authority (e.g. the initiating administrator's role) can
+				// Authority (e.g. the initiating user's server grant) can
 				// lapse without revoking the lease. Do not replay this run.
 				state, message = plugins.RunCancelled, ""
 			} else if err != nil {
@@ -266,6 +266,12 @@ func (r *PluginRepository) Finish(ctx context.Context, w plugins.Work, result Pl
 func finishPluginRun(tx *gorm.DB, row *database.PluginRun, state plugins.RunState, message string, now int64) (bool, error) {
 	if err := updatePluginRun(tx, row, state, message, now, 0); err != nil {
 		return false, err
+	}
+
+	// A delegate cannot suspend the installation for other servers or
+	// reset the failure streak of automated work. Keep the run in activity.
+	if row.Delegated {
+		return false, nil
 	}
 
 	if err := finishPluginExecution(tx, row.ScheduleRunID, state, message, now); err != nil || state == plugins.RunCancelled {
@@ -328,12 +334,12 @@ func (r *PluginRepository) Retry(ctx context.Context, id string, run int64, revi
 			return err
 		}
 
-		full, err := pluginQueueFull(tx, id)
+		active, err := activePluginRuns(tx, id)
 		if err != nil {
 			return err
 		}
 
-		if full {
+		if pluginQueueAtCapacity(active, directPluginAction(&row)) {
 			return plugins.ErrQueueFull
 		}
 

@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { APIError } from "../api/client";
 
-export function usePluginAction(onConflict?: () => Promise<void>) {
+export function usePluginAction(onConflict?: () => void | Promise<void>) {
   const { t } = useTranslation();
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);

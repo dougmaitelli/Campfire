@@ -18,6 +18,10 @@ func (a *API) Handler() http.Handler {
 			m = mode[0]
 		}
 
+		if action == "plugin.run" {
+			handler = a.auditPluginRun(handler)
+		}
+
 		mux.Handle(pattern, auditedRoute{Handler: handler, action: action, mode: m})
 	}
 	platform := func(pattern string, permission model.PermissionID, action audit.Action, handler http.HandlerFunc, mode ...auditMode) {
@@ -204,6 +208,8 @@ func (a *API) Handler() http.Handler {
 	platform("POST /api/v1/servers/{id}/transfers", accessperm.SparksManage, "server.transfer", a.platformPermission(accessperm.ServersManageAll, a.beginTransfer))
 	server("POST /api/v1/servers/{id}/configuration", accessperm.ServerOperate, "server.configuration.sync", a.syncServerConfiguration)
 	server("POST /api/v1/servers/{id}/actions", accessperm.ServerView, "server.action", a.serverAction)
+	server("GET /api/v1/servers/{id}/plugins/actions", accessperm.ServerPluginsRun, "", a.pluginRequest(a.serverPluginActions))
+	server("POST /api/v1/servers/{id}/plugins/{pluginID}/actions/{actionID}", accessperm.ServerPluginsRun, "plugin.run", a.pluginRequest(a.runServerPluginAction))
 	server("GET /api/v1/servers/{id}/status", accessperm.ServerView, "", a.serverStatus)
 	server("GET /api/v1/servers/{id}/console/history", accessperm.ServerConsoleRead, "", a.consoleHistory)
 	server("GET /api/v1/servers/{id}/console/snippets", accessperm.ServerConsoleWrite, "", a.consoleSnippets)

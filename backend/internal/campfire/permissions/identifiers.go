@@ -36,4 +36,5 @@ const (
 	ServerSchedulesRead   = "server.schedules.read"
 	ServerSchedulesManage = "server.schedules.manage"
 	ServerSchedulesRun    = "server.schedules.run"
+	ServerPluginsRun      = "server.plugins.run"
 )

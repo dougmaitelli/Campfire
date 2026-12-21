@@ -25,6 +25,12 @@ const catalog: PermissionDefinition[] = [
     requires: [],
   },
   {
+    id: Permission.ServerPluginsRun,
+    group: "Plugins",
+    label: "Run plugin actions",
+    requires: [Permission.ServerView],
+  },
+  {
     id: Permission.ServerFilesRead,
     group: "Files",
     label: "Read files",
@@ -53,7 +59,9 @@ beforeEach(() => {
   vi.spyOn(permissions, "permissionCatalog").mockResolvedValue(catalog);
   vi.spyOn(tokens, "listTokens").mockResolvedValue({
     tokens: [],
-    scopes: Object.values(Permission),
+    scopes: Object.values(Permission).filter(
+      (id) => id !== Permission.ServerPluginsRun,
+    ),
     permissions: catalog,
   });
   vi.spyOn(tokens, "createToken").mockImplementation(
@@ -275,6 +283,9 @@ test("platform-only token does not acquire server access", async () => {
   fireEvent.click(checkbox("View audit log"));
   expect(checkbox("View server").checked).toBe(false);
   expect(checkbox("View server").disabled).toBe(false);
+  expect(
+    within(server).queryByRole("checkbox", { name: "Run plugin actions" }),
+  ).toBeNull();
   await create();
   expect(tokens.createToken).toHaveBeenCalledWith(
     "Automation",
@@ -371,6 +382,14 @@ test("server roles keep their required view permission and share the same tree",
   await screen.findByRole("checkbox", { name: "Delete files" });
   expect(checkbox("View server").checked).toBe(true);
   expect(checkbox("View server").disabled).toBe(true);
+  const plugins = screen.getByRole<HTMLInputElement>("checkbox", {
+    name: "Run plugin actions",
+    description:
+      "Run all current and future manual plugin actions on this server",
+  });
+  fireEvent.click(plugins);
+  expect(plugins.checked).toBe(true);
+  expect(checkbox("Read files").checked).toBe(false);
   fireEvent.click(checkbox("Delete files"));
   expect(checkbox("Write files").checked).toBe(true);
   expect(checkbox("Read files").checked).toBe(true);

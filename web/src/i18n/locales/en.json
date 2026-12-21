@@ -177,9 +177,14 @@
     "plugin": "Plugin",
     "id": "Plugin ID",
     "action": "Plugin action",
+    "choosePlugin": "Choose a plugin",
     "chooseAction": "Choose an action",
     "chooseServer": "Choose a server",
     "runAction": "Run an action",
+    "runOnServer": "Run plugin action",
+    "runOnServerHelp": "Choose an action to run on {{server}}. Power and backup requests require your usual server permissions.",
+    "serverQueued": "Action queued.",
+    "noServerActions": "No plugin actions are available on this server.",
     "queued": "Action queued. Check Activity for the result.",
     "suggestedCron": "Suggested cron",
     "triggers": {
@@ -207,6 +212,7 @@
     },
     "scheduleHelp": "Create a schedule on the Schedules page. Enabling the plugin does not create schedules.",
     "actionScopeHelp": "The plugin can run only for selected servers. New servers are not included automatically.",
+    "delegationWarning": "Once enabled, server owners and users with Run plugin actions can run every manual action on the selected servers. These actions can use the plugin’s saved credentials.",
     "liveActionSettings": "Removing a server cancels its queued runs and pauses its plugin schedules. Requests already sent may still arrive.",
     "version": "Version",
     "previous": "Previous version",
@@ -299,8 +305,8 @@
         "metrics": "Read CPU, memory and disk usage",
         "game_state": "Read player counts, capacity and all custom game fields, which may include player names",
         "settings": "Read resource limits, restart policy and whether game integration is enabled",
-        "power": "Start, stop, restart or force stop the server as the approving administrator. A force stop can cause unsaved data to be lost.",
-        "backup": "Create a full backup as the approving administrator without stopping the server"
+        "power": "Start, stop, restart or force stop the server. Direct runs require the caller’s power permission. Other triggers use the approving administrator’s access. A force stop can cause unsaved data to be lost.",
+        "backup": "Create a full backup without stopping the server. Direct runs require the caller’s backup creation permission. Other triggers use the approving administrator’s access."
       },
       "notifications": {
         "send": "Send inbox notifications that can share data with everyone who can view the server. Browser push alerts do not include the message."
@@ -1255,7 +1261,6 @@
     "stopServerDuringBackupDescription": "Stops a running server before the backup and starts it again afterwards. Servers already stopped remain stopped.",
     "action": "Action",
     "runPlugin": "Run plugin",
-    "choosePlugin": "Choose a plugin",
     "noPlugins": "No scheduled plugin actions for this server",
     "pluginScope": "Enable a plugin with a scheduled action and give it access to this server in Plugins.",
     "pluginChanged": "The saved action or package is no longer available. Choose an action and save to use the currently approved package.",
@@ -2232,6 +2237,7 @@
     "Files": "Files",
     "Backups": "Backups",
     "Schedules": "Schedules",
+    "Plugins": "Plugins",
     "Platform": "Platform"
   },
   "viewAs": {
@@ -2281,7 +2287,8 @@
     "server_delete": "Delete server",
     "server_schedules_read": "View schedules",
     "server_schedules_manage": "Manage schedules",
-    "server_schedules_run": "Run schedules"
+    "server_schedules_run": "Run schedules",
+    "server_plugins_run": "Run plugin actions"
   },
   "permissionLabels": {
     "server_view": "View overview, status, and metrics",
@@ -2301,7 +2308,8 @@
     "server_delete": "Delete the server and its game data",
     "server_schedules_read": "View schedules and execution history",
     "server_schedules_manage": "Create, edit, enable, and remove schedules",
-    "server_schedules_run": "Run schedules and retry their executions"
+    "server_schedules_run": "Run schedules and retry their executions",
+    "server_plugins_run": "Run all current and future manual plugin actions on this server"
   },
   "sessions": {
     "title": "Active sessions",

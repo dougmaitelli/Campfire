@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/limits"
 )
 
@@ -104,6 +105,42 @@ func TestHistoryRetentionUsesIndependentInboxAge(t *testing.T) {
 	var retained []database.Notification
 	if err := db.ORM().Find(&retained).Error; err != nil || len(retained) != 1 || retained[0].ID != recent.ID {
 		t.Fatal("wrong inbox retention", retained, err)
+	}
+}
+
+func TestIdlePluginReceiptsExpireWithoutHistoryRetention(t *testing.T) {
+	s, db, _, _ := activityFixture(t)
+	now := time.Now().Truncate(time.Second)
+	admission := now.Add(-time.Minute).Unix()
+	replay := now.Unix() - 2*plugins.WebhookSkew
+
+	manual := []database.PluginManualReceipt{
+		{PluginID: "removed", UserID: 1, RunID: "expired", AcceptedAt: admission},
+		{PluginID: "removed", UserID: 1, RunID: "live", AcceptedAt: admission + 1},
+	}
+	hooks := []database.PluginWebhookReceipt{
+		{PluginID: "removed", DeliveryID: "expired", AcceptedAt: replay - 1},
+		{PluginID: "removed", DeliveryID: "live", AcceptedAt: replay},
+	}
+
+	if err := db.ORM().Create(&manual).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Create(&hooks).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if more, err := s.pruneHistory(t.Context(), now); err != nil || more {
+		t.Fatal("idle receipt cleanup", more, err)
+	}
+
+	if err := db.ORM().Find(&manual).Error; err != nil || len(manual) != 1 || manual[0].RunID != "live" {
+		t.Fatal("wrong manual admission window", manual, err)
+	}
+
+	if err := db.ORM().Find(&hooks).Error; err != nil || len(hooks) != 1 || hooks[0].DeliveryID != "live" {
+		t.Fatal("wrong webhook replay window", hooks, err)
 	}
 }
 

@@ -55,9 +55,13 @@ func (p Principal) Allows(action model.PermissionID) bool {
 	return p.tokenAllows(action) && (p.Admin || slices.Contains(p.Permissions, action))
 }
 
+func (p Principal) ownSession() bool {
+	return p.UserID > 0 && p.APITokenID == 0 && p.ScopeLimit == nil && !p.viewAs
+}
+
 // CanManagePlugins requires an administrator's own browser session, even for reads.
 func (p Principal) CanManagePlugins() bool {
-	return p.UserID > 0 && p.Admin && p.RoleID == database.AdminRole && p.APITokenID == 0 && p.ScopeLimit == nil && !p.viewAs
+	return p.ownSession() && p.Admin && p.RoleID == database.AdminRole
 }
 
 // CanManageIntegrations centralizes the admin and unrestricted-token boundary.
@@ -75,11 +79,13 @@ func (p Principal) tokenAllows(action model.PermissionID) bool {
 
 func (p Principal) restrictServer(actions []model.PermissionID) []model.PermissionID {
 	actions = accessperm.Expand(actions)
-	if p.APITokenID == 0 && p.ScopeLimit == nil {
+	if p.ownSession() {
 		return actions
 	}
 
-	return accessperm.Restrict(slices.DeleteFunc(slices.Clone(actions), func(action model.PermissionID) bool { return !p.tokenAllows(action) }))
+	return accessperm.Restrict(slices.DeleteFunc(actions, func(action model.PermissionID) bool {
+		return action == accessperm.ServerPluginsRun || !p.tokenAllows(action)
+	}))
 }
 
 func roleActions(role database.Role) []model.PermissionID {

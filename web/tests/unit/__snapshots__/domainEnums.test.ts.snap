@@ -268,6 +268,7 @@ exports[`domain members preserve serialized contract values 1`] = `
     "ServerFilesRead": "server.files.read",
     "ServerFilesWrite": "server.files.write",
     "ServerOperate": "server.operate",
+    "ServerPluginsRun": "server.plugins.run",
     "ServerReinstall": "server.reinstall",
     "ServerSchedulesManage": "server.schedules.manage",
     "ServerSchedulesRead": "server.schedules.read",

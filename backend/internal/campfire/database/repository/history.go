@@ -16,6 +16,8 @@ import (
 // HistoryCutoffs selects the oldest records to keep. Zero disables a collection.
 type HistoryCutoffs struct {
 	Audit, Operations, Notifications time.Time
+	// Receipts use their own admission and replay windows, not history ages.
+	PluginReceiptsAt time.Time
 }
 
 // PruneHistory removes a bounded batch per collection, preserving active work.
@@ -57,6 +59,22 @@ func (r *ActivityRepository) PruneHistory(ctx context.Context, before HistoryCut
 			}
 
 			more = more || result.RowsAffected == batch
+		}
+
+		if !before.PluginReceiptsAt.IsZero() {
+			now := before.PluginReceiptsAt.Unix()
+
+			manual := pruneManualReceipts(tx, now-pluginAdmissionWindow, batch)
+			if manual.Error != nil {
+				return manual.Error
+			}
+
+			webhooks := pruneWebhookReceipts(tx, now-pluginReplayWindow, batch)
+			if webhooks.Error != nil {
+				return webhooks.Error
+			}
+
+			more = more || manual.RowsAffected == batch || webhooks.RowsAffected == batch
 		}
 
 		if !before.Notifications.IsZero() {

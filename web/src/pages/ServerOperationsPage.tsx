@@ -364,6 +364,7 @@ export function ServerOperationsPage({
               canReinstall={canReinstall}
               canOperate={!showInstallEmpty && canOperate}
               actions={management.actions}
+              onMenuOpen={management.onMenuOpen}
               onAction={requestAction}
             />
           )

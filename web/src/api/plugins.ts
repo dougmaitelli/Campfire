@@ -36,10 +36,20 @@ export interface PluginSetting {
   required?: boolean;
 }
 
-export interface PluginAction {
+export interface PluginActionSummary {
   id: string;
   name: string;
   description?: string;
+}
+
+export interface ServerPluginActions {
+  plugin_id: string;
+  plugin_name: string;
+  revision: string;
+  actions: PluginActionSummary[];
+}
+
+export interface PluginAction extends PluginActionSummary {
   triggers: ("schedule" | "manual" | "webhook")[];
   suggested_cron?: string;
 }
@@ -118,6 +128,8 @@ export interface PluginRun {
 
 const base = "/api/v1/plugins";
 const pluginURL = (id: string) => `${base}/${encodeURIComponent(id)}`;
+const serverPluginsURL = (id: string) =>
+  `/api/v1/servers/${encodeURIComponent(id)}/plugins`;
 
 export function pluginWebhookURL(
   id: string,
@@ -139,6 +151,29 @@ export async function listPlugins(signal: AbortSignal) {
 
 export async function getPlugin(id: string, signal: AbortSignal) {
   return readJSON<Plugin>(await apiFetch(pluginURL(id), { signal }));
+}
+
+export async function listServerPluginActions(
+  serverID: string,
+  signal: AbortSignal,
+) {
+  return readJSONArray<ServerPluginActions>(
+    await apiFetch(`${serverPluginsURL(serverID)}/actions`, { signal }),
+  );
+}
+
+export async function runServerPluginAction(
+  serverID: string,
+  plugin: ServerPluginActions,
+  actionID: string,
+) {
+  await expectStatus(
+    await apiFetch(
+      `${serverPluginsURL(serverID)}/${encodeURIComponent(plugin.plugin_id)}/actions/${encodeURIComponent(actionID)}`,
+      { method: "POST", headers: revisionHeaders(plugin) },
+    ),
+    202,
+  );
 }
 
 export async function listScheduledPlugins(
@@ -179,7 +214,7 @@ export async function listPluginServers(signal: AbortSignal) {
   return servers.filter((server) => !server.deletion_pending);
 }
 
-function revisionHeaders({ revision }: Plugin | PluginRun) {
+function revisionHeaders({ revision }: { revision: string }) {
   return { "X-Plugin-Revision": revision };
 }
 

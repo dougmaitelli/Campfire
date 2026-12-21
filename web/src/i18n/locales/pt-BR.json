@@ -177,9 +177,14 @@
     "plugin": "Plugin",
     "id": "ID do plugin",
     "action": "Ação do plugin",
+    "choosePlugin": "Escolha um plugin",
     "chooseAction": "Escolha uma ação",
     "chooseServer": "Escolha um servidor",
     "runAction": "Executar uma ação",
+    "runOnServer": "Executar ação de plugin",
+    "runOnServerHelp": "Escolha uma ação para executar em {{server}}. As solicitações de controle de energia e de backup exigem suas permissões habituais no servidor.",
+    "serverQueued": "Ação na fila.",
+    "noServerActions": "Não há ações de plugins disponíveis neste servidor.",
     "queued": "Ação na fila. Confira o resultado na aba Atividade.",
     "suggestedCron": "Expressão cron sugerida",
     "triggers": {
@@ -207,6 +212,7 @@
     },
     "scheduleHelp": "Crie um agendamento na página Agendamentos. Ativar o plugin não cria agendamentos.",
     "actionScopeHelp": "O plugin só pode ser executado nos servidores selecionados. Novos servidores não são incluídos automaticamente.",
+    "delegationWarning": "Com o plugin ativado, os proprietários dos servidores selecionados e os usuários com a permissão Executar ações de plugins podem executar todas as ações manuais nesses servidores. Essas ações podem usar as credenciais salvas do plugin.",
     "liveActionSettings": "Remover um servidor cancela as execuções dele na fila e pausa os agendamentos do plugin nesse servidor. Solicitações já enviadas ainda podem chegar.",
     "version": "Versão",
     "previous": "Versão anterior",
@@ -299,8 +305,8 @@
         "metrics": "Ler o uso de CPU, memória e disco",
         "game_state": "Ler a quantidade de jogadores, a capacidade e todos os campos personalizados do jogo, que podem incluir nomes de jogadores",
         "settings": "Ler limites de recursos, a política de reinício e se a integração com o jogo está ativa",
-        "power": "Iniciar, parar, reiniciar ou forçar a parada do servidor em nome do administrador que aprovou o plugin. A parada forçada pode causar a perda de dados não salvos.",
-        "backup": "Criar um backup completo em nome do administrador que aprovou o plugin sem parar o servidor"
+        "power": "Iniciar, parar, reiniciar ou forçar a parada do servidor. Execuções diretas exigem a permissão do usuário para operar o servidor. Outros gatilhos usam as permissões do administrador que aprovou o plugin. A parada forçada pode causar a perda de dados não salvos.",
+        "backup": "Criar um backup completo sem parar o servidor. Execuções diretas exigem a permissão do usuário para criar backups. Outros gatilhos usam as permissões do administrador que aprovou o plugin."
       },
       "notifications": {
         "send": "Enviar notificações na caixa de entrada que podem compartilhar dados com todos que podem visualizar o servidor. Os alertas push do navegador não incluem a mensagem."
@@ -1255,7 +1261,6 @@
     "stopServerDuringBackupDescription": "Para um servidor que esteja em execução antes do backup e o inicia novamente depois. Servidores já parados permanecem parados.",
     "action": "Ação",
     "runPlugin": "Executar plugin",
-    "choosePlugin": "Escolha um plugin",
     "noPlugins": "Nenhuma ação de plugin disponível para agendamento neste servidor",
     "pluginScope": "Na página Plugins, ative um plugin com uma ação agendável e conceda acesso a este servidor.",
     "pluginChanged": "A ação ou o pacote salvo não está mais disponível. Escolha uma ação e salve para usar o pacote aprovado atualmente.",
@@ -2232,6 +2237,7 @@
     "Files": "Arquivos",
     "Backups": "Backups",
     "Schedules": "Agendamentos",
+    "Plugins": "Plugins",
     "Platform": "Plataforma"
   },
   "viewAs": {
@@ -2281,7 +2287,8 @@
     "server_delete": "Excluir servidor",
     "server_schedules_read": "Ver agendamentos",
     "server_schedules_manage": "Gerenciar agendamentos",
-    "server_schedules_run": "Executar agendamentos"
+    "server_schedules_run": "Executar agendamentos",
+    "server_plugins_run": "Executar ações de plugins"
   },
   "permissionLabels": {
     "server_view": "Ver visão geral, estado e métricas",
@@ -2301,7 +2308,8 @@
     "server_delete": "Excluir o servidor e seus dados de jogo",
     "server_schedules_read": "Ver agendamentos e histórico de execução",
     "server_schedules_manage": "Criar, editar, habilitar e remover agendamentos",
-    "server_schedules_run": "Executar agendamentos e repetir suas execuções"
+    "server_schedules_run": "Executar agendamentos e repetir suas execuções",
+    "server_plugins_run": "Executar todas as ações manuais de plugins atuais e futuras neste servidor"
   },
   "sessions": {
     "title": "Sessões ativas",

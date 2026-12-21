@@ -201,9 +201,80 @@ func TestPluginScheduleRollbackAndRetryAuthority(t *testing.T) {
 	}
 }
 
+func TestPluginDirectActionsLoseAuthorityOnOwnershipTransfer(t *testing.T) {
+	db, store, _, def := actionSchedule(t)
+	ctx := t.Context()
+
+	owner := database.User{Username: "owner", RoleID: database.UserRole}
+	if err := db.ORM().Create(&owner).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	access := repository.NewAccessRepository(db.ORM())
+	if err := access.TransferOwner(ctx, def.ServerID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	options, err := store.ManualActions(ctx, def.ServerID, owner.ID)
+	if err != nil || len(options) != 1 || len(options[0].Actions) != 2 {
+		t.Fatal("owner could not discover the direct actions", options, err)
+	}
+
+	for range 3 {
+		if _, err := store.RunAction(ctx, def.PluginID, options[0].Revision, def.ServerID, "report", owner.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	failed := claimPlugin(t, store)
+	if _, err := store.Finish(ctx, failed, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.execution_failed"}); err != nil {
+		t.Fatal(err)
+	}
+
+	active := claimPlugin(t, store)
+	if _, err := store.Invocation(ctx, active); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := access.TransferOwner(ctx, def.ServerID, def.RunAsUserID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.BeforeSend(ctx, active); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("lost server access still allowed an HTTP request", err)
+	}
+
+	if err := store.PutValue(ctx, active, "key", []byte("value")); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("lost server access still allowed a storage write", err)
+	}
+
+	if _, err := store.Finish(ctx, active, repository.PluginResult{State: plugins.RunCancelled}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Retry(ctx, failed.PluginID, failed.ID, failed.Revision); !errors.Is(err, plugins.ErrConflict) {
+		t.Fatal("retry bypassed original caller access", err)
+	}
+
+	if work, progressed, err := store.Claim(ctx); err != nil || !progressed || work != nil {
+		t.Fatal("pending work survived loss of ownership", work, progressed, err)
+	}
+
+	runs := pluginActivity(t, store, def.PluginID)
+	if len(runs) != 3 || runs[0].State != plugins.RunCancelled || runs[1].State != plugins.RunCancelled || runs[2].CanRetry {
+		t.Fatal("unexpected history after revoking access", runs)
+	}
+}
+
 func TestPluginScheduleRevokesActorBetweenRequests(t *testing.T) {
 	db, store, activity, def := actionSchedule(t)
 	ctx := t.Context()
+
+	// An owner can still invoke this action directly after losing admin
+	// access, but cannot continue a scheduled invocation.
+	if err := db.ORM().Model(&database.Server{}).Where("id = ?", def.ServerID).Update("owner_user_id", def.RunAsUserID).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	run, err := activity.ClaimSchedule(ctx, def.ID, time.Now(), nil)
 	if err != nil {

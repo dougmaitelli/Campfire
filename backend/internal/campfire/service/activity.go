@@ -65,12 +65,9 @@ func (s *ActivityService) Start(ctx context.Context) error {
 	}
 
 	ctx, s.cancel = context.WithCancel(ctx)
-	if s.Retention != (HistoryRetention{}) {
-		s.wg.Add(1)
-		go s.maintainHistory(ctx)
-	}
-
-	s.wg.Add(1)
+	// Admission and replay receipts expire even when all history is retained.
+	s.wg.Add(2)
+	go s.maintainHistory(ctx)
 	go func() {
 		defer s.wg.Done()
 
@@ -577,10 +574,6 @@ func (s *ActivityService) checkExecution(ctx context.Context, run database.Sched
 	}
 
 	if run.PluginID != "" {
-		if !principal.CanManagePlugins() {
-			return principal, repository.ErrAccessDenied
-		}
-
 		if err := s.Store.CheckPluginOperation(ctx, run); err != nil {
 			return principal, err
 		}

@@ -41,8 +41,9 @@ A plugin author chooses the events the plugin understands and declares any
 named actions. Enabling a plugin grants its event subscriptions immediately,
 but it never creates a schedule. An action can support any combination of:
 
-- **Manual:** open the enabled plugin, select an assigned server and run the
-  action. Check **Activity** for the result. This does not create a schedule.
+- **Manual:** choose **More server actions → Run plugin action** on the server.
+  Administrators can also run actions from **Plugins** and check plugin
+  **Activity** for the result. A direct run does not create a schedule.
 - **Scheduled:** use [Schedules](/Campfire/schedules/#plugin-actions) to choose a
   server, action and time. A suggested time is optional. Only an action that
   also supports manual runs offers **Run now** on its schedule.
@@ -52,6 +53,40 @@ but it never creates a schedule. An action can support any combination of:
 For example, the [backup digest](/Campfire/plugin-development/#named-actions)
 remembers successful backup events as they arrive. Schedule **Send backup digest**
 to report the last one each morning without starting a backup.
+
+## Delegate manual actions
+
+**Upgrading from administrator-only manual actions?** Server owners immediately
+gain access to manual actions on their servers, including those of already
+enabled plugins. Before upgrading, review assignments and saved credentials.
+Remove a server assignment or disable the plugin first if its actions should
+not be available to that server's owner.
+
+Give a [server access role](/Campfire/authentication/#server-access-roles)
+**Run plugin actions** (`server.plugins.run`) and assign it to a user or
+platform role on the server. Server owners and administrators already have
+this permission. The built-in Operator role does not.
+
+This grants **all current and future manual actions** from enabled plugins
+assigned to that server. There is no per-plugin or per-action selection.
+Review the plugins before granting access: a run can use approved credentials,
+send HTTP requests, write plugin storage or notify server viewers. The caller
+does not get access to the plugin's settings or credentials.
+
+Open **More server actions → Run plugin action**, choose the plugin and
+action, review its description and select **Run now**. Queued does not mean
+completed. Campfire rechecks access when the action runs. Power requests
+also require `server.operate`, and backups require `server.backups.create`.
+Without the corresponding permission Campfire denies the operation, even if
+the plugin itself ran successfully.
+
+Use your own browser session. API tokens and **View as** cannot run plugin
+actions. Installation, configuration, approvals, plugin schedules, plugin
+activity and retries remain administrator-only.
+
+Each user, including an administrator, can start 10 direct runs per plugin
+in a rolling minute, shared across servers and actions. Changing pages or
+switching between the server and plugin menus does not reset this limit.
 
 ## Inbound webhooks
 
@@ -136,22 +171,24 @@ action. A run may request only one operation, on its own server.
 Campfire considers the request only if the plugin finishes successfully.
 Check plugin **Activity** for the decision:
 
-- **Accepted:** Campfire queued the operation under the administrator who
-  approved the plugin. Follow the link to the operation in server **Activity**
+- **Accepted:** Campfire queued the operation under the user who ran the
+  action directly, or the approving administrator for other triggers.
+  Follow the link to the operation in server **Activity**
   for the result. If the server or operation record is gone, the operation ID
   remains available for comparison with the audit log.
 - **Cooldown:** A plugin operation on this server is queued, running or
   finished less than five minutes ago. All operations and plugins share this
   limit.
-- **Denied:** Campfire did not authorize the operation. Check the approving
+- **Denied:** Check the caller's server permissions, the approving
   administrator's access, the plugin's grants and the server assignment.
 
 A successful plugin run does not mean the operation was accepted or completed.
 If Spark disconnects before Campfire sends the operation, including during
 the status check, the request waits for reconnection. Requests expire if
 not dispatched within five minutes. Before dispatch, Campfire
-rechecks the approving administrator's access, the server assignment and
-the plugin approval. Changing another server's assignment does not cancel
+rechecks the caller's permissions for direct actions, the approving
+administrator's access, the server assignment and the plugin approval.
+Changing another server's assignment does not cancel
 the request. Disabling the plugin or removing and reassigning the target
 server invalidates it. Campfire does not retry a dispatched operation.
 
@@ -213,8 +250,10 @@ blocks retries of earlier attempts if the plugin could have changed storage.
 Queued runs that have never started are unaffected.
 
 After five consecutive terminal failures, Campfire suspends the plugin and
-notifies administrators. Review its activity, fix the configuration or package,
-and explicitly enable it again. **Retry** is available only for eligible
+notifies administrators. Direct runs started by non-administrators appear in
+activity but neither increase nor reset this failure count, even on retry.
+Review the activity, fix the configuration or package, and explicitly enable
+the plugin again. **Retry** is available only for eligible
 failures that still match the enabled package and server scope.
 Removing a server from the plugin or deleting the server discards the saved
 input for its failed runs. Reassigning the server does not restore retries.
@@ -223,7 +262,9 @@ Temporarily disabling the plugin keeps that input for eligible retries.
 The panel supports up to 32 installations. Each has one execution at a time,
 32 MiB of WebAssembly memory, a five-second execution limit, and up to 10 MiB of
 private storage. Each retains up to 1,024 activity entries, with at most 256
-outstanding. Campfire prunes completed entries by last update. New events
+outstanding. At 192 outstanding runs, Campfire stops accepting direct runs
+and their retries to leave the last 64 slots for events, schedules and webhooks.
+Campfire prunes completed entries by last update. New events
 are skipped when the backlog is full or an event exceeds 64 KiB. This is not an
 archival feed.
 

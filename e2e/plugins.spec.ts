@@ -3,7 +3,8 @@ import { crc32 } from "node:zlib";
 import type { Page } from "@playwright/test";
 import type { Plugin, PluginRun } from "../web/src/api/plugins";
 import type { Page as Paginated } from "../web/src/api/pagination";
-import { readAuthenticatedSession } from "./auth";
+import type { Role } from "../web/src/api/access";
+import { loginWithApi, readAuthenticatedSession } from "./auth";
 import { expect, pageFixture, screenshot, test } from "./fixtures";
 import { login, openScreen } from "./screens";
 
@@ -460,7 +461,14 @@ test("server information grants include all game fields without subscribing to e
   const install = page.getByRole("dialog", { name: "Install plugin" });
   await install.getByLabel("Plugin package").setInputFiles(file);
   await install.getByRole("button", { name: "Install plugin" }).click();
+  const report = page.getByRole("dialog", { name: "Server report" });
+  await report.getByRole("tab", { name: "Settings" }).click();
+  await expect(report).toContainText("every manual action");
   const approval = await reviewActionPlugin(page, "Server report");
+  await expect(approval).toContainText(
+    "server owners and users with Run plugin actions",
+  );
+  await expect(approval).toContainText("saved credentials");
   const grants = approval.getByRole("list", { name: "Permissions" });
   await expect(grants.getByRole("listitem")).toHaveText([
     /servers\.game_state.*player counts.*all custom game fields.*player names/,
@@ -596,6 +604,8 @@ test("a signed webhook requests one tracked restart without exposing its signing
     /servers\.power.*Start, stop, restart or force stop.*unsaved data/,
   );
   await expect(approval).toContainText("Webhook");
+  await expect(approval).not.toContainText("every manual action");
+  await expect(approval).toContainText("caller’s power permission");
   await approval.getByRole("button", { name: "Approve and enable" }).click();
   await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
   const path =
@@ -675,6 +685,12 @@ test("named actions run only by their declared triggers on an approved server", 
   const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
   await expect(drawer).toContainText("Daily report");
   await expect(drawer.getByRole("button", { name: "Run now" })).toHaveCount(0);
+  const serverPage = await page.context().newPage();
+  const initial = serverPage.waitForResponse((res) =>
+    res.url().endsWith("/servers/survival/plugins/actions"),
+  );
+  await serverPage.goto("/#servers/survival/console");
+  expect(await (await initial).json()).toEqual([]);
   const approval = await reviewActionPlugin(page, "Game feed");
   await expect(approval).toContainText("Scheduled · Manual");
   await expect(approval).toContainText("Preview report");
@@ -682,6 +698,11 @@ test("named actions run only by their declared triggers on an approved server", 
 
   const manual = drawer.getByRole("button", { name: "Run now" });
   await expect(manual).toBeDisabled();
+  await serverPage.getByRole("button", { name: "More server actions" }).click();
+  await expect(
+    serverPage.getByRole("menuitem", { name: "Run plugin action" }),
+  ).toBeVisible();
+  await serverPage.close();
   await drawer.getByRole("combobox", { name: "Server" }).click();
   await expect(page.getByRole("option", { name: /Creative/ })).toHaveCount(0);
   await page.getByRole("option", { name: /Survival/ }).click();
@@ -925,6 +946,95 @@ test("an external package update preserves a draft until reload, and Back discar
     page.getByRole("heading", { level: 1, name: "Overview" }),
   ).toBeVisible();
   await expect(discard).toHaveCount(0);
+});
+
+test("a server delegate can run newly assigned manual actions without plugin management", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const { csrf_token } = await loginWithApi(request);
+  const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
+  const created = await request.post("/api/v1/roles", {
+    headers,
+    data: {
+      name: "Report runners",
+      scope: "server",
+      permissions: ["server.plugins.run"],
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const role = (await created.json()) as Role;
+  const grant = await request.post("/api/v1/servers/survival/access/grants", {
+    headers,
+    data: { username: "viewer", access_role_id: role.id },
+  });
+  expect(grant.ok()).toBeTruthy();
+
+  await openInventory(page);
+  const file = packageFile(
+    {
+      schema: 1,
+      id: "community.gamefeed",
+      name: "Game feed",
+      version: "1.0.0",
+      api_version: 1,
+      actions: [
+        {
+          id: "report",
+          name: "Send report",
+          triggers: ["manual"],
+          description: "Post the server summary.",
+        },
+        { id: "clean", name: "Cleanup", triggers: ["schedule"] },
+      ],
+    },
+    true,
+  );
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(file);
+  await install.getByRole("button", { name: "Install plugin" }).click();
+  const approval = await reviewActionPlugin(page, "Game feed");
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+
+  await page.goto("about:blank");
+  await page.context().clearCookies();
+  await loginWithApi(page.request, "viewer");
+  await page.goto("/#servers/survival/console");
+  await expect(
+    page.getByRole("link", { name: "Plugins", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "More server actions" }).click();
+  await page.getByRole("menuitem", { name: "Run plugin action" }).click();
+  const dialog = page.getByRole("dialog", { name: "Run plugin action" });
+  await dialog.getByRole("combobox", { name: "Plugin", exact: true }).click();
+  await page.getByRole("option", { name: /Game feed/ }).click();
+  await dialog.getByRole("combobox", { name: "Plugin action" }).click();
+  await expect(page.getByRole("option", { name: /Cleanup/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /Send report/ }).click();
+  await expect(dialog).toContainText("Post the server summary.");
+  await screenshot(page, "server-plugin-action.png", dialog);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "server-plugin-action-mobile.png", dialog);
+  await dialog.getByRole("button", { name: "Run now" }).click();
+  await expect(page.getByText("Action queued.", { exact: true })).toBeVisible();
+  expect((await page.request.get("/api/v1/plugins")).status()).toBe(403);
+  await expect
+    .poll(async () => {
+      const response = await request.get(
+        "/api/v1/plugins/community.gamefeed/activity?page=1&page_size=20",
+      );
+      const data: Paginated<PluginRun> = await response.json();
+      return data.items.map(({ server_id, type, state }) => [
+        server_id,
+        type,
+        state,
+      ]);
+    })
+    .toEqual([["survival", "manual.report", "delivered"]]);
 });
 
 test("non-administrators cannot open the plugin inventory by link or URL", async ({

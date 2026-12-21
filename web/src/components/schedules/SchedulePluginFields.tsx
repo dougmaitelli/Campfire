@@ -1,11 +1,10 @@
 import { useTranslation } from "react-i18next";
 import type { SchedulePluginSelection } from "../../hooks/useSchedulePlugin";
 import { Button } from "../forms/Button";
-import { FormField } from "../forms/FormField";
-import { Select } from "../forms/Select";
 import { ContentState } from "../layout/ContentState";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 import { PluginActionField } from "../plugins/PluginActionField";
+import { PluginField } from "../plugins/PluginField";
 import { InlineMessage } from "../status/InlineMessage";
 
 export function SchedulePluginFields({
@@ -44,25 +43,13 @@ export function SchedulePluginFields({
           {t("scheduleDrawer.pluginChanged")}
         </InlineMessage>
       )}
-      <FormField
-        label={t("plugins.plugin")}
-        labelAction={{ label: t("common.refresh"), onClick: refresh, disabled }}
-      >
-        <Select
-          value={plugin?.plugin_id ?? ""}
-          disabled={disabled}
-          onValueChange={selection.selectPlugin}
-        >
-          <option value="" disabled>
-            {t("scheduleDrawer.choosePlugin")}
-          </option>
-          {options.map(({ plugin_id, plugin_name }) => (
-            <option key={plugin_id} value={plugin_id}>
-              {plugin_name} ({plugin_id})
-            </option>
-          ))}
-        </Select>
-      </FormField>
+      <PluginField
+        options={options}
+        value={plugin?.plugin_id}
+        disabled={disabled}
+        onChange={selection.selectPlugin}
+        onRefresh={refresh}
+      />
       {plugin && (
         <>
           <PluginActionField

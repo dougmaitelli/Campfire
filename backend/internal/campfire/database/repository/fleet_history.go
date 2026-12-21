@@ -1,9 +1,11 @@
 package repository
 
 import (
+	"context"
+	"strings"
+
 	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
-	"context"
 )
 
 // PersonalAction intentionally omits actor, credentials, content and raw error details.
@@ -24,6 +26,21 @@ func (r *ActivityRepository) PersonalHistory(ctx context.Context, userID int64, 
 		Select("id,action,target,plugin_id,operation_id,outcome,created_at").
 		Where("user_id = ? AND created_at >= ?", userID, since).
 		Order("created_at DESC, id DESC").Limit(50).Scan(&items).Error
+
+	// Catalog matches on rejected attempts are for administrators only.
+	// Personal history must not reveal whether a guessed plugin exists.
+	for i := range items {
+		item := &items[i]
+		if item.Action != "plugin.run" || item.Outcome == audit.Accepted {
+			continue
+		}
+
+		if strings.HasPrefix(item.Target, "server:") {
+			item.Target, _, _ = strings.Cut(item.Target, " ")
+		} else {
+			item.Target = "api"
+		}
+	}
 
 	return items, err
 }

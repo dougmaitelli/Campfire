@@ -98,7 +98,7 @@ Declare up to 32 `actions`. Each runs against one server assigned by an administ
 
 Give each action a stable, unique `id` matching `^[a-z][a-z0-9_-]{0,63}$`, a nonblank `name` (128 bytes) and an optional `description` (512 bytes). Include one or more `triggers`, without duplicates:
 
-- `manual` lets an administrator invoke the action directly.
+- `manual` lets anyone with `server.plugins.run` on an assigned server invoke the action directly. Use a clear description of its effects. This includes any external writes made with the installation's credentials. Campfire separately checks the caller's native permissions for power and backup requests.
 - `schedule` lets an administrator create a one-off or recurring schedule. The optional `suggested_cron` is a five-field expression of up to 256 bytes, not a registration. Installing or enabling the plugin never creates schedules. The administrator chooses the timing and time zone.
 - `webhook` lets a service send a [signed callback](/Campfire/api/administration/#plugin-webhooks). No additional permission or outbound `http` access is required.
 

@@ -19,6 +19,7 @@ var (
 	ErrScope       = errors.New("selected plugin servers are no longer available")
 	ErrConflict    = errors.New("plugin changed or transition not allowed")
 	ErrQueueFull   = errors.New("plugin delivery queue is full")
+	ErrManualLimit = errors.New("manual plugin action rate limit reached")
 	ErrNotFound    = errors.New("plugin or execution not found")
 	ErrUnavailable = errors.New("plugin service unavailable")
 

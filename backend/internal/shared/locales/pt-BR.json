@@ -88,6 +88,7 @@
     "plugin.invalid": "Pacote, configuração ou solicitação de plugin inválida. Verifique o manifesto, as configurações e as permissões.",
     "plugin.enable_to_retry": "Ative o plugin para tentar novamente.",
     "plugin.queue_full": "A fila do plugin está cheia. Aguarde a conclusão das tarefas pendentes antes de tentar novamente.",
+    "plugin.manual_limit": "Você atingiu o limite deste plugin. Aguarde um minuto antes de executar outra ação.",
     "plugin.stale_run": "Não é possível tentar novamente com este pacote ou esta seleção de servidores.",
     "plugin.scope_unavailable": "Um servidor selecionado não está mais disponível. Revise a seleção de servidores antes de salvar novamente.",
     "plugin.not_found": "Plugin ou execução não encontrada.",

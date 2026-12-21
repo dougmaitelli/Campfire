@@ -88,6 +88,7 @@
     "plugin.invalid": "Invalid plugin package, configuration or request. Check the manifest, settings and permissions.",
     "plugin.enable_to_retry": "Enable the plugin to retry.",
     "plugin.queue_full": "The plugin queue is full. Wait for pending work to finish before retrying.",
+    "plugin.manual_limit": "You’ve reached the limit for this plugin. Wait a minute before running another action.",
     "plugin.stale_run": "Retry unavailable for this package or server scope.",
     "plugin.scope_unavailable": "A selected server is no longer available. Review the server selection before saving again.",
     "plugin.not_found": "Plugin or run not found.",

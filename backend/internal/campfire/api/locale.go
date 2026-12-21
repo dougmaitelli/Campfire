@@ -96,6 +96,7 @@ var knownErrors = map[error]errorText{
 	plugins.ErrScope:                             localizedError("plugin.scope_unavailable"),
 	plugins.ErrConflict:                          localizedError("plugin.conflict"),
 	plugins.ErrQueueFull:                         localizedError("plugin.queue_full"),
+	plugins.ErrManualLimit:                       localizedError("plugin.manual_limit"),
 	plugins.ErrNotFound:                          localizedError("plugin.not_found"),
 	plugins.ErrUnavailable:                       localizedError("plugin.unavailable"),
 	plugins.ErrModuleUnavailable:                 localizedError("plugin.module_unavailable"),

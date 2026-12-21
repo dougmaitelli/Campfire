@@ -12,11 +12,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const (
-	pluginWebhooksPerMinute = 30
-	pluginWebhookRateWindow = time.Minute
-)
-
 // WebhookKey loads only an enabled grant's credential reference and revision.
 // No write lock is held while reading the key or authenticating the sender.
 func (r *PluginRepository) WebhookKey(ctx context.Context, id, server string) (generation, ref string, err error) {
@@ -60,11 +55,13 @@ func (r *PluginRepository) EnqueueWebhook(ctx context.Context, req *plugins.Webh
 	})
 }
 
+// A timestamp five minutes ahead is still valid ten minutes from now.
+const pluginReplayWindow = 2 * plugins.WebhookSkew
+
 // A duplicate succeeds without consuming a slot, even when the queue or rate
 // budget is full. A rejected new run rolls its receipt back with the enqueue.
 func recordWebhook(tx *gorm.DB, id, delivery string, now int64) (bool, error) {
-	// A timestamp five minutes ahead is still valid ten minutes from now.
-	cutoff := now - 2*plugins.WebhookSkew
+	cutoff := now - pluginReplayWindow
 	receipt := database.PluginWebhookReceipt{PluginID: id, DeliveryID: delivery, AcceptedAt: now}
 
 	result := tx.Clauses(clause.OnConflict{
@@ -76,7 +73,7 @@ func recordWebhook(tx *gorm.DB, id, delivery string, now int64) (bool, error) {
 		return false, result.Error
 	}
 
-	since := now - int64(pluginWebhookRateWindow/time.Second)
+	since := now - pluginAdmissionWindow
 
 	var recent int64
 	if err := tx.Model(&database.PluginWebhookReceipt{}).Where("plugin_id = ? AND accepted_at > ?", id, since).Count(&recent).Error; err != nil {
@@ -87,10 +84,12 @@ func recordWebhook(tx *gorm.DB, id, delivery string, now int64) (bool, error) {
 		return false, plugins.ErrQueueFull
 	}
 
-	// Sweep across all installations, including those that no longer exist.
-	old := tx.Model(&database.PluginWebhookReceipt{}).Select("plugin_id, delivery_id").
-		Where("accepted_at < ?", cutoff).Order("accepted_at").Limit(pluginTrimBatch)
-	err := tx.Where("(plugin_id, delivery_id) IN (?)", old).Delete(&database.PluginWebhookReceipt{}).Error
+	return true, pruneWebhookReceipts(tx, cutoff, pluginTrimBatch).Error
+}
 
-	return true, err
+func pruneWebhookReceipts(tx *gorm.DB, cutoff int64, batch int) *gorm.DB {
+	old := tx.Model(&database.PluginWebhookReceipt{}).Select("plugin_id, delivery_id").
+		Where("accepted_at < ?", cutoff).Order("accepted_at").Limit(batch)
+
+	return tx.Where("(plugin_id, delivery_id) IN (?)", old).Delete(&database.PluginWebhookReceipt{})
 }

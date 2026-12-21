@@ -21,7 +21,9 @@ func scheduledPlugin(tx *gorm.DB, item *database.Schedule, userID int64) (plugin
 		return pluginTarget{}, plugins.ErrConflict
 	}
 
-	target, err := actionTarget(tx, item.PluginID, item.ServerID, userID)
+	admin := pluginAdministrators(tx).Where("users.id = ?", userID)
+
+	target, err := readActionTarget(actionGrant(tx, item.PluginID, item.ServerID).Where("EXISTS (?)", admin))
 	if err != nil {
 		return pluginTarget{}, err
 	}

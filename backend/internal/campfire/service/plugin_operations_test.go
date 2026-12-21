@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/pagination"
+	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
 )
@@ -61,11 +62,11 @@ func pluginOperationFixture(t *testing.T, action model.ServerAction) (*PluginSer
 	return s, db, runtime, enabled, admin
 }
 
-func invokePluginOperation(t *testing.T, s *PluginService, admin Principal, item plugins.View) database.ScheduleRun {
+func invokePluginOperation(t *testing.T, s *PluginService, actor Principal, item plugins.View) database.ScheduleRun {
 	t.Helper()
 
 	ctx := t.Context()
-	if _, err := s.RunAction(ctx, admin, item.Manifest.ID, item.Revision, "game", "run"); err != nil {
+	if _, err := s.RunAction(ctx, actor, item.Manifest.ID, item.Revision, "game", "run"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -74,7 +75,7 @@ func invokePluginOperation(t *testing.T, s *PluginService, admin Principal, item
 	}
 
 	pending, err := s.deployment.Activity.Store.Pending(ctx)
-	if err != nil || len(pending) != 1 || pending[0].State != execution.Queued || pending[0].PluginID != item.Manifest.ID || pending[0].UserID != admin.UserID {
+	if err != nil || len(pending) != 1 || pending[0].State != execution.Queued || pending[0].PluginID != item.Manifest.ID || pending[0].UserID != actor.UserID {
 		t.Fatal("expected one attributed operation", pending, err)
 	}
 
@@ -258,6 +259,140 @@ func TestPluginOperationDispatchAndAudit(t *testing.T) {
 				audit.Target != "server:game" || audit.PluginID != item.Manifest.ID ||
 				audit.UserID == nil || *audit.UserID != admin.UserID || audit.Outcome != "interrupted" {
 				t.Fatal("missing operation attribution", audit, err)
+			}
+		})
+	}
+}
+
+func TestDelegatedPluginOperationPermissions(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		action  model.ServerAction
+		native  model.PermissionID
+		allowed bool
+	}{
+		{"run alone cannot force stop", model.ServerActionKill, "", false},
+		{"operate cannot back up", model.ServerActionBackup, accessperm.ServerOperate, false},
+		{"operate allows restart", model.ServerActionRestart, accessperm.ServerOperate, true},
+		{"backup grant allows backup", model.ServerActionBackup, accessperm.ServerBackupsCreate, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, db, runtime, item, admin := pluginOperationFixture(t, tc.action)
+			ctx, activity := t.Context(), s.deployment.Activity
+			access := activity.auth.Access()
+
+			caller, err := activity.principal(ctx, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			role, err := access.SaveRole(ctx, 0, "Plugin runners", model.RoleScopeServer, []model.PermissionID{accessperm.ServerPluginsRun})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := access.GrantServer(ctx, admin, "game", AccessGrantInput{RoleID: &caller.RoleID, AccessRoleID: role.ID}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Combine the platform-role grant with an independent direct grant.
+			if tc.native != "" {
+				native, err := access.SaveRole(ctx, 0, "Native", model.RoleScopeServer, []model.PermissionID{tc.native})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if err := access.GrantServer(ctx, admin, "game", AccessGrantInput{Username: caller.Username, AccessRoleID: native.ID}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if !tc.allowed {
+				if _, err := s.RunAction(ctx, caller, item.Manifest.ID, item.Revision, "game", "run"); err != nil {
+					t.Fatal(err)
+				}
+
+				if ok, err := s.deliverPlugin(ctx); !ok || err != nil {
+					t.Fatal("plugin delivery", ok, err)
+				}
+
+				page, err := s.Activity(ctx, item.Manifest.ID, pagination.Request{Page: 1, Size: 1})
+				if err != nil || len(page.Items) != 1 || page.Items[0].ServerActionOutcome != plugins.ActionDenied || page.Items[0].OperationID != "" {
+					t.Fatal("manual action borrowed approver permission", page, err)
+				}
+
+				if pending, err := activity.Store.Pending(ctx); err != nil || len(pending) != 0 || runtime.calls != 0 {
+					t.Fatal("denied request reached the operation queue", pending, err)
+				}
+
+				return
+			}
+
+			run := invokePluginOperation(t, s, caller, item)
+			if err := processQueued(ctx, activity, run); err != nil || runtime.calls != 1 || runtime.lastRequest.Action != tc.action {
+				t.Fatal("delegated operation not dispatched", runtime.lastRequest, err)
+			}
+
+			if err := activity.Store.Recover(ctx, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+
+			var audit database.AuditEvent
+			if err := db.ORM().Where("operation_id = ?", run.ID).Take(&audit).Error; err != nil || audit.UserID == nil ||
+				*audit.UserID != caller.UserID || audit.Username != caller.Username || audit.PluginID != item.Manifest.ID {
+				t.Fatal("delegated operation did not retain its caller", audit, err)
+			}
+		})
+	}
+}
+
+func TestDelegatedPluginOperationRechecksBothGrants(t *testing.T) {
+	for _, revoke := range []model.PermissionID{accessperm.ServerPluginsRun, accessperm.ServerOperate} {
+		t.Run(string(revoke), func(t *testing.T) {
+			s, _, runtime, item, admin := pluginOperationFixture(t, model.ServerActionRestart)
+			ctx, activity := t.Context(), s.deployment.Activity
+			access := activity.auth.Access()
+
+			caller, err := activity.principal(ctx, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			role, err := access.SaveRole(ctx, 0, "Runner", model.RoleScopeServer, []model.PermissionID{accessperm.ServerPluginsRun, accessperm.ServerOperate})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := access.GrantServer(ctx, admin, "game", AccessGrantInput{Username: caller.Username, AccessRoleID: role.ID}); err != nil {
+				t.Fatal(err)
+			}
+
+			run := invokePluginOperation(t, s, caller, item)
+
+			s.deployment.Remote = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
+				keep := accessperm.ServerOperate
+				if revoke == accessperm.ServerOperate {
+					keep = accessperm.ServerPluginsRun
+				}
+
+				if _, err := access.SaveRole(ctx, role.ID, role.Name, role.Scope, []model.PermissionID{model.PermissionID(keep)}); err != nil {
+					t.Fatal(err)
+				}
+
+				// The final database check must stand on its own if the role
+				// changed just after the native permission was read.
+				if err := activity.Store.CheckPluginOperation(ctx, run); !errors.Is(err, repository.ErrAccessDenied) {
+					t.Fatal("operation authorized with only one grant", keep, err)
+				}
+			}}
+
+			if err := processQueued(ctx, activity, run); err != nil {
+				t.Fatal(err)
+			}
+
+			final, err := activity.Store.Run(ctx, run.ID)
+			if err != nil || final.State != execution.Failed || runtime.calls != 0 {
+				t.Fatal("revoked grant survived the final permission check", final, runtime.calls, err)
 			}
 		})
 	}

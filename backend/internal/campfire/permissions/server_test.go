@@ -97,7 +97,7 @@ func TestOperationParentsAndScopeRevocation(t *testing.T) {
 	}
 
 	limited := Restrict(slices.DeleteFunc(Expand(All()), func(id ID) bool { return id == ServerOperate }))
-	if !slices.Equal(limited, []ID{ServerConsoleRead, ServerView}) {
+	if !slices.Equal(limited, []ID{ServerConsoleRead, ServerPluginsRun, ServerView}) {
 		t.Fatal("removing operation scope did not prune its complete subtree", limited)
 	}
 }

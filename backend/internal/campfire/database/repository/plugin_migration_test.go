@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
+	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/serverevents"
 )
@@ -33,6 +34,46 @@ func upgradeDeliveryStore(t *testing.T, db *database.Database, source string) *d
 	t.Cleanup(func() { _ = upgraded.Close() })
 
 	return upgraded
+}
+
+func TestPluginManualPermissionUpgrade(t *testing.T) {
+	db, _, source := integrationStore(t)
+	if err := db.ORM().Where("permission = ?", accessperm.ServerPluginsRun).Delete(&database.RolePermission{}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Migrator().DropTable(&database.PluginManualReceipt{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Exec("ALTER TABLE plugin_runs DROP COLUMN delegated").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Exec("UPDATE schema_migrations SET version = 30").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := database.Open(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = upgraded.Close() })
+
+	if !upgraded.ORM().Migrator().HasTable(&database.PluginManualReceipt{}) || !upgraded.ORM().Migrator().HasColumn(&database.PluginRun{}, "Delegated") {
+		t.Fatal("upgrade did not install delegated run admission and health tracking")
+	}
+
+	var roles []int64
+	if err := upgraded.ORM().Model(&database.RolePermission{}).Where("permission = ?", accessperm.ServerPluginsRun).
+		Pluck("role_id", &roles).Error; err != nil || len(roles) != 1 || roles[0] != database.OwnerRole {
+		t.Fatal("only the built-in owner role should gain manual plugin actions", roles, err)
+	}
 }
 
 func TestPluginNotificationUpgradePreservesInbox(t *testing.T) {

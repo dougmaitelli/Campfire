@@ -91,6 +91,7 @@ Each child requires its parent and all of that parent's ancestors:
 
 ```text
 server.view
+├── server.plugins.run
 └── server.console.read
     └── server.operate
         ├── server.console.write
@@ -113,6 +114,7 @@ server.view
 | Grant                     | Access and prerequisites                                                                                          |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `server.view`             | Overview, status, resource metrics/history, game events/media, and permission-filtered Activity                   |
+| `server.plugins.run`      | Run all current and future manual plugin actions on this server; browser sessions only                            |
 | `server.console.read`     | Read logs; requires server viewing                                                                                |
 | `server.operate`          | Initial installation, power controls, saved-configuration sync, and log-alert dismissal; includes console reading |
 | `server.console.write`    | Send console commands; requires operation                                                                         |
@@ -172,8 +174,11 @@ downloading, and schedule viewing.
   Setting up global Discord connections requires Admin access; an API token must
   also have full-access scope. See [Discord integration](/Campfire/discord/).
 - **Panel plugins:** [plugin management](/Campfire/plugins/) requires an Admin
-  browser session. This includes manual actions, schedules and their execution
-  history. Tokens and **View as** cannot manage plugins. Each plugin
+  browser session, including plugin schedules, execution history and retries.
+  [Direct manual actions](/Campfire/plugins/#delegate-manual-actions) require
+  `server.plugins.run` on the selected server. Power and backup requests also
+  require `server.operate` or `server.backups.create`, respectively. Tokens
+  and **View as** cannot manage plugins or run their actions. Each plugin
   needs approval for its permissions and network hosts. Administrators grant
   access to individual servers by saving the server selection.
   [Webhook actions](/Campfire/api/administration/#plugin-webhooks) authenticate
