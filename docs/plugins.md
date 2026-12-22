@@ -9,6 +9,8 @@ and server console tabs. It runs in Campfire, not on Spark or inside a game.
 You don't need to restart the panel. Discord and Apprise
 continue to work independently.
 
+See [Plugin examples](/Campfire/plugins/examples/) for packages you can build and try, or [Plugin development](/Campfire/plugin-development/) to write your own.
+
 ## Install and approve
 
 Use an administrator session, not an API token or **View as**. Open **Plugins**
@@ -68,9 +70,7 @@ but it never creates a schedule. An action can support any combination of:
 - **Webhook:** an external service signs a request for one action and one
   assigned server. The service gets an acknowledgement, not the action result.
 
-For example, the [backup digest](/Campfire/plugin-development/#named-actions)
-remembers successful backup events as they arrive. Schedule **Send backup digest**
-to report the last one each morning without starting a backup.
+For a plugin that supports both manual and scheduled runs, see [Backup digest](/Campfire/plugins/examples/#backup-digest).
 
 ## Delegate manual actions
 
@@ -120,18 +120,6 @@ to send a callback over HTTPS. A bot that needs to answer an interaction immedia
 should acknowledge it itself and send a separate signed request to Campfire.
 The plugin receives the JSON body, so exclude credentials and unnecessary
 personal data. Check **Activity** for the result.
-
-## Telegram example
-
-[Build the reference package](/Campfire/plugin-development/) and install it.
-Create a bot with Telegram's **BotFather** and enter its token without a `bot`
-prefix. Set the chat ID to a numeric ID or `@channelusername`. Start a conversation
-with the bot or grant it permission to post in the destination. Select the
-servers and approve power and backup events and `api.telegram.org`.
-
-After the next server state change or backup, compare the plugin's activity with
-the Telegram chat. A server operation and its subsequent state change can produce
-separate messages. Rotate the token with BotFather if it is exposed.
 
 ## What approval grants
 

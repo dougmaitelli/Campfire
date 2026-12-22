@@ -95,7 +95,7 @@ permission is needed to open an approved sidebar page.
 Each list item has `plugin_id`, `plugin_name`, `id`, `name`, `location` and
 `revision`. Pass that revision as `X-Plugin-Revision` to read a document.
 A missing, disabled, outdated or mismatched page returns `404`. Never insert
-the returned `html` into a trusted document. See [page isolation](/Campfire/plugin-development/#plugin-pages)
+the returned `html` into a trusted document. See [page isolation](/Campfire/plugins/features/#plugin-pages)
 and [server tabs](/Campfire/api/servers/#plugin-tabs).
 
 ## Plugins
@@ -167,7 +167,7 @@ Saving while enabled applies the configuration immediately without another appro
 
 ### Plugin actions
 
-Action options contain `plugin_id`, `plugin_name`, `plugin_digest` and the manifest's [actions](/Campfire/plugin-development/#named-actions). Use the [schedules API](/Campfire/api/automation/#plugin-actions) for `schedule`, the [signed endpoint](#plugin-webhooks) for `webhook` and the reviewed plugin revision for direct `manual` actions. `202` means queued, not completed.
+Action options contain `plugin_id`, `plugin_name`, `plugin_digest` and the manifest's [actions](/Campfire/plugins/features/#named-actions). Use the [schedules API](/Campfire/api/automation/#plugin-actions) for `schedule`, the [signed endpoint](#plugin-webhooks) for `webhook` and the reviewed plugin revision for direct `manual` actions. `202` means queued, not completed.
 
 Direct actions share [limits with delegated runs](/Campfire/api/servers/#manual-plugin-actions). Wait before retrying `429` (`plugin.manual_limit`) or `409` (`plugin.queue_full`).
 

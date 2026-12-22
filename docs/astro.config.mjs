@@ -91,7 +91,16 @@ export default defineConfig({
             { label: "Local development", slug: "development" },
             { label: "Ember schema", slug: "ember-schema" },
             { label: "Game integrations", slug: "game-integrations" },
-            { label: "Plugin development", slug: "plugin-development" },
+            {
+              label: "Plugins",
+              items: [
+                { label: "Build a plugin", slug: "plugin-development" },
+                { label: "Manifest schema", slug: "plugins/manifest" },
+                { label: "Features", slug: "plugins/features" },
+                { label: "API", slug: "plugins/api" },
+                { label: "Examples", slug: "plugins/examples" },
+              ],
+            },
           ],
         },
         { label: "Roadmap", slug: "roadmap" },

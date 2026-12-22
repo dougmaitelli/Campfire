@@ -4,7 +4,10 @@ import { docsSchema } from "@astrojs/starlight/schema";
 
 export const collections = {
   docs: defineCollection({
-    loader: glob({ base: ".", pattern: ["*.md", "*.mdx", "api/*.md"] }),
+    loader: glob({
+      base: ".",
+      pattern: ["*.md", "*.mdx", "api/*.md", "plugins/*.md"],
+    }),
     schema: docsSchema(),
   }),
 };
