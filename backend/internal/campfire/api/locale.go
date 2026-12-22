@@ -99,6 +99,8 @@ var knownErrors = map[error]errorText{
 	plugins.ErrManualLimit:                       localizedError("plugin.manual_limit"),
 	plugins.ErrNotFound:                          localizedError("plugin.not_found"),
 	plugins.ErrUnavailable:                       localizedError("plugin.unavailable"),
+	plugins.ErrUpdateBusy:                        localizedError("plugin.update_busy"),
+	plugins.ErrUpdateTimeout:                     localizedError("plugin.update_timeout"),
 	plugins.ErrModuleUnavailable:                 localizedError("plugin.module_unavailable"),
 	statuspage.ErrInput:                          localizedError("status.input"),
 	statuspage.ErrNotFound:                       localizedError("status.not_found"),

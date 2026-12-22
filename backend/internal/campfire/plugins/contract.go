@@ -23,6 +23,9 @@ var (
 	ErrNotFound    = errors.New("plugin or execution not found")
 	ErrUnavailable = errors.New("plugin service unavailable")
 
+	ErrUpdateBusy    = errors.New("plugin update checker busy")
+	ErrUpdateTimeout = errors.New("plugin update check timed out")
+
 	ErrStorageCommitUnknown = errors.New("plugin storage write may have committed")
 )
 
@@ -34,6 +37,7 @@ type Manifest struct {
 	Version       string                      `json:"version"`
 	Description   string                      `json:"description"`
 	Author        string                      `json:"author"`
+	UpdateURL     string                      `json:"update_url,omitempty"`
 	APIVersion    int                         `json:"api_version"`
 	Permissions   []string                    `json:"permissions"`
 	Network       Network                     `json:"network"`
@@ -93,15 +97,16 @@ type Installation struct {
 
 // Summary is the polled inventory projection, without configuration or grants.
 type Summary struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Version     string            `json:"version"`
-	Revision    string            `json:"revision"`
-	State       InstallationState `json:"state"`
-	ServerCount int               `json:"server_count"`
-	Failures    int               `json:"failures"`
-	UpdatedAt   int64             `json:"updated_at"`
-	Error       string            `json:"error,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Version      string            `json:"version"`
+	Revision     string            `json:"revision"`
+	State        InstallationState `json:"state"`
+	ServerCount  int               `json:"server_count"`
+	HasUpdateURL bool              `json:"has_update_url"`
+	Failures     int               `json:"failures"`
+	UpdatedAt    int64             `json:"updated_at"`
+	Error        string            `json:"error,omitempty"`
 }
 
 // View projects the installation for administrators without credential references.

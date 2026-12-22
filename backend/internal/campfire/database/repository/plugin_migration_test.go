@@ -36,6 +36,40 @@ func upgradeDeliveryStore(t *testing.T, db *database.Database, source string) *d
 	return upgraded
 }
 
+func TestPluginUpdateUpgradeLeavesExistingSourcesOptedOut(t *testing.T) {
+	db, _, source := integrationStore(t)
+	item := installUpdatablePlugin(t, repository.NewPluginRepository(db.ORM()))
+
+	for _, column := range []string{"update_checked_at", "update_available", "update_version", "update_digest", "update_error", "update_automatic"} {
+		if err := db.ORM().Exec("ALTER TABLE plugins DROP COLUMN " + column).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := db.ORM().Exec("UPDATE schema_migrations SET version = 32").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := database.Open(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = upgraded.Close() })
+
+	store := repository.NewPluginRepository(upgraded.ORM())
+	got, err := store.UpdateSource(t.Context(), item.Manifest.ID)
+	want := plugins.UpdateStatus{ID: item.Manifest.ID, Revision: item.Generation}
+
+	if err != nil || got.UpdateStatus != want || got.Manifest.UpdateURL != item.Manifest.UpdateURL || got.InstalledDigest != item.Digest {
+		t.Fatal("upgrade changed the installed package or enabled discovery", got, err)
+	}
+}
+
 func TestPluginManualPermissionUpgrade(t *testing.T) {
 	db, _, source := integrationStore(t)
 	if err := db.ORM().Where("permission = ?", accessperm.ServerPluginsRun).Delete(&database.RolePermission{}).Error; err != nil {

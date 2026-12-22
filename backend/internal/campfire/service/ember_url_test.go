@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"campfire/internal/shared/utils"
 )
 
 type definitionTransport func(*http.Request) (*http.Response, error)
@@ -124,12 +126,12 @@ func TestDefinitionURLRestrictions(t *testing.T) {
 	}
 
 	for _, address := range []string{"127.0.0.1", "10.0.0.1", "192.168.0.1", "172.16.0.1", "169.254.1.1", "::", "::1", "fc00::1", "fe80::1", "::ffff:192.168.0.1", "224.0.0.1"} {
-		if publicAddress(netip.MustParseAddr(address)) {
+		if utils.IsPublicIP(netip.MustParseAddr(address)) {
 			t.Errorf("allowed non-public address %s", address)
 		}
 	}
 
-	if !publicAddress(netip.MustParseAddr("8.8.8.8")) {
+	if !utils.IsPublicIP(netip.MustParseAddr("8.8.8.8")) {
 		t.Fatal("rejected public address")
 	}
 }

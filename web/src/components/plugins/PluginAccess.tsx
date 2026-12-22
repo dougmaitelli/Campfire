@@ -78,9 +78,11 @@ function PluginPages({
 export function PluginMetadata({
   manifest,
   current,
+  showUpdateURL = true,
 }: {
   manifest: PluginManifest;
   current?: PluginManifest | undefined;
+  showUpdateURL?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -96,6 +98,23 @@ export function PluginMetadata({
         <DetailItem label={t("plugins.apiVersion")}>
           {manifest.api_version}
         </DetailItem>
+        {current?.update_url && current.update_url !== manifest.update_url && (
+          <DetailItem label={t("plugins.previousUpdateURL")} change="removed">
+            {current.update_url}
+          </DetailItem>
+        )}
+        {showUpdateURL && manifest.update_url && (
+          <DetailItem
+            label={t("plugins.updateURL")}
+            change={
+              current && current.update_url !== manifest.update_url
+                ? "added"
+                : undefined
+            }
+          >
+            {manifest.update_url}
+          </DetailItem>
+        )}
         <PluginActions manifest={manifest} current={current} />
       </DetailsList>
       <PluginPages manifest={manifest} current={current} />

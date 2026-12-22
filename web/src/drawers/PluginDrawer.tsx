@@ -30,6 +30,7 @@ import { PluginManualRun } from "../components/plugins/PluginManualRun";
 import {
   PluginOverview,
   type PluginReview,
+  type PluginUpdateControls,
 } from "../components/plugins/PluginOverview";
 import { PluginSettings } from "../components/plugins/PluginSettings";
 import { PluginWebhooks } from "../components/plugins/PluginWebhooks";
@@ -51,6 +52,7 @@ const skipServers = () => Promise.resolve(unusedScope);
 
 export function PluginDrawer({
   plugin,
+  updates,
   conflict,
   canReload,
   onConflict,
@@ -59,6 +61,7 @@ export function PluginDrawer({
   onClose,
 }: {
   plugin: Plugin;
+  updates: PluginUpdateControls;
   conflict: string | undefined;
   canReload: boolean;
   onConflict: () => Promise<void>;
@@ -174,19 +177,45 @@ export function PluginDrawer({
     setTab("overview");
   }
 
+  const download = typeof review === "object" ? review : undefined;
+  const reviewConflict =
+    conflict ??
+    (download && updates.status && updates.status.digest !== download.digest
+      ? t("plugins.candidateChanged")
+      : undefined);
+  const actionDialog = action && (
+    <PluginActionDialog
+      action={action}
+      plugin={plugin}
+      servers={currentServers ?? []}
+      busy={busy}
+      disabled={!!reviewConflict}
+      error={reviewConflict ?? error}
+      onClose={() => {
+        clearError();
+        setAction(undefined);
+      }}
+      onConfirm={() => void perform(applyAction)}
+    />
+  );
   if (review)
     return (
-      <PluginPackageDrawer
-        plugin={plugin}
-        rollback={review === "rollback"}
-        conflict={conflict}
-        onConflict={onConflict}
-        onClose={() => setReview(undefined)}
-        onSaved={(result) => {
-          setReview(undefined);
-          onSaved(result);
-        }}
-      />
+      <>
+        <PluginPackageDrawer
+          plugin={plugin}
+          rollback={review === "rollback"}
+          download={download}
+          onDisable={() => setAction("disable")}
+          conflict={reviewConflict}
+          onConflict={onConflict}
+          onClose={() => setReview(undefined)}
+          onSaved={(result) => {
+            setReview(undefined);
+            onSaved(result);
+          }}
+        />
+        {actionDialog}
+      </>
     );
 
   return (
@@ -308,6 +337,8 @@ export function PluginDrawer({
                 {tab === "overview" && (
                   <PluginOverview
                     plugin={plugin}
+                    updates={updates}
+                    perform={perform}
                     disabled={blocked}
                     onReview={setReview}
                   />
@@ -398,21 +429,7 @@ export function PluginDrawer({
           </div>
         ))}
       </Drawer>
-      {action && (
-        <PluginActionDialog
-          action={action}
-          plugin={plugin}
-          servers={currentServers ?? []}
-          busy={busy}
-          disabled={!!conflict}
-          error={conflict ?? error}
-          onClose={() => {
-            clearError();
-            setAction(undefined);
-          }}
-          onConfirm={() => void perform(applyAction)}
-        />
-      )}
+      {actionDialog}
       {dialog}
     </>
   );

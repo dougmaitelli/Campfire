@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,28 +14,31 @@ import (
 
 const (
 	panelLatestRelease = "https://api.github.com/repos/dougmaitelli/Campfire/releases/latest"
-	panelReleaseTTL    = time.Hour
+	panelCheckInterval = time.Hour
 	panelReleaseSize   = 256 << 10
 )
 
-var officialPanelReleases = panelReleaseCache{client: githubMetadataClient}
+// PanelUpdateService checks for newer stable releases of the running panel.
+type PanelUpdateService struct {
+	client  *http.Client
+	current string
+	next    int64 // Owned by the scheduler's single sweep worker.
 
-type panelReleaseCache struct {
-	client *http.Client
-	mu     sync.Mutex
-	check  *panelReleaseCheck
+	mu        sync.RWMutex
+	available string
 }
 
-type panelReleaseCheck struct {
-	done    chan struct{}
-	expires time.Time
-	tag     string
+// NewPanelUpdateService creates an empty, process-local release cache.
+func NewPanelUpdateService() *PanelUpdateService {
+	return &PanelUpdateService{client: githubMetadataClient, current: buildinfo.Version}
 }
 
-// AvailablePanelVersion returns a newer stable release tag, or an empty string
-// when none is known. Untagged builds do not contact GitHub.
-func AvailablePanelVersion(ctx context.Context) string {
-	return officialPanelReleases.available(ctx, buildinfo.Version)
+// AvailableVersion reads the last completed check without waiting for GitHub.
+func (s *PanelUpdateService) AvailableVersion() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.available
 }
 
 // Package builds use v-prefixed SemVer tags, without build metadata.
@@ -54,37 +58,16 @@ func panelReleaseTag(tag string) bool {
 	return true
 }
 
-func (c *panelReleaseCache) available(ctx context.Context, current string) string {
-	if !panelReleaseTag(current) || ctx.Err() != nil {
-		return ""
+// Sweep checks tagged builds at startup and hourly, including after failures.
+func (s *PanelUpdateService) Sweep(ctx context.Context) error {
+	now := time.Now().Unix()
+	if now < s.next || !panelReleaseTag(s.current) {
+		return nil
 	}
 
-	c.mu.Lock()
+	s.next = now + int64(panelCheckInterval/time.Second)
 
-	check := c.check
-	if check == nil || !check.expires.IsZero() && !time.Now().Before(check.expires) {
-		check = &panelReleaseCheck{done: make(chan struct{})}
-		c.check = check
-		// A navigation or logout must not cancel the shared refresh.
-		go c.refresh(check)
-	}
-
-	c.mu.Unlock()
-
-	select {
-	case <-ctx.Done():
-		return ""
-	case <-check.done:
-		if sparkrelease.Newer(current, check.tag) {
-			return check.tag
-		}
-
-		return ""
-	}
-}
-
-func (c *panelReleaseCache) refresh(check *panelReleaseCheck) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 
 	var release struct {
@@ -93,15 +76,21 @@ func (c *panelReleaseCache) refresh(check *panelReleaseCheck) {
 		Prerelease *bool  `json:"prerelease"`
 	}
 
-	err := githubJSON(ctx, c.client, panelLatestRelease, panelReleaseSize, &release)
-	if err == nil && release.Draft != nil && !*release.Draft && release.Prerelease != nil && !*release.Prerelease && !strings.Contains(release.Tag, "-") && panelReleaseTag(release.Tag) {
-		check.tag = release.Tag
+	err := githubJSON(ctx, s.client, panelLatestRelease, panelReleaseSize, &release)
+
+	var available string
+	if err == nil && release.Draft != nil && !*release.Draft && release.Prerelease != nil && !*release.Prerelease &&
+		!strings.Contains(release.Tag, "-") && panelReleaseTag(release.Tag) && sparkrelease.Newer(s.current, release.Tag) {
+		available = release.Tag
 	}
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	s.mu.Lock()
+	s.available = available
+	s.mu.Unlock()
 
-	// Failures expire too; an upstream outage must not turn into a request per admin.
-	check.expires = time.Now().Add(panelReleaseTTL)
-	close(check.done)
+	if err != nil {
+		return fmt.Errorf("check panel release: %w", err)
+	}
+
+	return nil
 }

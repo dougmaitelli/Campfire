@@ -5,8 +5,13 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
-	"campfire/internal/campfire/service"
 )
+
+// WithPanelUpdates supplies the cached release notice for administrators.
+func (a *API) WithPanelUpdates(availableVersion func() string) *API {
+	a.panelVersion = availableVersion
+	return a
+}
 
 func (a *API) panelUpdateStatus(w http.ResponseWriter, r *http.Request) {
 	principal := currentUser(r)
@@ -15,7 +20,13 @@ func (a *API) panelUpdateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, struct {
+	var status struct {
 		AvailableVersion string `json:"available_version,omitempty"`
-	}{AvailableVersion: service.AvailablePanelVersion(r.Context())})
+	}
+
+	if a.panelVersion != nil {
+		status.AvailableVersion = a.panelVersion()
+	}
+
+	writeJSON(w, http.StatusOK, status)
 }

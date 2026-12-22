@@ -24,6 +24,14 @@ type Plugin struct {
 	Failures             int                       `gorm:"not null"`
 	Error                string                    `gorm:"type:text;not null"`
 	UpdatedAt            int64                     `gorm:"not null;autoUpdateTime:false"`
+
+	// Discovery is independent of the installed package's lifecycle revision.
+	UpdateCheckedAt int64  `gorm:"not null;default:0"`
+	UpdateAvailable bool   `gorm:"not null;default:false"`
+	UpdateVersion   string `gorm:"type:text;not null;default:''"`
+	UpdateDigest    string `gorm:"type:text;not null;default:''"`
+	UpdateError     string `gorm:"type:text;not null;default:''"`
+	UpdateAutomatic bool   `gorm:"not null;default:false"`
 }
 
 // PluginSecretCleanup survives removal of the installation. A new file is

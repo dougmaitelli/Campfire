@@ -45,6 +45,35 @@ func pluginArchive(t *testing.T, entries ...[2]string) []byte {
 	return buf.Bytes()
 }
 
+func TestPluginUpdateURL(t *testing.T) {
+	const manifest = `{"schema":1,"api_version":1,"id":"example.relay","version":"1.0.0","name":"Relay","permissions":["events.game"],"update_url":`
+
+	parse := func(address string) (plugins.Package, error) {
+		t.Helper()
+		data := pluginArchive(t, [2]string{"manifest.json", manifest + `"` + address + `"}`}, [2]string{"plugin.wasm", testModule})
+
+		return plugins.Parse(t.Context(), data, pluginruntime.ValidateModule)
+	}
+
+	const address = "https://releases.example.org/latest/relay.campfire-plugin?channel=stable"
+
+	p, err := parse(address)
+	if err != nil || p.Manifest.UpdateURL != address || p.Manifest.Network.Allows("releases.example.org") {
+		t.Fatal("update URL must survive admission without granting network access", p.Manifest, err)
+	}
+
+	for _, invalid := range []string{
+		"/latest", "http://example.org/latest", "https://user:pass@example.org/latest",
+		"https://127.0.0.1/latest", "https://app.localhost/latest", "https://example.org:8080/latest",
+		"https://example.org/with space", "https://example.org/latest#fragment", "https://example.org/%zz",
+		"https://example.org/\\u202elatest", "https://example.org/" + strings.Repeat("x", 2048),
+	} {
+		if _, err := parse(invalid); !errors.Is(err, plugins.ErrInvalid) {
+			t.Errorf("accepted invalid update URL %q: %v", invalid, err)
+		}
+	}
+}
+
 func TestPluginPackageAdmission(t *testing.T) {
 	const manifest = `{"schema":1,"id":"example.notify","name":"Notify","api_version":1,"version":"1.10.0","permissions":["events.game","http"],"network":{"hosts":["notify.example.org"]},"subscriptions":[{"category":"game","rules":[{"type":"joined","fields":{"team":"blue"}}]}]}`
 

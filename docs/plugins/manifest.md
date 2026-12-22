@@ -18,6 +18,7 @@ This complete manifest subscribes to successful backups and allows the handler t
   "id": "example.my-plugin",
   "name": "Last backup",
   "version": "1.0.0",
+  "update_url": "https://releases.example.org/latest/my-plugin.campfire-plugin",
   "permissions": ["events.backups", "storage"],
   "subscriptions": [
     { "category": "backup", "rules": [{ "type": "backup.succeeded" }] }
@@ -33,6 +34,7 @@ This complete manifest subscribes to successful backups and allows the handler t
 | `name`          | string  | Required; nonblank display name, at most 128 bytes                                            |
 | `version`       | string  | Required; three-part numeric release                                                          |
 | `author`        | string  | Optional; at most 128 bytes                                                                   |
+| `update_url`    | string  | Optional; HTTPS address for the latest plugin package, at most 2,048 bytes                    |
 | `description`   | string  | Optional; at most 1,024 bytes                                                                 |
 | `permissions`   | array   | Unique permission names; defaults to no grants                                                |
 | `network`       | object  | Allowed HTTPS hosts; required with `http`                                                     |
@@ -50,6 +52,14 @@ Declare at least one event permission, action or page. Server assignments, actua
 - Display text, including names, author, descriptions and setting labels, cannot contain control or bidirectional control characters.
 
 The plugin release, package schema, plugin API and Campfire release are versioned independently.
+
+### Update URL
+
+Use `update_url` to tell administrators where to find the latest `.campfire-plugin` package. Use HTTPS on port 443 with a lowercase DNS hostname. Do not include credentials, whitespace, fragments or IP addresses. The URL is visible in package previews and the installed plugin's overview, so never put secrets in it.
+
+Point directly to a public `.campfire-plugin` ZIP, not a release page or JSON feed. Campfire downloads the archive for [manual or opted-in daily checks](/Campfire/plugins/#check-for-updates). It validates HTTPS redirects and rejects private destinations. This does not grant the plugin access to the host.
+
+Serve a stable archive for each version. Campfire compares numeric versions for the same plugin ID and verifies the package digest again at review. If an update or rollback changes the URL, automatic checks turn off until an administrator opts in again.
 
 ## Permissions and network
 

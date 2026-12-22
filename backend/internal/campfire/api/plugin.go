@@ -156,6 +156,8 @@ func (a *API) getPlugin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, item)
 }
 
+const pluginTransferTimeout = 2 * time.Minute
+
 // Bound the entire upload, including slow request bodies, before allocating
 // any package buffers. Preview, installation and replacement share the limit.
 func (a *API) pluginUpload(next func(http.ResponseWriter, *http.Request, []byte)) http.HandlerFunc {
@@ -183,7 +185,7 @@ func readPluginPackage(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	// Leave time for package validation and a response even if the body
 	// consumes the entire upload window.
 	controller := http.NewResponseController(w)
-	deadline := time.Now().Add(2 * time.Minute)
+	deadline := time.Now().Add(pluginTransferTimeout)
 	_ = controller.SetReadDeadline(deadline)
 	_ = controller.SetWriteDeadline(deadline.Add(30 * time.Second))
 

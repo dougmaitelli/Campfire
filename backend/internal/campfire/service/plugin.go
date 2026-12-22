@@ -25,6 +25,7 @@ import (
 // Generation checks serialize mutations across panel processes, including work
 // already claimed while an administrator is changing a grant.
 type PluginService struct {
+	Updates    *PluginUpdateService
 	store      *repository.PluginRepository
 	secrets    secretstore.Store
 	modules    plugins.ModuleStore
@@ -37,10 +38,15 @@ type PluginService struct {
 
 // NewPluginService does not read, instantiate or start any installed code.
 func NewPluginService(db *gorm.DB, stateDir string, deployment *DeploymentService) *PluginService {
+	store := repository.NewPluginRepository(db)
+
 	return &PluginService{
-		store: repository.NewPluginRepository(db), deployment: deployment, active: make(map[string]context.CancelFunc),
-		secrets: secretstore.Store{Directory: filepath.Join(stateDir, "plugin-secrets")},
-		modules: plugins.ModuleStore{Directory: filepath.Join(stateDir, "plugins")},
+		Updates:    newPluginUpdateService(store),
+		store:      store,
+		deployment: deployment,
+		active:     make(map[string]context.CancelFunc),
+		secrets:    secretstore.Store{Directory: filepath.Join(stateDir, "plugin-secrets")},
+		modules:    plugins.ModuleStore{Directory: filepath.Join(stateDir, "plugins")},
 	}
 }
 

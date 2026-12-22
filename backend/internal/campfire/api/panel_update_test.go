@@ -5,17 +5,12 @@ import (
 	"strings"
 	"testing"
 
+	"campfire/internal/campfire/api"
 	"campfire/internal/campfire/database"
-	"campfire/internal/shared/buildinfo"
 )
 
 func TestPanelUpdateStatusAccess(t *testing.T) {
 	const path = "/api/v1/panel/update-status"
-
-	version := buildinfo.Version
-	buildinfo.Version = "dev"
-
-	t.Cleanup(func() { buildinfo.Version = version })
 
 	f := newAccessFixture(t)
 	user, browser := f.user("panel-reader", database.UserRole)
@@ -33,6 +28,21 @@ func TestPanelUpdateStatusAccess(t *testing.T) {
 
 	response := request(f.admin, "GET", path, "")
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "{}" {
-		t.Fatalf("admin status on development build: %d %s", response.Code, response.Body)
+		t.Fatalf("admin status before first check: %d %s", response.Code, response.Body)
+	}
+
+	version := "v1.2.3"
+	admin := authenticatedTestAPI(t, f.db, api.New(nil, nil, nil).WithPanelUpdates(func() string { return version }))
+
+	response = request(admin, "GET", path, "")
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != `{"available_version":"v1.2.3"}` {
+		t.Fatalf("cached update missing: %d %s", response.Code, response.Body)
+	}
+
+	version = ""
+
+	response = request(admin, "GET", path, "")
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "{}" {
+		t.Fatalf("stale update notice: %d %s", response.Code, response.Body)
 	}
 }

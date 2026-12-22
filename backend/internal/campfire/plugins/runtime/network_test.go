@@ -19,6 +19,8 @@ import (
 	"testing/iotest"
 	"testing/synctest"
 	"time"
+
+	"campfire/internal/shared/utils"
 )
 
 func TestSandboxPublicDestinations(t *testing.T) {
@@ -28,13 +30,13 @@ func TestSandboxPublicDestinations(t *testing.T) {
 		"224.0.0.1", "240.0.0.1", "::", "::1", "::ffff:127.0.0.1", "::ffff:192.168.0.1",
 		"64:ff9b::a00:1", "2001::1", "2001:db8::1", "2002:7f00:1::", "fc00::1", "fe80::1", "ff02::1",
 	} {
-		if publicIP(netip.MustParseAddr(address)) {
+		if utils.IsPublicIP(netip.MustParseAddr(address)) {
 			t.Errorf("allowed %s", address)
 		}
 	}
 
 	for _, address := range []string{"8.8.8.8", "2606:4700:4700::1111"} {
-		if !publicIP(netip.MustParseAddr(address)) {
+		if !utils.IsPublicIP(netip.MustParseAddr(address)) {
 			t.Errorf("blocked %s", address)
 		}
 	}

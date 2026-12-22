@@ -19,6 +19,8 @@ Entries retain the version 1 shape. `tokens` includes validated, normalized appe
 | -------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `GET /panel/update-status` | Administrator with `*` | `{"available_version":"v1.2.3"}` when a newer stable Campfire release is known; otherwise `{}`. No installation. |
 
+This endpoint reads the [last panel update check](/Campfire/operations/#panel-update-notices) without contacting GitHub. It returns `{}` before the first result, on development builds and after a failed check.
+
 ## Provisioning and access
 
 | Method and path                                | Access                          | Request and result                                                                                                                                                                      |
@@ -107,6 +109,10 @@ Writes under `/plugins/{id}` require `X-Plugin-Revision` with the reviewed plugi
 | Method and path                           | Request                            | Result                                                                      |
 | ----------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------- |
 | `GET /plugins`                            | —                                  | Array of plugin summaries.                                                  |
+| `GET /plugins/updates`                    | —                                  | Array of [update statuses](#plugin-update-checks).                          |
+| `POST /plugins/{id}/check-update`         | `{}`                               | Check the installed package's source and return its status.                 |
+| `PUT /plugins/{id}/update-checks`         | `{"automatic":true}`               | Change daily check consent and return the status.                           |
+| `POST /plugins/{id}/download-update`      | `{"digest":"…"}`                   | Download the checked release for review as `application/zip`.               |
 | `GET /plugins/actions/options`            | `server_id`                        | Enabled plugins with actions granted to this server.                        |
 | `POST /plugins/{id}/actions/{actionID}`   | `{"server_id":"example-survival"}` | `202`. Queue a manual action. No response body.                             |
 | `POST /plugins/preview`                   | ZIP                                | Validated manifest.                                                         |
@@ -127,11 +133,21 @@ Send the `.campfire-plugin` ZIP as the raw body (up to 16 MiB), not multipart or
 
 Uploads time out after two minutes (`408`, `plugin.upload_timeout`). Oversized packages return `413` (`plugin.too_large`). Allow three minutes including validation. If a write loses its response, check the installed version before retrying.
 
-`GET /plugins` returns summaries with `id`, `name`, `version`, `revision`, `state`, `server_count`, `failures`, `updated_at` and an optional `error`. Delivery status can change without a new revision.
+`GET /plugins` returns summaries with `id`, `name`, `version`, `revision`, `state`, `server_count`, `has_update_url`, `failures`, `updated_at` and an optional `error`. Use `has_update_url` to identify which revisions can be checked without loading their manifests. Delivery status can change without a new revision.
 
 `GET /plugins/{id}` returns `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. If present, `previous_manifest` describes the rollback package, not old configuration values.
 
 Disable an enabled plugin before [replacement, rollback or removal](/Campfire/plugins/#update-disable-or-remove). Replacement and rollback preserve settings with matching keys and types and discard the rest. Disabling pauses schedules; re-enabling does not resume them. Removal deletes schedule definitions but preserves schedule execution and audit history.
+
+### Plugin update checks
+
+`GET /plugins/updates` lists only installations with an [update URL](/Campfire/plugins/manifest/#update-url). Each item contains `id`, the current installation `revision`, `automatic`, `checked_at` (Unix seconds, `0` before the first check) and `available`. A newer release includes the candidate `version` and `digest`. An optional localized `error` describes a failed check, not a plugin execution failure.
+
+`check-update` checks the installed source immediately, regardless of `automatic`. A completed check returns `200` even when the publisher cannot be reached or the package is invalid. Inspect `error` before treating `available: false` as up to date. Send `automatic: false` to stop daily checks. Checking and changing consent do not advance the installation revision.
+
+For `download-update`, send the **candidate digest** from the check, not the installed digest. The panel downloads and validates the archive again. A stale revision or changed candidate returns `409`; refresh the status and review again. Neither checking nor downloading installs code. Preview the returned bytes, disable the plugin if necessary and send the same bytes to `PUT /plugins/{id}/package` with the reviewed disabled revision. [Approve the replacement](/Campfire/plugins/#install-and-approve) separately.
+
+Checks and downloads can return `503` (`plugin.update_busy`) if another check is still running, or `504` (`plugin.update_timeout`) if the check exceeds its time limit. Try again later. Allow up to three minutes for a package download including the transfer to your client.
 
 ### Plugin configuration
 

@@ -25,6 +25,7 @@ import (
 // API translates HTTP requests into service calls.
 type API struct {
 	themeCatalog   themes.Catalog
+	panelVersion   func() string
 	sparks         *service.SparkService
 	embers         *service.EmberService
 	servers        *service.ServerService
@@ -175,6 +176,10 @@ func writeError(w http.ResponseWriter, err error) {
 		status, err = http.StatusServiceUnavailable, plugins.ErrModuleUnavailable
 	case errors.Is(err, plugins.ErrUnavailable):
 		status, err = http.StatusServiceUnavailable, plugins.ErrUnavailable
+	case errors.Is(err, plugins.ErrUpdateBusy):
+		status, err = http.StatusServiceUnavailable, plugins.ErrUpdateBusy
+	case errors.Is(err, plugins.ErrUpdateTimeout):
+		status, err = http.StatusGatewayTimeout, plugins.ErrUpdateTimeout
 	case errors.Is(err, statuspage.ErrInput):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, statuspage.ErrNotFound):

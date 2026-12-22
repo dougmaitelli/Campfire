@@ -42,6 +42,7 @@ type Services struct {
 	Games         *service.GameIntegrationService
 	Integrations  *integrations.DiscordIntegrationService
 	Plugins       *service.PluginService
+	PanelUpdates  *service.PanelUpdateService
 
 	auth           *service.AuthService
 	imports        *service.BackupRecoveryService
@@ -111,6 +112,7 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 		Games:          games,
 		Integrations:   integration,
 		Plugins:        service.NewPluginService(orm, opts.StateDir, deployment),
+		PanelUpdates:   service.NewPanelUpdateService(),
 		auth:           auth,
 		imports:        &service.BackupRecoveryService{Sessions: imports, Backups: deployment.Backups, Embers: embers, Servers: servers, Access: auth.Access()},
 		pages:          pages,
@@ -134,6 +136,7 @@ func (s *Services) API(origin panelorigin.Origin) *api.API {
 		WithPush(s.Push).
 		WithIntegrations(s.Integrations).
 		WithPlugins(s.Plugins).
+		WithPanelUpdates(s.PanelUpdates.AvailableVersion).
 		WithStatusPages(s.pages).
 		WithServerActivity(s.serverActivity).
 		WithAuthentication(s.auth, origin)

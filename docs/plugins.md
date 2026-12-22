@@ -212,6 +212,41 @@ run. Created messages appear in **Notifications** and server **Activity**.
 They qualify for [device push](/Campfire/notifications/#push-on-this-device)
 but are not forwarded to Apprise, Discord or other plugins.
 
+## Check for updates
+
+In **Plugins**, choose **Check updates** to check every installed plugin with an
+[update URL](/Campfire/plugins/manifest/#update-url). To check a single plugin,
+open its **Overview** and choose **Check now**. You can check and review a
+release while the current plugin is running.
+
+**Check daily for updates** is off by default. Enable it only if you trust the
+publisher's address. The panel downloads packages directly from the publisher,
+which can see the panel's IP address. This is independent of the plugin's own
+network permissions. Automatic checks continue even if the plugin is disabled.
+Turn them off separately to stop scheduled requests. Changing the update URL
+requires fresh consent.
+
+Campfire checks due sources at startup and every ten minutes. Each automatic
+check waits at least 24 hours after the previous check, including a failure.
+A manual check does not have to wait. Checks never run the downloaded code,
+change the installation or enable new permissions.
+
+When a newer version is available:
+
+1. Choose **View update**, then **Review update**. Compare versions, permissions,
+   destinations and settings. **Settings changes** lists added, changed and
+   removed fields, including newly required settings, without showing saved
+   values. If the publisher changed the package after the check, review the
+   new result before proceeding.
+2. If the plugin is running, confirm **Disable plugin** before replacing it.
+   Disabling cancels queued work and pauses schedules.
+3. Choose **Update plugin** to install the package you reviewed. Check settings,
+   approve the new permissions and enable it. Resume any schedules separately.
+
+A failed check does not mean the installed version is current. Verify the source
+independently, especially if the publisher changed the contents of the installed
+version without increasing its version number.
+
 ## Update, disable, or remove
 
 Disable a plugin to stop new work and cancel pending work. An external request
@@ -220,7 +255,8 @@ replayed. Disabling or suspending
 a plugin pauses its schedules. Removing one server assignment pauses only that
 server's schedules. Re-enabling a plugin never automatically resumes schedules.
 
-Upload a newer version with the same ID. Compare permissions and destinations,
+You can still upload a newer version with the same ID manually, even without
+an update URL. Compare permissions and destinations,
 then recheck the settings and approve it before use. Campfire retains one previous
 version for rollback. Both updates and rollbacks preserve private storage and
 settings with matching keys and types. Neither restores old settings or approval.

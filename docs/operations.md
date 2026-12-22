@@ -4,9 +4,10 @@ title: Upgrades and recovery
 
 ## Panel update notices
 
-Campfire checks GitHub for newer stable releases and links administrators to
-the release notes. Development builds skip this check. Reviewing the notes
-does not install the update. Follow the upgrade steps when ready.
+Campfire checks GitHub for newer stable releases at startup and hourly, even
+when no administrator is signed in. Development builds skip this check.
+Administrators see a link to the release notes when an update is available.
+Reviewing the notes does not install the update. Follow the upgrade steps when ready.
 
 ## Duplicate OIDC subjects during upgrade
 

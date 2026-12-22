@@ -6,16 +6,18 @@ import {
   rollbackPlugin,
   updatePlugin,
   type Plugin,
-  type PluginManifest,
+  type PluginPreview,
 } from "../api/plugins";
 import { Button } from "../components/forms/Button";
 import { FormField } from "../components/forms/FormField";
+import { DetailsList, DetailItem } from "../components/layout/DetailsList";
 import { Drawer } from "../components/layout/Drawer";
 import {
   PluginAccess,
   PluginMetadata,
 } from "../components/plugins/PluginAccess";
-import { pluginFields, webhookKey } from "../components/plugins/pluginFields";
+import type { PluginDownload } from "../components/plugins/PluginOverview";
+import { PluginSettingChanges } from "../components/plugins/PluginSettingChanges";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { usePluginAction } from "../hooks/usePluginAction";
 import { useNavigationGuard } from "../hooks/useNavigationGuard";
@@ -23,6 +25,8 @@ import { useNavigationGuard } from "../hooks/useNavigationGuard";
 export function PluginPackageDrawer({
   plugin,
   rollback = false,
+  download,
+  onDisable,
   conflict,
   onConflict,
   onClose,
@@ -30,6 +34,8 @@ export function PluginPackageDrawer({
 }: {
   plugin?: Plugin;
   rollback?: boolean;
+  download?: PluginDownload | undefined;
+  onDisable?: () => void;
   conflict?: string | undefined;
   onConflict?: () => Promise<void>;
   onClose: () => void;
@@ -37,10 +43,9 @@ export function PluginPackageDrawer({
 }) {
   const { t } = useTranslation();
   const { busy, error, perform } = usePluginAction(onConflict);
-  const [preview, setPreview] = useState<{
-    file: File;
-    manifest: PluginManifest;
-  }>();
+  const [upload, setUpload] = useState<PluginPreview>();
+  const preview = download ?? upload;
+  const enabled = plugin?.state === "enabled";
   useNavigationGuard(true, busy, false);
   const current = plugin?.manifest;
   const title = t(
@@ -52,38 +57,10 @@ export function PluginPackageDrawer({
   );
   const target = rollback ? plugin?.previous_manifest : preview?.manifest;
   const nextVersion = target?.version;
-  const targetFields = target && pluginFields(target);
-  const lostKeys =
-    plugin && targetFields
-      ? pluginFields(plugin.manifest)
-          .filter(
-            ({ key, type }) =>
-              (type === "secret"
-                ? plugin.configured_secrets?.includes(key)
-                : plugin.settings && Object.hasOwn(plugin.settings, key)) &&
-              !targetFields.some(
-                (field) => field.key === key && field.type === type,
-              ),
-          )
-          .map(({ key }) =>
-            key === webhookKey ? t("plugins.webhookKey") : key,
-          )
-      : undefined;
 
   async function inspect(file: File) {
-    setPreview(undefined);
-    if (file.size > 16 * 1024 * 1024) throw new Error(t("plugins.tooLarge"));
-    const manifest = await previewPlugin(file);
-    if (current && manifest.id !== current.id)
-      throw new Error(t("plugins.wrongID", { id: current.id }));
-    if (
-      current &&
-      manifest.version.localeCompare(current.version, "en", {
-        numeric: true,
-      }) <= 0
-    )
-      throw new Error(t("plugins.notNewer", { version: current.version }));
-    setPreview({ file, manifest });
+    setUpload(undefined);
+    setUpload(await previewPlugin(file, current));
   }
 
   async function apply() {
@@ -99,9 +76,13 @@ export function PluginPackageDrawer({
   return (
     <Drawer
       title={title}
-      description={
-        rollback ? t("plugins.rollbackHelp") : t("plugins.uploadHelp")
-      }
+      description={t(
+        rollback
+          ? "plugins.rollbackHelp"
+          : download
+            ? "plugins.reviewHelp"
+            : "plugins.uploadHelp",
+      )}
       busy={busy}
       onClose={onClose}
       footerLeft={
@@ -110,18 +91,24 @@ export function PluginPackageDrawer({
         </Button>
       }
       footerRight={
-        <Button
-          variant="primary"
-          loading={busy}
-          disabled={!!conflict || !nextVersion}
-          onClick={() => void perform(apply)}
-        >
-          {title}
-        </Button>
+        enabled ? (
+          <Button disabled={!!conflict} onClick={onDisable}>
+            {t("plugins.disable")}
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={!!conflict || !nextVersion}
+            onClick={() => void perform(apply)}
+          >
+            {title}
+          </Button>
+        )
       }
     >
       <div className="panel-content form-stack">
-        {!rollback && (
+        {!rollback && !download && (
           <FormField label={t("plugins.package")}>
             <input
               type="file"
@@ -130,7 +117,7 @@ export function PluginPackageDrawer({
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 if (file) void perform(() => inspect(file));
-                else setPreview(undefined);
+                else setUpload(undefined);
               }}
             />
           </FormField>
@@ -149,10 +136,27 @@ export function PluginPackageDrawer({
             })}
           </InlineMessage>
         )}
-        {!!lostKeys?.length && (
-          <InlineMessage tone="warning" role="alert">
-            {t("plugins.lostSettings", { keys: lostKeys.join(", ") })}
+        {enabled && (
+          <InlineMessage tone="warning">
+            {t("plugins.disableToUpdate")}
           </InlineMessage>
+        )}
+        {download && (
+          <DetailsList>
+            <DetailItem label={t("plugins.digest")}>
+              <code>{download.digest}</code>
+            </DetailItem>
+          </DetailsList>
+        )}
+        {current &&
+          target?.update_url &&
+          target.update_url !== current.update_url && (
+            <InlineMessage tone="warning">
+              {t("plugins.sourceChanged")}
+            </InlineMessage>
+          )}
+        {plugin && target && (
+          <PluginSettingChanges plugin={plugin} target={target} />
         )}
         {target && (
           <>

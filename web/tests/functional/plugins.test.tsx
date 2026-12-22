@@ -10,7 +10,12 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { API_READ_TIMEOUT_MS } from "../../src/api/client";
-import type { Plugin, PluginRun, PluginSummary } from "../../src/api/plugins";
+import type {
+  Plugin,
+  PluginRun,
+  PluginSummary,
+  PluginUpdate,
+} from "../../src/api/plugins";
 import { ConnectionStatusProvider } from "../../src/components/status/ConnectionStatus";
 import {
   NotificationCategory,
@@ -116,9 +121,10 @@ async function stalledRead(signal: AbortSignal): Promise<Response> {
   throw signal.reason;
 }
 
-async function open(plugin = installed) {
+async function open(plugin = installed, updates: PluginUpdate[] = []) {
   const api = {
     inventory: [plugin],
+    updates,
     list: vi.fn<(signal: AbortSignal) => Promise<Response>>(),
     detail: vi.fn<(signal: AbortSignal) => Response | Promise<Response>>(),
     runs: [] as PluginRun[],
@@ -128,11 +134,13 @@ async function open(plugin = installed) {
         { id: "two", name: "Creative" },
       ]),
     ),
-    write: vi.fn<(url: string, init: RequestInit) => Response>(),
+    write:
+      vi.fn<(url: string, init: RequestInit) => Response | Promise<Response>>(),
   };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method) return api.write(url, init);
     if (url === "/api/v1/plugins") return api.list(init.signal!);
+    if (url === "/api/v1/plugins/updates") return Response.json(api.updates);
     if (url === "/api/v1/plugins/relay") return api.detail(init.signal!);
     if (url === "/api/v1/servers") return api.servers(init.signal!);
     if (url.startsWith("/api/v1/plugins/relay/activity?"))
@@ -146,6 +154,7 @@ async function open(plugin = installed) {
         name: item.manifest.name,
         version: item.manifest.version,
         server_count: item.server_ids?.length ?? 0,
+        has_update_url: !!item.manifest.update_url,
         revision: item.revision,
         state: item.state,
         failures: item.failures,
@@ -184,6 +193,290 @@ function expectDraft() {
     "replacement",
   );
 }
+
+const sourced: Plugin = {
+  ...installed,
+  manifest: {
+    ...installed.manifest,
+    update_url: "https://publisher.example/relay.zip",
+  },
+};
+const unchecked: PluginUpdate = {
+  id: sourced.manifest.id,
+  revision: sourced.revision,
+  automatic: false,
+  checked_at: 0,
+  available: false,
+};
+const available: PluginUpdate = {
+  ...unchecked,
+  checked_at: 100,
+  available: true,
+  version: "2.0.0",
+  digest: "release-two",
+};
+
+function release() {
+  return new Response("reviewed zip", {
+    headers: { "Content-Type": "application/zip" },
+  });
+}
+
+test("inventory checks only sources, one at a time, regardless of consent or state", async () => {
+  const api = await open(sourced, [unchecked]);
+  await click(screen.getByText("Close"));
+  const other = { ...unchecked, id: "other", revision: "r2", automatic: true };
+  api.inventory.push(
+    {
+      ...sourced,
+      state: "enabled",
+      manifest: { ...sourced.manifest, id: other.id, name: "Other" },
+      revision: other.revision,
+    },
+    {
+      ...installed,
+      manifest: { ...installed.manifest, id: "local", name: "Local" },
+    },
+  );
+  api.updates.push(other);
+  await poll();
+  const table = within(screen.getByRole("table", { name: "Plugins" }));
+  expect(table.getByRole("row", { name: /Event relay/ }).textContent).toContain(
+    "Never checked",
+  );
+  expect(table.getByRole("row", { name: /Local/ }).textContent).toContain(
+    "No update source",
+  );
+  const first = new EventTarget();
+  api.write
+    .mockImplementationOnce(async () => {
+      await once(first, "ready");
+      return Response.json({
+        ...unchecked,
+        checked_at: 100,
+        error: "Package not found.",
+      });
+    })
+    .mockReturnValueOnce(Response.json({ ...other, checked_at: 101 }));
+  await click(button("Check updates"));
+  expect(api.write).toHaveBeenCalledTimes(1);
+  expect(button("Checking updates…").disabled).toBe(true);
+  await act(async () => {
+    first.dispatchEvent(new Event("ready"));
+  });
+  expect(
+    api.write.mock.calls.map(([url, request]) => [
+      url,
+      request.method,
+      request.body,
+      new Headers(request.headers).get("X-Plugin-Revision"),
+    ]),
+  ).toEqual([
+    ["/api/v1/plugins/relay/check-update", "POST", "{}", sourced.revision],
+    ["/api/v1/plugins/other/check-update", "POST", "{}", other.revision],
+  ]);
+  expect(table.getByRole("row", { name: /Other/ }).textContent).toContain(
+    "Up to date",
+  );
+  expect(table.getByRole("row", { name: /Event relay/ }).textContent).toContain(
+    "Check failed",
+  );
+  await click(button("Event relay"));
+  screen.getByText("Package not found.");
+  screen.getByText("Last checked");
+});
+
+test("batch checks use the inventory revision even with stale or missing update statuses", async () => {
+  const api = await open(sourced, [{ ...unchecked, revision: "stale" }]);
+  await click(screen.getByText("Close"));
+  api.inventory.push({
+    ...sourced,
+    manifest: { ...sourced.manifest, id: "other", name: "Other" },
+    revision: "new",
+  });
+  await poll();
+  expect(screen.queryByText("No update source")).toBeNull();
+  api.write
+    .mockReturnValueOnce(Response.json(available))
+    .mockReturnValueOnce(Response.json({ error: "Changed" }, { status: 409 }));
+  await click(button("Check updates"));
+  expect(
+    api.write.mock.calls.map(([url, request]) => [
+      url,
+      new Headers(request.headers).get("X-Plugin-Revision"),
+    ]),
+  ).toEqual([
+    ["/api/v1/plugins/relay/check-update", sourced.revision],
+    ["/api/v1/plugins/other/check-update", "new"],
+  ]);
+  screen.getByText("Could not check for updates: Other.");
+});
+
+test("manual checks do not opt in, and daily checks or new results leave settings drafts alone", async () => {
+  const api = await open(sourced, [unchecked]);
+  const daily = () =>
+    screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "Check daily for updates",
+    });
+  expect(daily().checked).toBe(false);
+  api.write.mockReturnValueOnce(Response.json(available));
+  await click(button("Check now"));
+  expect(daily().checked).toBe(false);
+  expect(button("Review update").disabled).toBe(false);
+  api.updates = [{ ...available, automatic: true }];
+  api.write.mockReturnValueOnce(Response.json(api.updates[0]));
+  await click(daily());
+  expect(daily().checked).toBe(true);
+  const [url, request] = api.write.mock.calls[1]!;
+  expect(url).toBe("/api/v1/plugins/relay/update-checks");
+  expect(request.method).toBe("PUT");
+  expect(JSON.parse(String(request.body))).toEqual({ automatic: true });
+  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
+    sourced.revision,
+  );
+  draft();
+  api.updates = [{ ...unchecked, checked_at: 101, automatic: true }];
+  await poll();
+  expectDraft();
+  expect(button("Save changes").disabled).toBe(false);
+  expect(api.write).toHaveBeenCalledTimes(2);
+});
+
+test("a downloaded update uses exactly the reviewed bytes and requires a separate disable and fresh approval", async () => {
+  const api = await open({ ...sourced, state: "enabled" }, [available]);
+  await click(screen.getByText("Close"));
+  await click(button("View update"));
+  const manifest = {
+    ...sourced.manifest,
+    version: available.version,
+    update_url: "https://new.example/relay.zip",
+    settings: [],
+    permissions: ["storage"],
+  };
+  api.write
+    .mockReturnValueOnce(release())
+    .mockReturnValueOnce(Response.json(manifest));
+  await click(button("Review update"));
+  const [url, request] = api.write.mock.calls[0]!;
+  expect(url).toBe("/api/v1/plugins/relay/download-update");
+  expect(JSON.parse(String(request.body))).toEqual({
+    digest: available.digest,
+  });
+  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
+    sourced.revision,
+  );
+  const [previewURL, preview] = api.write.mock.calls[1]!;
+  expect(previewURL).toBe("/api/v1/plugins/preview");
+  expect(await (preview.body as Blob).text()).toBe("reviewed zip");
+  expect(screen.queryByLabelText("Plugin package")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Update plugin" })).toBeNull();
+  expect(
+    screen.getByText(sourced.manifest.update_url!).closest("div")?.textContent,
+  ).toContain("Removed");
+  expect(
+    screen.getByText(manifest.update_url).closest("div")?.textContent,
+  ).toContain("Added");
+  screen.getByText(/Daily checks will be off/);
+  expect(screen.getByText("storage").closest("li")?.textContent).toContain(
+    "Added",
+  );
+  expect(screen.getByRole("alert").textContent).toContain("credential");
+  await click(button("Disable plugin"));
+  const confirm = within(
+    screen.getByRole("dialog", { name: "Disable plugin?" }),
+  );
+  confirm.getByText(/Plugin runs will stop/);
+  expect(api.write).toHaveBeenCalledTimes(2);
+  api.updates = [{ ...available, revision: "off" }];
+  api.write.mockReturnValueOnce(Response.json({ ...sourced, revision: "off" }));
+  await click(confirm.getByRole("button", { name: "Disable plugin" }));
+  expect(api.write.mock.calls[2]![0]).toBe("/api/v1/plugins/relay/disable");
+  expect(api.write).toHaveBeenCalledTimes(3);
+  api.updates = [{ ...unchecked, revision: "upgraded" }];
+  api.write.mockReturnValueOnce(
+    Response.json({
+      ...sourced,
+      manifest,
+      revision: "upgraded",
+      digest: available.digest,
+    }),
+  );
+  await click(button("Update plugin"));
+  const [packageURL, apply] = api.write.mock.calls[3]!;
+  expect(packageURL).toBe("/api/v1/plugins/relay/package");
+  expect(apply.body).toBe(preview.body);
+  expect(new Headers(apply.headers).get("X-Plugin-Revision")).toBe("off");
+  expect(button("Review access").disabled).toBe(false);
+  expect(screen.queryByRole("button", { name: "Review update" })).toBeNull();
+  expect(api.write).toHaveBeenCalledTimes(4);
+});
+
+test("review compares setting definitions without displaying saved values", async () => {
+  const api = await open(sourced, [available]);
+  api.write.mockReturnValueOnce(release()).mockReturnValueOnce(
+    Response.json({
+      ...sourced.manifest,
+      version: available.version,
+      settings: [
+        { key: "message", type: "string", label: "Message", required: true },
+        { key: "limit", type: "string", label: "Limit" },
+        {
+          key: "optional",
+          type: "boolean",
+          label: "Optional",
+          required: false,
+        },
+        {
+          key: "verbose",
+          type: "boolean",
+          label: "Trace",
+          description: "Log requests",
+        },
+        { key: "new_key", type: "secret", required: true },
+      ],
+    }),
+  );
+  await click(button("Review update"));
+  const changes = within(
+    screen.getByRole("region", { name: "Settings changes" }),
+  );
+  const row = (key: string) =>
+    changes.getByText(key).closest("div")!.textContent;
+  expect(row("new_key")).toMatch(/Added.*secret.*Required/);
+  expect(row("message")).toMatch(/Changed.*Required.*Previously.*Optional/);
+  expect(row("limit")).toMatch(/Changed.*string.*Previously.*integer/);
+  expect(row("verbose")).toMatch(/Trace.*Log requests.*Previously.*Verbose/);
+  expect(row("credential")).toMatch(/Removed.*secret/);
+  expect(changes.queryByText("optional")).toBeNull();
+  expect(screen.getByRole("alert").textContent).toContain("limit, credential");
+  expect(changes.queryByText(/first|\+007/)).toBeNull();
+});
+
+test("a changed candidate refreshes discovery and requires a new review", async () => {
+  const api = await open(sourced, [available]);
+  api.updates = [{ ...available, version: "3.0.0", digest: "release-three" }];
+  api.write.mockReturnValueOnce(
+    Response.json({ error: "Publisher package changed" }, { status: 409 }),
+  );
+  await click(button("Review update"));
+  screen.getByText("Publisher package changed.");
+  expect(screen.queryByRole("dialog", { name: "Update plugin" })).toBeNull();
+  expect(api.write).toHaveBeenCalledTimes(1);
+  api.write
+    .mockReturnValueOnce(release())
+    .mockReturnValueOnce(
+      Response.json({ ...sourced.manifest, version: "3.0.0" }),
+    );
+  await click(button("Review update"));
+  expect(JSON.parse(String(api.write.mock.calls[1]![1].body))).toEqual({
+    digest: "release-three",
+  });
+  expect(button("Update plugin").disabled).toBe(false);
+  api.updates = [available];
+  await poll();
+  screen.getByText(/available update has changed/);
+  expect(button("Update plugin").disabled).toBe(true);
+});
 
 test("opening a plugin retries a failed detail read without loading settings on inventory polls", async () => {
   const api = await open();

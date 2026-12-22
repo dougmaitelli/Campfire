@@ -255,6 +255,7 @@ func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (
 	}
 
 	panel.Deployment.Sparks.Updates.WithFetcher(g.remote.LatestSparkVersion).Start(ctx)
+	panel.Plugins.Updates.WithFetcher(g.remote.FetchPluginUpdate)
 	panel.Jobs.Start(ctx)
 
 	if err := panel.Statuses.Collect(ctx); err != nil {

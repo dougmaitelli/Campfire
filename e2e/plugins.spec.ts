@@ -43,6 +43,8 @@ function archive(files: Record<string, Buffer>) {
   return Buffer.concat([...entries, ...directory, end]);
 }
 
+const updateURL = "https://releases.example.com/gamefeed.campfire-plugin";
+
 function pluginFile(update = false) {
   const manifest = {
     schema: 1,
@@ -50,6 +52,7 @@ function pluginFile(update = false) {
     name: "Game feed",
     description: "Process game events for selected servers.",
     author: "Community",
+    update_url: update ? undefined : updateURL,
     version: update ? "1.1.0" : "1.0.0",
     api_version: 1,
     permissions: update
@@ -62,8 +65,14 @@ function pluginFile(update = false) {
     settings: [
       { key: "channel", label: "Channel", type: "string", required: true },
       { key: "token", label: "Access token", type: "secret", required: true },
-      { key: "limit", label: "Message limit", type: "integer" },
+      {
+        key: "limit",
+        label: "Message limit",
+        type: "integer",
+        required: update || undefined,
+      },
       { key: "details", label: "Include details", type: "boolean" },
+      ...(update ? [{ key: "prefix", label: "Prefix", type: "string" }] : []),
     ],
   };
   return packageFile(manifest, update);
@@ -156,6 +165,7 @@ test("review a package, configure scoped access, retry a failure, update, roll b
     install.getByRole("button", { name: "Install plugin" }),
   ).toBeDisabled();
   await upload.setInputFiles(pluginFile());
+  await expect(install.getByText(updateURL)).toBeVisible();
   await expect(
     install.getByRole("list", { name: "Allowed HTTPS hosts" }),
   ).toContainText("events.example.com");
@@ -167,6 +177,7 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   ).toHaveText([/events\.game/, /http/]);
   await install.getByRole("button", { name: "Install plugin" }).click();
   await expect(drawer.getByText("Installed", { exact: true })).toBeVisible();
+  await expect(drawer.getByText(updateURL)).toBeVisible();
   await tab("Permissions").click();
   await expect(action("Enable plugin")).toBeDisabled();
   await tab("Settings").click();
@@ -204,6 +215,8 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(action("Delete")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
+  await page.getByRole("button", { name: "Check updates" }).click();
+  await expect(page.getByText("1.1.0 available")).toBeVisible();
   await screenshot(page, "plugins.png");
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "plugins-mobile.png");
@@ -263,8 +276,11 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await action("Update plugin").click();
   const update = page.getByRole("dialog", { name: "Update plugin" });
   await update.getByLabel("Plugin package").setInputFiles(pluginFile(true));
-  await expect(update.getByText("Added", { exact: true })).toHaveCount(2);
-  await expect(update.getByText("Removed", { exact: true })).toHaveCount(1);
+  await expect(update.getByText("Previous update URL")).toBeVisible();
+  await expect(update.getByText(updateURL)).toBeVisible();
+  await expect(update.getByRole("list", { name: "Permissions" })).toContainText(
+    /storage.*Added/,
+  );
   const hosts = update.getByRole("list", { name: "Allowed HTTPS hosts" });
   await expect(hosts.getByRole("listitem")).toHaveText([
     /alerts\.example\.com.*Added/,
@@ -273,9 +289,14 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(
     update.getByRole("list", { name: "Events it listens to" }),
   ).toHaveText("Game events");
+  const changes = update.getByRole("region", { name: "Settings changes" });
+  await expect(changes).toContainText(/limit.*Changed.*Required.*Optional/);
+  await expect(changes).toContainText(/prefix.*Added.*Optional/);
+  await expect(changes).not.toContainText("rotated-token");
   await screenshot(page, "plugins-update.png", update);
   await update.getByRole("button", { name: "Update plugin" }).click();
   await expect(drawer.getByText("1.1.0", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Update URL", { exact: true })).toHaveCount(0);
   await tab("Settings").click();
   await expect(drawer.getByLabel("Channel", { exact: true })).toHaveValue(
     "live-room",
@@ -355,13 +376,23 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await disable();
   await action("Roll back").click();
   const rollback = page.getByRole("dialog", { name: "Roll back" });
-  await expect(rollback.getByText("Removed", { exact: true })).toHaveCount(2);
-  await expect(rollback.getByText("Added", { exact: true })).toHaveCount(1);
+  await expect(
+    rollback.getByRole("region", { name: "Settings changes" }),
+  ).toContainText(/prefix.*Removed/);
+  await expect(rollback.getByText(updateURL)).toBeVisible();
+  await expect(
+    rollback.getByRole("list", { name: "Permissions" }),
+  ).toContainText(/storage.*Removed/);
+  await expect(
+    rollback.getByRole("list", { name: "Allowed HTTPS hosts" }),
+  ).toHaveText(/events\.example\.com.*Added.*alerts\.example\.com.*Removed/);
   await expect(
     rollback.getByText("player.joined", { exact: true }),
   ).toBeVisible();
+  await expect(rollback.getByText(updateURL)).toBeVisible();
   await rollback.getByRole("button", { name: "Roll back" }).click();
   await expect(drawer.getByText("Disabled", { exact: true })).toBeVisible();
+  await expect(drawer.getByText(updateURL)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(
     page
@@ -398,6 +429,68 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await action("Delete").click();
   await deletion.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No plugins installed")).toBeVisible();
+});
+
+test("review a publisher update before disabling, replacing and reapproving", async ({
+  page,
+}) => {
+  await openInventory(page);
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(pluginFile());
+  await install.getByRole("button", { name: "Install plugin" }).click();
+
+  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  const daily = drawer.getByLabel("Check daily for updates");
+  await expect(daily).not.toBeChecked();
+  await daily.click();
+  await expect(daily).toBeChecked();
+  await drawer.getByRole("tab", { name: "Settings" }).click();
+  await drawer.getByLabel("Channel", { exact: true }).fill("community");
+  await drawer.getByLabel("Access token", { exact: true }).fill("test-token");
+  await drawer.getByRole("checkbox", { name: /^Survival/ }).check();
+  await drawer.getByRole("button", { name: "Save changes" }).click();
+  await drawer.getByRole("button", { name: "Enable plugin" }).click();
+  await page.getByRole("button", { name: "Approve and enable" }).click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await expect(daily).toBeChecked();
+  await drawer.getByRole("button", { name: "Check now" }).click();
+  await expect(drawer.getByText("1.1.0 available")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "View update" }).click();
+  await drawer.getByRole("button", { name: "Review update" }).click();
+
+  const review = page.getByRole("dialog", { name: "Update plugin" });
+  await expect(review.getByRole("list", { name: "Permissions" })).toContainText(
+    /storage.*Added/,
+  );
+  const installed = async () => {
+    const result = await page.request.get("/api/v1/plugins/community.gamefeed");
+    return (await result.json()) as Plugin;
+  };
+  expect((await installed()).state).toBe("enabled");
+  await review.getByRole("button", { name: "Disable plugin" }).click();
+  await page
+    .getByRole("dialog", { name: "Disable plugin?", exact: true })
+    .getByRole("button", { name: "Disable plugin" })
+    .click();
+  await review.getByRole("button", { name: "Update plugin" }).click();
+  await expect(drawer.getByText("1.1.0", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("Disabled", { exact: true })).toBeVisible();
+  await expect(daily).toBeChecked();
+  const updated = await installed();
+  expect(updated.settings?.channel).toBe("community");
+  expect(updated.configured_secrets).toContain("token");
+  expect(updated.previous_manifest?.version).toBe("1.0.0");
+  await drawer.getByRole("button", { name: "Check now" }).click();
+  await expect(drawer.getByText("Up to date")).toBeVisible();
+  await drawer.getByRole("tab", { name: "Permissions" }).click();
+  await drawer.getByRole("button", { name: "Enable plugin" }).click();
+  const approval = page.getByRole("dialog", { name: "Enable plugin?" });
+  await expect(approval).toContainText("storage");
+  await approval.getByRole("button", { name: "Approve and enable" }).click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
 });
 
 test("a partial failure offers no retry or manual status change", async ({

@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -51,10 +52,31 @@ func displayText(value string, maximum int) bool {
 	}) < 0
 }
 
+// ValidUpdateURL checks a publisher URL or redirect, not a guest network grant.
+// Callers must also validate resolved addresses before connecting.
+func ValidUpdateURL(address string) bool {
+	if !displayText(address, 2048) || strings.IndexFunc(address, unicode.IsSpace) >= 0 || strings.ContainsAny(address, `#\`) {
+		return false
+	}
+
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" || u.User != nil {
+		return false
+	}
+
+	host := u.Hostname()
+
+	return validNetworkHost(host) && (u.Host == host || u.Host == host+":443")
+}
+
 // Valid checks the complete permission set, not just the imports in use today.
 func (m Manifest) Valid() bool {
 	if m.Schema != 1 || m.APIVersion != 1 || len(m.ID) > 128 || !pluginID.MatchString(m.ID) || !release.MatchString(m.Version) ||
 		strings.TrimSpace(m.Name) == "" || !displayText(m.Name, 128) || !displayText(m.Description, 1024) || !displayText(m.Author, 128) || len(m.Settings) > 32 {
+		return false
+	}
+
+	if m.UpdateURL != "" && !ValidUpdateURL(m.UpdateURL) {
 		return false
 	}
 

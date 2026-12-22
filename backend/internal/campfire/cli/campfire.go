@@ -46,6 +46,11 @@ type EmberUpdateFetcher interface {
 	FetchEmberUpdate(context.Context, string, service.ImportOptions) (service.EmberPreview, error)
 }
 
+// PluginUpdateFetcher supplies isolated package releases in development.
+type PluginUpdateFetcher interface {
+	FetchPluginUpdate(context.Context, string) ([]byte, error)
+}
+
 // SparkVersionFetcher optionally supplies the runtime's available agent version.
 type SparkVersionFetcher interface {
 	LatestSparkVersion(context.Context) (string, error)
@@ -294,6 +299,10 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		deployment.Embers.Updates.WithFetcher(source.FetchEmberUpdate)
 	}
 
+	if source, ok := runtime.(PluginUpdateFetcher); ok {
+		services.Plugins.Updates.WithFetcher(source.FetchPluginUpdate)
+	}
+
 	if source, ok := runtime.(SparkVersionFetcher); ok {
 		deployment.Sparks.Updates.WithFetcher(source.LatestSparkVersion)
 	}
@@ -337,8 +346,10 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		gateway = &filesftp.Server{Auth: auth, Deployment: deployment, Audit: activity.Store, HostKey: key}
 	}
 
-	deployment.Embers.Updates.Start(ctx)
-	defer deployment.Embers.Updates.Close()
+	updates := service.NewUpdateScheduler(services.PanelUpdates, deployment.Embers.Updates, services.Plugins.Updates)
+
+	updates.Start(ctx)
+	defer updates.Close()
 
 	if err := games.Events.Start(ctx); err != nil {
 		return err

@@ -41,6 +41,8 @@ func TestPluginRoutesRequireAdministratorSession(t *testing.T) {
 
 	for _, route := range []struct{ method, suffix string }{
 		{"GET", ""}, {"GET", "/test.events"}, {"GET", "/test.events/activity"},
+		{"GET", "/updates"}, {"POST", "/test.events/check-update"},
+		{"PUT", "/test.events/update-checks"}, {"POST", "/test.events/download-update"},
 		{"GET", "/actions/options?server_id=first"}, {"POST", "/test.events/actions/report"},
 		{"POST", "/preview"}, {"POST", ""}, {"PUT", "/test.events/package"},
 		{"PUT", "/test.events/configuration"}, {"POST", "/test.events/rollback"},

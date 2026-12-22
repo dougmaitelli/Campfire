@@ -2,16 +2,11 @@ package service
 
 import (
 	"context"
-	"log/slog"
-	"sync"
 	"time"
 
-	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/validation"
 )
-
-const emberCheckInterval = limits.Day
 
 // EmberUpdateStore persists check results across panel restarts.
 type EmberUpdateStore interface {
@@ -26,8 +21,6 @@ type EmberUpdateService struct {
 	fetch  func(context.Context, string, ImportOptions) (EmberPreview, error)
 	now    func() time.Time
 	gate   chan struct{}
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
 }
 
 // NewEmberUpdateService creates a daily update checker.
@@ -98,7 +91,7 @@ func (s *EmberUpdateService) check(ctx context.Context, id string) (model.EmberU
 	return item, preview, nil
 }
 
-// Sweep checks due revisions, including never-checked imports, on startup and every ten minutes.
+// Sweep checks due revisions, including never-checked imports.
 func (s *EmberUpdateService) Sweep(ctx context.Context) error {
 	items, err := s.Embers.List(ctx)
 	if err != nil {
@@ -123,7 +116,7 @@ func (s *EmberUpdateService) Sweep(ctx context.Context) error {
 		address := emberUpdateURL(ember)
 
 		last := previous[ember.ID]
-		if address == "" || s.now().Sub(time.Unix(last.CheckedAt, 0)) < emberCheckInterval {
+		if address == "" || !updateDue(s.now(), last.CheckedAt) {
 			continue
 		}
 
@@ -133,38 +126,4 @@ func (s *EmberUpdateService) Sweep(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-// Start runs due checks until the panel shuts down.
-func (s *EmberUpdateService) Start(ctx context.Context) {
-	ctx, s.cancel = context.WithCancel(ctx)
-
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-
-		ticker := time.NewTicker(10 * time.Minute)
-		defer ticker.Stop()
-
-		for {
-			if err := s.Sweep(ctx); err != nil && ctx.Err() == nil {
-				slog.Error("check Ember updates", "error", err)
-			}
-
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-}
-
-// Close cancels pending downloads and waits for the worker.
-func (s *EmberUpdateService) Close() {
-	if s.cancel != nil {
-		s.cancel()
-	}
-
-	s.wg.Wait()
 }

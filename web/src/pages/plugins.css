@@ -1,0 +1,20 @@
+@container (max-width: 42rem) {
+  .data-table.plugins-table {
+    & tbody tr {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    & .plugin-state {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    & .plugin-servers {
+      display: none;
+    }
+
+    & .plugin-updates {
+      grid-column: 1 / -1;
+    }
+  }
+}

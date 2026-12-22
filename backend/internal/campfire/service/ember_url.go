@@ -3,15 +3,14 @@ package service
 import (
 	"context"
 	"crypto/tls"
-	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
 	"time"
 
+	"campfire/internal/shared/utils"
 	"campfire/internal/shared/validation"
 )
 
@@ -19,8 +18,11 @@ const maxEmberBytes = 1 << 20
 
 // FetchEmberURL retrieves and validates a public HTTPS definition without saving it.
 func FetchEmberURL(ctx context.Context, address string, options ImportOptions) (EmberPreview, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
 	transport := &http.Transport{
-		DialContext:           dialPublic,
+		DialContext:           dialPublic(ctx),
 		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 5 * time.Second,
@@ -28,7 +30,7 @@ func FetchEmberURL(ctx context.Context, address string, options ImportOptions) (
 	defer transport.CloseIdleConnections()
 
 	client := &http.Client{
-		Transport: transport, Timeout: 10 * time.Second,
+		Transport: transport,
 		CheckRedirect: func(r *http.Request, previous []*http.Request) error {
 			if len(previous) >= 5 {
 				return validation.Detail(ErrInvalidEmber, "ember.url.redirect_limit")
@@ -88,52 +90,9 @@ func validateEmberURL(target *url.URL) error {
 		return validation.Detail(ErrInvalidEmber, "ember.url.https_required")
 	}
 
-	if ip, err := netip.ParseAddr(target.Hostname()); err == nil && !publicAddress(ip) {
+	if ip, err := netip.ParseAddr(target.Hostname()); err == nil && !utils.IsPublicIP(ip) {
 		return validation.Detail(ErrInvalidEmber, "ember.url.non_public")
 	}
 
 	return nil
-}
-
-func publicAddress(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-		return false
-	}
-
-	for _, prefix := range []string{"100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "fec0::/10"} {
-		if netip.MustParsePrefix(prefix).Contains(ip) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func dialPublic(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
-	}
-
-	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, ip := range addresses {
-		if !publicAddress(ip) {
-			return nil, fmt.Errorf("definition URL resolved to a non-public address")
-		}
-	}
-
-	dialer := net.Dialer{Timeout: 5 * time.Second}
-	for _, ip := range addresses {
-		connection, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-		if err == nil {
-			return connection, nil
-		}
-	}
-
-	return nil, fmt.Errorf("unable to connect to definition host")
 }

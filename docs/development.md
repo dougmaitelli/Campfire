@@ -63,6 +63,8 @@ Pick a scenario that makes the result of your change visible:
 | Access boundaries               | Sign in as `observer` for basic operation and read-only schedules on Survival, `viewer` for no assigned servers, or `sam` to sync a deployment without editing its settings. Use the shared mock password.                                                 |
 | History and public status       | Use page two of Jobs, Notifications, or Survival Activity to check filters and pagination. Open [the local public status page](http://127.0.0.1:8081/status/mock-status) signed out to compare online, offline, and unknown intervals.                     |
 
+In a fresh mock world, open **Plugins** to [review an update](/Campfire/plugins/#check-for-updates) for **Game feed**. **Backup feed · Mock** is current and **Offline alerts · Mock** shows a failed check. Mock checks never contact a publisher, even for packages you upload.
+
 ### Game publications and alerts
 
 In Survival’s console, send `mock-game next` to advance the event stream or `mock-game replay` to test deduplication. Use `mock-game pause` and wait 60 seconds to see stale state. `mock-game resume` continues the same session; restarting the game starts a new, unpaused session. To trigger an actionable log alert, start Creative and send `You need to agree to the EULA`. For a real publisher, see the [game integration guide](/Campfire/game-integrations/).

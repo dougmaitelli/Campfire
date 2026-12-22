@@ -83,6 +83,10 @@ func pluginManifestJSON(db *gorm.DB) string {
 	return "plugins.manifest"
 }
 
+func pluginHasUpdateURL(db *gorm.DB) string {
+	return jsonText(db, pluginManifestJSON(db), "update_url") + " <> ''"
+}
+
 // List reads the inventory and grant counts in one snapshot without loading
 // settings, secret references, full manifests or individual grants.
 func (r *PluginRepository) List(ctx context.Context) ([]plugins.Summary, error) {
@@ -95,6 +99,7 @@ func (r *PluginRepository) List(ctx context.Context) ([]plugins.Summary, error) 
 
 	err := db.Model(&database.Plugin{}).Select(`id, generation AS revision, state, failures, updated_at, error,
 		` + name + ` AS name, ` + version + ` AS version,
+		` + pluginHasUpdateURL(db) + ` AS has_update_url,
 		(SELECT COUNT(*) FROM plugin_grants g WHERE g.plugin_id = plugins.id) AS server_count`).
 		Order("id").Find(&items).Error
 
@@ -248,14 +253,17 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			return plugins.ErrConflict
 		}
 
+		write := tx.Model(&row)
 		live := current.State == plugins.Enabled && row.State == plugins.Enabled
+
 		if row.Digest == current.Digest {
 			if current.State == plugins.Enabled && row.State != plugins.Enabled && row.State != plugins.Disabled {
 				return plugins.ErrConflict
 			}
 
-			row.Manifest, row.ModuleDigest = current.Manifest, current.ModuleDigest
-			row.PreviousManifest, row.PreviousDigest, row.PreviousModuleDigest = current.PreviousManifest, current.PreviousDigest, current.PreviousModuleDigest
+			// Lifecycle and configuration edits own neither package metadata
+			// nor discovery results that may have changed since review.
+			write = write.Select("generation", "approved_by", "state", "settings", "secret_refs", "failures", "error", "updated_at")
 		} else {
 			if current.State == plugins.Enabled || row.State == plugins.Enabled || row.Digest == "" || row.ModuleDigest == "" {
 				return plugins.ErrConflict
@@ -268,6 +276,10 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			}
 
 			row.PreviousManifest, row.PreviousDigest, row.PreviousModuleDigest = current.Manifest, current.Digest, current.ModuleDigest
+			// A replacement or rollback starts unchecked. Consent follows
+			// only the exact URL in the package that will actually be used.
+			row.UpdateAutomatic = current.UpdateAutomatic && row.Manifest.UpdateURL != "" && row.Manifest.UpdateURL == current.Manifest.UpdateURL
+			write = write.Select("*").Omit("id", "Grants")
 		}
 
 		if live {
@@ -281,7 +293,7 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			return err
 		}
 
-		if err := tx.Model(&row).Select("*").Omit("id", "Grants").Updates(&row).Error; err != nil {
+		if err := write.Updates(&row).Error; err != nil {
 			return err
 		}
 

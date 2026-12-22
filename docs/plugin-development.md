@@ -74,3 +74,5 @@ In the full repository, [run the bundled example tests](/Campfire/plugins/exampl
 ### Prepare a release
 
 Before publishing an update, keep the same plugin ID and increase the manifest version. To check reproducibility, build to two filenames with the same toolchain and compare them with `cmp`. The script strips debug metadata and fixes ZIP entry order, mode and timestamps. Keep your own code free of build dates and absolute paths.
+
+To support [update checks](/Campfire/plugins/#check-for-updates), include a stable [`update_url`](/Campfire/plugins/manifest/#update-url) in each release. Publish the exact tested ZIP at that address. Use a new version even if you only change metadata or bundled pages. Administrators must review and approve each replacement.

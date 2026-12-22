@@ -169,13 +169,17 @@ func (r *Runtime) SeedDeveloperWorld(ctx context.Context) error {
 	return r.materialize(ctx, func(tx *gorm.DB, stage string) (bool, error) {
 		// Even an entirely deleted fleet can retain its original seed marker.
 		// Never rerun historical content upgrades against a user's inventory.
-		preserved, err := hasInventoryRows(tx, &devfixture.SeedMarker{}, &database.Spark{}, &database.Server{}, &database.Ember{})
+		preserved, err := hasInventoryRows(tx, &devfixture.SeedMarker{}, &database.Spark{}, &database.Server{}, &database.Ember{}, &database.Plugin{})
 		if err != nil || preserved {
 			return preserved, err
 		}
 
 		inv := fixtureInventory{stage: stage, volumes: make(map[string]*runtimeRecord)}
 		if err := inv.seedDeveloperFixtures(ctx, tx, r.now().UTC()); err != nil {
+			return false, err
+		}
+
+		if err := r.seedPluginUpdates(ctx, tx); err != nil {
 			return false, err
 		}
 

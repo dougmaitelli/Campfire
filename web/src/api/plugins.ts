@@ -8,6 +8,7 @@ import {
   readJSONArray,
 } from "./client";
 import { RequestTimeout } from "../config/policies";
+import i18n from "../i18n";
 import type { ServerAction } from "../contracts/domains";
 import type { ServerIntegrationInput } from "./integrations";
 import { pageQuery, readPage } from "./pagination";
@@ -76,6 +77,7 @@ export interface PluginManifest {
   version: string;
   description: string;
   author: string;
+  update_url?: string;
   api_version: number;
   permissions: PluginPermission[] | null;
   actions?: PluginAction[] | null;
@@ -98,6 +100,23 @@ export interface PluginSummary extends PluginStatus {
   name: string;
   version: string;
   server_count: number;
+  has_update_url: boolean;
+}
+
+export interface PluginPreview {
+  file: Blob;
+  manifest: PluginManifest;
+}
+
+export interface PluginUpdate {
+  id: string;
+  revision: string;
+  automatic: boolean;
+  checked_at: number;
+  available: boolean;
+  version?: string;
+  digest?: string;
+  error?: string;
 }
 
 export interface Plugin extends PluginStatus {
@@ -227,10 +246,65 @@ function revisionHeaders({ revision }: { revision: string }) {
   return { "X-Plugin-Revision": revision };
 }
 
-function upload(url: string, file: File, current?: Plugin) {
+export async function listPluginUpdates(signal: AbortSignal) {
+  return readJSONArray<PluginUpdate>(
+    await apiFetch(`${base}/updates`, { signal: readSignal(signal) }),
+  );
+}
+
+export async function checkPluginUpdate(
+  plugin: Pick<PluginUpdate, "id" | "revision">,
+) {
+  return readJSON<PluginUpdate>(
+    await apiJSON(
+      `${pluginURL(plugin.id)}/check-update`,
+      {},
+      { headers: revisionHeaders(plugin) },
+    ),
+  );
+}
+
+export async function setPluginUpdateChecks(
+  update: PluginUpdate,
+  automatic: boolean,
+) {
+  return readJSON<PluginUpdate>(
+    await apiJSON(
+      `${pluginURL(update.id)}/update-checks`,
+      { automatic },
+      { method: "PUT", headers: revisionHeaders(update) },
+    ),
+  );
+}
+
+export async function downloadPluginUpdate(
+  update: PluginUpdate,
+  digest: string,
+) {
+  const response = await expectStatus(
+    await apiJSON(
+      `${pluginURL(update.id)}/download-update`,
+      { digest },
+      {
+        headers: { ...revisionHeaders(update), Accept: "application/zip" },
+        signal: AbortSignal.timeout(RequestTimeout.PluginTransfer),
+      },
+    ),
+    200,
+  );
+  if (response.headers.get("Content-Type")?.split(";")[0] !== "application/zip")
+    throw new Error(i18n.t("plugins.downloadFailed"));
+  try {
+    return await response.blob();
+  } catch (cause) {
+    throw new Error(i18n.t("plugins.downloadFailed"), { cause });
+  }
+}
+
+function upload(url: string, file: Blob, current?: Plugin) {
   return apiFetch(url, {
     method: current ? "PUT" : "POST",
-    signal: AbortSignal.timeout(RequestTimeout.PluginUpload),
+    signal: AbortSignal.timeout(RequestTimeout.PluginTransfer),
     body: file,
     headers: {
       "Content-Type": "application/zip",
@@ -239,15 +313,31 @@ function upload(url: string, file: File, current?: Plugin) {
   });
 }
 
-export async function previewPlugin(file: File) {
-  return readJSON<PluginManifest>(await upload(`${base}/preview`, file));
+export async function previewPlugin(
+  file: Blob,
+  current?: PluginManifest,
+): Promise<PluginPreview> {
+  if (file.size > 16 * 1024 * 1024) throw new Error(i18n.t("plugins.tooLarge"));
+  const manifest = await readJSON<PluginManifest>(
+    await upload(`${base}/preview`, file),
+  );
+  if (current && manifest.id !== current.id)
+    throw new Error(i18n.t("plugins.wrongID", { id: current.id }));
+  if (
+    current &&
+    manifest.version.localeCompare(current.version, "en", {
+      numeric: true,
+    }) <= 0
+  )
+    throw new Error(i18n.t("plugins.notNewer", { version: current.version }));
+  return { file, manifest };
 }
 
-export async function installPlugin(file: File) {
+export async function installPlugin(file: Blob) {
   return readJSON<Plugin>(await expectStatus(await upload(base, file), 201));
 }
 
-export async function updatePlugin(plugin: Plugin, file: File) {
+export async function updatePlugin(plugin: Plugin, file: Blob) {
   return readJSON<Plugin>(
     await upload(`${pluginURL(plugin.manifest.id)}/package`, file, plugin),
   );
