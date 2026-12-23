@@ -19,6 +19,12 @@ if (split) {
       links.push({ slug, text, href: `/Campfire/${child.id}/#${slug}` });
     }
   }
+} else if (id === "configuration") {
+  links.push({
+    slug: "appearance-roles-version-1",
+    text: "Appearance roles (version 1)",
+    href: "/Campfire/theme-development/#appearance-roles-version-1",
+  });
 } else if (id === "authentication/oidc") {
   for (const [slug, text] of [
     ["install-campfire-as-an-app", "Install Campfire as an app"],

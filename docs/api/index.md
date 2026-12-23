@@ -31,6 +31,9 @@ The `200 OK` response is an array of servers. This example shows three fields fr
 ]
 ```
 
+Next, follow the [integration guide](/Campfire/api/guide/) to start a server,
+restore a backup, stream console output, or page through the audit log.
+
 ## Choose scopes
 
 Campfire checks both the token's scopes and its owner's current permissions on the requested resource. For example, an account with access to two servers can have different effective permissions on each. Read the `permissions` array on each server before offering an action.
@@ -88,11 +91,10 @@ API errors generally include a JSON `error` string for display. Branch on the HT
 
 ## Find an endpoint
 
-| To work with                                                               | Read                                                         |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Server status, lifecycle requests, console streaming, and audit pagination | [Integration guide](/Campfire/api/guide/)                    |
-| Servers, lifecycle actions, metrics, events, and console streams           | [Servers and monitoring](/Campfire/api/servers/)             |
-| File operations, backup archives, and imports                              | [Files and backups](/Campfire/api/storage/)                  |
-| Schedules, execution history, copies, transfers, jobs, and audit           | [Schedules, jobs, and audit](/Campfire/api/automation/)      |
-| Notifications, public status, and Discord                                  | [Notifications and publishing](/Campfire/api/publishing/)    |
-| Provisioning, Sparks, Embers, plugins, accounts, roles, and grants         | [Administration and accounts](/Campfire/api/administration/) |
+| To work with                                                       | Read                                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------------------ |
+| Servers, lifecycle actions, metrics, events, and console streams   | [Servers and monitoring](/Campfire/api/servers/)             |
+| File operations, backup archives, and imports                      | [Files and backups](/Campfire/api/storage/)                  |
+| Schedules, execution history, copies, transfers, jobs, and audit   | [Schedules, jobs, and audit](/Campfire/api/automation/)      |
+| Notifications, public status, and Discord                          | [Notifications and publishing](/Campfire/api/publishing/)    |
+| Provisioning, Sparks, Embers, plugins, accounts, roles, and grants | [Administration and accounts](/Campfire/api/administration/) |

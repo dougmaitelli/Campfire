@@ -122,6 +122,7 @@ export default defineConfig({
           items: [
             { label: "Local development", slug: "development" },
             { label: "Architecture", slug: "architecture" },
+            { label: "Theme development", slug: "theme-development" },
             { label: "Ember schema", slug: "ember-schema" },
             {
               label: "Game integrations",

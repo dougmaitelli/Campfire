@@ -1,6 +1,16 @@
 # Theme appearance implementation notes
 
-For installation and the supported JSON fields, see [installed panel themes](../configuration.md#installed-panel-themes). The six built-in manifests live in `web/src/themes/builtins/`; they pass through the same compiler at development time, rather than depending on a catalog request. Appearance is optional in the existing **version 1** format. The complete, loadable examples are `config/themes/graphite-grid.json` and `config/themes/soft-paper.json`.
+For installation, see [installed panel themes](../configuration.md#installed-panel-themes). For supported JSON fields, see [theme development](https://dougmaitelli.github.io/Campfire/theme-development/). Appearance is optional in the **version 1** format. The complete, loadable examples are `config/themes/graphite-grid.json` and `config/themes/soft-paper.json`.
+
+## Update a built-in theme
+
+Built-in themes use the same compiler as installed themes, but the UI loads their generated CSS without a catalog request. After editing a manifest in `web/src/themes/builtins/`, run this from the repository root:
+
+```sh
+go -C backend generate ./internal/campfire/themes
+```
+
+Commit `web/src/themes/builtins.css` with the manifest changes. The Go tests reject stale CSS.
 
 ## Path from manifest to component
 

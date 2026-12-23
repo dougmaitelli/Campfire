@@ -11,7 +11,7 @@ Paths are relative to `/api/v1`. Platform scopes narrow the token owner's existi
 | -------------------- | ------ | --------------------------------------------------------------------------------------------- |
 | `GET /public/themes` | Public | Array of installed manifests (`file`, `name`, `version`, `base`, `tokens`) in filename order. |
 
-Entries retain the version 1 shape. `tokens` includes validated, normalized appearance properties, not the raw optional `appearance` object from disk. An empty installation returns `[]`; built-in themes ship with the panel and are not listed. See [installed panel themes](/Campfire/configuration/#installed-panel-themes) for the file format.
+Entries retain the version 1 shape. `tokens` includes validated, normalized appearance properties, not the raw optional `appearance` object from disk. An empty installation returns `[]`; built-in themes ship with the panel and are not listed. See [theme development](/Campfire/theme-development/) for the file format.
 
 ## Panel updates
 
@@ -312,12 +312,29 @@ When using a remembered browser session, sign in again after 15 minutes before c
 | `POST /users`                    | `users.manage`                    | Send `username`, `email`, `name`, `role_id`, and `password`. Optionally set `disabled`. A password can be omitted when OIDC auto-linking by email is enabled. Returns `201` with the user. |
 | `PATCH /users/{userID}`          | `users.manage`                    | Update the supplied `name`, `email`, `password`, `role_id`, or `disabled`. Returns the updated user.                                                                                       |
 | `PUT /users/{userID}`            | `users.manage`                    | Requires `role_id` and defaults an omitted `disabled` to false. Returns the updated user.                                                                                                  |
-| `DELETE /users/{userID}`         | `users.manage`                    | Delete the user when eligible.                                                                                                                                                             |
+| `DELETE /users/{userID}`         | `users.manage`                    | Delete the user after transferring owned servers and ensuring another administrator can sign in. Returns `204`.                                                                            |
 | `POST /users/{userID}/reset-2fa` | Interactive administrator session | Remove another user's authenticators and recovery codes. Bearer tokens cannot authorize this operation.                                                                                    |
 | `GET /roles`                     | `roles.manage`                    | List roles with IDs, scope, and permissions.                                                                                                                                               |
 | `POST /roles`                    | `roles.manage`                    | Send `name`, `scope` (`platform` or `server`), and `permissions`. Returns `201` with the role.                                                                                             |
-| `PUT /roles/{roleID}`            | `roles.manage`                    | Send the edited role definition. Returns the updated role.                                                                                                                                 |
-| `DELETE /roles/{roleID}`         | `roles.manage`                    | Remove an eligible custom role.                                                                                                                                                            |
+| `PUT /roles/{roleID}`            | `roles.manage`                    | Replace `name` and `permissions` and resend the existing `scope`. Returns the updated role.                                                                                                |
+| `DELETE /roles/{roleID}`         | `roles.manage`                    | Remove an unassigned custom role. Returns `204`.                                                                                                                                           |
+
+**Deleting a user:** Follow the [deletion checklist](/Campfire/authentication/#delete-a-user).
+Use `PUT /servers/{id}/owner` for each owned server. Deletion pauses schedules
+that run as this user and retains the historical profile, username and linked
+OIDC identity. Deleting the account does not free those identifiers for reuse.
+
+**Custom roles:** `permissions` grants access, unlike [token scopes](/Campfire/authentication/tokens/#platform-token-scopes),
+which only narrow it. A `platform` role accepts `[]` or `["servers.create"]`,
+not administrative scopes such as `users.manage`. For a `server` role, send
+one or more IDs from `GET /permissions`. Campfire adds the [prerequisites](/Campfire/authentication/permissions/#permission-hierarchy),
+including `server.view`.
+
+`PUT` replaces the whole permissions list, not just the entries you change.
+The scope cannot change. Roles with `builtin: true` cannot be edited or deleted.
+Before deleting a custom role, replace any server grants that use it as
+`access_role_id` or reassign users who hold it as their platform role. Deleted
+users' retained profiles still count.
 
 ## Browser account routes
 
