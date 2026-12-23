@@ -21,6 +21,13 @@ func TestSteamCMDInstallerDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Server creation must be able to supply every value without a valid default.
+	for _, variable := range e.Variables {
+		if (variable.Hidden || !variable.Editable) && variable.ValidateValue(variable.Default) != nil {
+			t.Errorf("Valheim requires %s but the server form cannot set it", variable.Name)
+		}
+	}
+
 	encoded, err := json.Marshal(e.Installer)
 	if err != nil || string(encoded) != `{"type":"steamcmd","app_id":896660}` {
 		t.Fatal(string(encoded), err)

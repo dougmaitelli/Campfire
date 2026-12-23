@@ -31,8 +31,7 @@
       "default": "",
       "pattern": "^.{5,}$",
       "required": true,
-      "editable": true,
-      "hidden": true
+      "editable": true
     },
     {
       "name": "ENABLE_CROSSPLAY",
