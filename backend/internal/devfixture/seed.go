@@ -90,7 +90,7 @@ func seed(ctx context.Context, tx *gorm.DB, now time.Time, empty bool) ([]Server
 		}
 
 		if account.username == "sam" {
-			if err := tx.Create(&database.OIDCIdentity{Issuer: "https://identity.example.test", Subject: "mock-sam", UserID: user.ID}).Error; err != nil {
+			if err := tx.Create(&database.UserIdentity{Provider: database.OIDCProvider, Subject: "mock-sam", UserID: user.ID, CreatedAt: now.Unix()}).Error; err != nil {
 				return nil, err
 			}
 		}

@@ -261,6 +261,15 @@ CAMPFIRE_OIDC_CLIENT_SECRET=replace-with-provider-secret
 Restart or recreate the panel after changing its environment. Keep local login
 enabled until you have verified administrator access through your provider.
 
+If the same provider moves to a new URL, update `CAMPFIRE_OIDC_ISSUER` and
+restart the panel. Existing links and sessions continue to work. Campfire
+validates tokens against the new issuer and matches accounts by the provider's
+stable subject (`sub`), not by URL.
+
+**Do not point the built-in OIDC configuration at a different identity service
+or tenant** unless it preserves the same subject-to-person assignments. A reused
+subject would grant access to the previous account, including administrator access.
+
 ### Automatic account linking
 
 To grant access before a user signs in, enable `CAMPFIRE_OIDC_AUTO_LINK_EMAIL=true`
@@ -282,7 +291,7 @@ during setup, admin creation, or an admin email change are eligible. Editing you
 the exact local-part and normalizes the domain. Older profiles of unknown origin
 can use explicit linking from an authenticated session. With automatic linking
 off, or without a matching assignment, a new identity gets an ordinary user
-account. Later sign-ins use issuer and subject, even if the provider changes
+account. Later sign-ins use the linked subject even if the provider changes
 the user's email. Each user can link one subject per provider.
 
 ## Profile SSH keys

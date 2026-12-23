@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"time"
 
 	"campfire/internal/campfire/execution"
@@ -80,6 +81,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 		return ensureColumns(tx, &Plugin{}, "UpdateCheckedAt", "UpdateAvailable", "UpdateVersion", "UpdateDigest", "UpdateError", "UpdateAutomatic")
 	},
 	34: func(tx *gorm.DB) error { return ensureTables(tx, &PanelRelease{}) },
+	35: migrateUserIdentities,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1
@@ -122,6 +124,10 @@ func upgradeSchema(tx *gorm.DB, from int) error {
 
 	if err := validateBackupIdentity(tx); err != nil {
 		return err
+	}
+
+	if !tx.Migrator().HasIndex(&UserIdentity{}, "identity_user_provider") {
+		return errors.New("user_identities is missing its user/provider uniqueness index (identity_user_provider)")
 	}
 
 	return reconcileOIDCLinks(tx, from)

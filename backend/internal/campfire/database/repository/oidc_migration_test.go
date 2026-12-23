@@ -13,6 +13,129 @@ import (
 	"gorm.io/gorm"
 )
 
+func legacyIdentities(t *testing.T, db *gorm.DB, version int) {
+	t.Helper()
+
+	if err := db.Migrator().DropTable(&database.UserIdentity{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Exec(`CREATE TABLE oidc_identities (
+		issuer TEXT NOT NULL, subject TEXT NOT NULL, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		PRIMARY KEY (issuer, subject))`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Exec("UPDATE schema_migrations SET version = ?", version).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUserIdentityUpgrade(t *testing.T) {
+	db, _, path := authStore(t)
+	legacyIdentities(t, db.ORM(), 34)
+
+	const issuer = "https://old.example.com"
+
+	user := database.User{Username: "existing", RoleID: database.AdminRole, CredentialVersion: 3}
+	if err := db.ORM().Omit("Role").Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.ORM().Exec("INSERT INTO oidc_identities VALUES (?, 'stable', ?)", issuer, user.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+	for hash, provider := range map[string]string{"local": "", "external": issuer} {
+		session := database.UserSession{Hash: hash, UserID: user.ID, Provider: provider, CredentialVersion: 3, LastSeenAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix()}
+		sub := database.PushSubscription{SessionHash: hash, EndpointDigest: hash, UserID: user.ID, Provider: provider, CredentialVersion: 3}
+
+		for _, record := range []any{&session, &sub} {
+			if err := db.ORM().Omit("User").Create(record).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	upgraded, err := database.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = upgraded.Close() }()
+
+	if upgraded.ORM().Migrator().HasTable("oidc_identities") {
+		t.Fatal("legacy identity table survived upgrade")
+	}
+
+	store := repository.NewAuthRepository(upgraded.ORM())
+
+	linked, err := oidcLogin(t, store, repository.OIDCAccountInput{Subject: "stable"})
+	if err != nil || linked.ID != user.ID {
+		t.Fatal("lost existing account", linked.ID, err)
+	}
+
+	var identity database.UserIdentity
+	if err := upgraded.ORM().Take(&identity, "user_id = ?", user.ID).Error; err != nil || identity.CreatedAt != 0 || identity.Provider != database.OIDCProvider {
+		t.Fatal("repeated login changed the migrated link", identity, err)
+	}
+
+	for hash, provider := range map[string]string{"local": "", "external": database.OIDCProvider} {
+		session, _, err := store.Session(t.Context(), hash, now)
+		if err != nil || session.Provider != provider || session.UserID != user.ID {
+			t.Fatal("session lost its provider", hash, err)
+		}
+
+		var sub database.PushSubscription
+		if err := upgraded.ORM().Take(&sub, "hash = ?", hash).Error; err != nil || sub.Provider != provider || sub.UserID != user.ID {
+			t.Fatal("push subscription lost its provider", hash, err)
+		}
+	}
+}
+
+func TestUserIdentityRejectsMissingUniquenessIndex(t *testing.T) {
+	db, _, path := authStore(t)
+	if err := db.ORM().Migrator().DropIndex(&database.UserIdentity{}, "identity_user_provider"); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := database.Open(t.Context(), path)
+	if err == nil {
+		_ = reopened.Close()
+
+		t.Fatal("opened a database without user/provider uniqueness")
+	}
+
+	if !strings.Contains(err.Error(), "identity_user_provider") {
+		t.Fatal("missing index was not identified", err)
+	}
+}
+
+func TestUserIdentityUpgradeRejectsMultipleIssuers(t *testing.T) {
+	db, _, path := authStore(t)
+	legacyIdentities(t, db.ORM(), 34)
+
+	for _, name := range []string{"first", "second"} {
+		user := database.User{Username: name, RoleID: database.UserRole}
+		if err := db.ORM().Omit("Role").Create(&user).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		if err := db.ORM().Exec("INSERT INTO oidc_identities VALUES (?, ?, ?)", "https://"+name+".example.com", name, user.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := database.Open(t.Context(), path); err == nil || !strings.Contains(err.Error(), "multiple OIDC issuers") {
+		t.Fatal("silently merged separate identity authorities", err)
+	}
+
+	var count int64
+	if err := db.ORM().Table("oidc_identities").Count(&count).Error; err != nil || count != 2 || db.ORM().Migrator().HasTable(&database.UserIdentity{}) {
+		t.Fatal("upgrade did not roll back", count, err)
+	}
+}
+
 func TestUpgradeAddsOIDCLinkEmail(t *testing.T) {
 	for _, version := range []int{11, 12} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) { testOIDCLinkUpgrade(t, version) })
@@ -33,7 +156,9 @@ func testOIDCLinkUpgrade(t *testing.T, version int) {
 		t.Fatal(err)
 	}
 
-	if err := db.ORM().Omit("User").Create(&database.OIDCIdentity{Issuer: "issuer", Subject: "existing", UserID: user.ID}).Error; err != nil {
+	legacyIdentities(t, db.ORM(), version)
+
+	if err := db.ORM().Exec("INSERT INTO oidc_identities VALUES ('issuer', 'existing', ?)", user.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -51,10 +176,6 @@ func testOIDCLinkUpgrade(t *testing.T, version int) {
 				t.Fatal(err)
 			}
 		}
-	}
-
-	if err := db.ORM().Exec("UPDATE schema_migrations SET version = ?", version).Error; err != nil {
-		t.Fatal(err)
 	}
 
 	if err := db.Close(); err != nil {
@@ -104,12 +225,9 @@ func TestDuplicateLegacyOIDCSubjectsRequireExplicitSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := db.ORM().Migrator().DropIndex(&database.OIDCIdentity{}, "oidc_user_issuer"); err != nil {
-		t.Fatal(err)
-	}
+	legacyIdentities(t, db.ORM(), 12)
 
-	links := []database.OIDCIdentity{{UserID: user.ID, Issuer: "provider", Subject: "keep"}, {UserID: user.ID, Issuer: "provider", Subject: "retire"}}
-	if err := db.ORM().Omit("User").Create(&links).Error; err != nil {
+	if err := db.ORM().Exec("INSERT INTO oidc_identities VALUES ('provider', 'keep', ?), ('provider', 'retire', ?)", user.ID, user.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
@@ -119,7 +237,7 @@ func TestDuplicateLegacyOIDCSubjectsRequireExplicitSelection(t *testing.T) {
 	}
 
 	var count int64
-	if err := db.ORM().Model(&database.OIDCIdentity{}).Count(&count).Error; err != nil || count != 2 {
+	if err := db.ORM().Table("oidc_identities").Count(&count).Error; err != nil || count != 2 {
 		t.Fatal("upgrade changed ambiguous identities", count, err)
 	}
 
@@ -137,7 +255,7 @@ func TestDuplicateLegacyOIDCSubjectsRequireExplicitSelection(t *testing.T) {
 	}
 
 	if err := database.Transaction(db.ORM(), func(tx *gorm.DB) error {
-		if err := tx.Where("user_id = ? AND issuer = ? AND subject = ?", user.ID, links[1].Issuer, links[1].Subject).Delete(&database.OIDCIdentity{}).Error; err != nil {
+		if err := tx.Exec("DELETE FROM oidc_identities WHERE user_id = ? AND issuer = 'provider' AND subject = 'retire'", user.ID).Error; err != nil {
 			return err
 		}
 
@@ -162,7 +280,7 @@ func TestDuplicateLegacyOIDCSubjectsRequireExplicitSelection(t *testing.T) {
 		t.Fatal("API token survived duplicate identity repair", err)
 	}
 
-	if err := upgraded.ORM().Omit("User").Create(&links[1]).Error; err == nil {
-		t.Fatal("upgrade allowed a second subject for the same user and issuer")
+	if err := upgraded.ORM().Omit("User").Create(&database.UserIdentity{Provider: database.OIDCProvider, UserID: user.ID, Subject: "retire"}).Error; !errors.Is(err, gorm.ErrDuplicatedKey) {
+		t.Fatal("upgrade allowed a second subject for the same user and provider", err)
 	}
 }

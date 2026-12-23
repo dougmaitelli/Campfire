@@ -15,7 +15,7 @@ type schemaMigration struct {
 func baselineModels() []any {
 	return []any{
 		&Spark{}, &Ember{}, &Role{}, &RolePermission{}, &User{}, &UserSession{}, &UserMFA{}, &PanelRelease{},
-		&OIDCIdentity{}, &Server{}, &ServerAccessGrant{}, &SparkAccessGrant{},
+		&UserIdentity{}, &Server{}, &ServerAccessGrant{}, &SparkAccessGrant{},
 		&SparkIdentity{}, &Schedule{}, &ScheduleRun{}, &AuditEvent{}, &MonitoringAlert{},
 		&ServerJob{}, &BackupPolicy{}, &Backup{}, &APIToken{}, &UserSSHKey{},
 		&Notification{}, &NotificationRecipient{}, &NotificationDelivery{}, &AlertState{},

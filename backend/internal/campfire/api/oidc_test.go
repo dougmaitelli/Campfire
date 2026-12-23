@@ -178,7 +178,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 		}
 	}
 
-	if err := db.ORM().Omit("User").Create(&database.OIDCIdentity{Issuer: issuer, Subject: "admin", UserID: user.ID}).Error; err != nil {
+	if err := db.ORM().Omit("User").Create(&database.UserIdentity{Provider: database.OIDCProvider, Subject: "admin", UserID: user.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -193,7 +193,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := db.ORM().Model(&database.UserSession{}).Where("hash = ?", oidcSession.Hash).Update("provider", issuer).Error; err != nil {
+	if err := db.ORM().Model(&database.UserSession{}).Where("hash = ?", oidcSession.Hash).Update("provider", database.OIDCProvider).Error; err != nil {
 		t.Fatal(err)
 	}
 

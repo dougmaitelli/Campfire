@@ -108,7 +108,7 @@ func TestLinkProtectsExistingLocalSessions(t *testing.T) {
 
 	next, _ := newUserSession(0, 0, auth.now(), false)
 	if _, err := auth.store.CreateOIDCSession(t.Context(), repository.OIDCAccountInput{
-		Issuer: "issuer", Subject: "linked", LinkUserID: session.UserID, LinkSessionHash: browser.Hash,
+		Subject: "linked", LinkUserID: session.UserID, LinkSessionHash: browser.Hash,
 		CredentialVersion: session.CredentialVersion, Email: session.User.Email,
 	}, next, auth.now); err != nil {
 		t.Fatal(err)

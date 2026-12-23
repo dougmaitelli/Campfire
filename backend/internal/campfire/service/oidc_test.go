@@ -19,6 +19,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/webpush"
 
 	"github.com/go-jose/go-jose/v4"
 )
@@ -145,7 +146,7 @@ func (p *testOIDCProvider) flow(t *testing.T, service *OIDCService, userID int64
 	if userID != 0 {
 		session, raw := newUserSession(userID, 1, time.Now(), false)
 
-		session.Provider = service.issuer
+		session.Provider = database.OIDCProvider
 		if err := service.auth.store.CreateSession(context.Background(), session, "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
@@ -215,7 +216,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if session.User.RoleID != database.UserRole || session.UserID == 1 || session.User.PasswordHash != "" || !strings.HasPrefix(session.User.Username, "admin-") || session.Provider != config.Issuer {
+	if session.User.RoleID != database.UserRole || session.UserID == 1 || session.User.PasswordHash != "" || !strings.HasPrefix(session.User.Username, "admin-") || session.Provider != database.OIDCProvider {
 		t.Fatal("OIDC claims selected or elevated an existing account", session.UserID, session.User.RoleID)
 	}
 
@@ -351,6 +352,107 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 	cookie, state = p.flow(t, provider, 0, "regular-subject", nil)
 	if _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
 		t.Fatal("disabled OIDC account signed in", err)
+	}
+}
+
+func TestOIDCIssuerURLChangePreservesLinksAndSessions(t *testing.T) {
+	ctx := t.Context()
+	auth, _, original, config := oidcFixture(t)
+
+	provider, err := NewOIDCService(ctx, auth, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cookie, state := original.flow(t, provider, 1, "admin-subject", nil)
+
+	login, err := provider.Complete(ctx, cookie, state, "valid")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	moved := newTestOIDCProvider(t)
+	config.Issuer, config.DisableLocal = moved.server.URL, true
+
+	restarted := NewAuthService(auth.store)
+
+	provider, err = NewOIDCService(ctx, restarted, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if local, err := restarted.LocalLoginEnabled(ctx); err != nil || local {
+		t.Fatal("moving the issuer lost the linked administrator", err)
+	}
+
+	if session, _, err := restarted.Session(ctx, login.Token); err != nil || session.UserID != login.UserID {
+		t.Fatal("moving the issuer invalidated an existing session", err)
+	}
+
+	cookie, state = moved.flow(t, provider, 0, "admin-subject", map[string]any{"iss": original.server.URL})
+	if _, err := provider.Complete(ctx, cookie, state, "valid"); !errors.Is(err, ErrAuthentication) {
+		t.Fatal("accepted a token claiming the old issuer", err)
+	}
+
+	cookie, state = moved.flow(t, provider, 0, "admin-subject", map[string]any{"email": "changed@example.com"})
+
+	repeated, err := provider.Complete(ctx, cookie, state, "valid")
+	if err != nil || repeated.UserID != login.UserID || repeated.User.RoleID != database.AdminRole {
+		t.Fatal("moving the issuer did not retain the account", err)
+	}
+}
+
+func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
+	ctx := t.Context()
+	auth, db, issuer, config := oidcFixture(t)
+
+	provider, err := NewOIDCService(ctx, auth, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cookie, state := issuer.flow(t, provider, 1, "admin-subject", nil)
+
+	login, err := provider.Complete(ctx, cookie, state, "valid")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	push := repository.NewPushRepository(db.ORM())
+	if err := push.Upsert(ctx, login.UserID, login.Hash, webpush.Subscription{Endpoint: "https://web.push.apple.com/device"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := NewOIDCService(ctx, NewAuthService(auth.store), OIDCConfig{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Check storage directly: the disabled login policy alone rejects the token.
+	if _, _, err := auth.store.Session(ctx, login.Hash, time.Now()); !errors.Is(err, ErrAuthentication) {
+		t.Fatal("disabling OIDC retained the browser session", err)
+	}
+
+	var devices int64
+	if err := db.ORM().Model(&database.PushSubscription{}).Where("user_id = ?", login.UserID).Count(&devices).Error; err != nil || devices != 0 {
+		t.Fatal("disabling OIDC retained the push subscription", devices, err)
+	}
+
+	restarted := NewAuthService(auth.store)
+
+	provider, err = NewOIDCService(ctx, restarted, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := restarted.Session(ctx, login.Token); !errors.Is(err, ErrAuthentication) {
+		t.Fatal("re-enabling OIDC restored the revoked session", err)
+	}
+
+	cookie, state = issuer.flow(t, provider, 0, "admin-subject", nil)
+
+	fresh, err := provider.Complete(ctx, cookie, state, "valid")
+	if err != nil || fresh.UserID != login.UserID {
+		t.Fatal("re-enabling OIDC lost the linked account", err)
 	}
 }
 

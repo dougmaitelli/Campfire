@@ -66,7 +66,7 @@ func TestSelfEditedEmailCannotAuthorizeOIDCLink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	input := repository.OIDCAccountInput{Issuer: "issuer", Subject: "first", Username: "new-user", Email: address, Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}}
+	input := repository.OIDCAccountInput{Subject: "first", Username: "new-user", Email: address, Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}}
 
 	session, _ := newUserSession(0, 0, auth.now(), false)
 
@@ -213,7 +213,7 @@ func TestOIDCAutoLinkEmailClaims(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if err := db.ORM().Model(&database.OIDCIdentity{}).Count(&identities).Error; err != nil {
+				if err := db.ORM().Model(&database.UserIdentity{}).Count(&identities).Error; err != nil {
 					t.Fatal(err)
 				}
 

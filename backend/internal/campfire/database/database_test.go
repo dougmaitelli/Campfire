@@ -83,8 +83,8 @@ func TestBaselineReopenPreservesData(t *testing.T) {
 			}
 
 			for _, record := range []any{
-				&database.OIDCIdentity{Issuer: "https://identity.example.com", Subject: "original", UserID: user.ID},
-				&database.UserSession{Hash: "persisted", Provider: "https://identity.example.com", UserID: user.ID, CSRF: "csrf", CredentialVersion: 4, ExpiresAt: 9999999999, LastSeenAt: 1},
+				&database.UserIdentity{Provider: database.OIDCProvider, Subject: "original", UserID: user.ID},
+				&database.UserSession{Hash: "persisted", Provider: database.OIDCProvider, UserID: user.ID, CSRF: "csrf", CredentialVersion: 4, ExpiresAt: 9999999999, LastSeenAt: 1},
 			} {
 				if err := db.ORM().Omit("User").Create(record).Error; err != nil {
 					t.Fatal(err)
@@ -135,11 +135,11 @@ func TestBaselineReopenPreservesData(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if session.Provider != "https://identity.example.com" || session.User.PasswordHash != "preserved" || session.CredentialVersion != 4 {
+				if session.Provider != database.OIDCProvider || session.User.PasswordHash != "preserved" || session.CredentialVersion != 4 {
 					t.Fatal("reopen changed authentication")
 				}
 
-				var identity database.OIDCIdentity
+				var identity database.UserIdentity
 				if err := reopened.ORM().Take(&identity, "subject = ?", "original").Error; err != nil || identity.UserID != user.ID {
 					t.Fatal("reopen changed identity", err)
 				}

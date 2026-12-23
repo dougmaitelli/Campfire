@@ -52,7 +52,6 @@ type oidcAttempt struct {
 // OIDCService owns provider validation and short-lived, single-use browser flows.
 type OIDCService struct {
 	auth     *AuthService
-	issuer   string
 	oauth    oauth2.Config
 	verifier *oidc.IDTokenVerifier
 	provider *oidc.Provider
@@ -127,7 +126,7 @@ func NewOIDCService(ctx context.Context, auth *AuthService, config OIDCConfig) (
 	disableLocal := false
 
 	if config.DisableLocal {
-		ready, err := auth.store.HasOIDCAdmin(ctx, config.Issuer)
+		ready, err := auth.store.HasProviderAdmin(ctx, database.OIDCProvider)
 		if err != nil {
 			return nil, err
 		}
@@ -135,15 +134,15 @@ func NewOIDCService(ctx context.Context, auth *AuthService, config OIDCConfig) (
 		disableLocal = ready
 	}
 
-	if err := auth.store.PruneLoginProviders(ctx, config.Issuer, disableLocal); err != nil {
+	if err := auth.store.PruneLoginProviders(ctx, database.OIDCProvider, disableLocal); err != nil {
 		return nil, err
 	}
 
-	auth.loginProvider = config.Issuer
+	auth.loginProvider = database.OIDCProvider
 	auth.autoLinkEmail = config.AutoLinkEmail
 	auth.disableLocal = config.DisableLocal
 
-	return &OIDCService{auth: auth, issuer: config.Issuer, client: client, provider: provider, userInfo: metadata.UserInfoURL != "", attempts: make(map[string]oidcAttempt), verifier: provider.Verifier(&oidc.Config{ClientID: config.ClientID}), oauth: oauth2.Config{
+	return &OIDCService{auth: auth, client: client, provider: provider, userInfo: metadata.UserInfoURL != "", attempts: make(map[string]oidcAttempt), verifier: provider.Verifier(&oidc.Config{ClientID: config.ClientID}), oauth: oauth2.Config{
 		ClientID: config.ClientID, ClientSecret: config.ClientSecret, Endpoint: endpoint,
 		RedirectURL: strings.TrimRight(config.PublicURL, "/") + "/api/v1/auth/oidc/callback",
 		Scopes:      []string{oidc.ScopeOpenID, "profile", "email"},
@@ -200,7 +199,7 @@ func (s *AuthService) OIDCAutoLinkEnabled() bool { return s.autoLinkEmail }
 
 // Linked reports whether an account is linked to this provider.
 func (s *OIDCService) Linked(ctx context.Context, userID int64) (bool, error) {
-	return s.auth.store.HasOIDCIdentity(ctx, userID, s.issuer)
+	return s.auth.store.HasIdentity(ctx, userID, database.OIDCProvider)
 }
 
 // OIDCLogin contains the rotated login and the browser's original destination.
@@ -356,7 +355,7 @@ func (s *OIDCService) exchange(ctx context.Context, attempt oidcAttempt, code st
 	}
 
 	input := repository.OIDCAccountInput{
-		Issuer: s.issuer, Subject: id.Subject, Username: name,
+		Subject: id.Subject, Username: name,
 		LinkUserID: attempt.userID, CredentialVersion: attempt.version, LinkSessionHash: attempt.sessionHash,
 		Name: displayName, Email: email, Picture: picture,
 		Options: repository.OIDCAccountOptions{AutoLinkEmail: s.auth.autoLinkEmail, EmailVerified: claims.EmailVerified, DisableLocal: s.auth.disableLocal},

@@ -24,7 +24,7 @@ var (
 // AccessRepository persists account roles, ownership, memberships and provisioning grants.
 type AccessRepository struct {
 	db            *gorm.DB
-	issuer        string
+	loginProvider string
 	requireOIDC   bool
 	autoLinkEmail bool
 }
@@ -33,8 +33,8 @@ type AccessRepository struct {
 func NewAccessRepository(db *gorm.DB) *AccessRepository { return &AccessRepository{db: db} }
 
 // WithLoginPolicy applies the active provider's account provisioning and access rules.
-func (r *AccessRepository) WithLoginPolicy(issuer string, requireOIDC, autoLinkEmail bool) *AccessRepository {
-	r.issuer, r.requireOIDC, r.autoLinkEmail = issuer, requireOIDC, autoLinkEmail
+func (r *AccessRepository) WithLoginPolicy(provider string, requireOIDC, autoLinkEmail bool) *AccessRepository {
+	r.loginProvider, r.requireOIDC, r.autoLinkEmail = provider, requireOIDC, autoLinkEmail
 	return r
 }
 
@@ -174,11 +174,11 @@ func (r *AccessRepository) keepAdmin(tx *gorm.DB, user database.User, roleID int
 	var count int64
 
 	query := tx.Model(&database.User{}).Where("role_id = ? AND disabled = false AND id != ?", database.AdminRole, user.ID)
-	linked := tx.Model(&database.OIDCIdentity{}).Select("user_id").Where("issuer = ?", r.issuer)
+	linked := identityUsers(tx, r.loginProvider)
 	query = query.Where("(password_hash <> ? OR id IN (?))", "", linked)
 
-	if r.requireOIDC && r.issuer != "" {
-		ready, err := NewAuthRepository(tx).HasOIDCAdmin(tx.Statement.Context, r.issuer)
+	if r.requireOIDC && r.loginProvider != "" {
+		ready, err := NewAuthRepository(tx).HasProviderAdmin(tx.Statement.Context, r.loginProvider)
 		if err != nil {
 			return err
 		}

@@ -411,7 +411,7 @@ func (s *AuthService) LocalLoginEnabled(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 
-	ready, err := s.store.HasOIDCAdmin(ctx, s.loginProvider)
+	ready, err := s.store.HasProviderAdmin(ctx, s.loginProvider)
 
 	return !ready, err
 }

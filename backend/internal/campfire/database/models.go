@@ -82,16 +82,18 @@ type UserSession struct {
 	StaySignedIn      bool   `gorm:"not null;default:false"`
 }
 
-// OIDCIdentity binds a provider subject to an account without matching mutable claims.
-type OIDCIdentity struct {
-	Issuer  string `gorm:"type:text;primaryKey;uniqueIndex:oidc_user_issuer"`
-	Subject string `gorm:"type:text;primaryKey"`
-	UserID  int64  `gorm:"not null;index;uniqueIndex:oidc_user_issuer"`
-	User    User   `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
-}
+// OIDCProvider identifies the built-in provider independently of its discovery URL.
+const OIDCProvider = "native:oidc"
 
-// TableName keeps the protocol acronym intact in SQL identifiers.
-func (OIDCIdentity) TableName() string { return "oidc_identities" }
+// UserIdentity binds a provider's stable subject to one account. A zero
+// CreatedAt means the link predates timestamp tracking.
+type UserIdentity struct {
+	Provider  string `gorm:"type:text;primaryKey;uniqueIndex:identity_user_provider,priority:2"`
+	Subject   string `gorm:"type:text;primaryKey"`
+	UserID    int64  `gorm:"not null;uniqueIndex:identity_user_provider,priority:1"`
+	User      User   `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
+	CreatedAt int64  `gorm:"not null;autoCreateTime:false"`
+}
 
 // Server persists server configuration with pinned Spark and Ember identities.
 type Server struct {

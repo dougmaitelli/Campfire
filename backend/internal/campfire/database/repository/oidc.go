@@ -52,9 +52,9 @@ func (r *AuthRepository) CreateOIDCSession(ctx context.Context, input OIDCAccoun
 
 		var user database.User
 
-		var identity database.OIDCIdentity
+		var identity database.UserIdentity
 
-		err := tx.Take(&identity, "issuer = ? AND subject = ?", input.Issuer, input.Subject).Error
+		err := tx.Take(&identity, "provider = ? AND subject = ?", database.OIDCProvider, input.Subject).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
@@ -73,12 +73,12 @@ func (r *AuthRepository) CreateOIDCSession(ctx context.Context, input OIDCAccoun
 					return err
 				}
 
-				var linked int64
-				if err := tx.Model(&database.OIDCIdentity{}).Where("issuer = ? AND user_id = ?", input.Issuer, user.ID).Count(&linked).Error; err != nil {
+				linked, err := NewAuthRepository(tx).HasIdentity(ctx, user.ID, database.OIDCProvider)
+				if err != nil {
 					return err
 				}
 
-				if linked != 0 {
+				if linked {
 					return ErrAccessConflict
 				}
 			} else if input.Options.AutoLinkEmail && input.Email != "" {
@@ -119,7 +119,7 @@ func (r *AuthRepository) CreateOIDCSession(ctx context.Context, input OIDCAccoun
 		}
 
 		if identity.UserID == 0 {
-			if err := tx.Omit("User").Create(&database.OIDCIdentity{Issuer: input.Issuer, Subject: input.Subject, UserID: user.ID}).Error; err != nil {
+			if err := tx.Omit("User").Create(&database.UserIdentity{Provider: database.OIDCProvider, Subject: input.Subject, UserID: user.ID, CreatedAt: now.Unix()}).Error; err != nil {
 				return err
 			}
 		}
@@ -151,19 +151,19 @@ func (r *AuthRepository) CreateOIDCSession(ctx context.Context, input OIDCAccoun
 			return err
 		}
 
-		session.UserID, session.CredentialVersion, session.Provider = user.ID, user.CredentialVersion, input.Issuer
+		session.UserID, session.CredentialVersion, session.Provider = user.ID, user.CredentialVersion, database.OIDCProvider
 		if err := insertSession(tx, &session, input.LinkSessionHash, now); err != nil {
 			return err
 		}
 
 		if input.Options.DisableLocal {
-			ready, err := NewAuthRepository(tx).HasOIDCAdmin(ctx, input.Issuer)
+			ready, err := NewAuthRepository(tx).HasProviderAdmin(ctx, database.OIDCProvider)
 			if err != nil {
 				return err
 			}
 
 			if ready {
-				if err := pruneLoginProviders(tx, input.Issuer, true); err != nil {
+				if err := pruneLoginProviders(tx, database.OIDCProvider, true); err != nil {
 					return err
 				}
 			}
@@ -189,7 +189,7 @@ type OIDCAccountOptions struct {
 
 // OIDCAccountInput binds provider claims and optional local-session authorization.
 type OIDCAccountInput struct {
-	Issuer, Subject, Username     string
+	Subject, Username             string
 	LinkUserID, CredentialVersion int64
 	LinkSessionHash               string
 	Name, Email, Picture          string
@@ -233,7 +233,7 @@ func oidcEmailAccount(tx *gorm.DB, email string, verified bool) (database.User, 
 	}
 
 	var count int64
-	if err := tx.Model(&database.OIDCIdentity{}).Where("user_id = ?", user.ID).Count(&count).Error; err != nil {
+	if err := tx.Model(&database.UserIdentity{}).Where("user_id = ?", user.ID).Count(&count).Error; err != nil {
 		return database.User{}, err
 	}
 
@@ -254,7 +254,7 @@ func (r *AccessRepository) checkOIDCLinkEmail(tx *gorm.DB, email string) error {
 	// Older profiles can contain a Unicode or mixed-case domain. Narrow by the
 	// case-sensitive local-part before comparing domains using the sign-in rules.
 	mailboxPrefix := email[:strings.LastIndexByte(email, '@')+1]
-	linked := tx.Model(&database.OIDCIdentity{}).Select("user_id").Where("issuer = ?", r.issuer)
+	linked := identityUsers(tx, database.OIDCProvider)
 
 	var candidates []struct{ Username, Email string }
 	if err := tx.Model(&database.User{}).Select("username, email").
@@ -280,41 +280,4 @@ func (r *AccessRepository) checkOIDCLinkEmail(tx *gorm.DB, email string) error {
 	}
 
 	return nil
-}
-
-// HasOIDCIdentity reports whether an account is linked to the configured issuer.
-func (r *AuthRepository) HasOIDCIdentity(ctx context.Context, userID int64, issuer string) (bool, error) {
-	var count int64
-
-	err := r.db.WithContext(ctx).Model(&database.OIDCIdentity{}).Where("user_id = ? AND issuer = ?", userID, issuer).Count(&count).Error
-
-	return count > 0, err
-}
-
-// HasOIDCAdmin prevents enabling OIDC-only login before an administrator can use it.
-func (r *AuthRepository) HasOIDCAdmin(ctx context.Context, issuer string) (bool, error) {
-	var count int64
-
-	err := r.db.WithContext(ctx).Model(&database.OIDCIdentity{}).
-		Joins("JOIN users ON users.id = oidc_identities.user_id").
-		Where("oidc_identities.issuer = ? AND users.role_id = ? AND users.disabled = ? AND users.deleted_at IS NULL", issuer, database.AdminRole, false).
-		Count(&count).Error
-
-	return count > 0, err
-}
-
-// PruneLoginProviders permanently revokes sessions disallowed by the new policy.
-func (r *AuthRepository) PruneLoginProviders(ctx context.Context, issuer string, disableLocal bool) error {
-	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		return pruneLoginProviders(tx, issuer, disableLocal)
-	})
-}
-
-func pruneLoginProviders(tx *gorm.DB, issuer string, disableLocal bool) error {
-	predicate := "provider != '' AND provider != ?"
-	if disableLocal {
-		predicate += " OR provider = ''"
-	}
-
-	return revokeSessionBindings(tx, predicate, issuer)
 }

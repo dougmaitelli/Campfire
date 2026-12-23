@@ -34,7 +34,7 @@ func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
 		&database.UserSSHKey{UserID: user.ID, Name: "one", Fingerprint: "fp1"},
 		&database.UserSSHKey{UserID: user.ID, Name: "two", Fingerprint: "fp2"},
 		&database.UserSSHKey{UserID: other.ID, Name: "other", Fingerprint: "fp1"},
-		&database.OIDCIdentity{Issuer: "issuer", Subject: "subject", UserID: user.ID},
+		&database.UserIdentity{Provider: database.OIDCProvider, Subject: "subject", UserID: user.ID},
 	} {
 		if err := db.ORM().Omit("User").Create(record).Error; err != nil {
 			t.Fatal(err)
@@ -87,7 +87,7 @@ func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
 		t.Fatal("API token survived deletion", err)
 	}
 
-	if _, err := oidcLogin(t, auth, repository.OIDCAccountInput{Issuer: "issuer", Subject: "subject", Username: "newname"}); err == nil {
+	if _, err := oidcLogin(t, auth, repository.OIDCAccountInput{Subject: "subject", Username: "newname", Email: user.Email}); err == nil {
 		t.Fatal("deleted OIDC identity was reprovisioned")
 	}
 

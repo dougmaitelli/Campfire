@@ -23,13 +23,19 @@ label, the first official release shows its notes.
 
 ## Duplicate OIDC subjects during upgrade
 
-Schema 12 allows one subject per issuer for each Campfire user. If an older
-database has duplicate links, startup reports the user ID and issuer and rolls
-back the migration. Stop Campfire and back up the database. Inspect that user's
-rows in `oidc_identities` and use the provider's records to identify the subject
-to keep. In one database transaction, delete each obsolete row by its exact
-`user_id`, `issuer`, and `subject`, and increment `users.credential_version`
-by one for that user ID. Commit the transaction, then restart Campfire.
+Schema 35 moves OIDC links to `user_identities` under the stable provider ID
+`native:oidc`. A [change of issuer URL](/Campfire/authentication/#openid-connect)
+no longer requires relinking. Existing sessions and push subscriptions move
+with the provider.
+
+If `oidc_identities` contains more than one issuer or multiple subjects for a
+user, startup stops and rolls back the migration rather than mixing accounts.
+Stop Campfire and back up the database. Check the old links against the
+configured provider's records. Keep only links for that authority, with one
+subject per user. Ensure an administrator can still sign in before proceeding.
+In one database transaction, delete each obsolete row by its exact `user_id`,
+`issuer`, and `subject`, and increment `users.credential_version` by one for
+each affected user ID. Commit the transaction, then restart Campfire.
 This invalidates all existing browser sessions and personal API tokens for
 the affected account. The user can sign in again with the retained identity
 and issue replacement tokens.

@@ -24,6 +24,43 @@ func oidcLogin(t *testing.T, store *repository.AuthRepository, input repository.
 	return login.User, err
 }
 
+func TestUserIdentityProviderIsolation(t *testing.T) {
+	db, store, _ := authStore(t)
+	ctx := t.Context()
+
+	admin := database.User{Username: "admin", RoleID: database.AdminRole}
+	if err := db.ORM().Omit("Role").Create(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	other := database.UserIdentity{Provider: "plugin:example.login", Subject: "shared", UserID: admin.ID}
+	if err := db.ORM().Omit("User").Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if ready, err := store.HasProviderAdmin(ctx, database.OIDCProvider); err != nil || ready {
+		t.Fatal("another provider made OIDC-only sign-in available", err)
+	}
+
+	player, err := oidcLogin(t, store, repository.OIDCAccountInput{Subject: other.Subject, Username: "player", Email: "player@example.test"})
+	if err != nil || player.ID == admin.ID || player.RoleID != database.UserRole {
+		t.Fatal("same subject at another provider selected the administrator", player.ID, err)
+	}
+
+	var linked database.UserIdentity
+	if err := db.ORM().Take(&linked, "user_id = ?", player.ID).Error; err != nil || linked.CreatedAt <= 0 {
+		t.Fatal("new link missing its creation time", err)
+	}
+
+	if err := db.ORM().Omit("User").Create(&database.UserIdentity{Provider: other.Provider, Subject: "player", UserID: player.ID}).Error; err != nil {
+		t.Fatal("one account could not link two providers", err)
+	}
+
+	if err := db.ORM().Omit("User").Create(&database.UserIdentity{Provider: database.OIDCProvider, Subject: other.Subject, UserID: admin.ID}).Error; err == nil {
+		t.Fatal("same provider subject linked to two accounts")
+	}
+}
+
 func TestOIDCProvisioningAfterFirstSignIn(t *testing.T) {
 	db, store, _ := authStore(t)
 	ctx := t.Context()
@@ -33,8 +70,8 @@ func TestOIDCProvisioningAfterFirstSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	access := store.Access().WithLoginPolicy("issuer", false, true)
-	input := repository.OIDCAccountInput{Issuer: "issuer", Subject: "player-subject", Username: "returning-player", Email: "Élodie@bücher.test", Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}}
+	access := store.Access().WithLoginPolicy(database.OIDCProvider, false, true)
+	input := repository.OIDCAccountInput{Subject: "player-subject", Username: "returning-player", Email: "Élodie@bücher.test", Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}}
 
 	player, err := oidcLogin(t, store, input)
 	if err != nil {
@@ -106,7 +143,7 @@ func TestOIDCUsernameAvailability(t *testing.T) {
 				}
 			}
 
-			input := repository.OIDCAccountInput{Issuer: "issuer", Subject: "player-subject", Username: preferred, Email: "player@example.test"}
+			input := repository.OIDCAccountInput{Subject: "player-subject", Username: preferred, Email: "player@example.test"}
 
 			user, err := oidcLogin(t, store, input)
 			if err != nil {
@@ -165,7 +202,7 @@ func TestOIDCUsernameRaceAcrossConnections(t *testing.T) {
 		wait.Go(func() {
 			<-start
 
-			user, err := oidcLogin(t, store, repository.OIDCAccountInput{Issuer: "issuer", Subject: []string{"first", "second"}[i], Username: "player", Email: "player@example.test"})
+			user, err := oidcLogin(t, store, repository.OIDCAccountInput{Subject: []string{"first", "second"}[i], Username: "player", Email: "player@example.test"})
 			results <- result{user: user, err: err}
 		})
 	}
@@ -210,18 +247,18 @@ func TestOIDCAutoLinkRejectsUnsafeAccounts(t *testing.T) {
 			}
 
 			if scenario == "already linked" {
-				if err := db.ORM().Omit("User").Create(&database.OIDCIdentity{UserID: user.ID, Issuer: "another-issuer", Subject: "existing"}).Error; err != nil {
+				if err := db.ORM().Omit("User").Create(&database.UserIdentity{UserID: user.ID, Provider: "plugin:example.login", Subject: "existing"}).Error; err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			_, err := oidcLogin(t, store, repository.OIDCAccountInput{Issuer: "issuer", Subject: "unknown", Username: "new-user", Email: user.Email, Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}})
+			_, err := oidcLogin(t, store, repository.OIDCAccountInput{Subject: "unknown", Username: "new-user", Email: user.Email, Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}})
 			if !errors.Is(err, repository.ErrAuthentication) && !errors.Is(err, repository.ErrAccessConflict) {
 				t.Fatal("unsafe account match was not rejected", err)
 			}
 
 			var identities int64
-			if err := db.ORM().Model(&database.OIDCIdentity{}).Where("issuer = ?", "issuer").Count(&identities).Error; err != nil || identities != 0 {
+			if err := db.ORM().Model(&database.UserIdentity{}).Where("provider = ?", database.OIDCProvider).Count(&identities).Error; err != nil || identities != 0 {
 				t.Fatal("rejected login created an identity", identities, err)
 			}
 		})
@@ -234,14 +271,14 @@ func TestOIDCLinkRollsBackFailedRotation(t *testing.T) {
 	store := repository.NewAuthRepository(f.db.ORM())
 	f.must(f.sub(1, "first", "phone", "a"))
 
-	input := repository.OIDCAccountInput{Issuer: "issuer", Subject: "admin", LinkUserID: 1, LinkSessionHash: "first", Email: "provider@example.test", Name: "Provider"}
+	input := repository.OIDCAccountInput{Subject: "admin", LinkUserID: 1, LinkSessionHash: "first", Email: "provider@example.test", Name: "Provider"}
 	// Force the final session insert to conflict with another live login.
 	next := database.UserSession{Hash: "other", LastSeenAt: f.now.Unix()}
 	if _, err := store.CreateOIDCSession(ctx, input, next, time.Now); !errors.Is(err, repository.ErrAccessConflict) {
 		t.Fatal("expected session hash conflict", err)
 	}
 
-	linked, err := store.HasOIDCIdentity(ctx, 1, input.Issuer)
+	linked, err := store.HasIdentity(ctx, 1, database.OIDCProvider)
 	if err != nil || linked {
 		t.Fatal("failed rotation left a linked identity", err)
 	}
@@ -261,7 +298,7 @@ func TestOIDCLinkRollsBackFailedRotation(t *testing.T) {
 	next.Hash = "rotated"
 
 	login, err := store.CreateOIDCSession(ctx, input, next, time.Now)
-	if err != nil || login.User.Email != input.Email || login.Provider != input.Issuer {
+	if err != nil || login.User.Email != input.Email || login.Provider != database.OIDCProvider {
 		t.Fatal("retry failed to link the original browser", err)
 	}
 
@@ -325,7 +362,7 @@ func testOIDCLinkRaceAcrossConnections(t *testing.T, explicit bool) {
 
 			<-start
 
-			input := repository.OIDCAccountInput{Issuer: "issuer", Subject: []string{"first", "second"}[i], Username: "unused", Email: "Élodie@EXAMPLE.com", Options: repository.OIDCAccountOptions{AutoLinkEmail: !explicit, EmailVerified: true}}
+			input := repository.OIDCAccountInput{Subject: []string{"first", "second"}[i], Username: "unused", Email: "Élodie@EXAMPLE.com", Options: repository.OIDCAccountOptions{AutoLinkEmail: !explicit, EmailVerified: true}}
 			if explicit {
 				input.LinkUserID, input.CredentialVersion, input.LinkSessionHash = user.ID, user.CredentialVersion, input.Subject
 				input.Email = input.Subject + "@example.com"
@@ -361,7 +398,7 @@ func testOIDCLinkRaceAcrossConnections(t *testing.T, explicit bool) {
 	}
 
 	if explicit {
-		var identities []database.OIDCIdentity
+		var identities []database.UserIdentity
 		if err := db.ORM().Where("user_id = ?", user.ID).Find(&identities).Error; err != nil || len(identities) != 1 {
 			t.Fatal("expected one active identity", identities, err)
 		}
@@ -373,7 +410,7 @@ func testOIDCLinkRaceAcrossConnections(t *testing.T, explicit bool) {
 			t.Fatal("competing subject changed profile", stored.Email, err)
 		}
 
-		input := repository.OIDCAccountInput{Issuer: "issuer", Subject: winner, LinkUserID: user.ID, LinkSessionHash: session.Hash, CredentialVersion: user.CredentialVersion}
+		input := repository.OIDCAccountInput{Subject: winner, LinkUserID: user.ID, LinkSessionHash: session.Hash, CredentialVersion: user.CredentialVersion}
 		next := session
 
 		next.Hash = "rotated"
@@ -391,7 +428,7 @@ func testOIDCLinkRaceAcrossConnections(t *testing.T, explicit bool) {
 			t.Fatal(err)
 		}
 
-		input.Issuer, input.LinkSessionHash = "new-issuer", rotated.Hash
+		input.LinkSessionHash = rotated.Hash
 		if _, err := oidcLogin(t, first, input); !errors.Is(err, repository.ErrRecentAuthenticationRequired) {
 			t.Fatal("linking with a live but stale login", err)
 		}
