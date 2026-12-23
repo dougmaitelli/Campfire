@@ -2009,6 +2009,12 @@
     "unableToReadTransferStatus": "Não foi possível ler o estado da transferência.",
     "unableToUpdateTransfer": "Não foi possível atualizar a transferência."
   },
+  "panelChangelog": {
+    "heading": "Novidades do Campfire {{version}}",
+    "changes": "Alterações nesta versão",
+    "noNotes": "O Campfire foi atualizado. Consulte as notas da versão para ver todas as alterações.",
+    "gotIt": "Entendi"
+  },
   "sidebar": {
     "campfire": "Campfire",
     "campfireDashboard": "Visão geral do Campfire",

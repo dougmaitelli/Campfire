@@ -12,6 +12,7 @@ async function mount(session: Partial<AuthenticatedSession>) {
   vi.useFakeTimers();
   vi.stubGlobal("matchMedia", () => new EventTarget());
   const status = vi.fn<() => Promise<Response>>();
+  const changelog = vi.fn(() => new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", async (url: string) => {
     if (url === "/api/v1/auth/session")
       return Response.json({
@@ -20,6 +21,7 @@ async function mount(session: Partial<AuthenticatedSession>) {
         ...session,
       });
     if (url === "/api/v1/panel/update-status") return status();
+    if (url === "/api/v1/panel/changelog") return changelog();
     throw new Error(`Unexpected request: ${url}`);
   });
   status.mockRejectedValueOnce(new TypeError("offline"));
@@ -34,7 +36,7 @@ async function mount(session: Partial<AuthenticatedSession>) {
       </AuthenticationProvider>,
     );
   });
-  return status;
+  return { status, changelog };
 }
 
 async function poll() {
@@ -49,7 +51,7 @@ afterEach(() => {
 });
 
 test("one shared check recovers quietly and links to the available panel release", async () => {
-  const status = await mount({ admin: true });
+  const { status, changelog } = await mount({ admin: true });
   expect(status).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("link", { name: /update available/i })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -66,6 +68,7 @@ test("one shared check recovers quietly and links to the available panel release
   status.mockResolvedValueOnce(Response.json({}));
   await poll();
   expect(screen.queryByRole("link", { name: /update available/i })).toBeNull();
+  expect(changelog).toHaveBeenCalledTimes(1);
 });
 
 test.each([
@@ -80,9 +83,10 @@ test.each([
 ])(
   "non-admin effective sessions never poll for updates (%j)",
   async (session) => {
-    const status = await mount(session);
+    const { status, changelog } = await mount(session);
     await poll();
     expect(status).not.toHaveBeenCalled();
+    expect(changelog).not.toHaveBeenCalled();
     expect(screen.queryByTitle("Read release notes")).toBeNull();
   },
 );

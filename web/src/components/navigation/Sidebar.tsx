@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { panelReleaseURL } from "../../api/panelUpdate";
 import { navigation } from "../../routing/navigation";
 import { canAccessPage } from "../../routing/routeRegistry";
 import type { NavigationItem } from "../../routing/navigation";
@@ -53,7 +54,7 @@ export function Sidebar({
           {availableVersion && (
             <a
               className="panel-update-link"
-              href={`https://github.com/dougmaitelli/Campfire/releases/tag/${encodeURIComponent(availableVersion)}`}
+              href={panelReleaseURL(availableVersion)}
               target="_blank"
               rel="noreferrer"
               title={t("sidebar.releaseNotes")}

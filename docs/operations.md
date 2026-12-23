@@ -9,6 +9,18 @@ when no administrator is signed in. Development builds skip this check.
 Administrators see a link to the release notes when an update is available.
 Reviewing the notes does not install the update. Follow the upgrade steps when ready.
 
+After an upgrade, the first active administrator (the enabled administrator
+with the lowest account ID) sees **What's new** the next time they open the
+panel. Select **Got it**, use the close button or press **Escape** to dismiss
+the notes for this release across all browsers and devices. Refreshing the
+page doesn't dismiss them. If you close the tab without dismissing the notes,
+another tab can show them after the two-minute reservation expires.
+
+Official releases include the notes, so reading them doesn't require a GitHub
+connection. New installations, restarts, downgrades and development builds
+don't trigger the popup. If the previous build had an unrecognized version
+label, the first official release shows its notes.
+
 ## Duplicate OIDC subjects during upgrade
 
 Schema 12 allows one subject per issuer for each Campfire user. If an older

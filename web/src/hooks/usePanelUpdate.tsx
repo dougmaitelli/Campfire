@@ -10,6 +10,7 @@ import {
   availablePanelVersion,
   PANEL_UPDATE_REFRESH_INTERVAL_MS,
 } from "../api/panelUpdate";
+import { PanelChangelog } from "../components/navigation/PanelChangelog";
 import { canPerformPlatform } from "../permissions";
 import { useAuthentication } from "./useAuthentication";
 
@@ -45,6 +46,9 @@ export function PanelUpdateProvider({ children }: { children: ReactNode }) {
   return (
     <PanelUpdateContext.Provider value={admin ? version : undefined}>
       {children}
+      {admin && session?.version?.startsWith("v") && (
+        <PanelChangelog key={session.version} version={session.version} />
+      )}
     </PanelUpdateContext.Provider>
   );
 }

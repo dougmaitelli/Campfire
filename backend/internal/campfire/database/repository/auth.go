@@ -3,10 +3,14 @@ package repository
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/shared/buildinfo"
 	"campfire/internal/shared/limits"
+	"campfire/internal/shared/sparkrelease"
 
 	"gorm.io/gorm"
 )
@@ -72,10 +76,75 @@ func (r *AuthRepository) Setup(ctx context.Context, admin database.User, session
 			return err
 		}
 
+		// Initial setup is not an upgrade. Older installations have no watermark.
+		if err := tx.Create(&database.PanelRelease{ID: 1, Version: buildinfo.Version}).Error; err != nil {
+			return err
+		}
+
 		session.UserID = admin.ID
 
 		return tx.Omit("User").Create(&session).Error
 	})
+}
+
+// ChangelogLease limits how long an abandoned tab can block another viewer.
+const ChangelogLease = 2 * time.Minute
+
+func firstActiveAdmin(db *gorm.DB) *gorm.DB {
+	return db.Model(&database.User{}).Select("id").Where("role_id = ? AND disabled = ?", database.AdminRole, false).Order("id").Limit(1)
+}
+
+// ReserveChangelog serializes display across tabs, devices and panel processes.
+// Only the original tab can renew its reservation or acknowledge that version.
+func (r *AuthRepository) ReserveChangelog(ctx context.Context, userID int64, version, tab string, now time.Time) (bool, error) {
+	var reserved bool
+
+	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		var admin database.User
+		if err := firstActiveAdmin(tx).Find(&admin).Error; err != nil {
+			return err
+		}
+
+		if admin.ID != userID {
+			return nil
+		}
+
+		release := database.PanelRelease{ID: 1}
+		if err := tx.FirstOrCreate(&release).Error; err != nil {
+			return err
+		}
+
+		// A custom build label cannot establish release ordering.
+		if sparkrelease.ValidVersion(release.Version) && !sparkrelease.UpdateAvailable(release.Version, version) {
+			return nil
+		}
+
+		// A new release or a change of administrator supersedes an old reservation.
+		prefix := changelogViewerPrefix(userID, version)
+		if release.LeaseUntil > now.Unix() && strings.HasPrefix(release.Viewer, prefix) && release.Viewer != prefix+tab {
+			return nil
+		}
+
+		reserved = true
+
+		return tx.Model(&release).Updates(map[string]any{"viewer": prefix + tab, "lease_until": now.Add(ChangelogLease).Unix()}).Error
+	})
+
+	return reserved && err == nil, err
+}
+
+func changelogViewerPrefix(userID int64, version string) string {
+	return strconv.FormatInt(userID, 10) + ":" + version + ":"
+}
+
+// AcknowledgeChangelog is idempotent. A delayed dismissal cannot acknowledge
+// another tab's reservation or overwrite a newer version.
+func (r *AuthRepository) AcknowledgeChangelog(ctx context.Context, userID int64, version, tab string) error {
+	db := r.db.WithContext(ctx)
+
+	return db.Model(&database.PanelRelease{}).
+		Where("id = 1 AND viewer = ? AND (?) = ?", changelogViewerPrefix(userID, version)+tab, firstActiveAdmin(db), userID).
+		Updates(map[string]any{"version": version, "viewer": "", "lease_until": 0}).Error
 }
 
 // CreateSession checks the credential version again to reject logins racing a reset.

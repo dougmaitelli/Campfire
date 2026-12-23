@@ -79,6 +79,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	33: func(tx *gorm.DB) error {
 		return ensureColumns(tx, &Plugin{}, "UpdateCheckedAt", "UpdateAvailable", "UpdateVersion", "UpdateDigest", "UpdateError", "UpdateAutomatic")
 	},
+	34: func(tx *gorm.DB) error { return ensureTables(tx, &PanelRelease{}) },
 }
 
 const schemaVersion = len(schemaUpgrades) - 1

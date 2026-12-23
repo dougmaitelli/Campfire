@@ -60,6 +60,8 @@ func (a *API) Handler() http.Handler {
 	route("POST /api/v1/auth/oidc/link", "auth.oidc", a.oidcLink)
 	route("GET /api/v1/permissions", "", a.permissionCatalog)
 	route("GET /api/v1/panel/update-status", "", a.panelUpdateStatus)
+	route("POST /api/v1/panel/changelog", "", a.panelChangelog)
+	route("PUT /api/v1/panel/changelog", "", a.panelChangelog)
 	route("GET /api/v1/status-pages", "", a.statusPageAdmin(a.listStatusPages))
 	route("POST /api/v1/status-pages/discord/preview", "status-page.discord.preview", a.statusPageAdmin(a.previewStatusPageCard), auditQuiet)
 	route("GET /api/v1/status-pages/discord/cleanups", "", a.statusPageAdmin(a.statusPageCardCleanups))

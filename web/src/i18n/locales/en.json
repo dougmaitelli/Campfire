@@ -2009,6 +2009,12 @@
     "unableToReadTransferStatus": "Unable to read transfer status.",
     "unableToUpdateTransfer": "Unable to update transfer."
   },
+  "panelChangelog": {
+    "heading": "What’s new in Campfire {{version}}",
+    "changes": "Changes in this release",
+    "noNotes": "Campfire has been updated. See the release notes for the full list of changes.",
+    "gotIt": "Got it"
+  },
   "sidebar": {
     "campfire": "Campfire",
     "campfireDashboard": "Campfire overview",

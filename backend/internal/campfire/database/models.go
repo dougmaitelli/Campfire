@@ -38,6 +38,15 @@ type RolePermission struct {
 	Permission model.PermissionID `gorm:"type:text;primaryKey"`
 }
 
+// PanelRelease tracks the last acknowledged version separately from the tab
+// temporarily displaying the notes. Closing a tab is not an acknowledgment.
+type PanelRelease struct {
+	ID         int    `gorm:"primaryKey;autoIncrement:false"`
+	Version    string `gorm:"type:text;not null"`
+	Viewer     string `gorm:"type:text;not null"`
+	LeaseUntil int64  `gorm:"not null"`
+}
+
 // User stores a panel account with one platform role.
 type User struct {
 	Language          string         `gorm:"type:text;not null;default:''" json:"language"`

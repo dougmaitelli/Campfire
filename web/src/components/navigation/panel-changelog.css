@@ -1,0 +1,56 @@
+.confirm-dialog.panel-changelog {
+  width: min(640px, calc(100% - 32px));
+  padding: clamp(16px, 4vw, 28px);
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  & .panel-changelog-notes {
+    max-height: 55dvh;
+    margin-top: 20px;
+    padding-block: 16px;
+    padding-inline-end: 12px;
+    border-block: var(--border-width) solid var(--border);
+    overflow: auto;
+    overscroll-behavior: contain;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+
+  & section + section {
+    margin-top: 20px;
+  }
+
+  & h3 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  & ul {
+    margin: 8px 0 0;
+    padding-inline-start: 1.25rem;
+  }
+
+  & li + li {
+    margin-top: 6px;
+  }
+
+  & li::marker {
+    color: var(--accent);
+  }
+
+  & .confirm-dialog-actions {
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 20px;
+  }
+
+  & a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+  }
+}

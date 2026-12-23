@@ -14,7 +14,7 @@ type schemaMigration struct {
 // baselineModels is the complete schema, not a sequence of development upgrades.
 func baselineModels() []any {
 	return []any{
-		&Spark{}, &Ember{}, &Role{}, &RolePermission{}, &User{}, &UserSession{}, &UserMFA{},
+		&Spark{}, &Ember{}, &Role{}, &RolePermission{}, &User{}, &UserSession{}, &UserMFA{}, &PanelRelease{},
 		&OIDCIdentity{}, &Server{}, &ServerAccessGrant{}, &SparkAccessGrant{},
 		&SparkIdentity{}, &Schedule{}, &ScheduleRun{}, &AuditEvent{}, &MonitoringAlert{},
 		&ServerJob{}, &BackupPolicy{}, &Backup{}, &APIToken{}, &UserSSHKey{},

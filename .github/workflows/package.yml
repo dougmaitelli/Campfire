@@ -68,6 +68,17 @@ jobs:
           echo "minor=$publish_minor" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - uses: orhun/git-cliff-action@v4
+        if: github.ref_type == 'tag'
+        with:
+          config: cliff.toml
+          args: --current --strip header --output git-cliff/CHANGELOG.md
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: release-notes
+          path: git-cliff/CHANGELOG.md
+          if-no-files-found: error
 
   package:
     needs: prepare
@@ -85,6 +96,11 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: github.ref_type == 'tag'
+        with:
+          name: release-notes
+          path: backend/internal/campfire/service/releases/${{ needs.prepare.outputs.version }}
       - uses: actions/setup-node@v7
         if: github.ref_type == 'tag'
         with:
@@ -106,6 +122,7 @@ jobs:
             VERSION=${{ needs.prepare.outputs.version }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ needs.prepare.outputs.build_date }}
+            REQUIRE_CHANGELOG=${{ github.ref_type == 'tag' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -156,6 +173,7 @@ jobs:
             VERSION=${{ needs.prepare.outputs.version }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ needs.prepare.outputs.build_date }}
+            REQUIRE_CHANGELOG=true
           outputs: type=local,dest=dist/binaries
           cache-from: type=gha,scope=campfire-${{ matrix.arch }}
       - name: Archive binaries and installation files
@@ -238,23 +256,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           path: dist/releases
           pattern: campfire-linux-*
           merge-multiple: true
-      - uses: orhun/git-cliff-action@v4
-        id: cliff
+      - uses: actions/download-artifact@v8
         with:
-          config: cliff.toml
-          args: --current --strip header
+          name: release-notes
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.version }}
-          body: ${{ steps.cliff.outputs.content }}
+          body_path: CHANGELOG.md
           prerelease: ${{ contains(needs.prepare.outputs.version, '-') }}
           make_latest: ${{ needs.prepare.outputs.latest }}
           fail_on_unmatched_files: true

@@ -21,6 +21,26 @@ Entries retain the version 1 shape. `tokens` includes validated, normalized appe
 
 This endpoint reads the [last panel update check](/Campfire/operations/#panel-update-notices) without contacting GitHub. It returns `{}` before the first result, on development builds and after a failed check.
 
+| Method and path         | Access                        | Result                                |
+| ----------------------- | ----------------------------- | ------------------------------------- |
+| `POST /panel/changelog` | Administrator browser session | Reserve or renew the popup.           |
+| `PUT /panel/changelog`  | Administrator browser session | Acknowledge dismissal. Returns `204`. |
+
+Both requests take `{"version":"v1.2.3","tab":"a1b2c3d4"}`. Use the running
+version from the session and a random ID unique to the tab (up to 64 lowercase
+hexadecimal characters or hyphens). Keep the ID across reloads.
+
+Only the [first active administrator](/Campfire/operations/#panel-update-notices)
+can reserve the popup. `POST` returns `200` with `version`, `refresh_after`
+in seconds and optional `sections` with a plain-text `title` and `changes`
+array. Repeat after `refresh_after` while the dialog is open. The reservation
+expires after two minutes without renewal. Other tabs, other administrators,
+acknowledged releases and mismatched versions receive `204`.
+
+Send `PUT` only on explicit dismissal. Only the current reservation holder can
+acknowledge the release across all sessions. Stale or repeated acknowledgments
+have no effect. API tokens and **View as** cannot use either method.
+
 ## Provisioning and access
 
 | Method and path                                | Access                          | Request and result                                                                                                                                                                      |

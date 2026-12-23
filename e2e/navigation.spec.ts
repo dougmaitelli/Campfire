@@ -24,6 +24,104 @@ test("admin can open panel release notes from desktop and mobile navigation", as
   await expect(release).toBeInViewport();
 });
 
+test("the installed changelog opens once, independently of available updates", async ({
+  page,
+}) => {
+  let acknowledged = false;
+  let tab: string | undefined;
+  await page.route("**/api/v1/panel/changelog", (route) => {
+    const request = route.request();
+    if (acknowledged) {
+      expect(request.method()).toBe("POST");
+      return route.fulfill({ status: 204 });
+    }
+    const body = request.postDataJSON();
+    tab ??= body.tab;
+    expect(tab).toBeTruthy();
+    expect(body).toEqual({ version: "v1.0.0", tab });
+    if (request.method() === "PUT") {
+      acknowledged = true;
+      return route.fulfill({ status: 204 });
+    }
+    expect(request.method()).toBe("POST");
+    return route.fulfill({
+      json: {
+        version: "v1.0.0",
+        refresh_after: 60,
+        sections: [
+          {
+            title: "Features",
+            changes: [
+              "Review plugin updates before installing a new version",
+              "Show server activity and related notifications together",
+            ],
+          },
+          {
+            title: "Bug Fixes",
+            changes: ["Keep pagination controls aligned on narrow screens"],
+          },
+        ],
+      },
+    });
+  });
+  await loginWithApi(page.request);
+  await page.goto("/#jobs");
+  const dialog = page.getByRole("dialog", {
+    name: "What’s new in Campfire v1.0.0",
+  });
+  await expect(dialog.getByText("Features")).toBeVisible();
+  await expect(dialog.getByText(/Keep pagination/)).toBeVisible();
+  await expect(
+    dialog.getByRole("link", { name: "Read release notes" }),
+  ).toHaveAttribute(
+    "href",
+    "https://github.com/dougmaitelli/Campfire/releases/tag/v1.0.0",
+  );
+  await screenshot(page, "panel-changelog.png", dialog);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(page, "panel-changelog-mobile.png", dialog);
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  expect(acknowledged).toBe(false);
+  const dismissal = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/panel/changelog") &&
+      response.request().method() === "PUT",
+  );
+  await dialog.getByRole("button", { name: "Got it" }).click();
+  expect((await dismissal).status()).toBe(204);
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/#jobs$/);
+  const repeat = page.waitForResponse("**/api/v1/panel/changelog");
+  await page.reload();
+  expect((await repeat).status()).toBe(204);
+  await expect(dialog).toBeHidden();
+});
+
+for (const action of ["Close", "Escape"]) {
+  test(`changelog acknowledges ${action} even without bundled notes`, async ({
+    page,
+  }) => {
+    await page.route("**/api/v1/panel/changelog", (route) =>
+      route.request().method() === "PUT"
+        ? route.fulfill({ status: 204 })
+        : route.fulfill({ json: { version: "v1.0.0", refresh_after: 60 } }),
+    );
+    await login(page);
+    const dialog = page.getByRole("dialog", { name: /What’s new/ });
+    await expect(dialog.getByText(/Campfire has been updated/)).toBeVisible();
+    const dismissal = page.waitForRequest(
+      (request) =>
+        request.method() === "PUT" &&
+        request.url().endsWith("/api/v1/panel/changelog"),
+    );
+    if (action === "Escape") await page.keyboard.press("Escape");
+    else await dialog.getByRole("button", { name: "Close" }).click();
+    expect((await dismissal).postDataJSON().version).toBe("v1.0.0");
+    await expect(dialog).toBeHidden();
+  });
+}
+
 test("short desktop navigation scrolls without moving the account controls", async ({
   page,
 }) => {

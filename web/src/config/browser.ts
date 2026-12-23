@@ -3,5 +3,6 @@ export const BrowserEvent = {
 } as const;
 export const StorageKey = {
   Theme: "campfire:theme",
+  ChangelogTab: "campfire:changelog-tab",
   ViewAsChanged: "campfire:view-as-changed",
 } as const;
