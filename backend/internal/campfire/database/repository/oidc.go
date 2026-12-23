@@ -157,15 +157,8 @@ func (r *AuthRepository) CreateOIDCSession(ctx context.Context, input OIDCAccoun
 		}
 
 		if input.Options.DisableLocal {
-			ready, err := NewAuthRepository(tx).HasProviderAdmin(ctx, database.OIDCProvider)
-			if err != nil {
+			if err := revokeLocalIfOIDCReady(tx); err != nil {
 				return err
-			}
-
-			if ready {
-				if err := pruneLoginProviders(tx, database.OIDCProvider, true); err != nil {
-					return err
-				}
 			}
 		}
 

@@ -202,7 +202,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		}
 	}
 
-	provider, err := service.NewOIDCService(ctx, auth, service.OIDCConfig{Issuer: *oidcIssuer, ClientID: *oidcClient, ClientSecret: *oidcSecret, PublicURL: *publicURL, DisableLocal: *disableLocal, AutoLinkEmail: *autoLinkEmail})
+	provider, err := auth.ConfigureLoginProviders(ctx, service.OIDCConfig{Issuer: *oidcIssuer, ClientID: *oidcClient, ClientSecret: *oidcSecret, PublicURL: *publicURL, DisableLocal: *disableLocal, AutoLinkEmail: *autoLinkEmail})
 	if err != nil {
 		return err
 	}

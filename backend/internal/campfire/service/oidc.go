@@ -61,22 +61,11 @@ type OIDCService struct {
 	attempts map[string]oidcAttempt
 }
 
-// NewOIDCService discovers the configured provider and checks that login remains possible.
-func NewOIDCService(ctx context.Context, auth *AuthService, config OIDCConfig) (*OIDCService, error) {
+func discoverOIDC(ctx context.Context, auth *AuthService, config OIDCConfig) (*OIDCService, error) {
 	if config.Issuer == "" {
 		if config.ClientID != "" || config.ClientSecret != "" || config.AutoLinkEmail {
 			return nil, errors.New("OIDC issuer and client ID are required when configuring OIDC")
 		}
-
-		if auth.store != nil {
-			if err := auth.store.PruneLoginProviders(ctx, "", false); err != nil {
-				return nil, err
-			}
-		}
-
-		auth.loginProvider = ""
-		auth.autoLinkEmail = false
-		auth.disableLocal = false
 
 		return nil, nil
 	}
@@ -122,25 +111,6 @@ func NewOIDCService(ctx context.Context, auth *AuthService, config OIDCConfig) (
 			return nil, errors.New("OIDC UserInfo endpoint must use HTTPS (HTTP is allowed on loopback)")
 		}
 	}
-
-	disableLocal := false
-
-	if config.DisableLocal {
-		ready, err := auth.store.HasProviderAdmin(ctx, database.OIDCProvider)
-		if err != nil {
-			return nil, err
-		}
-
-		disableLocal = ready
-	}
-
-	if err := auth.store.PruneLoginProviders(ctx, database.OIDCProvider, disableLocal); err != nil {
-		return nil, err
-	}
-
-	auth.loginProvider = database.OIDCProvider
-	auth.autoLinkEmail = config.AutoLinkEmail
-	auth.disableLocal = config.DisableLocal
 
 	return &OIDCService{auth: auth, client: client, provider: provider, userInfo: metadata.UserInfoURL != "", attempts: make(map[string]oidcAttempt), verifier: provider.Verifier(&oidc.Config{ClientID: config.ClientID}), oauth: oauth2.Config{
 		ClientID: config.ClientID, ClientSecret: config.ClientSecret, Endpoint: endpoint,

@@ -24,7 +24,7 @@ func TestOIDCFirstSignInUsesPreassignedServerAccess(t *testing.T) {
 
 	p := newTestOIDCProvider(t)
 
-	provider, err := NewOIDCService(ctx, auth, OIDCConfig{Issuer: p.server.URL, ClientID: "campfire", ClientSecret: "secret", PublicURL: "http://localhost:8080", AutoLinkEmail: true})
+	provider, err := auth.ConfigureLoginProviders(ctx, OIDCConfig{Issuer: p.server.URL, ClientID: "campfire", ClientSecret: "secret", PublicURL: "http://localhost:8080", AutoLinkEmail: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestRememberedAdminProvisioningOIDCAccount(t *testing.T) {
 	auth, _, _, config := oidcFixture(t)
 	config.AutoLinkEmail = true
 
-	if _, err := NewOIDCService(t.Context(), auth, config); err != nil {
+	if _, err := auth.ConfigureLoginProviders(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,7 +130,7 @@ func TestPendingOIDCAdminCannotReplaceLastAdministrator(t *testing.T) {
 	ctx := t.Context()
 	config.AutoLinkEmail = true
 
-	provider, err := NewOIDCService(ctx, auth, config)
+	provider, err := auth.ConfigureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestOIDCAutoLinkEmailClaims(t *testing.T) {
 
 			config.AutoLinkEmail = test.enabled
 
-			provider, err := NewOIDCService(t.Context(), auth, config)
+			provider, err := auth.ConfigureLoginProviders(t.Context(), config)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -248,7 +248,7 @@ func TestOIDCAutoLinkPreservesSubjectBinding(t *testing.T) {
 	config.AutoLinkEmail = true
 	config.DisableLocal = true
 
-	provider, err := NewOIDCService(t.Context(), auth, config)
+	provider, err := auth.ConfigureLoginProviders(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}

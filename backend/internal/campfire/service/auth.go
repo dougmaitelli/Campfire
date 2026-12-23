@@ -48,7 +48,7 @@ type AuthService struct {
 	global        authAttempts
 	now           func() time.Time
 	hashSlots     chan struct{}
-	loginProvider string
+	providers     loginProviders
 	disableLocal  bool
 }
 
@@ -393,25 +393,28 @@ func (s *AuthService) Session(ctx context.Context, token string) (database.UserS
 		return session, username, err
 	}
 
-	enabled, err := s.LocalLoginEnabled(ctx)
-	if err != nil {
-		return database.UserSession{}, "", err
+	var local bool
+	if session.Provider == "" {
+		local, err = s.LocalLoginEnabled(ctx)
+		if err != nil {
+			return database.UserSession{}, "", err
+		}
 	}
 
-	if session.Provider == "" && !enabled || session.Provider != "" && session.Provider != s.loginProvider {
+	if !s.providers.allows(session.Provider, local) {
 		return database.UserSession{}, "", ErrAuthentication
 	}
 
-	return session, username, err
+	return session, username, nil
 }
 
 // LocalLoginEnabled keeps setup and password recovery available until OIDC has an enabled administrator.
 func (s *AuthService) LocalLoginEnabled(ctx context.Context) (bool, error) {
-	if !s.disableLocal || s.loginProvider == "" {
+	if !s.disableLocal {
 		return true, nil
 	}
 
-	ready, err := s.store.HasProviderAdmin(ctx, s.loginProvider)
+	ready, err := s.store.HasProviderAdmin(ctx, database.OIDCProvider)
 
 	return !ready, err
 }

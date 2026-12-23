@@ -53,7 +53,7 @@ func (s *AuthService) Sessions(ctx context.Context, token string) ([]LoginSessio
 
 	result := make([]LoginSession, 0, len(sessions))
 	for _, session := range sessions {
-		if session.Provider == "" && !local || session.Provider != "" && session.Provider != s.loginProvider {
+		if !s.providers.allows(session.Provider, local) {
 			continue
 		}
 

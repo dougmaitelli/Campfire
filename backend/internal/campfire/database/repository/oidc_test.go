@@ -70,7 +70,7 @@ func TestOIDCProvisioningAfterFirstSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	access := store.Access().WithLoginPolicy(database.OIDCProvider, false, true)
+	access := store.Access().WithOIDCPolicy(true, false, true)
 	input := repository.OIDCAccountInput{Subject: "player-subject", Username: "returning-player", Email: "Élodie@bücher.test", Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}}
 
 	player, err := oidcLogin(t, store, input)

@@ -192,7 +192,7 @@ func OIDCBrowserFixture(t *testing.T) (*AuthService, *OIDCService, func(*testing
 	t.Helper()
 	auth, _, p, config := oidcFixture(t)
 
-	provider, err := NewOIDCService(t.Context(), auth, config)
+	provider, err := auth.ConfigureLoginProviders(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 	ctx := context.Background()
 	auth, db, p, config := oidcFixture(t)
 
-	provider, err := NewOIDCService(ctx, auth, config)
+	provider, err := auth.ConfigureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 	config.DisableLocal = true
 
 	fallbackAuth := NewAuthService(auth.store)
-	if _, err := NewOIDCService(ctx, fallbackAuth, config); err != nil {
+	if _, err := fallbackAuth.ConfigureLoginProviders(ctx, config); err != nil {
 		t.Fatal("unlinked admin should retain local login", err)
 	}
 
@@ -304,7 +304,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := NewOIDCService(ctx, auth, config); err != nil {
+	if _, err := auth.ConfigureLoginProviders(ctx, config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -359,7 +359,7 @@ func TestOIDCIssuerURLChangePreservesLinksAndSessions(t *testing.T) {
 	ctx := t.Context()
 	auth, _, original, config := oidcFixture(t)
 
-	provider, err := NewOIDCService(ctx, auth, config)
+	provider, err := auth.ConfigureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestOIDCIssuerURLChangePreservesLinksAndSessions(t *testing.T) {
 
 	restarted := NewAuthService(auth.store)
 
-	provider, err = NewOIDCService(ctx, restarted, config)
+	provider, err = restarted.ConfigureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
 	ctx := t.Context()
 	auth, db, issuer, config := oidcFixture(t)
 
-	provider, err := NewOIDCService(ctx, auth, config)
+	provider, err := auth.ConfigureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := NewOIDCService(ctx, NewAuthService(auth.store), OIDCConfig{}); err != nil {
+	if _, err := NewAuthService(auth.store).ConfigureLoginProviders(ctx, OIDCConfig{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -439,7 +439,7 @@ func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
 
 	restarted := NewAuthService(auth.store)
 
-	provider, err = NewOIDCService(ctx, restarted, config)
+	provider, err = restarted.ConfigureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
 func TestOIDCLinkPreservesOriginalLifetimeAndChoice(t *testing.T) {
 	auth, _, p, config := oidcFixture(t)
 
-	provider, err := NewOIDCService(t.Context(), auth, config)
+	provider, err := auth.ConfigureLoginProviders(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -494,7 +494,7 @@ func TestOIDCLinkPreservesOriginalLifetimeAndChoice(t *testing.T) {
 func TestOIDCRejectsInvalidFlowsAndTokens(t *testing.T) {
 	auth, _, p, config := oidcFixture(t)
 
-	provider, err := NewOIDCService(context.Background(), auth, config)
+	provider, err := auth.ConfigureLoginProviders(context.Background(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,8 +548,8 @@ func TestOIDCRejectsInvalidFlowsAndTokens(t *testing.T) {
 }
 
 func TestOIDCConfigurationValidation(t *testing.T) {
-	auth := NewAuthService(nil)
-	if provider, err := NewOIDCService(context.Background(), auth, OIDCConfig{DisableLocal: true}); err != nil || provider != nil {
+	auth, _, _, _ := oidcFixture(t)
+	if provider, err := auth.ConfigureLoginProviders(context.Background(), OIDCConfig{DisableLocal: true}); err != nil || provider != nil {
 		t.Fatal("OIDC should be optional", err)
 	}
 
@@ -565,7 +565,7 @@ func TestOIDCConfigurationValidation(t *testing.T) {
 		{Issuer: "https://identity.example.com", PublicURL: "https://panel.example.com"},
 		{Issuer: "https://identity.example.com", ClientID: "campfire", PublicURL: "http://panel.example.com"},
 	} {
-		if _, err := NewOIDCService(context.Background(), auth, config); err == nil {
+		if _, err := auth.ConfigureLoginProviders(context.Background(), config); err == nil {
 			t.Fatal("invalid OIDC configuration accepted")
 		}
 	}

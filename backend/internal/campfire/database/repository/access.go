@@ -24,7 +24,7 @@ var (
 // AccessRepository persists account roles, ownership, memberships and provisioning grants.
 type AccessRepository struct {
 	db            *gorm.DB
-	loginProvider string
+	oidcEnabled   bool
 	requireOIDC   bool
 	autoLinkEmail bool
 }
@@ -32,9 +32,9 @@ type AccessRepository struct {
 // NewAccessRepository constructs access storage on the panel database.
 func NewAccessRepository(db *gorm.DB) *AccessRepository { return &AccessRepository{db: db} }
 
-// WithLoginPolicy applies the active provider's account provisioning and access rules.
-func (r *AccessRepository) WithLoginPolicy(provider string, requireOIDC, autoLinkEmail bool) *AccessRepository {
-	r.loginProvider, r.requireOIDC, r.autoLinkEmail = provider, requireOIDC, autoLinkEmail
+// WithOIDCPolicy applies native account provisioning and administrator recovery rules.
+func (r *AccessRepository) WithOIDCPolicy(enabled, requireOIDC, autoLinkEmail bool) *AccessRepository {
+	r.oidcEnabled, r.requireOIDC, r.autoLinkEmail = enabled, requireOIDC, autoLinkEmail
 	return r
 }
 
@@ -171,23 +171,29 @@ func (r *AccessRepository) keepAdmin(tx *gorm.DB, user database.User, roleID int
 		return nil
 	}
 
-	var count int64
-
-	query := tx.Model(&database.User{}).Where("role_id = ? AND disabled = false AND id != ?", database.AdminRole, user.ID)
-	linked := identityUsers(tx, r.loginProvider)
-	query = query.Where("(password_hash <> ? OR id IN (?))", "", linked)
-
-	if r.requireOIDC && r.loginProvider != "" {
-		ready, err := NewAuthRepository(tx).HasProviderAdmin(tx.Statement.Context, r.loginProvider)
+	var requireOIDC bool
+	if r.requireOIDC {
+		ready, err := NewAuthRepository(tx).HasProviderAdmin(tx.Statement.Context, database.OIDCProvider)
 		if err != nil {
 			return err
 		}
 
-		if ready {
-			query = query.Where("id IN (?)", linked)
-		}
+		requireOIDC = ready
 	}
 
+	// Optional external providers must never be the only administrator recovery path.
+	query := tx.Model(&database.User{}).Where("role_id = ? AND disabled = false AND id != ?", database.AdminRole, user.ID)
+
+	switch {
+	case requireOIDC:
+		query = query.Where("id IN (?)", identityUsers(tx, database.OIDCProvider))
+	case r.oidcEnabled:
+		query = query.Where("(password_hash <> '' OR id IN (?))", identityUsers(tx, database.OIDCProvider))
+	default:
+		query = query.Where("password_hash <> ''")
+	}
+
+	var count int64
 	if err := query.Count(&count).Error; err != nil {
 		return err
 	}
@@ -275,8 +281,17 @@ func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, input UserU
 			updates["password_hash"] = input.PasswordHash
 		}
 
+		// Promotion or re-enabling can make an existing OIDC link the first
+		// usable administrator login, just like linking an active admin.
+		becameAdmin := nextRole == database.AdminRole && !nextDisabled && (user.RoleID != database.AdminRole || user.Disabled)
 		if err := tx.Model(&user).Updates(updates).Error; err != nil {
 			return err
+		}
+
+		if r.requireOIDC && becameAdmin {
+			if err := revokeLocalIfOIDCReady(tx); err != nil {
+				return err
+			}
 		}
 
 		return revokeSessionBindings(tx, "user_id = ?", id)

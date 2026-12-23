@@ -32,18 +32,29 @@ func (r *AuthRepository) HasProviderAdmin(ctx context.Context, provider string) 
 	return count > 0, err
 }
 
-// PruneLoginProviders permanently revokes sessions disallowed by the new policy.
-func (r *AuthRepository) PruneLoginProviders(ctx context.Context, provider string, disableLocal bool) error {
+// PruneLoginProviders reconciles both browser and push credentials with the
+// complete startup registry. The empty provider is reserved for local logins.
+func (r *AuthRepository) PruneLoginProviders(ctx context.Context, active []string, disableLocal bool) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		return pruneLoginProviders(tx, provider, disableLocal)
+		if disableLocal {
+			if err := revokeLocalIfOIDCReady(tx); err != nil {
+				return err
+			}
+		}
+
+		if len(active) == 0 {
+			return revokeSessionBindings(tx, "provider <> ''")
+		}
+
+		return revokeSessionBindings(tx, "provider <> '' AND provider NOT IN ?", active)
 	})
 }
 
-func pruneLoginProviders(tx *gorm.DB, provider string, disableLocal bool) error {
-	predicate := "provider != '' AND provider != ?"
-	if disableLocal {
-		predicate += " OR provider = ''"
+func revokeLocalIfOIDCReady(tx *gorm.DB) error {
+	ready, err := NewAuthRepository(tx).HasProviderAdmin(tx.Statement.Context, database.OIDCProvider)
+	if err != nil || !ready {
+		return err
 	}
 
-	return revokeSessionBindings(tx, predicate, provider)
+	return revokeSessionBindings(tx, "provider = ''")
 }

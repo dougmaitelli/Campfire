@@ -31,7 +31,7 @@ func TestOIDCDisabledLocalLoginAllowsInitialSetup(t *testing.T) {
 	t.Cleanup(providerServer.Close)
 	issuer = providerServer.URL
 
-	provider, err := service.NewOIDCService(ctx, auth, service.OIDCConfig{Issuer: issuer, ClientID: "campfire", PublicURL: "https://panel.example.com", DisableLocal: true, AutoLinkEmail: true})
+	provider, err := auth.ConfigureLoginProviders(ctx, service.OIDCConfig{Issuer: issuer, ClientID: "campfire", PublicURL: "https://panel.example.com", DisableLocal: true, AutoLinkEmail: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 
 	config := service.OIDCConfig{Issuer: issuer, ClientID: "campfire", PublicURL: "https://panel.example.com", DisableLocal: false}
 
-	provider, err := service.NewOIDCService(ctx, auth, config)
+	provider, err := auth.ConfigureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 	oidcSessionCookie := &http.Cookie{Name: "campfire_session", Value: oidcRaw}
 
 	config.DisableLocal = true
-	if _, err := service.NewOIDCService(ctx, auth, config); err != nil {
+	if _, err := auth.ConfigureLoginProviders(ctx, config); err != nil {
 		t.Fatal(err)
 	}
 

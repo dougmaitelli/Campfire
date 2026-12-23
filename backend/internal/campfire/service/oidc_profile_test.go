@@ -10,7 +10,7 @@ import (
 func TestOIDCUserInfoProfileManagement(t *testing.T) {
 	auth, db, p, config := oidcFixture(t)
 
-	provider, err := NewOIDCService(t.Context(), auth, config)
+	provider, err := auth.ConfigureLoginProviders(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
