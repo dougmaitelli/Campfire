@@ -1,13 +1,19 @@
 .pagination {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
   padding-block: 1rem;
+
+  &[data-wrapped] {
+    justify-content: center;
+  }
 
   & .pagination-pages,
   & .pagination-page,
-  & form,
+  & .pagination-meta,
   & label {
     display: flex;
     align-items: center;
@@ -15,25 +21,66 @@
   }
   & .pagination-pages {
     flex-wrap: wrap;
+    justify-content: center;
   }
   & .pagination-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 1rem;
-    margin-inline-start: auto;
+    gap: 0.75rem;
+    text-align: center;
+
+    &:not(:only-child) .pagination-summary {
+      padding-inline-start: 0.75rem;
+      border-inline-start: var(--border-width) solid var(--border);
+    }
+
+    &:only-child {
+      flex: 1;
+      justify-content: space-between;
+    }
   }
-  & .pagination-summary {
-    text-align: end;
-  }
-  & .select {
+  & .pagination-meta .select {
     width: 5rem;
-  }
-  & input {
-    width: 5rem;
+    flex-shrink: 0;
   }
   & [aria-current="page"] {
+    min-width: var(--control-height);
+    padding-inline: 0.625rem;
+    border-color: var(--accent-border);
+    background: var(--accent-subtle);
+    color: var(--accent);
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  & .pagination-jump {
+    display: flex;
+    position: relative;
+
+    /* Keep the arrows stationary when a tap outside cancels the edit. */
+    & .button {
+      position: absolute;
+      bottom: calc(100% + 0.5rem);
+      left: 50%;
+      translate: -50%;
+      z-index: 1;
+    }
+  }
+
+  &.pagination-long .pagination-page > .button {
+    min-width: 2.375rem;
+    padding-inline: 0.5rem;
+  }
+
+  @container (width < 54rem) {
+    & .pagination-meta {
+      font-size: 14px;
+    }
+  }
+
+  @container (width < 30rem) {
+    &.pagination-long .pagination-page:not(:has([aria-current])),
+    & .pagination-page > [aria-hidden] {
+      display: none;
+    }
   }
 }

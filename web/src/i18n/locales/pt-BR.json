@@ -35,10 +35,12 @@
     "previous": "Anterior",
     "next": "Próxima",
     "page": "Página {{page}}",
-    "summary": "Exibindo {{start}}–{{end}} de {{count}}",
-    "pageSize": "Linhas por página",
+    "summary": "{{start}}–{{end}} de {{count}}",
+    "pageSize": "Exibir linhas por página",
+    "show": "Exibir",
     "goTo": "Ir para a página",
-    "go": "Ir"
+    "confirmPage": "Confirmar número da página",
+    "pageRange": "Digite um número de página de 1 a {{total}}."
   },
   "connection": {
     "interrupted": "Conexão com o Campfire interrompida. Tentando novamente…",

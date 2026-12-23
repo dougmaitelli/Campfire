@@ -320,15 +320,15 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(action("Retry")).toHaveCount(0);
 
   await page.goto("/#plugins?activity_community.gamefeed_page_size=1");
-  const currentPage = drawer.getByRole("spinbutton", { name: "Go to page" });
-  const size = drawer.getByRole("combobox", { name: "Rows per page" });
+  const currentPage = drawer.getByRole("textbox", { name: "Go to page" });
+  const size = drawer.getByRole("combobox", { name: "Show rows per page" });
   await expect(size).toHaveText("1");
   await action("Next").click();
   await expect(currentPage).toHaveValue("2");
   await expect(drawer.getByText("Failed", { exact: true })).toBeVisible();
   await size.click();
   await page.getByRole("option", { name: "50", exact: true }).click();
-  await expect(currentPage).toHaveValue("1");
+  await expect(currentPage).toHaveCount(0);
   await expect(drawer.getByRole("row")).toHaveCount(4);
   await page.goBack();
   await expect(currentPage).toHaveValue("2");

@@ -346,7 +346,7 @@ test("schedule history navigates numbered pages without appending or including o
   const history = page
     .getByRole("dialog")
     .getByRole("region", { name: "Execution history", exact: true });
-  const goTo = history.getByRole("spinbutton", {
+  const goTo = history.getByRole("textbox", {
     name: "Go to page",
     exact: true,
   });
@@ -357,7 +357,10 @@ test("schedule history navigates numbered pages without appending or including o
   await expect(history.getByText("Attempt 0", { exact: true })).toHaveCount(0);
   await expect(goTo).toHaveValue("2");
   await goTo.fill("3");
-  await history.getByRole("button", { name: "Go", exact: true }).click();
+  await goTo.press("Escape");
+  await expect(goTo).toHaveValue("2");
+  await goTo.fill("3");
+  await goTo.press("Enter");
   await expect(history.getByRole("row")).toHaveCount(3);
   await expect(goTo).toHaveValue("3");
   await expect(history.getByText("Attempt 41", { exact: true })).toBeVisible();
@@ -374,17 +377,18 @@ test("schedule history navigates numbered pages without appending or including o
   await expect(history.getByText("Attempt 0", { exact: true })).toBeVisible();
   await expect(goTo).toHaveValue("1");
   await history
-    .getByRole("combobox", { name: "Rows per page", exact: true })
+    .getByRole("combobox", { name: "Show rows per page", exact: true })
     .click();
   await page.getByRole("option", { name: "50", exact: true }).click();
   await expect(history.getByRole("row")).toHaveCount(43);
+  await expect(goTo).toHaveCount(0);
   await expect(page).toHaveURL(
     /#schedules\/nightly-restart\?page_size=100&execution_page_size=50$/,
   );
   await page.goBack();
   await expect(history.getByRole("row")).toHaveCount(21);
   await expect(
-    history.getByRole("combobox", { name: "Rows per page", exact: true }),
+    history.getByRole("combobox", { name: "Show rows per page", exact: true }),
   ).toHaveText("20");
 });
 

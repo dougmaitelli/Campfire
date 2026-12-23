@@ -1,6 +1,5 @@
 import {
   act,
-  fireEvent,
   render,
   renderHook,
   screen,
@@ -19,7 +18,7 @@ import { useResourceSelection } from "../../src/routing/useResourceSelection";
 
 beforeEach(() => replaceCurrentRoute("notifications"));
 
-test("pagination supports previous, numbered links, next, and validated direct jumps", async () => {
+test("pagination supports arrows, numbered links and validated page entry", async () => {
   const change = vi.fn();
   const user = userEvent.setup();
   const view = render(
@@ -35,36 +34,20 @@ test("pagination supports previous, numbered links, next, and validated direct j
   expect(change).toHaveBeenLastCalledWith(50);
   await user.click(screen.getByRole("button", { name: "Next" }));
   expect(change).toHaveBeenLastCalledWith(6);
-  const input = screen.getByRole<HTMLInputElement>("spinbutton", {
+  const input = screen.getByRole<HTMLInputElement>("textbox", {
     name: "Go to page",
   });
+  expect(input.getAttribute("aria-current")).toBe("page");
   expect(input.value).toBe("5");
-  const down = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Decrease value",
-  });
-  const up = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Increase value",
-  });
-  fireEvent.change(input, { target: { value: "1" } });
-  expect(down.disabled).toBe(true);
-  await user.click(up);
-  expect(down.disabled).toBe(false);
-  fireEvent.change(input, { target: { value: "49" } });
-  await user.click(up);
-  expect(input.value).toBe("50");
-  expect(up.disabled).toBe(true);
-  await user.clear(input);
-  await user.type(input, "12");
-  await user.click(screen.getByRole("button", { name: "Go" }));
-  expect(change).toHaveBeenLastCalledWith(12);
-  expect(input.value).toBe("12");
-  expect(
-    screen.getByRole("button", { name: "Page 5" }).getAttribute("aria-current"),
-  ).toBe("page");
-  const calls = change.mock.calls.length;
-  fireEvent.change(input, { target: { value: "51" } });
-  fireEvent.submit(input.closest("form")!);
-  expect(change).toHaveBeenCalledTimes(calls);
+  change.mockClear();
+  for (const value of ["0", "51", "1.5", "1e1", ""]) {
+    await user.clear(input);
+    await user.keyboard(`${value}{Enter}`);
+    expect(input.validity.valid).toBe(false);
+    expect(change).not.toHaveBeenCalled();
+  }
+  await user.keyboard("37{Enter}");
+  expect(change).toHaveBeenCalledExactlyOnceWith(37);
   view.rerender(
     <Pagination
       pagination={pageFixture([], 1, 1000).pagination}
@@ -75,9 +58,13 @@ test("pagination supports previous, numbered links, next, and validated direct j
   );
   for (const button of screen.getAllByRole<HTMLButtonElement>("button"))
     expect(button.disabled).toBe(true);
+  expect(
+    screen.getByRole<HTMLInputElement>("textbox", { name: "Go to page" })
+      .disabled,
+  ).toBe(true);
 });
 
-test("Go to page defaults to the loaded page and follows navigation without clearing on polls", async () => {
+test("page edits survive polls but not blur, navigation or a return to one page", async () => {
   const change = vi.fn();
   const user = userEvent.setup();
   const view = render(
@@ -87,42 +74,48 @@ test("Go to page defaults to the loaded page and follows navigation without clea
       onPageSizeChange={vi.fn()}
     />,
   );
-  const show = (page: number) =>
+  const show = (page: number, count: number) =>
     view.rerender(
       <Pagination
-        pagination={pageFixture([], page, 1000).pagination}
+        pagination={pageFixture([], page, count).pagination}
         onPageChange={change}
         onPageSizeChange={vi.fn()}
       />,
     );
   const input = () =>
-    screen.getByRole<HTMLInputElement>("spinbutton", { name: "Go to page" });
-  show(3);
+    screen.getByRole<HTMLInputElement>("textbox", { name: "Go to page" });
+  show(3, 1000);
+  await user.click(input());
+  await user.keyboard("24");
+  show(3, 1000);
+  expect(input().value).toBe("24");
+  await user.tab();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Confirm page number" }),
+  );
+  await user.tab();
   expect(input().value).toBe("3");
-  await user.clear(input());
-  await user.type(input(), "7");
-  show(3);
+  expect(change).not.toHaveBeenCalled();
+  show(7, 1000);
   expect(input().value).toBe("7");
-  await user.click(screen.getByRole("button", { name: "Go" }));
-  expect(change).toHaveBeenLastCalledWith(7);
-  expect(input().value).toBe("7");
-  show(7);
-  expect(input().value).toBe("7");
-  await user.clear(input());
-  await user.type(input(), "12");
-  show(3);
-  expect(input().value).toBe("3");
-  show(1);
-  expect(input().value).toBe("1");
+  show(7, 12);
+  await user.click(screen.getByRole("button", { name: "Previous" }));
+  expect(change).toHaveBeenCalledExactlyOnceWith(1);
+  show(1, 12);
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("1–12 of 12");
+  expect(
+    screen.getByRole("combobox", { name: "Show rows per page" }),
+  ).toBeDefined();
 });
 
 test.each([
-  { page: 1, count: 125, size: 50, summary: "Showing 1–50 of 125" },
-  { page: 2, count: 125, size: 50, summary: "Showing 51–100 of 125" },
-  { page: 3, count: 125, size: 50, summary: "Showing 101–125 of 125" },
-  { page: 4, count: 100, size: 10, summary: "Showing 31–40 of 100" },
-  { page: 4, count: 125, size: 50, summary: "Showing 0–0 of 125" },
-  { page: 2, count: 0, size: 50, summary: "Showing 0–0 of 0" },
+  { page: 1, count: 125, size: 50, summary: "1–50 of 125" },
+  { page: 2, count: 125, size: 50, summary: "51–100 of 125" },
+  { page: 3, count: 125, size: 50, summary: "101–125 of 125" },
+  { page: 4, count: 100, size: 10, summary: "31–40 of 100" },
+  { page: 4, count: 125, size: 50, summary: "0–0 of 125" },
+  { page: 2, count: 0, size: 50, summary: "0–0 of 0" },
 ])(
   "pagination shows the index range: $summary",
   ({ page, count, size, summary }) => {

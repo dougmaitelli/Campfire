@@ -35,10 +35,12 @@
     "previous": "Previous",
     "next": "Next",
     "page": "Page {{page}}",
-    "summary": "Showing {{start}}–{{end}} of {{count}}",
-    "pageSize": "Rows per page",
+    "summary": "{{start}}–{{end}} of {{count}}",
+    "pageSize": "Show rows per page",
+    "show": "Show",
     "goTo": "Go to page",
-    "go": "Go"
+    "confirmPage": "Confirm page number",
+    "pageRange": "Enter a page number from 1 to {{total}}."
   },
   "connection": {
     "interrupted": "Connection to Campfire interrupted. Retrying…",

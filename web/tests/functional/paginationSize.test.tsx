@@ -37,13 +37,15 @@ test("page-size selection offers 20, 50, and 100 and remains available on a sing
       onPageSizeChange={change}
     />,
   );
-  expect(
-    screen.getAllByRole("option").map((option) => option.textContent),
-  ).toEqual(["20", "50", "100"]);
-  await user.selectOptions(
-    screen.getByRole("combobox", { name: "Rows per page" }),
+  const size = screen.getByRole<HTMLSelectElement>("combobox", {
+    name: "Show rows per page",
+  });
+  expect(Array.from(size.options, (option) => option.textContent)).toEqual([
+    "20",
     "50",
-  );
+    "100",
+  ]);
+  await user.selectOptions(size, "50");
   expect(change).toHaveBeenLastCalledWith(50);
   view.rerender(
     <Pagination
@@ -54,8 +56,9 @@ test("page-size selection offers 20, 50, and 100 and remains available on a sing
     />,
   );
   expect(
-    screen.getByRole<HTMLSelectElement>("combobox", { name: "Rows per page" })
-      .disabled,
+    screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Show rows per page",
+    }).disabled,
   ).toBe(true);
 });
 
