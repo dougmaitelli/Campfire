@@ -120,9 +120,14 @@ ownership of installed files, uploads and restores. Run these steps on the
    sudo journalctl -u spark.service -b
    ```
 
-Spark grants the daemon account directory traversal for its bind mounts. For a
-custom `SPARK_DATA`, also grant the account traversal on parent directories
-above that path. Restart Spark after changing Docker's UID or GID mappings.
+Spark grants the daemon account directory traversal for its bind mounts.
+Restart Spark after changing Docker's UID or GID mappings.
+
+The guided installer passes `--data /var/lib/spark` during preflight, enrollment
+and service startup. Setting `SPARK_DATA` in `spark.env` alone won't change it.
+For a custom data directory, configure the service manually, use the same path
+for enrollment and startup, and grant the daemon account traversal on parent
+directories above that path.
 
 #### Existing Sparks
 
@@ -304,9 +309,10 @@ and inspect the result for reclaimed resources.
 Before removing a Spark from the panel:
 
 1. Finish all jobs involving the Spark, including transfers to or from it.
-2. Move or delete its servers. Deleting a server leaves its backups behind.
-3. In **Backups**, search for `spark:<id>` and export anything you want to keep.
-   Unpin and delete all [independent local archives](/Campfire/server-backups/#server-deletion-and-independent-archives)
-   on that Spark, including backups marked **No server**.
+2. Move or delete its servers. **Update older Sparks before deleting servers:**
+   older builds may delete local backups with the game data.
+3. Follow the [backup removal checklist](/Campfire/server-backups/#server-deletion-and-independent-archives)
+   to clear independent local archives. **Deleting an archive from the library
+   also deletes its S3 copies.**
 
 Once the panel removes the Spark, stop or uninstall the service on the old host.

@@ -6,12 +6,13 @@ On a Linux host with systemd and operating-system CA certificates, download
 the amd64 or arm64 archive and its companion checksum file from
 [GitHub Releases](https://github.com/dougmaitelli/Campfire/releases).
 From the download directory, replace `VERSION` and `ARCH` below with the
-downloaded values:
+downloaded values. **Stop if verification fails.** Download a matching archive
+and checksum before trying again.
 
 ```sh
-sha256sum -c campfire_VERSION_linux_ARCH.tar.gz.sha256
-tar -xzf campfire_VERSION_linux_ARCH.tar.gz
-sudo install -m 0755 campfire /usr/local/bin/campfire
+sha256sum -c campfire_VERSION_linux_ARCH.tar.gz.sha256 &&
+  tar -xzf campfire_VERSION_linux_ARCH.tar.gz &&
+  sudo install -m 0755 campfire /usr/local/bin/campfire
 ```
 
 From the extracted archive, install the service and its environment file:

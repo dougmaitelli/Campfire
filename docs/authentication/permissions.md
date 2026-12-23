@@ -33,27 +33,27 @@ server.view
         └── server.delete
 ```
 
-| Grant                     | Access and prerequisites                                                                                          |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `server.view`             | Overview, status, resource metrics/history, game events/media, and permission-filtered Activity                   |
-| `server.plugins.run`      | Run all current and future manual plugin actions on this server; browser sessions only                            |
-| `server.console.read`     | Read logs; requires server viewing                                                                                |
-| `server.operate`          | Initial installation, power controls, saved-configuration sync, and log-alert dismissal; includes console reading |
-| `server.console.write`    | Send console commands; requires operation                                                                         |
-| `server.files.read`       | Browse, read, and download files, including SFTP; requires operation                                              |
-| `server.files.write`      | Create directories, upload, edit, move, rename, archive, extract, and chmod; includes file reading                |
-| `server.files.delete`     | Delete files; includes file writing                                                                               |
-| `server.backups.read`     | List backups; requires operation                                                                                  |
-| `server.backups.create`   | Create, import, rename, and pin/unpin backups; requires backup listing                                            |
-| `server.backups.restore`  | Restore backups; requires backup listing and inherits operation                                                   |
-| `server.backups.download` | Download backup archives; requires backup listing                                                                 |
-| `server.backups.delete`   | Delete backups; requires backup listing                                                                           |
-| `server.configure`        | Server settings, backup policy, and per-server Discord integrations; requires operation                           |
-| `server.reinstall`        | Game update and reinstallation, including clean installation; requires operation                                  |
-| `server.delete`           | Delete the server; requires operation                                                                             |
-| `server.schedules.read`   | View schedules and execution history; requires operation                                                          |
-| `server.schedules.manage` | Create, edit, enable, and delete schedules; requires schedule reading and the scheduled action's grant when used  |
-| `server.schedules.run`    | Run schedules and retry executions; requires schedule reading and the scheduled action's grant when used          |
+| Grant                     | What it allows                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| `server.view`             | View status, metrics, history, game events, media and permission-filtered Activity        |
+| `server.plugins.run`      | Run all current and future manual plugin actions on this server; browser sessions only    |
+| `server.console.read`     | Read logs and live console output                                                         |
+| `server.operate`          | Install for the first time, control power, sync saved settings and dismiss log alerts     |
+| `server.console.write`    | Send console commands                                                                     |
+| `server.files.read`       | Browse, read and download files, including over SFTP                                      |
+| `server.files.write`      | Create directories, upload, edit, move, rename, archive, extract and chmod                |
+| `server.files.delete`     | Delete files and directories                                                              |
+| `server.backups.read`     | List backups and view metadata                                                            |
+| `server.backups.create`   | Create, import, rename, pin and unpin backups                                             |
+| `server.backups.restore`  | Restore backups                                                                           |
+| `server.backups.download` | Download backup archives                                                                  |
+| `server.backups.delete`   | Delete backups                                                                            |
+| `server.configure`        | Edit server settings, backup policy and per-server Discord integrations                   |
+| `server.reinstall`        | Update game files or the runtime image, or reinstall the game (including a clean install) |
+| `server.delete`           | Delete the server                                                                         |
+| `server.schedules.read`   | View schedules and execution history                                                      |
+| `server.schedules.manage` | Create, edit, enable, disable and delete schedules with permission for the action         |
+| `server.schedules.run`    | Run schedules and retry executions with permission for the action                         |
 
 Reinstallation and backup restoration do not require file-browser grants. Clean
 reinstallation uses `server.reinstall`, not file deletion. File, backup, and

@@ -22,12 +22,39 @@ that offers those features and enable them there.
 - **Lost your authenticator?** [Use a recovery code or reset local 2FA](/Campfire/authentication/profile/#lost-your-authenticator).
 - **Identity provider unavailable?** [Restore local sign-in](/Campfire/operations/administrator-recovery/#restore-local-sign-in).
 
+## Delete a user
+
+If you only need to suspend access, disable the account in **Users** instead.
+Before deleting an account as an administrator:
+
+1. Transfer every server the user owns. In **Edit server → Access**, choose
+   another enabled account as **Owner** and save. Sharing the server isn't enough.
+2. If the user is an administrator, confirm that another enabled **Admin** can
+   sign in. If OIDC is required, that administrator must already be linked.
+   Campfire blocks deletion of the last administrator who can sign in.
+3. Review [schedules](/Campfire/schedules/#create-a-schedule) that run as this
+   user. Have another authorized user edit and save any that must continue.
+   Deletion pauses schedules still set to run as the deleted user.
+4. Open the account in **Users**, choose **Delete** and confirm.
+
+Deletion revokes credentials, sessions and direct access grants. Campfire
+retains the profile for audit history. The username and any linked OIDC
+identity remain reserved; you can't reuse them for a new account.
+See the [users and roles API](/Campfire/api/administration/#users-and-roles).
+
 ## Roles and server membership
 
 Built-in platform roles are **Admin**, **Server creator**, and **User**.
 Administrators can define custom platform roles and server access roles on **Roles**.
-Custom platform roles can grant `servers.create`; they cannot grant platform
-administration. Server access roles grant permissions on assigned servers only.
+Custom platform roles can grant only `servers.create`. Server access roles
+grant permissions on assigned servers only. [API token scopes](/Campfire/authentication/tokens/#platform-token-scopes)
+limit existing access; you can't use an administrative scope such as `users.manage`
+to give a custom role administrator rights.
+
+Built-in roles are read-only. To change a custom role's scope, create a new
+role and move its assignments. To delete a server role, replace or remove its
+access grants first. To delete a platform role, reassign its users **before
+deleting their accounts**: retained profiles still count as assignments.
 
 ### Creating servers and granting access
 

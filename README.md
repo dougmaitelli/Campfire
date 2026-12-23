@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://youtu.be/EOXTpOSfXlo">Watch the one-minute demo</a> ·
   <a href="#try-it-in-2-minutes">Try it in 2 minutes</a> ·
+  <a href="#quick-start-with-docker-compose">Install with Docker Compose</a> ·
   <a href="https://github.com/dougmaitelli/campfire-embers/tree/main/embers">Official game catalog</a>
 </p>
 
@@ -128,9 +129,8 @@ set `CAMPFIRE_PUBLIC_URL=https://panel.example.com` with your hostname, and use
 an [HTTPS reverse proxy](https://dougmaitelli.github.io/Campfire/reverse-proxy/).
 
 In either setup, allow Spark hosts to reach TCP `8443` for TLS connections.
-Before [switching a LAN panel to HTTPS](https://dougmaitelli.github.io/Campfire/reverse-proxy/#switch-from-lan-http-to-https),
-set `CAMPFIRE_AGENT_PUBLIC_URL=https://192.168.1.50:8443` in `.env` with the
-old IP so existing Sparks keep their address.
+When [switching a LAN panel to HTTPS](https://dougmaitelli.github.io/Campfire/reverse-proxy/#switch-from-lan-http-to-https),
+preserve the agent URL that enrolled Sparks already use.
 
 ```sh
 docker compose pull

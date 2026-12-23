@@ -49,10 +49,14 @@ signs out other browsers but preserves API tokens.
 
 If you still have a recovery code, choose **Lost your authenticator?** after entering
 your username and password. An unused recovery code signs you in without removing
-any devices or disabling MFA. Only that recovery code is consumed. Manage lost
-devices from **My profile** after signing in.
+any devices or disabling 2FA.
 
-Without a recovery code, ask an administrator to verify your identity and
+**Used your last recovery code?** Before signing out, [add a replacement
+authenticator](#add-an-authenticator) in **My profile**. Once you've confirmed
+it, wait for a fresh code from the new device and use it to remove the lost
+one. Adding a device while another is enrolled does not replenish recovery codes.
+
+If you can't sign in with another device or a recovery code, ask an administrator to verify your identity and
 open your account under **Users → Reset user’s 2FA**.
 The administrator needs a [recent sign-in](#session-limits) for a remembered
 session. Administrators cannot reset themselves this way. API tokens and

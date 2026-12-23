@@ -37,6 +37,11 @@ For a transfer, that wait adds to the game's downtime.
 
 ### Space and archive limits
 
+Check the source game directory **before planning downtime**. As with
+[backups](/Campfire/server-backups/#create-a-backup), an included symbolic
+link or special file (such as a socket or named pipe) causes a transfer or
+copy with files to fail. Spark does not skip these entries.
+
 Allow room for a temporary archive on each Spark and for the expanded files
 on the destination. Check the limits **before stopping the game**:
 

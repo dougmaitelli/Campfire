@@ -302,6 +302,12 @@ The account (and the token, when using password login) needs `server.files.read`
 deletion. SFTP exposes only that server's game files and checks current access on
 each operation. Shell access, forwarding, and in-place editing are unsupported.
 
+**SFTP can delete nonempty folders recursively.** Both `Remove` and `Rmdir`
+delete whatever is at the path without checking whether you meant a file or
+a folder. Even a file deletion can remove a folder and all its contents if the
+path changes. Use [Delete in the browser](#rename-or-delete-items) for the
+file-versus-folder check.
+
 **Interrupted uploads:** Reconnect with the same key or token and use your client's
 resume command on the **original destination**, with the same unchanged local file.
 For up to one hour after the last write, clients that open the file for resume

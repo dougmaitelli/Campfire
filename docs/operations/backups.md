@@ -41,8 +41,12 @@ snapshot. [Btrfs nested subvolumes and snapshots](https://btrfs.readthedocs.io/e
 - **Using Campfire backups.** Resolve any pending [Ember value review](/Campfire/servers/#apply-an-ember-update)
   **before** creating a **Full server** backup. Otherwise the backup contains
   game data but lacks the settings needed to upload it to a new installation.
-  Keep a copy off-host. Restore each archive through the panel and keep the panel database
-  and Spark identity backups described above. [Portable backups and recovery](/Campfire/server-backups/#portable-backups-and-recovery)
+  Before relying on [portable backups](/Campfire/server-backups/#portable-backups-and-recovery),
+  check that each compressed archive fits the recovery panel's
+  [`CAMPFIRE_MAX_UPLOAD_MIB`](/Campfire/configuration/#file-access-and-uploads)
+  limit (**1,024 MiB** by default). If not, raise the limit and test the upload
+  or use host snapshots. Keep the archives off-host along with the panel and
+  Spark identity backups described above.
 
 ## Restore an installation
 
@@ -56,11 +60,20 @@ snapshot. [Btrfs nested subvolumes and snapshots](https://btrfs.readthedocs.io/e
    state directory from the **same backup**. Include the signing authority and
    the keys for authenticators, integrations and plugins. Preserve ownership
    and permissions.
-4. Restore each affected Spark's identity, runtime data and game files to their
-   original paths. On Btrfs, include the [nested subvolumes](#btrfs-host-snapshots).
-5. Start the panel, then the Spark services (`sudo systemctl start spark`).
-   Check sign-in, each host's connection and access to backup storage. If you
-   used portable archives instead of host snapshots, [restore them through the panel](/Campfire/server-backups/#portable-backups-and-recovery)
-   now. Verify a known save file. Review scheduled work and
-   [plugin activity](/Campfire/plugins/#execution-and-recovery) for work that
-   may run again after a restore.
+4. Restore each affected Spark's identity and runtime metadata to their original
+   paths. If using host snapshots, restore the game files too, including any
+   [nested Btrfs subvolumes](#btrfs-host-snapshots).
+5. **Before starting the panel, block outbound notifications and plugin deliveries.**
+   An older database can replay work completed after the backup. Scheduled
+   plugins can run as soon as the panel starts, even with all Sparks offline.
+6. Start the panel **with Sparks still disconnected**. Check sign-in, review
+   [plugin activity](/Campfire/plugins/#execution-and-recovery) and pause affected
+   [schedules](/Campfire/schedules/#when-a-run-is-due). Overdue server actions
+   can run as soon as Spark reconnects.
+7. Start the Spark services (`sudo systemctl start spark`). Check each host's
+   connection and access to backup storage. If using [portable archives](/Campfire/server-backups/#portable-backups-and-recovery),
+   use **Upload backup** then **Restore** on each existing server. Use **Create
+   from backup** only when you need a new server record.
+8. Verify a known save on each server. Check pending deliveries and scheduled
+   runs against work already completed before allowing outbound deliveries
+   and re-enabling schedules.

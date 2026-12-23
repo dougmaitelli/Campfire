@@ -26,16 +26,22 @@ CAMPFIRE_OIDC_CLIENT_ID=campfire
 CAMPFIRE_OIDC_CLIENT_SECRET=replace-with-provider-secret
 ```
 
+**Link existing accounts before signing in through OIDC.** Without a matching
+[automatic link](#automatic-account-linking), signing in with a new OIDC identity
+creates a separate ordinary account without the existing account's grants.
+An identity already linked to one account cannot link to another.
+
 1. Sign in **with your local administrator password**. From the account menu,
    choose **Link OIDC** and complete the provider's sign-in.
 2. In a separate browser, sign in through OIDC. Check that you reach the
    **same administrator account** and can still open **Users**.
-3. Only then, if you want to require OIDC, set
-   `CAMPFIRE_DISABLE_LOCAL_LOGIN=true` and apply the configuration again.
-
-Don't start with an unlinked OIDC sign-in. Without a matching
-[automatic link](#automatic-account-linking), this creates a separate ordinary
-user account. An identity already linked to one account cannot link to another.
+3. Before disabling local sign-in, have each existing user sign in locally and
+   choose **Link OIDC**, or confirm that [automatic linking](#automatic-account-linking)
+   is enabled and the provider will verify that user's eligible, admin-assigned
+   email address.
+4. To require OIDC, set `CAMPFIRE_DISABLE_LOCAL_LOGIN=true` and apply the
+   configuration again. **This ends all local browser sessions and revokes
+   their push subscriptions.**
 
 ### Remembered sign-in
 

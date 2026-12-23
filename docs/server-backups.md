@@ -5,8 +5,9 @@ title: Game backups
 Use a server's **Backups** tab for that server's snapshots. The main **Backups**
 page is a library that also includes archives with **No server**.
 
-**Before deleting, check where the backup is stored.** Unpin it first if pinned.
-If you need to keep a copy, verify that another copy exists before proceeding.
+**Before unpinning or deleting, download and verify any backup you need to keep.**
+Unpinning a server backup makes its local and S3 copies eligible for retention
+cleanup again. Check where the backup is stored, then unpin it if needed.
 
 - On the server, **Delete local** removes only the Spark copy. **Delete S3**
   removes only the off-host copy and stops automatic S3 uploads for that archive.
@@ -54,6 +55,13 @@ the server. For either type, complete any pending
 is pending contain data only, without the settings needed for import.
 
 ## Create a backup
+
+Check the paths you're backing up on the Spark host. **An included symbolic
+link or special file** (such as a socket or named pipe) **fails the backup**
+rather than being skipped. Move these entries out of the selected paths or
+replace links with the actual files you need. Backups are limited to
+**100,000 entries** and **100 GiB** before compression. See also
+[copy and transfer limits](/Campfire/server-transfers/#space-and-archive-limits).
 
 Wait for **Running** or stop the server before creating a backup.
 You can still download existing backups during startup. Live backups copy files
@@ -137,6 +145,13 @@ can come from another Campfire installation. **Store downloads privately.**
 They include hidden passwords and tokens even though the import preview hides
 those values.
 
+Before relying on a downloaded backup for recovery, check that the compressed
+archive fits the destination panel's
+[`CAMPFIRE_MAX_UPLOAD_MIB`](/Campfire/configuration/#file-access-and-uploads)
+limit (**1,024 MiB** by default). This applies to uploads for both existing
+and new servers. Allow space on the panel for the archive and on the
+destination Spark for a copy and the restored files.
+
 **Restore to an existing server.** If the archive is on your computer, choose
 **Upload backup** on that server's **Backups** tab. This stores it on the
 server's Spark without keeping a separate panel copy. Choose **Restore**
@@ -145,9 +160,7 @@ settings, ownership and access grants.
 
 **Keep an independent archive.** Use **Upload backup** on the main **Backups**
 page to keep a copy on the panel without creating a server. The uploader and
-administrators can access it. Browser uploads must fit the configured file
-upload limit. Allow space on the panel for the archive and on the destination
-Spark for a copy and the restored files.
+administrators can access it.
 
 **Recreate a server.**
 
