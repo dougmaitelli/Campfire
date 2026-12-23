@@ -33,6 +33,8 @@ A `202 Accepted` response acknowledges dispatch. Poll `GET /api/v1/servers/examp
 
 Unlike the [browser restore flow](/Campfire/server-backups/#restore-a-backup), the API's `restore` action neither stops nor restarts a running game. Select `server.backups.restore` on the token. Its [prerequisite scopes](/Campfire/api/#choose-scopes) include `server.backups.read`, `server.operate`, and `server.view`.
 
+Restoring while the game is running returns `409 Conflict`. [Check the server's current status](#read-server-status) before retrying.
+
 Choose the archive's `name` from `GET /api/v1/servers/example-survival/backups`. Send each action separately to `POST /api/v1/servers/example-survival/actions`:
 
 1. If the game is running, send `{"action":"stop"}`. Wait for the stop to succeed and `state` to be `stopped`.

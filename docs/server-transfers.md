@@ -40,8 +40,10 @@ For a transfer, that wait adds to the game's downtime.
 Allow room for a temporary archive on each Spark and for the expanded files
 on the destination. Check the limits **before stopping the game**:
 
-- **Copy with files or Quick copy:** Campfire creates a portable full backup
-  of the game data, not the backup history. The compressed archive must fit
+- **Copy with files or Quick copy:** Leave one backup slot free on the source
+  server. Its limit of **1,000 local backups** includes pending uploads.
+  Campfire uses that slot for a temporary full backup of the game data, not
+  the backup history. The compressed archive must fit
   the panel's `CAMPFIRE_MAX_UPLOAD_MIB` limit (**1,024 MiB** by default).
   The backup can contain up to **100,000 entries** and **100 GiB** of data
   before compression.
@@ -98,11 +100,13 @@ Open **Activity → Operations** and select the job to follow progress, retry, o
 cancel. Admins can use **Jobs** for a cross-server view. Leaving the page or
 restarting the panel does not cancel a job.
 Jobs retain recovery state and resume confirmed progress after panel or Spark
-restarts. Inspect an error and retry the existing job rather than starting another.
+restarts. If a job fails, check the error. When you can fix the cause without
+changing either server, retry the existing job rather than starting another.
 
-Failed copies retain their reservations and cannot start until recovered or
-cancelled. Server configuration and Ember definitions remain protected until the
-job finishes or cancellation cleanup completes.
+Failed copies keep both servers reserved until the job finishes or cancellation
+cleanup completes. If a copy fails because the source has no free backup slot,
+cancel the job and wait for cleanup before freeing a slot and starting a new copy.
+Server configuration and Ember definitions remain protected while reserved.
 
 ### Cancellation
 

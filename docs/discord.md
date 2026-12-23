@@ -194,9 +194,11 @@ was lost.
 
 ## Supported scope
 
-- The bot and Discord-server identity cannot change while stored game-server
-  destinations exist. Disabling destinations preserves them. Token rotation for
-  the same bot is supported.
+- Before switching bots or Discord servers, remove all game-server destinations
+  (disabling them isn't enough), turn off [status-page cards](/Campfire/status-pages/#publish-a-live-discord-card),
+  and wait for pending card removals to finish. Check **Integrations → Discord
+  cards awaiting removal** for deleted pages. Rotating the same bot's token
+  doesn't require these steps.
 - Custom scalar and flat-list state requires a reporting mod. See
   [Game integrations](/Campfire/game-integrations/); there is no separate structured
   player-roster protocol.

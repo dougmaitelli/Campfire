@@ -86,6 +86,12 @@ does not exercise the standalone Spark CLI.
 
 ## Mock scenarios
 
+In a fresh `make dev-mock` world, two example jobs lock three servers. Before
+sending commands to **Survival** or installing **Modded**, open **Jobs** and
+cancel the running copy from Survival to Modded. Before starting **Creative**,
+cancel its failed transfer. Wait for each job you cancel to show **Cancelled**.
+The Docker demo skips these jobs.
+
 Pick a scenario that makes the result of your change visible:
 
 | To validate                     | Try this                                                                                                                                                                                                                                                   |
@@ -100,6 +106,8 @@ Pick a scenario that makes the result of your change visible:
 In a fresh mock world, open **Plugins** to [review an update](/Campfire/plugins/#check-for-updates) for **Game feed**. **Backup feed · Mock** is current and **Offline alerts · Mock** shows a failed check. Mock checks never contact a publisher, even for packages you upload.
 
 ### Game publications and alerts
+
+If you're using a fresh mock world, [cancel the example jobs](#mock-scenarios) first.
 
 In Survival’s console, send `mock-game next` to advance the event stream or `mock-game replay` to test deduplication. Use `mock-game pause` and wait 60 seconds to see stale state. `mock-game resume` continues the same session; restarting the game starts a new, unpaused session. To trigger an actionable log alert, start Creative and send `You need to agree to the EULA`. For a real publisher, see the [game integration guide](/Campfire/game-integrations/).
 

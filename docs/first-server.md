@@ -42,7 +42,8 @@ Open **Servers → Create server**.
 
 ## 3. Install and start
 
-Choose **Install** and follow the output in the [console](/Campfire/servers/#console).
+In **Servers**, open the new server, choose **Install**, and follow the output
+in the [console](/Campfire/servers/#console).
 When installation finishes, choose **Start**. Wait for the game to report that
 it is ready for players; a running process does not always mean startup has finished.
 
