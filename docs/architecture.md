@@ -117,9 +117,18 @@ variables, resource limits, port bindings, resolved startup selection, installer
 stop behavior, readiness rules, and file-patching instructions.
 
 Editing policies, image alternatives, display metadata, source attribution, and
-import warnings remain on the panel. Startup selection is resolved there; Spark
-expands the selected command's variable placeholders from the container environment,
-keeping variable contents literal.
+import warnings remain on the panel. The panel selects the startup template,
+including any server override. The [startup mode](/Campfire/ember-schema/#placeholders)
+determines who interprets it:
+
+- **Direct:** Spark converts `{{NAME}}` to `${NAME}` and passes the command to
+  the configured container shell. The shell reads values from the environment.
+- **Image launcher:** Spark supplies the template as `STARTUP`, leaving
+  `{{NAME}}` intact and preserving the image's `ENTRYPOINT` and `CMD`. The
+  launcher controls expansion and any setup it performs on each start.
+
+New Egg imports default to the image launcher. Campfire converts supported Egg
+install scripts to script installers, not to the [managed SteamCMD installer](/Campfire/ember-schema/#installer).
 
 Validation happens at both boundaries. The panel enforces Ember policies and
 variable constraints. Spark validates execution inputs such as users, paths,

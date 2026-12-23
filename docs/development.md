@@ -5,7 +5,10 @@ description: Set up Campfire locally, choose between mock and real Sparks, and r
 
 ## Start the application
 
-`make dev-mock` and `make dev-mock-reset` run natively on macOS and Linux. On Windows, use WSL2 and clone the repository onto its Linux filesystem so file permissions, directory locks, and change notifications work correctly.
+Use **macOS or Linux** for the mock panel and frontend work. Use **Linux** for
+the standalone Spark, full backend checks, and `make build`. On Windows, use
+WSL2 and clone the repository onto its Linux filesystem so file permissions,
+directory locks, and change notifications work correctly.
 
 Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make. On macOS, the Xcode Command Line Tools provide the compiler and Make. From the repository root:
 
@@ -20,27 +23,58 @@ Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!
 
 Mock files follow the host filesystem’s rules. On a typical case-insensitive Mac volume, `World` and `world` refer to the same name. Use Linux to check case-sensitive paths, bind mounts, and production Spark behavior. The standalone Spark agent still requires Linux.
 
-`make dev-mock` reopens the same world across restarts and automatic rebuilds. Only one runner can use the world at a time. A second startup or `make dev-mock-reset` refuses to proceed while the world is in use. Stop the runner before backing up the entire `data/mock` directory (not just `panel.db`) or running `make dev-mock-reset` to delete it. The lock is released when the process exits, even after a crash; there is no lock file to delete. On the first upgrade from the SQLite-backed simulator, startup imports saved game files, local backups, and runtime state into the node directories.
+`make dev-mock` reopens the same world across restarts and automatic rebuilds.
+Stop the runner before backing up the entire `data/mock` directory (not just
+`panel.db`). To **delete the world and start fresh**, stop the runner, unmount
+anything inside `data/mock`, then run `make dev-mock-reset`.
 
-Unmount anything mounted inside `data/mock` before resetting it. Reset stops at mount boundaries to protect files outside the world; it may already have removed other files inside the world.
+## Test with a real Spark
 
-If an old backup contains a path Spark cannot restore (for example, `.campfire-backup.json` or a private staging filename), or its saved selection cannot be restored, import stops rather than publishing an unusable archive. Reconstructing a backup can also produce different compressed bytes: a local-only catalog entry without a recorded digest can adopt the new size, but a backup with a recorded checksum or remote copy must match its recorded identity. On failure, the original SQLite records remain intact. Back up `data/mock` before correcting the reported backup and retrying.
+Use a real Spark for installers, running games, Docker restarts, kernel-enforced
+disk quotas, and game sockets. Mock mode simulates the host and containers.
 
-An in-progress server copy resumes from the receiver’s verified bytes. If the source backup was stored as files and the current Go version compresses them differently, the receiver may restart at byte zero. Already published copies keep their original archive bytes.
+`make dev` starts the panel and frontend **without Spark packages**. It can use
+an enrolled Spark, but the guided installer and bundled updates need a panel
+built with `make build`.
 
-Upgrading the mock world does not count as a game restart: a running game keeps its readiness and active or dismissed log alerts. An interrupted start or restart recovers as stopped, with its previous game console available. For Steam games, existing files take precedence over the old recorded build number. If they prevent creation of an app manifest, the installed build is unknown; the upgrade does not overwrite them.
+For a local setup, use a dedicated Linux test machine with Docker Engine, the
+Docker CLI, systemd, curl, base64, and sudo. The installer sets up a system
+service, so don't use a host that already runs a production Spark. Stop any
+development runner and, after `make dependencies`, run from the repository root:
 
-Use `make dev` with an [enrolled Spark](/Campfire/spark-agent/#install-and-enroll) to test an actual installer, running game, Docker restart, kernel-enforced disk quota, or game socket. In mock mode the container and host responses are synthetic; a successful run does not validate those integrations.
+```sh
+make build
+./bin/campfire --agent-listen 127.0.0.1:8443
+```
+
+1. Open `http://127.0.0.1:8080`. On first run, create the administrator using
+   the setup token printed in the terminal. Mock credentials do not apply.
+2. In **Sparks**, [create and enroll a Spark](/Campfire/spark-agent/#install-and-enroll).
+   Check that the agent URL is `https://127.0.0.1:8443` and run the generated
+   command in a second terminal on the same machine. Confirm the Spark connects.
+3. To switch to automatic rebuilds, stop `./bin/campfire`, leave the Spark
+   service running, and run `CAMPFIRE_AGENT_LISTEN=127.0.0.1:8443 make dev`
+   from the same directory. Open `http://127.0.0.1:8081` and sign in with the
+   account you created.
+
+Both panels use `data/panel.db` and the identities in `data/` by default.
+Keep the same database, data directory, and agent URL so Spark can reconnect.
+Run only one panel at a time. `make dev` does not rebuild the installed Spark.
 
 ## Commits and pull requests
 
 Use Conventional Commits for pull request titles and direct commits to `master`, for example `fix(spark): restore the deployed configuration` or `feat: add a backup schedule`. Mark breaking changes with `!` before the colon in the PR title, even if a commit already includes a `BREAKING CHANGE:` footer.
 
-Run `make hooks` to install or refresh the [shared commit and push checks](https://github.com/dougmaitelli/gh-actions#install-local-hooks) in your clone. Before each push, `make pre-push` checks backend formatting, runs `go vet`, and runs `golangci-lint` using the Go version in `backend/go.mod`. Run `make pre-push` directly to check before pushing.
+In a Linux checkout, run `make hooks` to install or refresh the [shared commit and push checks](https://github.com/dougmaitelli/gh-actions#install-local-hooks). The push hook runs `make pre-push` to check backend formatting, `go vet`, and `golangci-lint` using the Go version in `backend/go.mod`. These checks include the Linux-only Spark CLI.
 
 ## Tests and checks
 
 Start with the smallest test that covers the change. Put regression tests beside the production behavior they protect; use `dev-mock` for manual validation rather than testing its seed data or simulated transitions.
+
+On macOS or Linux, run `make test-frontend` for frontend type checks and tests,
+or use the narrower commands below. Run `make pre-push`, `make test-backend`,
+`make test`, `make check`, and `make build` on Linux. A successful mock run
+does not exercise the standalone Spark CLI.
 
 | Change                                       | What to run                                                                                                                                                                                         |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -75,6 +109,36 @@ For Discord delivery, open the local viewer URL printed at startup. Survival sen
 
 Sign in as `mfa-demo` with the shared mock password. Use the development-only TOTP key `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` (six digits, 30 seconds), or the single-use recovery code `11111111-22222222-33333333-44444444`. As `admin`, use **Users → mfa-demo → Reset user’s 2FA** to test recovery, or open **Active sessions** to test revocation. `make dev-mock-reset` recreates these examples along with the rest of the world. Never use mock credentials outside mock mode.
 
+## Mock troubleshooting
+
+If the world is in use, stop the other runner before starting or resetting it.
+The lock is released even after a crash; there is no lock file to delete. If a
+reset stops at a mount boundary, unmount the nested filesystem before retrying.
+The reset may already have removed other files inside the world.
+
+### Upgrading from the SQLite-backed simulator
+
+The first startup imports saved game files, local backups, and runtime state
+into the node directories. If import fails, the original SQLite records remain
+intact. Stop the runner and back up `data/mock` before correcting the reported
+backup and retrying.
+
+- **Backup rejected:** Spark must be able to restore the saved selection and
+  every path. Reserved names such as `.campfire-backup.json` or private staging
+  filenames can block import. Recompression can also change the archive bytes.
+  A local-only backup without a recorded digest can adopt the new size; one
+  with a checksum or remote copy must match its recorded identity.
+- **Copy restarted:** An in-progress copy resumes from the receiver's verified
+  bytes unless the current Go version compresses the source files differently.
+  In that case the copy may restart at byte zero. Published copies keep their
+  original archive bytes.
+- **Game status changed:** Running games keep their readiness and active or
+  dismissed log alerts. An interrupted start or restart recovers as stopped,
+  with the previous console available.
+- **Steam build unknown:** If existing files prevent creation of an app
+  manifest, the upgrade preserves those files rather than overwriting them
+  based on the old build number.
+
 ## Campfire-specific checks
 
 - **Translations:** Catalogs live in `web/src/i18n/locales/` and `backend/internal/shared/locales/`. Run `make test` to check keys and placeholders.
@@ -88,7 +152,7 @@ See the [monthly dependency release guide](https://github.com/dougmaitelli/gh-ac
 
 ## Build
 
-`make build` produces `bin/campfire` and `bin/spark`. Campfire embeds the panel UI and Spark installer bundles and serves MCP directly. Production hosts do not need Node.js or pnpm.
+On Linux, `make build` produces `bin/campfire` and `bin/spark`. Campfire embeds the panel UI and Spark installer bundles for Linux amd64 and arm64 and serves MCP directly. Production hosts do not need Node.js or pnpm.
 
 Linux/amd64 Sparks use `ghcr.io/dougmaitelli/campfire-images/steamcmd:latest` for managed SteamCMD installations. Reinstall/update operations pull the current image; ordinary game starts do not run the installer. There is no installer build argument or digest-resolution step in Campfire release CI. The GHCR package must be published with public visibility before using SteamCMD installations, but is not needed to build Campfire.
 

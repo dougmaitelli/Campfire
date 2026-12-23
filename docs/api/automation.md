@@ -19,6 +19,8 @@ Paths are relative to `/api/v1`. Schedules describe future work, executions reco
 | `GET /schedules/executions`                | `server.schedules.read` per server or authorized platform access         | Page of visible executions. Filter by `server_id` or `schedule_id`.                                                        |
 | `POST /schedules/executions/{runID}/retry` | Action permission, plus `server.schedules.run` for a scheduled execution | Create another attempt for an eligible failed or interrupted execution. Returns `202` with the new run.                    |
 
+**Run now consumes a one-time schedule**, even before `next_run_at`. Campfire disables the schedule when it records the attempt, so it won't run again automatically at the original time, even if the attempt fails or is skipped. Running a recurring schedule early leaves its next scheduled time unchanged.
+
 `If-Match` is optional for **edit, enable, disable, delete and run now**:
 
 - **Omit it** to use the latest saved definition. For example, an integration can call `POST /schedules/{scheduleID}/run` by ID without fetching the schedule first. This can run an action another user has changed since you last read it.
@@ -81,7 +83,14 @@ A `running` execution includes time spent waiting for a worker and automatic ret
 | `POST /jobs/{jobID}/retry`      | Job has `can_retry` for caller             | Send `{}`. Returns `202` with the updated job.                                                                                                                                                                                                                           |
 | `POST /jobs/{jobID}/cancel`     | Job has `can_cancel` for caller            | Send `{}`. Returns `202` with the updated job.                                                                                                                                                                                                                           |
 
-After a copy, follow the new server's `/jobs` endpoint to track file work. After a transfer, follow the returned job `id`. Possible job statuses are `pending`, `running`, `failed`, `cancelling`, `completed`, and `cancelled`. Use `waiting_for_sparks` to distinguish a job waiting on a host from one making progress. Refresh `can_retry` and `can_cancel` before exposing controls because both access and job step affect the available actions. See [copies and transfers](/Campfire/server-transfers/) for recovery behavior.
+### Track a copy or transfer
+
+Poll `GET /servers/{id}/jobs` and look through the [pages of `items`](/Campfire/api/#http-conventions). There is no `GET /jobs/{id}` endpoint. The token needs `server.view` on the server you query, plus the scopes for the job type:
+
+- **Transfer:** Keep `sparks.manage` and `servers.manage_all` and include `server.view` for polling. Use the original server ID and match the job `id` returned by the `202` response.
+- **Copy with files or quick copy:** Use the new server's `id` from the `201` response and find the `copy` job with that `target_server_id`. You can also check the source server's history. Copy history requires `server.configure` on the server you query. A settings-only copy creates no job.
+
+Possible job statuses are `pending`, `running`, `failed`, `cancelling`, `completed`, and `cancelled`. Use `waiting_for_sparks` to distinguish a job waiting on a host from one making progress. Refresh `can_retry` and `can_cancel` before exposing controls because both access and job step affect the available actions. See [copies and transfers](/Campfire/server-transfers/#progress-and-recovery) for recovery behavior.
 
 ## Audit
 

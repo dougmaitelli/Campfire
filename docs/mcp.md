@@ -11,7 +11,7 @@ The setup drawer uses the panel's actual origin. Only local development on a loo
 
 1. Replace `panel.example.com` with your panel's HTTPS hostname. The client must trust its TLS certificate. If you use a [reverse proxy](/Campfire/reverse-proxy/), forward `POST /mcp` unchanged to the panel, including `Authorization` and any `Campfire-MCP-Capabilities` header. Do not add `/api/v1` or redirect the client to a sign-in page.
 
-2. In **My profile → Actions → API tokens**, create an expiring [personal API token](/Campfire/authentication/#personal-api-tokens). Start with `server.view` alone. Add `notifications.read` if you want to read your inbox.
+2. In **My profile → Actions → API tokens**, expand **Connect an AI agent (MCP)** and choose **Set up a read-only token**. This selects `server.view` alone. Leave **All my current permissions** unchecked. Add `notifications.read` only if the agent needs your inbox. Review the expiry and choose **Create token**. See [personal API tokens](/Campfire/authentication/#personal-api-tokens).
 
 3. Configure the client to send `Authorization: Bearer <token>` on **every request**. The endpoint is stateless and does not use browser cookies or OAuth. Supply the token through the client's secret store or environment, never in a URL, configuration file, or prompt. Revoke it if it leaks.
 
@@ -57,7 +57,9 @@ For paginated results, use `page` (starting at 1) and `page_size` (1–100, defa
 
 Send `Campfire-MCP-Capabilities` on every request with a comma-separated list of the capabilities you need. The header selects tools, **not permissions**. Anyone holding the token can change the header, so limit the token's scopes even if you omit it.
 
-For example, to create and schedule backups without power controls or console output, add this line inside `[mcp_servers.campfire]` in `~/.codex/config.toml` and restart Codex:
+For example, to create and schedule backups, the token needs `server.backups.create` and `server.schedules.manage`. Their prerequisites include `server.operate` and `server.console.read`. **The following header hides the power and console tools, but the token still permits those actions.** A token holder can enable those tools by changing the header or use the API directly.
+
+Add this line inside `[mcp_servers.campfire]` in `~/.codex/config.toml` and restart Codex:
 
 ```toml
 http_headers = { "Campfire-MCP-Capabilities" = "create-schedule, create-backup" }

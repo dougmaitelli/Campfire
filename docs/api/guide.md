@@ -1,13 +1,15 @@
 ---
 title: Panel API integration guide
-description: Read server status, track a start request, follow the live console, and page through audit records.
+description: Read server status, track a start request, restore a backup, follow the live console, and page through audit records.
 ---
 
 The examples use `campfire.example.org` as the panel host. Use an ID from `GET /api/v1/servers` in place of `example-survival`. See [Make your first request](/Campfire/api/#make-your-first-request) for token setup.
 
 ## Read server status
 
-With `server.view`, request `GET /api/v1/servers/status` to read the current status of every visible server in one response. Each entry's `server_id` corresponds to an `id` in the server inventory. A server is ready for players when its `state` is `running` and `ready` is `true`. An `unknown` state means Campfire cannot confirm its availability.
+With `server.view`, use `GET /api/v1/servers/status` for a cached fleet snapshot. Each entry's `server_id` corresponds to an `id` in the server inventory. The request does not contact Spark. Missing or expired readings appear as `unknown`, not necessarily offline.
+
+For a fresh reading from Spark, use `GET /api/v1/servers/example-survival/status`. Use this endpoint after an action rather than waiting for the fleet snapshot to refresh. A server is ready for players when its `state` is `running` and `ready` is `true`.
 
 For CPU and memory readings, `GET /api/v1/servers/example-survival/metrics/history?limit=24` returns up to 24 samples for that server. A null measurement indicates a gap in observation. For anonymous visitors, the [public status endpoint](/Campfire/api/publishing/#public-status-pages) exposes only the servers an administrator has published.
 
@@ -25,7 +27,19 @@ Content-Length: 18
 {"action":"start"}
 ```
 
-A `202 Accepted` response acknowledges dispatch. Read `GET /api/v1/servers/example-survival/status` to check the outcome. When the start response includes an `operation_id`, use it to identify that attempt. An `operation_state` of `failed` or `interrupted` signals failure. If a later operation has replaced it, the [server activity history](/Campfire/api/servers/#events-and-activity) records previous attempts.
+A `202 Accepted` response acknowledges dispatch. Poll `GET /api/v1/servers/example-survival/status` for the returned `operation_id`. Wait for `operation_state: "succeeded"` and `busy: false`, then check [player readiness](#read-server-status). An `operation_state` of `failed` or `interrupted` signals failure. If a later operation has replaced it, the [server activity history](/Campfire/api/servers/#events-and-activity) records previous attempts.
+
+## Restore a backup
+
+Unlike the [browser restore flow](/Campfire/server-backups/#restore-a-backup), the API's `restore` action neither stops nor restarts a running game. Select `server.backups.restore` on the token. Its [prerequisite scopes](/Campfire/api/#choose-scopes) include `server.backups.read`, `server.operate`, and `server.view`.
+
+Choose the archive's `name` from `GET /api/v1/servers/example-survival/backups`. Send each action separately to `POST /api/v1/servers/example-survival/actions`:
+
+1. If the game is running, send `{"action":"stop"}`. Wait for the stop to succeed and `state` to be `stopped`.
+2. Send `{"action":"restore","backup":"snapshot.tar.gz"}`, replacing `snapshot.tar.gz` with the chosen `name`. Wait for the restore to succeed and `state` to be `stopped`.
+3. To bring the game online, [start it and check the result](#start-a-server-and-check-the-result). Otherwise leave it stopped.
+
+After each request, poll `GET /api/v1/servers/example-survival/status` for that step's `operation_id`. Proceed only when `operation_state` is `succeeded` and `busy` is `false`. If you lose the response or can't confirm success, check [server activity](/Campfire/api/servers/#events-and-activity) before retrying or continuing.
 
 ## Follow live console output
 

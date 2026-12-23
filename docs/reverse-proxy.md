@@ -49,16 +49,21 @@ There is no need to reinstall the panel or re-enroll Sparks.
    `CAMPFIRE_AGENT_PUBLIC_URL=https://192.168.1.50:8443` with that IP in
    `.env` (Compose) or `/etc/campfire/campfire.env` (binary).
    Keep that address reachable and preserve the agent CA.
-2. Set `CAMPFIRE_PUBLIC_URL=https://panel.example.com` with your hostname.
-3. Remove `CAMPFIRE_HTTP_BIND` from `.env` to restore the loopback default,
-   or set `CAMPFIRE_LISTEN=127.0.0.1:8080` for the binary. Remove any other
-   external publishing or forwarding of port `8080` so clients cannot bypass HTTPS.
-4. With Compose, run `docker compose up -d` with the same Compose files you
+2. Point your hostname at the proxy and [configure HTTPS](#example-configurations)
+   with a valid certificate. Forward requests to the panel's current HTTP address.
+   [Check HTTPS](#check-the-connection) before removing LAN access.
+3. Set `CAMPFIRE_PUBLIC_URL=https://panel.example.com` with your hostname.
+4. Remove `CAMPFIRE_HTTP_BIND` from `.env` to restore the loopback default,
+   or set `CAMPFIRE_LISTEN=127.0.0.1:8080` for the binary. Update the proxy's
+   upstream to match the [new HTTP address](#browser-and-api-traffic) and reload
+   the proxy. Remove any other external publishing or forwarding of port `8080`
+   so clients cannot bypass HTTPS.
+5. With Compose, run `docker compose up -d` with the same Compose files you
    used for the original deployment. For example, if you supply your own
    agent certificate, run `docker compose -f compose.yaml -f compose.agent-tls.yaml up -d`.
    Include any other overrides in their original order. For the binary,
    run `sudo systemctl restart campfire`.
-5. [Check HTTPS](#check-the-connection), confirm another LAN device can no
+6. [Check HTTPS again](#check-the-connection), confirm another LAN device can no
    longer open the old HTTP URL, and check that Sparks reconnect.
 
 ## Example configurations
@@ -79,8 +84,9 @@ panel.example.com {
 
 ### nginx
 
-Add this `server` block inside nginx's `http` context. The 8 MiB limit applies
-to each request, not the whole file. Campfire uploads files and backups in chunks.
+Add this `server` block inside nginx's `http` context. The limit applies to each
+request. Campfire uploads server files and backups in chunks, but sends each
+[plugin package](/Campfire/plugins/) as a single ZIP request of up to 16 MiB.
 
 ```nginx
 server {
@@ -89,7 +95,7 @@ server {
 
     ssl_certificate     /etc/letsencrypt/live/panel.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/panel.example.com/privkey.pem;
-    client_max_body_size 8m;
+    client_max_body_size 16m;
 
     location / {
         proxy_pass http://127.0.0.1:8080;

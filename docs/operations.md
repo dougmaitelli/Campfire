@@ -2,6 +2,19 @@
 title: Upgrades and recovery
 ---
 
+## Before upgrading
+
+1. Review the release notes and [back up the installation](#what-to-preserve).
+2. Choose [history retention](#history-retention-when-upgrading) **before starting
+   the new panel**. Cleanup starts immediately and includes existing records.
+   To keep all inbox messages, set `CAMPFIRE_NOTIFICATION_RETENTION_DAYS=0`.
+   With Compose, pass overrides through the
+   [service environment](/Campfire/configuration/#optional-compose-settings);
+   adding an unused variable to `.env` has no effect.
+3. Follow the [Docker Compose](#docker-compose-upgrades) or
+   [binary](#binary-upgrades) instructions. Keep the pre-upgrade backup until
+   you have checked sign-in, Spark connections and your games.
+
 ## Panel update notices
 
 Campfire checks GitHub for newer stable releases at startup and hourly, even
@@ -78,7 +91,13 @@ snapshot. [Btrfs nested subvolumes and snapshots](https://btrfs.readthedocs.io/e
 
 ## Docker Compose upgrades
 
-Select the desired image tag in your deployment configuration, then run:
+Set `CAMPFIRE_VERSION` in `.env` to the release tag you want. The supplied
+Compose file defaults to `latest`. If you used `-f` at installation, repeat
+the same files in the same order for **both** commands. Omitting
+`compose.agent-tls.yaml`, for example, can disconnect Sparks that trust your
+custom certificate.
+
+For the default Compose setup:
 
 ```sh
 docker compose pull
@@ -98,17 +117,10 @@ operations to finish before restarting an agent.
 
 ## Recovery and rollback
 
-Database schema checks run at startup. Schema 7 accepts release markers 1–6,
-upgrading transactionally on SQLite and PostgreSQL. Schema 5 added retained crash
-records; schema 6 added public status pages and their explicit server memberships.
-Schema 7 adds optional per-server public game address overrides. Existing Spark
-defaults remain inherited rather than being copied into fixed server overrides.
-The archive migration assigns IDs, preserves storage keys and pins, and makes
-`server_id` nullable. Schema 3 archive IDs remain unchanged. Schema 4 also adds
-`servers.deletion_pending` (not null, default false) to fence retention and other
-mutations while a server deletion awaits completion or retry. It does not move
-or delete archive bytes. Unsupported or incomplete
-schemas fail closed rather than being silently repaired.
+Campfire checks and upgrades the database at startup in a transaction on
+SQLite or PostgreSQL. If startup reports an unsupported or incomplete schema,
+stop and check the database and release you selected. For conflicting OIDC
+links, see [Duplicate OIDC subjects during upgrade](#duplicate-oidc-subjects-during-upgrade).
 
 A rollback to an older binary requires the matching pre-upgrade database and
 state backup; do not point it at the upgraded catalog. Upgrade Sparks before
@@ -143,10 +155,8 @@ records where the operation has a tracked lifecycle.
 ## History retention when upgrading
 
 Audit and completed operation history are retained for **90 days** by default.
-Inbox notifications, including unread messages, now expire after **30 days**
-by default. Cleanup starts when the panel starts and includes existing messages.
-To keep your full inbox, set `CAMPFIRE_NOTIFICATION_RETENTION_DAYS=0` **before
-upgrading**. The same age limit applies to Apprise and Discord delivery history.
+Inbox notifications, including unread messages, expire after **30 days**
+by default. The same age limit applies to Apprise and Discord delivery history.
 [Discord history cleanup](/Campfire/discord/#delivery-history-retention) also
 limits completed and failed messages per destination.
 To keep audit and completed operation history indefinitely, set
@@ -154,7 +164,7 @@ To keep audit and completed operation history indefinitely, set
 See the
 [settings reference](/Campfire/configuration/#activity-and-game-event-retention).
 
-Pending push, Apprise and one-time Discord messages are subject to the new
+Pending push, Apprise and one-time Discord messages are subject to the
 [delivery limits](/Campfire/notifications/#external-delivery). Upgrading resets
 neither the attempt count nor the deadline measured from message creation.
 If Discord receipt checks were paused or exhausted, Campfire may mark the
@@ -162,18 +172,27 @@ delivery unverified without resending the message to avoid duplicates.
 
 ## Administrator password recovery
 
-Run the reset command in a terminal. It prompts for a new password and confirmation
-without displaying either entry, and prints the configured password requirements.
-On a binary installation:
+If you know the password but cannot reach your identity provider, try
+[restoring local sign-in](#restore-local-sign-in) first.
+
+Replace `NAME` with the administrator's username. Without `--username`, the
+command selects the administrator with the lowest account ID, even if disabled.
+**Resetting the password enables that account, signs out its browsers, removes
+its push subscriptions and invalidates its personal API tokens.** It does not
+remove [two-factor authentication](#two-factor-authentication-recovery).
+
+Run the command in a terminal. It prints the password requirements and prompts
+twice without displaying the password. For a binary installation, substitute
+your configured database path or PostgreSQL URL:
 
 ```sh
-sudo campfire reset-password --database /var/lib/campfire/panel.db
+sudo campfire reset-password --database /var/lib/campfire/panel.db --username NAME
 ```
 
 For Docker:
 
 ```sh
-docker compose exec campfire campfire reset-password
+docker compose exec campfire campfire reset-password --username NAME
 ```
 
 For automation, save a new password meeting the configured policy (by default,
@@ -181,7 +200,7 @@ at least 15 characters, including uppercase, lowercase, a number, and a symbol)
 in a private, mode-`0600` regular file and pass `--password-file`:
 
 ```sh
-sudo campfire reset-password \
+sudo campfire reset-password --username NAME \
   --database /var/lib/campfire/panel.db \
   --password-file /private/new-password
 ```
@@ -189,11 +208,26 @@ sudo campfire reset-password \
 For Docker, place the file in the container's writable data directory, readable only by its UID `10001`, then run:
 
 ```sh
-docker compose exec campfire campfire reset-password \
+docker compose exec campfire campfire reset-password --username NAME \
   --password-file /var/lib/campfire/new-password
 ```
 
-Use your configured database path or PostgreSQL URL for binary installations. Add `--username NAME` to select an administrator; otherwise the first administrator is recovered. Recovery revokes that account's sessions. Remove temporary password files afterward. If local login is disabled, re-enable it in your deployment configuration before signing in with the recovered password.
+Remove temporary password files afterward. If password sign-in is disabled,
+restore it before trying the new password.
+
+### Restore local sign-in
+
+Set `CAMPFIRE_DISABLE_LOCAL_LOGIN=false`. If the provider is offline and
+Campfire cannot start because OIDC discovery fails, changing that flag alone
+won't help. Temporarily remove `CAMPFIRE_OIDC_ISSUER`, `CAMPFIRE_OIDC_CLIENT_ID`
+and `CAMPFIRE_OIDC_CLIENT_SECRET`, and turn off `CAMPFIRE_OIDC_AUTO_LINK_EMAIL`.
+Remove any corresponding CLI overrides too.
+
+**Starting without OIDC revokes OIDC browser sessions and push subscriptions.**
+Account links remain. [Apply the configuration](/Campfire/configuration/#applying-configuration)
+and sign in locally. If necessary, reset the administrator password now.
+When the provider recovers, restore the OIDC settings and verify administrator
+access through it before disabling password sign-in again.
 
 ## Two-factor authentication recovery
 

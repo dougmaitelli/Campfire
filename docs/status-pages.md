@@ -7,6 +7,21 @@ Status pages let you share server availability with your community. Only
 administrators can manage pages; anyone with a page's URL can view it without
 signing in.
 
+## What visitors can see
+
+**Review what you’re sharing before you publish.** Anyone can share the URL,
+and removing a page cannot recall information visitors have already seen or saved.
+
+Visitors can see the page title, the public names of the selected servers, their
+current availability, 24-hour availability history, and when they were last
+checked. Each server also shares its game artwork, configured or inherited
+[public game address](/Campfire/servers/#public-game-address), and **all available
+integration state fields**, including player lists, player counts, and the current
+map when reported. Copying an address does not append port allocations.
+
+Visitors cannot use the page to manage servers or view their configuration,
+port allocations, resource usage, or logs.
+
 ## Create and share a page
 
 1. In **Status pages**, choose **Create status page** and enter a title and
@@ -23,7 +38,9 @@ You can create up to 100 pages, each listing up to 50 servers.
 Edit the status page, enable **Publish a live Discord card**, and choose a
 channel from the panel's [Discord connection](/Campfire/discord/). The preview
 uses the draft title and public server names in their selected order. Saving
-publishes one Discord message showing each server as online, offline, or unknown.
+publishes one Discord message with the page title, public server names, and
+each server's availability (online, offline, or unknown). Unlike the web page,
+the card omits game addresses, integration fields, artwork, and history.
 Campfire edits that message as availability or page settings change.
 
 Use the page settings to check publishing status or retry a failed delivery. Changing
@@ -82,18 +99,3 @@ Sparks, and panel downtime remain unknown; older CPU readings are not treated
 as proof of uptime. These are panel-observed availability estimates, not an
 external connectivity check or an SLA calculation. History stays anchored to
 its recorded time if a page refresh fails.
-
-## What visitors can see
-
-Visitors can see the page title, the public names of the selected servers, their
-current availability, 24-hour availability history, and when they were last
-checked. Each server also shares its game artwork, configured or inherited
-[public game address](/Campfire/servers/#public-game-address), and all available
-integration state fields, such as player counts, player lists, and the current
-map. Copying an address does not append port allocations.
-
-Visitors cannot use the page to manage servers or view their configuration,
-port allocations, resource usage, or logs.
-
-Review the title, public names, artwork, game addresses, and integration fields before saving. Anyone can share the URL, and
-removing a page cannot recall information visitors have already seen or saved.

@@ -46,7 +46,7 @@ have no effect. API tokens and **View as** cannot use either method.
 | Method and path                                | Access                          | Request and result                                                                                                                                                                      |
 | ---------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /permissions`                             | Authenticated                   | Array of server permission definitions with `id`, `group`, `label`, and `requires`. For the caller's effective grants on a particular server, read that server's `permissions` instead. |
-| `GET /provisioning`                            | `servers.create`                | Returns available `sparks`, `embers`, and `s3_available` for the server creation form.                                                                                                  |
+| `GET /provisioning`                            | `servers.create`                | Default response: `sparks`, `embers`, and `s3_available` for the server creation form.                                                                                                  |
 | `GET /provisioning/access`                     | `servers.create`                | Returns assignable server `roles`, `subject_users` and `subject_roles` for sharing a new server.                                                                                        |
 | `GET /servers/{id}/access`                     | Owner or administrator with `*` | Current `owner`, `members`, `grants`, assignable `roles`, and possible subjects.                                                                                                        |
 | `POST /servers/{id}/access/grants`             | Owner or administrator with `*` | Send `access_role_id` and exactly one subject, `username` or numeric platform `role_id`. Returns `204`.                                                                                 |
@@ -55,7 +55,13 @@ have no effect. API tokens and **View as** cannot use either method.
 | `DELETE /servers/{id}/members/{userID}`        | Owner or administrator with `*` | Remove an individual's membership.                                                                                                                                                      |
 | `PUT /servers/{id}/owner`                      | `servers.manage_all`            | Send `{"user_id":123}` to reassign ownership. Returns the updated access details.                                                                                                       |
 
-For discovery without downloading all Ember definitions, request `GET /provisioning?page=1&page_size=20`. `sparks` and `embers` are separate numbered pages of `{id, name}`. With `spark_id`, `ember_id`, or both, the numbered endpoint returns only the selected resources. The Spark's `port_allocations` is a page of free ranges; the Ember lists images, required ports, startup choices and visible editable variables. A variable's `can_omit` indicates that its default satisfies the declared constraints. The response does not include default values or startup command bodies.
+`GET /provisioning` returns one of three response shapes:
+
+- **Creation form:** With no query parameters, `sparks` and `embers` are arrays of available options. Only this response includes `s3_available`. Ember definitions omit hidden variable defaults.
+- **Catalog:** Supply `page` or `page_size` without IDs, for example `GET /provisioning?page=1&page_size=20`. `sparks` and `embers` are separate numbered pages of `{id, name}` entries.
+- **Selection:** Supply `spark_id`, `ember_id`, or both, with or without pagination. The response contains only the requested `spark` and/or `ember` objects. `page` and `page_size` apply only to `spark.port_allocations`, a page of free port ranges.
+
+The selected `ember` lists `images`, `required_ports`, `startup_choices` and visible, editable `variables`. A variable's `can_omit` indicates that its default satisfies the declared constraints. This response omits default values and startup command bodies.
 
 For example, to grant a user a server role, look up the role in the server's `/access` response. If its ID is `7`, send `{"username":"alex","access_role_id":7}` to `/access/grants`. When assigning the same server role to a group, replace `username` with the group's numeric `role_id`. See [accounts and access](/Campfire/authentication/) for how the resulting grants combine.
 
@@ -86,9 +92,13 @@ Only `GET /sparks/{id}` includes the read-only `capabilities` array with one ent
 | `GET /sparks/{id}/roles`                      | Read the `role_ids` assigned to this Spark.                                                                                                                                                   |
 | `PUT /sparks/{id}/roles`                      | Replace the assigned role list with `{"role_ids":[…]}`.                                                                                                                                       |
 
+For `POST /sparks/{id}/update`, copy `latest_version` from `GET /sparks/update-status` into `version`. This is the Spark build bundled with the running panel, not a choice of releases. The Spark must be enabled and connected. Wait for active operations, transfers and uploads to finish.
+
+A normal update requires an eligible upgrade and supports `spark.self-update.v1` or `spark.self-update.v2`. Set `"force": true` to install the bundled build even if the installed version is the same or newer. This requires `spark.self-update.v2`; `remote_update_supported` alone is not enough. A stale version or unsupported action returns `409`.
+
 ## Embers
 
-All routes in this group require `embers.manage`. Preview and import accept a definition object or a wrapper containing a `definition` string, optional `source_url`, and `acknowledge_warnings`. See the [Ember schema](/Campfire/ember-schema/) for the game definition itself.
+All routes in this group require `embers.manage`. Local preview, import and replacement accept a [definition object](/Campfire/ember-schema/) or a JSON wrapper with a `definition` string and optional `source_url` and `acknowledge_warnings`.
 
 | Method and path                     | Request and result                                                                                                                                 |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -103,6 +113,12 @@ All routes in this group require `embers.manage`. Preview and import accept a de
 | `GET /embers/updates`               | List stored upstream update-check results.                                                                                                         |
 | `POST /embers/{id}/check-update`    | Send `{}` to check the source and return update information.                                                                                       |
 | `POST /embers/{id}/download-update` | Send `{}` to download a candidate and return its preview for review. Apply it through the replacement endpoint.                                    |
+
+1. **Preview** with `POST /embers/preview`, `POST /embers/preview-url` or `POST /embers/{id}/download-update`. None saves the Ember. Inspect `errors` even on `200`; fix any errors and preview again.
+2. **Review** the converted `ember` and `warnings`. If any warning lacks `informational: true`, the write requires `"acknowledge_warnings": true`. Acknowledgment cannot override errors.
+3. **Save** with `POST /embers` for a new import or `PUT /embers/{id}` to keep the existing ID. In the wrapper, send the preview's original `definition` string unchanged, not the converted `ember` object or the entire preview.
+
+To keep checking the same upstream source, send the preview's `ember.updateUrl` as `source_url` on import or replacement. It overrides any URL in the definition. For a catalog entry, preview its commit-pinned `preview_url` but send its branch `update_url` as `source_url` so future checks can find newer versions.
 
 ## Plugin sidebar pages
 
@@ -308,6 +324,12 @@ Use the stable `code` when handling API errors; `error` is the human-readable me
 These routes serve the panel's interactive flows. Bearer credentials are rejected on `/auth/*` and `/tokens`, including token listing. For an external client, [create a personal API token](/Campfire/api/#make-your-first-request). Setup, login, session discovery, and the OIDC redirect/callback can be reached before a session exists. Authenticated browser writes require the session's `X-CSRF-Token`.
 
 When starting OIDC from a notification, use `?inbox=true` on GET or `"inbox": true` in the POST body to return to Campfire's inbox. This is a fixed destination, not a redirect URL.
+
+**Remembered sessions** (`stay_signed_in: true`) require a fresh sign-in after 15 minutes to link an OIDC account, start or confirm MFA enrollment, add an SSH key or create an API token. The same limit applies to [sensitive user administration](#users-and-roles). Activity does not restart the clock. Standard sessions do not have this limit.
+
+On `403` (`auth.recent_authentication_required`), sign in again and use the new session's CSRF token. If the window closes during OIDC linking, the callback redirects with `oidc_error=recent_authentication_required`. Restart the link after signing in.
+
+**MFA enrollment:** Send the new authenticator's six-digit `code` to `POST /auth/mfa/confirm` within ten minutes, in the same session that started enrollment. The first device returns ten single-use `recovery_codes`. Store them securely now; they are shown only once. Additional devices return `{"recovery_codes":[]}` and leave existing codes valid.
 
 | Method and path                         | Purpose                                                                                                                                                                                                              |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

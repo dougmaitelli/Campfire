@@ -53,8 +53,10 @@ These routes manage the panel-wide connection. Each requires an administrator wi
 | `POST /integrations/discord/preview` | Send the Discord bot `token` to look up the bot and available guilds before saving.                          |
 | `PUT /integrations/discord`          | Send `enabled`, `guild_id`, and the Discord `token` when configuring credentials. Returns connection status. |
 | `DELETE /integrations/discord`       | Remove the saved connection. Returns `204`.                                                                  |
-| `GET /integrations/discord/channels` | List eligible channels from the configured guild.                                                            |
+| `GET /integrations/discord/channels` | List channels from the configured Discord guild.                                                             |
 | `POST /integrations/discord/test`    | Send `{"channel_id":"…"}` to post a test message. Returns `204`.                                             |
+
+Both the panel-wide and per-server channel lists include text and announcement channels, even when the bot cannot publish to them. Each entry has a string `id`, `name`, `available` and `missing`. Choose a channel with `available: true` and use its `id` for tests, status pages or server destinations. If `available` is false, `missing` lists the permissions the bot lacks in that channel, such as `Send Messages`. Check channel overrides as well as the bot's roles.
 
 ## Per-server Discord destinations
 

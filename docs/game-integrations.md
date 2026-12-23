@@ -66,18 +66,21 @@ Before publishing, register field labels with `PUT /v1/registration` and
   "version": 1,
   "registration": {
     "revision": 1,
-    "state_fields": {
-      "game_mode": "Game mode",
-      "player_names": "Online players"
-    },
+    "state_fields": { "game_mode": "Game mode" },
     "event_fields": {
-      "player.joined": { "player": "Player name" }
+      "game.announcement": {
+        "world": "World name",
+        "message": "Message",
+        "mod_version": "Mod version"
+      }
     }
   }
 }
 ```
 
-Save this as `registration.json` and send it from the game container:
+This is the same revision 1 manifest as the [example publisher](#example-publisher).
+Use a test server without another publisher's registration. Save the example as
+`registration.json` and send it from the game container:
 
 ```sh
 curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
@@ -118,11 +121,15 @@ its own labels for built-in `players` and `capacity`.
 
 #### Secondary state fields
 
-By default all published state readings are primary. To mark readings as secondary,
-include e.g. `"secondary_fields": ["field.mods", "field.game_mode"]` in the registration.
-Use `field.<key>` for custom fields and `players` or `capacity` for built-ins. IDs must
-be unique; registration may precede the readings themselves. Omit the list in a
-newer revision to make all fields primary again. Existing label definitions are unchanged.
+By default all published state readings are primary. To make **Game mode**
+secondary, resend the full example registration with `revision` set to `2`
+and add `"secondary_fields": ["field.game_mode"]` inside `registration`.
+Use `field.<key>` for custom fields and `players` or `capacity` for built-ins.
+IDs must be unique; registration may precede the readings themselves.
+
+To make all fields primary again, send revision `3` without `secondary_fields`.
+**Resend `state_fields` and `event_fields` in both revisions** to keep the
+labels. Each registration replaces the whole manifest.
 
 The dashboard and server list include only primary readings. Use **Show details**
 in **Console** for secondary readings. Keep players and capacity in the same
@@ -209,6 +216,9 @@ curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
 | `fields`              | Optional map of up to 32 scalar or flat-list values   |
 | `field_labels`        | Optional inline-label map for unregistered publishers |
 
+With the example registration, `game_mode` displays as **Game mode**.
+The unregistered list displays under its key, `player_names`.
+
 State is a complete replacement: omitted fields clear previous values, and
 `{"version":1,"state":{}}` clears the snapshot. Omit unknown player counts;
 use `0` only when the count is known to be zero. Lists do not determine the
@@ -235,11 +245,11 @@ or restarts outside Campfire take effect on the next runtime observation.
 {
   "version": 1,
   "event": {
-    "id": "join-unique-id",
-    "type": "player.joined",
+    "id": "announcement-unique-id",
+    "type": "game.announcement",
     "occurred_at": "2026-10-24T00:00:00Z",
-    "title": "Alex joined",
-    "data": { "player": "Alex" }
+    "title": "World update",
+    "data": { "world": "Meadows", "message": "The festival has started" }
   }
 }
 ```
@@ -301,7 +311,7 @@ curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
   --header 'Content-Type: image/png' \
   --header 'X-Campfire-Media-Name: world.png' \
   --data-binary @world.png \
-  http://spark/v1/events/join-unique-id/media/screenshot-1
+  http://spark/v1/events/announcement-unique-id/media/screenshot-1
 ```
 
 Use the **producer event ID**, URL-encoded as one path segment, and a stable
@@ -482,7 +492,7 @@ shift numbered page boundaries; this is not a snapshot. The old `limit` and
 Use `true`/`false` for booleans and numeric text for numbers. Field names follow
 publication rules, each name may appear once, and up to 32 field conditions are
 allowed. Values are limited to 1,024 bytes. Conditions combine before pagination.
-For example, `?search=Alex&data.player=Alex` combines text and field filtering.
+For example, `?search=festival&data.world=Meadows` combines text and field filtering.
 The Activity UI's time filters use panel-recorded time, not these occurrence-time
 parameters.
 
@@ -521,7 +531,10 @@ administrator tokens or Spark private keys to work around placement errors.
 
 The [Node.js publisher](https://github.com/dougmaitelli/Campfire/blob/master/scripts/game-publisher.mjs)
 uses built-in modules to register labels and send one state snapshot or event.
-Copy it into a game container with Node.js:
+Each invocation sends the same revision 1 definitions as the curl example.
+If you already registered a higher revision or different definitions, use a
+fresh test server to avoid a `409`. Copy the script into a game container with
+Node.js:
 
 ```sh
 node game-publisher.mjs state

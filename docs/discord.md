@@ -6,6 +6,12 @@ description: Connect a Discord bot, publish game-server notifications and cards,
 Campfire can send game-server events to Discord and maintain a live server card.
 This is separate from [personal inboxes and Apprise monitoring delivery](/Campfire/notifications/).
 
+Each Campfire panel supports **one Discord connection: one bot and one Discord
+server (guild)**. Each game server can send to several channels in that guild.
+Game servers can share a channel and still have separate cards. If the panel
+is already connected, [add server destinations](#add-server-destinations)
+instead of creating another bot.
+
 ## Connect the bot
 
 1. Create an application and bot in the
@@ -188,10 +194,6 @@ was lost.
 
 ## Supported scope
 
-- Multiple Discord connections are supported. Each connection uses one bot and
-  one Discord server. Select the connection when adding a game-server destination.
-  Game servers can have several destinations and share channels while keeping
-  separate cards.
 - The bot and Discord-server identity cannot change while stored game-server
   destinations exist. Disabling destinations preserves them. Token rotation for
   the same bot is supported.

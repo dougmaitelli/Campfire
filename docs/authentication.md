@@ -14,6 +14,9 @@ user's forgotten password from **Users**. A locked-out administrator can use the
 For public registration and self-service recovery, configure an OIDC provider
 that offers those features and enable them there.
 
+- **Lost your authenticator?** [Use a recovery code or reset local 2FA](#lost-your-authenticator).
+- **Identity provider unavailable?** [Restore local sign-in](/Campfire/operations/#restore-local-sign-in).
+
 ## Install Campfire as an app
 
 Open your panel over HTTPS and use your browser's install prompt or menu to
@@ -232,12 +235,30 @@ administrator's account. Signing out ends the administrator's session.
 For LAN deployments, [switch to HTTPS](/Campfire/reverse-proxy/#switch-from-lan-http-to-https)
 before enabling OpenID Connect.
 
-Configure the provider using the [panel environment example](/Campfire/configuration/)
-and register `PUBLIC_URL/api/v1/auth/oidc/callback` as the callback URL.
-Complete local administrator setup first. Before setting
-`CAMPFIRE_DISABLE_LOCAL_LOGIN=true`, link an administrator to the provider and
-verify that OIDC signs in to that account. Newly provisioned OIDC users receive
-ordinary user access rather than administrator privileges.
+Complete local administrator setup first. Register your panel's public origin
+followed by `/api/v1/auth/oidc/callback` as the callback URL at your provider.
+For example, use `https://panel.example.com/api/v1/auth/oidc/callback`.
+
+Set the [provider settings](/Campfire/configuration/#authentication) and
+[restart or recreate the panel](/Campfire/configuration/#applying-configuration)
+with local sign-in still enabled:
+
+```dotenv
+CAMPFIRE_OIDC_ISSUER=https://identity.example.com
+CAMPFIRE_OIDC_CLIENT_ID=campfire
+CAMPFIRE_OIDC_CLIENT_SECRET=replace-with-provider-secret
+```
+
+1. Sign in **with your local administrator password**. From the account menu,
+   choose **Link OIDC** and complete the provider's sign-in.
+2. In a separate browser, sign in through OIDC. Check that you reach the
+   **same administrator account** and can still open **Users**.
+3. Only then, if you want to require OIDC, set
+   `CAMPFIRE_DISABLE_LOCAL_LOGIN=true` and apply the configuration again.
+
+Don't start with an unlinked OIDC sign-in. Without a matching
+[automatic link](#automatic-account-linking), this creates a separate ordinary
+user account. An identity already linked to one account cannot link to another.
 
 To stay signed in, select **Stay signed in on this device** on the Campfire
 sign-in page. Bookmarked sign-in links always start a standard session.
@@ -251,15 +272,6 @@ valid email address. Later sign-ins update the name and email supplied by the
 provider and preserve previous values when a claim is absent. New accounts use
 the provider's preferred username, normalized to Campfire's username format. A unique suffix is added only when that username is already
 in use. Existing OIDC accounts keep their usernames on subsequent sign-ins.
-
-```dotenv
-CAMPFIRE_OIDC_ISSUER=https://identity.example.com
-CAMPFIRE_OIDC_CLIENT_ID=campfire
-CAMPFIRE_OIDC_CLIENT_SECRET=replace-with-provider-secret
-```
-
-Restart or recreate the panel after changing its environment. Keep local login
-enabled until you have verified administrator access through your provider.
 
 If the same provider moves to a new URL, update `CAMPFIRE_OIDC_ISSUER` and
 restart the panel. Existing links and sessions continue to work. Campfire
@@ -347,9 +359,6 @@ Server-specific endpoints still require their corresponding server scopes.
 Platform scopes do not replace the server permission hierarchy or bypass token
 scope checks.
 
-For a forgotten administrator password or an unavailable identity provider,
-see [password recovery](/Campfire/operations/#administrator-password-recovery).
-
 ## Active sessions
 
 Use **My profile → Actions → Active sessions** to review signed-in browsers,
@@ -397,7 +406,9 @@ central password policy: by default, at least 15 characters including uppercase,
 lowercase, a number, and a symbol. Existing passwords remain valid for sign-in.
 Profile editing does not allow changing your username, role, or enabled state.
 
-Under **Two-factor authentication**, choose **Add authenticator** and name the
+Sign in with your **local password** to manage local 2FA, even if you also
+have a linked OIDC account. Under **Two-factor authentication**, choose
+**Add authenticator** and name the
 device. Scan the QR code or enter the setup key manually in your authenticator.
 Your signed-in browser authorizes enrollment;
 you do not need to enter your password again. Confirm a six-digit code within ten
@@ -413,15 +424,15 @@ fresh code from any enrolled authenticator or an unused recovery code. Removing 
 last device turns off 2FA and clears the recovery codes. Adding or removing a device
 signs out other browsers but preserves API tokens.
 
-If you lose both your authenticator and recovery codes, ask an administrator to
-verify your identity and recover the account. If you still have a recovery code,
-choose **Lost your authenticator?** at the authenticator-code step after entering
+### Lost your authenticator?
+
+If you still have a recovery code, choose **Lost your authenticator?** after entering
 your username and password. An unused recovery code signs you in without removing
 any devices or disabling MFA. Only that recovery code is consumed. Manage lost
 devices from **My profile** after signing in.
 
-An administrator can
-verify your identity and open your account under **Users → Reset user’s 2FA**.
+Without a recovery code, ask an administrator to verify your identity and
+open your account under **Users → Reset user’s 2FA**.
 The authenticated administrator confirms the reset without re-entering a password
 or MFA code. Administrators cannot use this action to reset themselves. API tokens and **View as** cannot
 perform the reset. The action is audited.

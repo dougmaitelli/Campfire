@@ -229,7 +229,8 @@ set it to the current agent URL so existing Sparks keep using the same IP.
 Add other panel settings to the service's
 `environment` section, either in `compose.yaml` or in a `compose.override.yaml`
 beside it. Compose automatically merges that override when you run
-`docker compose up -d`.
+`docker compose up -d` with default file discovery. If you specify files with
+`-f`, include the override explicitly.
 
 For example, this `compose.override.yaml` changes the upload limit:
 
@@ -247,8 +248,18 @@ in the service's `environment` section when you want Compose to read it from
 ## Applying configuration
 
 For Compose, update the service's environment settings or the `.env` values it
-references, then run `docker compose up -d` to recreate the service. For systemd,
-edit `/etc/campfire/campfire.env` and restart `campfire`.
+references. Run `docker compose up -d` from the deployment directory, keeping
+**the same Compose files in their original order**. For example, if you deployed
+with the base file and the custom Spark TLS override, use:
+
+```sh
+docker compose -f compose.yaml -f compose.agent-tls.yaml up -d
+```
+
+Include any other `-f` files in their original positions. Omitting an override
+can remove settings or mounts, including the custom certificate and key.
+
+For systemd, edit `/etc/campfire/campfire.env` and run `sudo systemctl restart campfire`.
 
 Changing `CAMPFIRE_DATABASE` selects a different database; it does not migrate
 existing records between SQLite and PostgreSQL. Use the

@@ -154,7 +154,19 @@ name; a single choice can be selected automatically. A nonempty `startup` and
 ### Placeholders
 
 Use `{{NAME}}` for a declared variable or built-in environment value. Unknown
-startup placeholders are rejected. In direct mode Spark converts placeholders to shell variable references rather than inserting variable contents into the command. In image mode Spark passes the selected template (or server override) as `STARTUP` without converting `{{NAME}}` or appending shell arguments. The image controls how it interprets that template; use a trusted image designed for this contract. Install scripts and configuration-file rendering are independent of startup mode.
+startup placeholders are rejected. The same rules apply to a selected command
+and a server override.
+
+- **Direct** (`direct`, the native default): Spark converts `{{NAME}}` to
+  `${NAME}` rather than inserting the value into the command. It passes the
+  command to `startup_shell` with `-c`. The shell expands the reference, so
+  quote it when the value must stay a single argument.
+- **Image launcher** (`image`, the default for new Egg imports): Spark sets
+  `STARTUP` to the template with `{{NAME}}` intact. It preserves the image's
+  `ENTRYPOINT` and `CMD` and appends no shell arguments. Use a trusted launcher
+  that understands this template syntax.
+
+Startup mode does not change install scripts or configuration-file rendering.
 
 Campfire supplies these reserved environment values as strings. Do not redeclare
 their names or `STARTUP` as Ember variables.
@@ -176,7 +188,24 @@ values describe configuration, not live CPU or memory usage.
 
 **SteamCMD:** For an anonymously downloadable Linux dedicated server, set `"installer": { "type": "steamcmd", "app_id": 896660 }`. Use the dedicated server tool's Steam App ID (a positive 32-bit unsigned integer), not the retail game ID. Do not specify `image`, `entrypoint` or `script` in this installer. The Ember still needs a **runtime** image and startup command. See the [vanilla Valheim example](https://github.com/dougmaitelli/Campfire/blob/master/config/embers/valheim-steamcmd.json).
 
-A Linux x86-64 Spark must advertise `server.install.steamcmd.v2`. It runs Campfire's managed installer (`steamcmd:latest`) in a disposable container; only game data (including the Steam app manifest) persists. The game container doesn't need SteamCMD. Use direct startup or explicitly disable the runtime image's own updater. Campfire does not convert imported Eggs or run SteamCMD on start/restart. To install Windows game files on the same Linux Spark, set `"installer": { "type": "steamcmd", "app_id": 1829350, "platform": "windows" }`. The Ember must provide a compatible Wine or Proton runtime; the option selects the download, not the host OS. Omit `platform` (or use `"linux"`) for Linux depots. Both platforms support public-build checks and manual updates. Private branches, credentials and mods are not supported by this installer.
+A Linux x86-64 Spark must advertise `server.install.steamcmd.v2`. It runs
+Campfire's managed installer (`steamcmd:latest`) in a disposable container;
+only game data (including the Steam app manifest) persists. The game container
+doesn't need SteamCMD. Campfire does not run the managed installer on start or
+restart. An image launcher may still run its own updater. Disable that updater
+or choose a runtime designed for direct startup.
+
+[Importing an Egg](/Campfire/embers/#conversion-behavior) converts a supported
+installation script to a custom script installer, even if the script invokes
+SteamCMD. To use managed SteamCMD instead, explicitly replace the `installer`
+object after reviewing any other setup the script performs.
+
+To install Windows game files on the same Linux Spark, set
+`"installer": { "type": "steamcmd", "app_id": 1829350, "platform": "windows" }`.
+The Ember must provide a compatible Wine or Proton runtime; the option selects
+the download, not the host OS. Omit `platform` (or use `"linux"`) for Linux
+depots. Both platforms support public-build checks and manual updates. Private
+branches, credentials and mods are not supported by this installer.
 
 Spark checks running servers against Steam’s public branch without stopping the game or downloading files. [Updating game files](/Campfire/servers/#update-game-files) changes the installation, not the Ember definition, and leaves the server stopped.
 
@@ -284,11 +313,15 @@ Each entry specifies a `container` integer from 1–65535, a `protocol` of `tcp`
 `udp`, and an optional `description` of at most 80 bytes without control
 characters. Declare each protocol separately when both are needed.
 
-At most one entry may have `primary: true`. Zero primary ports is
-valid, including definitions with zero or multiple required ports. Startup, configuration files, and the container environment use the same
-An Ember may declare up to 128 ports. Each server can publish up to 32; remove any mapping rows it does not need.
+An Ember may declare up to 128 ports. At most one entry may have `primary: true`;
+a primary port is optional. Each server can publish up to 32 ports. Remove any
+mapping rows it does not need.
 
-`SERVER_PORT`: when the server publishes ports, use the Ember primary if its container number and protocol are mapped, otherwise the first mapped **container** port. Without mappings, use the primary, otherwise the first declared container port. With no declarations or mappings it is empty.
+Startup, configuration files, and the container environment use the same
+`SERVER_PORT`. When the server publishes ports, this is the Ember primary if its
+container number and protocol are mapped, otherwise the first mapped **container**
+port. Without mappings, it is the primary, otherwise the first declared container
+port. With no declarations or mappings it is empty.
 Only an explicit primary is considered for public address inference. A primary
 may exist without published mappings; in that case it still supplies the
 container-side value but cannot derive a public address. The matching published
