@@ -17,8 +17,11 @@ creating a backup directly from its controls does not create a schedule.
 Use a named time zone that matches your intended local time. Account for daylight
 saving changes when choosing a time, or use UTC for a fixed reference.
 
-The schedule runs with its owner's current access. Keep the account enabled and
-the required server permissions in place.
+**Who runs the schedule?** Creating or editing a schedule, or changing its
+enabled state, makes your account responsible for future automatic runs.
+If you use an API token, the schedule retains that token's scope limit.
+Campfire rechecks the account's current access before dispatch. **Run now**
+uses the requester's access for that attempt without changing the owner.
 
 ### When a run is due
 
@@ -28,6 +31,8 @@ a disconnected Spark and a stopped game have different effects:
 - **Spark offline:** The schedule stays pending until the Spark reconnects.
   If several recurring times pass, Campfire makes **one catch-up attempt**,
   not one per missed time. A one-time schedule also waits for reconnection.
+  **Run now** does not wait: an offline attempt fails and consumes a one-time
+  schedule. Wait for the Spark to reconnect before triggering it manually.
 - **Game stopped or still starting:** With **Only run when the server is running**
   selected, Campfire records **Skipped** if the game is not running and ready
   at the time of the attempt. It does not retry when the game becomes ready.
@@ -121,5 +126,3 @@ Open a schedule to review its settings, past runs, and any reported errors.
 
 **Run now** and retrying a scheduled execution both require `server.schedules.run`
 and permission for the underlying action.
-Jobs created or enabled through an API token retain its scope limit
-and recheck the account's current access before dispatch.

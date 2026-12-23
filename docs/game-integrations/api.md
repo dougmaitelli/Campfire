@@ -21,8 +21,10 @@ use HTTP status and `Retry-After`, not error wording, to decide how to recover.
 
 ### Host setup and capabilities
 
-Publishing is opt-in per server. After enabling it, a restart through Campfire
-adds a read-only directory mount at `/run/campfire-game` and sets
+Publishing is opt-in per server. After enabling it, choose **Sync deployment**
+if [Deployment sync pending](/Campfire/servers/#restart-requirements) appears.
+Restart the game through Campfire. This adds a read-only directory mount at
+`/run/campfire-game` and sets
 `CAMPFIRE_GAME_SOCKET=/run/campfire-game/publish.sock`. The read-only mount permits
 socket connections; it does not expose host files or Spark credentials. Disabling
 publishing revokes access when Spark receives the configuration. Restart the game
@@ -129,10 +131,16 @@ through Spark do not need to call them.
 
 ### Current state
 
-`GET /api/v1/monitoring` returns an optional `game` object on each authorized
-server, with `updated_at`, `fresh_for_seconds`, and `status` (`fresh`, `stale`, or
-`unavailable`). Only fresh, runtime-valid responses include `state`. Servers that
-have never published omit `game`.
+`GET /api/v1/monitoring` can include a `game` object for each visible server.
+`game.updated_at` is the panel's receipt time in Unix seconds. `game.state`
+can be absent when the runtime is unavailable, and **old values can still be
+present** after the publisher stops sending updates.
+
+Show readings only when `game.state` exists and its age is at least zero but
+less than 60 seconds (`now - game.updated_at`, in seconds). Otherwise show
+**Unavailable**, not zero players. Use the [unpaged monitoring response](/Campfire/api/servers/#inventory-and-measurements)
+for custom fields and `secondary_fields`; paged summaries include only player
+counts and capacity in `state`.
 
 ### Retained events
 

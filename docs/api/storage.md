@@ -82,9 +82,23 @@ Use the same authenticated account throughout the upload. The short-lived import
 | Step                       | Method and path                             | Request and result                                                                                                                                                                                                                                                  |
 | -------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Begin                      | `POST /backup-imports`                      | Send byte `size` and optional archive `name`. Set `server_id` for an existing server (`server.backups.create`). Omit it for a library upload (`servers.create`). For storage only, set `store_only: true` and omit `server_id`. Returns `201` with `{"token":"…"}`. |
-| Upload                     | `POST /backup-imports/{token}/chunks`       | Send `{"offset":0,"data":"…"}` for each consecutive chunk, at most 1 MiB of decoded bytes. Returns `200` and `{}`.                                                                                                                                                  |
+| Upload                     | `POST /backup-imports/{token}/chunks`       | Send base64 `data` and byte `offset`. Start at zero and advance by each chunk's decoded size (at most 1 MiB). Returns `200` and `{}`.                                                                                                                               |
 | Inspect                    | `POST /backup-imports/{token}/inspect`      | Inspect the complete archive. Returns `token`, `mode`, `configuration`, `ember`, `import_ember`, and `backup_id` when available. A library upload is stored at this step.                                                                                           |
 | Publish to existing server | `POST /servers/{id}/backup-imports/{token}` | Requires `server.backups.create`. Returns `201` with the resulting archive `name`. Restoring it is a separate server action.                                                                                                                                        |
 | Abandon                    | `DELETE /backup-imports/{token}`            | Release the temporary import.                                                                                                                                                                                                                                       |
 
-To create a server, use the inspected configuration as a starting point, choose placement and ports, and send the import token as `backup_token` to `POST /servers`. The [server configuration reference](/Campfire/api/servers/#configuration-and-lifecycle) describes the payload.
+### Restore to a new server
+
+Begin without `server_id` or `store_only`, then upload and inspect the archive.
+You can also start with a prepared library archive. **Creating the server does
+not restore its files.**
+
+1. Choose a Spark and ports in the inspected `configuration`. Send the
+   [server configuration](/Campfire/api/servers/#configuration-and-lifecycle)
+   and `backup_token` together to `POST /servers`. Use the import `token`, not
+   the archive ID. Save the new server's `id` from the `201` response.
+2. Publish with `POST /servers/{id}/backup-imports/{token}` using that new ID
+   and the **same import token**. This requires `server.backups.create` on the
+   new server. Save the returned archive `name`.
+3. [Restore the backup](/Campfire/api/guide/#restore-a-backup) using that `name`
+   and `server.backups.restore`. Wait for success before starting the game.

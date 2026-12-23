@@ -42,7 +42,9 @@ For example, this `POST /schedules` body creates a **disabled** daily restart. S
 }
 ```
 
-Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, `command`, and [`plugin`](#plugin-actions). A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules. Schedules created with a token retain its scopes and recheck account access at dispatch. See [schedule syntax and execution behavior](/Campfire/schedules/).
+Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, `command`, and [`plugin`](#plugin-actions). A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules.
+
+Creating or editing a schedule, or changing its enabled state, sets the execution account and scope limit to the caller's. **Run now** uses the requester for that attempt only. See [schedule ownership and dispatch](/Campfire/schedules/#create-a-schedule).
 
 On backup schedule creation, `initial_backup: true` lets the server wizard retry a lost create response. Repeating the same request returns the original schedule only while its definition is unchanged. A different request or an intervening edit returns `412`; review the schedule instead of retrying the write.
 
@@ -100,6 +102,12 @@ Possible job statuses are `pending`, `running`, `failed`, `cancelling`, `complet
 
 Each event has a stable `id`, `username`, `action`, `target`, `outcome`, HTTP `status`, and Unix-second `created_at`. `api_token_id` identifies the personal token when applicable.
 
-To retrieve one server's records, filter by `target=server:<id>`. Server operations initiated by plugins use this same target and include `plugin_id` and `operation_id` to identify the plugin and the individual operation. See [Read audit history by page](/Campfire/api/guide/#read-audit-history-by-page) for the request and pagination behavior.
+`target=server:<id>` matches that exact target, including plugin operations with
+`plugin_id` and `operation_id`. It **excludes** compound targets such as
+`server:game backup:game.tar.gz`. To include those too, [page through the audit history](/Campfire/api/guide/#read-audit-history-by-page)
+without a target filter and match the server identifier in your client.
 
-Use the same `action` filter for successful and denied attempts. For example, `action=server.update` finds configuration changes and rejected attempts to make them. When an endpoint dispatches several operations, failures before the body can be decoded use the route action (for example, `server.action`); once identified, the operation has its own action (such as `server.restart`). Previously recorded events keep their original action names.
+Use `action=server.restart` for both successful and denied restart attempts.
+Requests rejected before Campfire can identify the operation use the route
+action (`server.action`). `server.update` covers both configuration edits
+and game updates. Previously recorded events keep their original action names.

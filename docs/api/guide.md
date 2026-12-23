@@ -27,7 +27,15 @@ Content-Length: 18
 {"action":"start"}
 ```
 
-A `202 Accepted` response acknowledges dispatch. Poll `GET /api/v1/servers/example-survival/status` for the returned `operation_id`. Wait for `operation_state: "succeeded"` and `busy: false`, then check [player readiness](#read-server-status). An `operation_state` of `failed` or `interrupted` signals failure. If a later operation has replaced it, the [server activity history](/Campfire/api/servers/#events-and-activity) records previous attempts.
+A `202 Accepted` response acknowledges dispatch, not completion. Poll
+`GET /api/v1/servers/example-survival/status` and match the returned `operation_id`.
+Wait for `operation_state: "succeeded"` and `busy: false`. A `failed` or
+`interrupted` state signals failure. After a start, also check [player readiness](#read-server-status).
+
+If a later operation replaces yours in status, look up the original ID with
+`GET /api/v1/servers/{id}/activity/operation%3A{operation_id}`. If you lost the
+response and don't have the ID, check [server activity](/Campfire/api/servers/#events-and-activity)
+before retrying.
 
 ## Restore a backup
 
@@ -41,7 +49,7 @@ Choose the archive's `name` from `GET /api/v1/servers/example-survival/backups`.
 2. Send `{"action":"restore","backup":"snapshot.tar.gz"}`, replacing `snapshot.tar.gz` with the chosen `name`. Wait for the restore to succeed and `state` to be `stopped`.
 3. To bring the game online, [start it and check the result](#start-a-server-and-check-the-result). Otherwise leave it stopped.
 
-After each request, poll `GET /api/v1/servers/example-survival/status` for that step's `operation_id`. Proceed only when `operation_state` is `succeeded` and `busy` is `false`. If you lose the response or can't confirm success, check [server activity](/Campfire/api/servers/#events-and-activity) before retrying or continuing.
+[Check each operation's result](#start-a-server-and-check-the-result) before moving to the next step.
 
 ## Follow live console output
 
@@ -66,7 +74,7 @@ If the stream ends, `GET /api/v1/servers/example-survival/console` returns a rec
 
 ## Read audit history by page
 
-The audit endpoint requires `audit.view` and returns events newest first. This request retrieves up to 100 events for one server.
+The audit endpoint requires `audit.view` and returns events newest first. This request retrieves up to 100 events whose [target exactly matches](/Campfire/api/automation/#audit) `server:example-survival`. It excludes compound targets such as a particular backup on that server.
 
 ```http
 GET /api/v1/audit?target=server%3Aexample-survival&page=1&page_size=100 HTTP/1.1
