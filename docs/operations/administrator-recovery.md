@@ -44,8 +44,8 @@ For Docker:
 docker compose exec campfire campfire reset-password --username NAME
 ```
 
-For automation, save a new password meeting the configured policy (by default,
-at least 15 characters, including uppercase, lowercase, a number, and a symbol)
+For automation, save a new password that meets the
+[password requirements](/Campfire/authentication/profile/#password-requirements)
 in a private, mode-`0600` regular file and pass `--password-file`:
 
 ```sh

@@ -36,11 +36,17 @@ Secret fields are write-only. The panel accepts single-line secrets; use the
 credentials containing line breaks.
 
 You can change server assignments, settings and credentials while the plugin is
-enabled. Saving grants access to the selected servers immediately. Removing a
-server assignment cancels its queued work without interrupting other servers.
-Starting server deletion removes the assignment even if deletion needs a retry.
-Requests already sent may still arrive. With no servers selected, the plugin
-stays enabled but receives no events.
+enabled. **Save changes** grants access to the selected servers immediately.
+With no servers selected, the plugin stays enabled but receives no events.
+
+**Before you remove a server assignment:** saving cancels that server's queued
+work, pauses its plugin schedules and permanently discards saved inputs for
+its failed runs. Reassigning the server won't restore those retries. Other
+servers are unaffected. Requests already sent may still arrive. Starting
+server deletion also removes the assignment, even if deletion needs a retry.
+
+To pause the plugin on **all** servers temporarily, disable it instead.
+This cancels queued work and pauses schedules but keeps inputs for eligible retries.
 
 Settings and credentials are shared across all assigned servers. Queued runs
 use the settings in effect when execution starts, so changing a destination can
@@ -248,7 +254,8 @@ When a newer version is available:
 2. If the plugin is running, confirm **Disable plugin** before replacing it.
    Disabling cancels queued work and pauses schedules.
 3. Choose **Update plugin** to install the package you reviewed. Check settings,
-   approve the new permissions and enable it. Resume any schedules separately.
+   approve the new permissions and enable it. Then
+   [update the paused schedules](#update-disable-or-remove).
 
 A failed check does not mean the installed version is current. Verify the source
 independently, especially if the publisher changed the contents of the installed
@@ -258,9 +265,8 @@ version without increasing its version number.
 
 Disable a plugin to stop new work and cancel pending work. An external request
 already in flight may still arrive. Events missed while disabled are not
-replayed. Disabling or suspending
-a plugin pauses its schedules. Removing one server assignment pauses only that
-server's schedules. Re-enabling a plugin never automatically resumes schedules.
+replayed. Disabling or suspending a plugin pauses its schedules. Re-enabling
+the plugin never automatically resumes them.
 
 You can still upload a newer version with the same ID manually, even without
 an update URL. Compare permissions and destinations,
@@ -272,6 +278,11 @@ administrator changes the plugin while you are editing, copy any unsaved values
 you need before reloading. Review the new configuration before approving it.
 Back up data before changing versions; an older version might not understand data
 written by a newer one.
+
+After an update or rollback, enable the approved plugin, then open
+[Schedules](/Campfire/schedules/#plugin-actions). Edit each paused schedule,
+reselect the action from the current package, save and resume the schedule.
+You must reselect the action even if its ID hasn't changed.
 
 Removal deletes all managed versions of that plugin ID, settings, credentials,
 storage, plugin activity and schedule definitions.
@@ -297,9 +308,6 @@ activity but neither increase nor reset this failure count, even on retry.
 Review the activity, fix the configuration or package, and explicitly enable
 the plugin again. **Retry** is available only for eligible
 failures that still match the enabled package and server scope.
-Removing a server from the plugin or deleting the server discards the saved
-input for its failed runs. Reassigning the server does not restore retries.
-Temporarily disabling the plugin keeps that input for eligible retries.
 
 The panel supports up to 32 installations. Each has one execution at a time,
 32 MiB of WebAssembly memory, a five-second execution limit, and up to 10 MiB of

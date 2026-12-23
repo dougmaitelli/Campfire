@@ -17,8 +17,8 @@ see [Backup and disaster recovery](/Campfire/operations/backups/) or
    [service environment](/Campfire/configuration/#optional-compose-settings);
    adding an unused variable to `.env` has no effect.
 3. Follow the [Docker Compose](#docker-compose-upgrades) or
-   [binary](#binary-upgrades) instructions. Keep the pre-upgrade backup until
-   you have checked sign-in, Spark connections and your games.
+   [binary](#binary-upgrades) instructions, then [update Sparks and verify
+   the installation](#after-upgrading-the-panel).
 
 ## Docker Compose upgrades
 
@@ -35,16 +35,22 @@ docker compose pull
 docker compose up -d
 ```
 
-Check login, health, and Spark connections afterward. Do not use
-`docker compose down -v` during upgrades: it deletes persistent volumes.
+Do not use `docker compose down -v` during upgrades: it deletes persistent volumes.
 
 ## Binary upgrades
 
 Stop the relevant service, replace its binary with the verified release, and
 restart it. Preserve the previous binary until verification succeeds.
 
-Upgrade Spark when required by protocol or feature compatibility. Wait for active
-operations to finish before restarting an agent.
+## After upgrading the panel
+
+1. Check panel health and sign in. Confirm that Sparks reconnect.
+2. **Update Sparks before deleting servers.** Older Sparks may delete backups
+   along with the server. Wait for active operations and transfers to finish,
+   then use [**Sparks → Update**](/Campfire/spark-agent/#maintenance) where
+   available. If a Spark needs an update but can't update remotely,
+   [replace its binary manually](#binary-upgrades).
+3. Check Spark connections and your games before discarding the pre-upgrade backup.
 
 ## Recovery and rollback
 
@@ -54,12 +60,6 @@ stop and check the database and release you selected. For conflicting OIDC
 links, see [Duplicate OIDC subjects during upgrade](#duplicate-oidc-subjects-during-upgrade).
 
 To roll back, [restore the matching pre-upgrade database and state](/Campfire/operations/backups/#restore-an-installation). Never run an older binary against the upgraded database.
-
-Upgrade Sparks before
-using server deletion: backup preservation is the default behavior in updated
-Sparks under the existing lifecycle capability, not a separately negotiated
-feature. Older binaries may still delete backup directories; the capability
-handshake does not distinguish that older behavior.
 
 ## Duplicate OIDC subjects during upgrade
 

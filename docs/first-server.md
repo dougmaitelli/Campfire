@@ -36,9 +36,11 @@ Open **Servers → Create server**.
    **Startup command text** unchanged unless you need a custom override.
 2. Configure the game settings in **Variables** if that step appears.
 3. Under **Resources & ports**, assign CPU, memory, and disk. Map each game
-   port you need to an available host port with the same protocol. Allow
-   those host ports through the Spark host's firewall.
-4. Review the settings and choose **Create server**.
+   port you need to an available host port with the same protocol. Remove
+   unused [port mappings](/Campfire/servers/#port-mappings) rather than leaving
+   rows incomplete. Allow the mapped host ports through the Spark host's firewall.
+4. You can leave **Backups** and **Access** unchanged for now.
+5. Under **Review**, check the settings and choose **Create server**.
 
 ## 3. Install and start
 

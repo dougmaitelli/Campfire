@@ -312,10 +312,13 @@ skipping any that do not appear:
 2. **Deployment sync pending:** choose **Sync deployment** (`server.operate`)
    to send the saved settings to Spark. If the definition changed without
    requiring new saved values, you can sync without opening the review wizard.
-3. **Restart required:** choose **Restart server** (`server.operate`) when
-   players can disconnect. A stopped server uses the deployed configuration
-   on its next start.
 
-Review and sync do not stop the game or run the installer. Save-data paths
-apply immediately without a restart. If the game needs files from a changed
-installer, sync first, then reinstall with `server.reinstall`.
+Review and sync do not stop the game or run the installer. After syncing,
+choose the next step based on what changed:
+
+- **Configuration only:** if **Restart required** appears, choose **Restart
+  server** (`server.operate`) when players can disconnect. A stopped server
+  uses the deployed configuration on its next start. Save-data paths apply
+  without a restart.
+- **New files needed from the installer:** stop the server, choose **Reinstall
+  server** (`server.reinstall`), then start it when installation finishes.

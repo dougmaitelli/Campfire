@@ -9,8 +9,11 @@ signing in.
 
 ## What visitors can see
 
-**Review what you’re sharing before you publish.** Anyone can share the URL,
-and removing a page cannot recall information visitors have already seen or saved.
+**Before you publish**, open each server's **Console** while it's online.
+Choose **Show details** if available:
+[secondary readings](/Campfire/game-integrations/publishing/#secondary-state-fields)
+are public too. Anyone can share the URL, and removing a page cannot recall
+information visitors have already seen or saved.
 
 Visitors can see the page title, the public names of the selected servers, their
 current availability, 24-hour availability history, and when they were last

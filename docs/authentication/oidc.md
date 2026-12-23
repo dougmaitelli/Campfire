@@ -1,11 +1,11 @@
 ---
 title: Authentication and OIDC
-description: Set up OpenID Connect, link accounts, and manage browser sessions.
+description: Set up OpenID Connect, link accounts, and decide whether to keep local sign-in.
 ---
 
 Campfire supports local passwords and one optional OpenID Connect (OIDC)
-provider. You can keep both sign-in methods. For local password changes and
-two-factor authentication, see [My profile and security](/Campfire/authentication/profile/).
+provider. You can keep both sign-in methods. For passwords, two-factor
+authentication and browser sessions, see [My profile and security](/Campfire/authentication/profile/).
 
 ## OpenID Connect
 
@@ -44,7 +44,8 @@ sign-in page. Bookmarked sign-in links always start a standard session.
 For a remembered session, Campfire asks the provider to reauthenticate you
 (`max_age=0`) and checks the signed `auth_time`. If the
 provider cannot confirm a recent sign-in, leave the option unchecked to use
-standard OIDC sign-in.
+standard OIDC sign-in. See [session limits](/Campfire/authentication/profile/#session-limits)
+for expiry times and actions that require a recent sign-in.
 
 ### Account details
 
@@ -90,55 +91,3 @@ can use explicit linking from an authenticated session. With automatic linking
 off, or without a matching assignment, a new identity gets an ordinary user
 account. Later sign-ins use the linked subject even if the provider changes
 the user's email. Each user can link one subject per provider.
-
-## Install Campfire as an app
-
-Open your panel over HTTPS and use your browser's install prompt or menu to
-add Campfire to your home screen, dock, or app launcher. Installation options
-vary by browser:
-
-- **Chrome / Edge:** use the browser's install prompt, address-bar icon, or app menu.
-- **iPhone / iPad:** in Safari, choose **Share → Add to Home Screen**. If shown,
-  leave **Open as Web App** enabled.
-- **Safari on supported macOS versions:** choose **File → Add to Dock**.
-
-Campfire still requires a connection to the panel. Some platforms require
-signing in separately inside the installed app.
-
-## Session limits
-
-At sign-in you can choose
-**Stay signed in on this device** on a personal phone or computer. The option
-is off by default and works the same in a browser or installed app.
-
-| Sign-in choice                | Sign in again after inactivity | Maximum time before signing in again |
-| ----------------------------- | ------------------------------ | ------------------------------------ |
-| Standard                      | 30 minutes                     | 12 hours                             |
-| Stay signed in on this device | 7 days                         | 30 days                              |
-
-Signing out or revoking a session ends panel access before either limit. Leave
-the option off on a shared device. You do not need it to receive notifications.
-For notifications while the app is closed, see
-[Push on this device](/Campfire/notifications/#push-on-this-device).
-
-## Active sessions
-
-Use **My profile → Actions → Active sessions** to review signed-in browsers,
-sign-in times, and recent activity. **This session** identifies the current browser.
-Sign out any individual session, or choose **Sign out all other devices** to keep
-only the current browser signed in. This also stops push notifications on other
-devices, including those whose sessions have expired and no longer appear here.
-Signing out the current session returns you to the login screen. Session management
-is unavailable during **View as**.
-
-Browser and device labels come from the browser’s user agent. Sessions created
-before this feature may show unavailable device details or sign-in times. Last
-activity is updated periodically, rather than on every request.
-
-A remembered session older than 15 minutes requires another sign-in before
-you can link an OIDC account, enroll or confirm an authenticator, reset another
-user's MFA, create an API token, or add an SSH key. In **Users**, this also
-applies to creating accounts or changing a password, email address, role, or
-enabled status. Editing a display name alone does not require another sign-in.
-Ordinary panel use does not restart the 15-minute window. Changing your own
-password in **My profile** and removing MFA still require their usual proof.

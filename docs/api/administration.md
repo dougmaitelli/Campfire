@@ -92,6 +92,8 @@ Only `GET /sparks/{id}` includes the read-only `capabilities` array with one ent
 | `GET /sparks/{id}/roles`                      | Read the `role_ids` assigned to this Spark.                                                                                                                                                   |
 | `PUT /sparks/{id}/roles`                      | Replace the assigned role list with `{"role_ids":[…]}`.                                                                                                                                       |
 
+`DELETE /sparks/{id}` is blocked by assigned servers, unfinished jobs involving the Spark as source or destination, and [independent local backup archives](/Campfire/server-backups/#server-deletion-and-independent-archives). After moving or deleting servers, export any archives you need and explicitly delete the independent archives stored on that Spark.
+
 For `POST /sparks/{id}/update`, copy `latest_version` from `GET /sparks/update-status` into `version`. This is the Spark build bundled with the running panel, not a choice of releases. The Spark must be enabled and connected. Wait for active operations, transfers and uploads to finish.
 
 A normal update requires an eligible upgrade and supports `spark.self-update.v1` or `spark.self-update.v2`. Set `"force": true` to install the bundled build even if the installed version is the same or newer. This requires `spark.self-update.v2`; `remote_update_supported` alone is not enough. A stale version or unsupported action returns `409`.

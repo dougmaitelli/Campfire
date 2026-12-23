@@ -12,14 +12,17 @@ description: Configure monitoring alerts, your inbox, and optional Apprise deliv
 
 ## Push on this device
 
-1. [Install Campfire](/Campfire/authentication/oidc/#install-campfire-as-an-app).
+1. [Install Campfire](/Campfire/authentication/profile/#install-campfire-as-an-app).
    On iPhone and iPad, use the Home Screen app on iOS/iPadOS 16.4 or later.
 2. The first time you open the app, choose **Enable notifications** and accept
-   the browser's permission prompt, or choose **Not now**. If permission is
-   already granted, push turns on automatically unless you opted out.
-3. To change your choice, open **My profile → Push notifications on this device**.
-   If notifications are blocked, allow them in the device's site or app settings
-   first. Turning push off on your phone leaves your desktop and inbox unchanged.
+   the browser's permission prompt. If permission is already granted, push
+   turns on automatically unless you opted out.
+3. **Not now** keeps push off until you enable it in the installed app under
+   **My profile → Push notifications on this device**. The switch isn't shown
+   in a browser tab. If notifications are blocked, allow them in the device's
+   site or app settings first.
+
+Turning push off on your phone leaves your desktop and inbox unchanged.
 
 Every **new** inbox message is eligible, even while the app is closed or after
 your sign-in expires. You do not need **Stay signed in on this device**.
@@ -30,7 +33,7 @@ and sign in if needed.
 Signing out or revoking a device's session stops future sends for that session.
 Signing out keeps your push preference, so the app can subscribe again at your
 next sign-in. If you lose a device and its session has already expired, choose
-**Sign out all other devices** in [Active sessions](/Campfire/authentication/oidc/#active-sessions)
+**Sign out all other devices** in [Active sessions](/Campfire/authentication/profile/#active-sessions)
 to stop push everywhere except this browser.
 
 The panel needs a trusted HTTPS origin (`CAMPFIRE_PUBLIC_URL`) and outbound

@@ -64,11 +64,11 @@ Open `CAMPFIRE_PUBLIC_URL` in your browser. For LAN access, try it from another
 device on the network (for example, `http://192.168.1.50:8080`). For HTTPS,
 [check the proxy connection](/Campfire/reverse-proxy/#check-the-connection).
 
-Enter the one-time setup token from the logs, a username, an email address,
-and a password to create the first administrator. By default, use at least
-15 characters, including an uppercase letter, a lowercase letter, a digit,
-and a symbol or punctuation mark (maximum 1,024 UTF-8 bytes). If you restart
-before completing setup, use the new token from the latest startup.
+Create the first administrator with the one-time setup token from the logs,
+a username, an email address, and a password that meets the
+[password requirements](/Campfire/authentication/profile/#password-requirements).
+If you restart the panel before completing setup, use the new token from the
+latest startup.
 
 The panel stores its SQLite database and keys in the `campfire-data` volume.
 Next, [add a Spark](/Campfire/spark-agent/) and
@@ -102,6 +102,8 @@ To replace the generated agent certificate, set `CAMPFIRE_TLS_DIR` in `.env`
 to a host directory containing `panel.crt` and `panel.key`. Both files must
 be readable by the configured container user. Preserve the certificate
 authority trusted by enrolled Sparks.
+If a new game host doesn't trust your private CA, provide its public certificate
+during [Spark enrollment](/Campfire/spark-agent/#install-and-enroll).
 
 ```sh
 docker compose -f compose.yaml -f compose.agent-tls.yaml up -d

@@ -8,8 +8,7 @@ This is separate from [personal inboxes and Apprise monitoring delivery](/Campfi
 
 Each Campfire panel supports **one Discord connection: one bot and one Discord
 server (guild)**. Each game server can send to several channels in that guild.
-Game servers can share a channel and still have separate cards. If the panel
-is already connected, [add server destinations](#add-server-destinations)
+If the panel is already connected, [add server destinations](#add-server-destinations)
 instead of creating another bot.
 
 ## Connect the bot
@@ -34,6 +33,10 @@ Global setup is administrator-only. Per-server configuration requires
 console-read permission; sharing backup events requires backup-read permission.
 
 ## Add server destinations
+
+Different game servers can share a channel and have separate cards. Each game
+server can use a channel only once, even if the destination is disabled. Edit
+the existing destination to change its subscriptions rather than adding another.
 
 1. Open a game's console and choose
    **More server actions → Edit server → Integrations → Add integration**.
@@ -97,8 +100,6 @@ requires removal of the old card first. Disabling a card, destination, or global
 connection requests removal; restore bot access if cleanup remains pending.
 
 To publish several servers in one card, [publish a status page to Discord](/Campfire/status-pages/#publish-a-live-discord-card).
-After deleting a status page, open **Integrations** to retry any Discord card
-that still appears under **Discord cards awaiting removal**.
 
 ## Game screenshots and clips
 
@@ -140,10 +141,6 @@ the deadline. If a send may have succeeded, Campfire searches recent history
 instead of resending. Each receipt check counts as an attempt. Live cards have
 separate recovery controls.
 
-Before deleting a game server or removing its bot from Discord, disable its card,
-save, and wait for the card to disappear so cleanup can finish while access is
-still available.
-
 ### Delivery history retention
 
 Completed, failed and unverified notifications share the
@@ -161,10 +158,25 @@ references are retained until resolved or the integration is removed.
 
 ## Rotate a token or disconnect
 
-Edit the global connection and choose **Change bot token** to replace a revoked
-or rotated token. After saving, send a test message, check affected cards, and
-retry failed notifications you still want delivered. If another administrator
-changed the connection while you were editing, reload it before saving again.
+**For the same bot and Discord server**, edit the global connection and choose
+**Change bot token**. You can keep your destinations and cards. After saving,
+send a test message, check affected cards, and retry failed notifications you
+still want delivered. If another administrator changed the connection while
+you were editing, reload it before saving again.
+
+**To switch bots or Discord servers**, keep the current bot's channel access
+until all cards are gone. Removing a destination does not delete its Discord message.
+
+1. Turn off all game-server cards and [status-page cards](/Campfire/status-pages/#publish-a-live-discord-card).
+   Save each change.
+2. Wait for the cards to disappear from Discord. For deleted pages, check
+   **Integrations → Discord cards awaiting removal**. Restore bot access and
+   retry any failed removals.
+3. Remove all game-server destinations, including disabled ones, and save.
+4. Switch the bot or Discord server, test delivery, then add the new destinations.
+
+Before deleting a game server or disconnecting the bot, also turn off the
+affected cards, save, and wait for removal while the bot still has access.
 
 Disabling the integration pauses delivery without discarding settings, even
 when Discord is unavailable. **Remove integration** disconnects its game servers
@@ -194,11 +206,6 @@ was lost.
 
 ## Supported scope
 
-- Before switching bots or Discord servers, remove all game-server destinations
-  (disabling them isn't enough), turn off [status-page cards](/Campfire/status-pages/#publish-a-live-discord-card),
-  and wait for pending card removals to finish. Check **Integrations → Discord
-  cards awaiting removal** for deleted pages. Rotating the same bot's token
-  doesn't require these steps.
 - Custom scalar and flat-list state requires a reporting mod. See
   [Game integrations](/Campfire/game-integrations/); there is no separate structured
   player-roster protocol.

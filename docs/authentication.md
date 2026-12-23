@@ -47,11 +47,18 @@ server permissions does not confer ownership.
 
 ### Give someone access to a server
 
+On a new installation, **Operator** is the only assignable server role. It
+includes file deletion and backup restoration. For narrower access, ask an
+administrator to create a server role in **Roles** using a
+[preset](/Campfire/authentication/permissions/#permission-presets) such as **Log viewer**
+before you share the server.
+
 1. Sign in as the server's owner or a panel administrator. The person receiving
    access must already have a Campfire account.
 2. Open **More server actions → Edit server → Access**.
-3. Under **Access grants**, choose **User**, the account, and its
-   **Server access role**.
+3. Under **Access grants**, choose **User** and the account. If there are
+   multiple roles, choose a **Server access role**. Otherwise the only role
+   applies automatically.
 4. Choose **Add access**, review the grants, and save your changes.
 
 To share with everyone assigned to a platform role, select **Platform role**

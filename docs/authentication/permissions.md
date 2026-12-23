@@ -61,8 +61,10 @@ server deletion are separate grants.
 
 ## Permission presets
 
-Applying a preset replaces your current selection with the listed grants and
-their prerequisites. You can then adjust individual grants.
+Presets are starting points, not roles you can assign. In **Roles**, create
+or edit a server access role, apply a preset, adjust the grants and save.
+Applying a preset replaces the selection with the listed grants and their
+prerequisites.
 
 | Preset               | Selected grants                                                                                                                               |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |

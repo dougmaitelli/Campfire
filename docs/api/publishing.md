@@ -62,6 +62,8 @@ Both the panel-wide and per-server channel lists include text and announcement c
 
 All routes below require `server.configure` on the server. Publishing each chosen source also requires its underlying permission. A binding identifies one destination. Its editable fields are `integration_id`, `channel_id`, `enabled`, `subscriptions`, and `card`. Read the server's integration list to discover available connections, sources, and existing bindings.
 
+For each game server, a given `integration_id` and `channel_id` pair can have only one binding, even when `enabled` is `false`. Update the existing binding with `PUT` instead of creating a duplicate with `POST`. Different game servers can share a channel.
+
 | Method and path                                                                  | Request and result                                                                                      |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `GET /servers/{id}/integrations/discord`                                         | Returns `connections`, `sources`, binding `items`, and available field labels.                          |

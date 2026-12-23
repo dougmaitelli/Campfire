@@ -19,6 +19,15 @@ if (split) {
       links.push({ slug, text, href: `/Campfire/${child.id}/#${slug}` });
     }
   }
+} else if (id === "authentication/oidc") {
+  for (const [slug, text] of [
+    ["install-campfire-as-an-app", "Install Campfire as an app"],
+    ["session-limits", "Session limits"],
+    ["active-sessions", "Active sessions"],
+  ]) {
+    const href = `/Campfire/authentication/profile/#${slug}`;
+    links.push({ slug, text, href });
+  }
 }
 ---
 
@@ -31,7 +40,7 @@ if (split) {
   <slot />
 </MarkdownContent>
 
-{split && <script is:inline>
+{links.length > 0 && <script is:inline>
   function followSection() {
     const link = document.getElementById(location.hash.slice(1));
     if (link?.matches("a.moved-section")) location.replace(link.href);

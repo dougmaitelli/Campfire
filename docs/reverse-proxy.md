@@ -51,20 +51,22 @@ There is no need to reinstall the panel or re-enroll Sparks.
    Keep that address reachable and preserve the agent CA.
 2. Point your hostname at the proxy and [configure HTTPS](#example-configurations)
    with a valid certificate. Forward requests to the panel's current HTTP address.
-   [Check HTTPS](#check-the-connection) before removing LAN access.
+   [Check only `/healthz` over HTTPS](#check-the-connection) for now. Browser
+   sign-in still expects the LAN HTTP origin until you restart Campfire.
 3. Set `CAMPFIRE_PUBLIC_URL=https://panel.example.com` with your hostname.
 4. Remove `CAMPFIRE_HTTP_BIND` from `.env` to restore the loopback default,
-   or set `CAMPFIRE_LISTEN=127.0.0.1:8080` for the binary. Update the proxy's
-   upstream to match the [new HTTP address](#browser-and-api-traffic) and reload
-   the proxy. Remove any other external publishing or forwarding of port `8080`
-   so clients cannot bypass HTTPS.
+   or set `CAMPFIRE_LISTEN=127.0.0.1:8080` for the binary. Prepare the proxy's
+   [new upstream address](#browser-and-api-traffic) without reloading it yet.
 5. With Compose, run `docker compose up -d` with the same Compose files you
    used for the original deployment. For example, if you supply your own
    agent certificate, run `docker compose -f compose.yaml -f compose.agent-tls.yaml up -d`.
    Include any other overrides in their original order. For the binary,
    run `sudo systemctl restart campfire`.
-6. [Check HTTPS again](#check-the-connection), confirm another LAN device can no
-   longer open the old HTTP URL, and check that Sparks reconnect.
+6. As soon as the panel restarts, reload the proxy with the new upstream.
+   Remove any other external publishing or forwarding of port `8080`.
+7. [Check HTTPS again](#check-the-connection) and sign in at the HTTPS URL.
+   Confirm another LAN device can no longer open the old HTTP URL and check
+   that Sparks reconnect.
 
 ## Example configurations
 

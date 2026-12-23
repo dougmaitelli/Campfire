@@ -6,17 +6,21 @@ description: Create scoped personal tokens, restrict their use by IP address, an
 Use a personal token for the [panel API](/Campfire/api/) or an [MCP client](/Campfire/mcp/).
 For [SFTP](/Campfire/server-files/#sftp), use a token or a device-specific
 [SSH key](#profile-ssh-keys). Adding either credential can require a
-[recent sign-in](/Campfire/authentication/oidc/#active-sessions).
+[recent sign-in](/Campfire/authentication/profile/#session-limits).
 
 ## Personal API tokens
 
-In **My profile → Actions → API tokens**, create a named token and choose its
-expiry and scopes. Copy the secret immediately; it cannot be retrieved later.
-Send it as `Authorization: Bearer TOKEN` when calling the API.
+1. Open **My profile → Actions → API tokens**. Start a new token, name it and
+   choose an expiry.
+2. Uncheck **All my current permissions** to reveal the individual scopes.
+   Select only the [permissions your client needs](/Campfire/api/#choose-scopes).
+   Leaving the default checked gives the token all token-eligible access.
+3. Choose **Create token** and copy the secret immediately. You cannot retrieve
+   it later. Send it as `Authorization: Bearer TOKEN` when calling the API.
 
-A token can only use its account's current permissions. Scopes narrow that
-access; they do not grant additional rights. Revoke tokens you no longer need.
-Both local and OIDC users can create tokens.
+Both local and OIDC users can create tokens. Revoke tokens you no longer need.
+Changing your password, platform role or enabled status invalidates existing
+tokens. Create replacements and update any API, MCP or SFTP clients that use them.
 
 Leave **Allowed IPs** blank to use the token from any address (the default for existing tokens). To restrict it, choose **Add IP or range** for each IPv4 or IPv6 address or CIDR range, for example `192.0.2.10` or `2001:db8:1234::/48`. You can add up to 64 entries. This applies to both the API and SFTP. To change the list, create a replacement token and revoke the old one.
 
@@ -27,8 +31,8 @@ Campfire checks the direct connection, not forwarded headers. Behind a reverse p
 Server scopes use the same [prerequisites as roles](/Campfire/authentication/permissions/). Effective access is the
 intersection of the account's current grants and the token's scopes; missing
 prerequisites remove dependent grants from that intersection. SFTP checks file
-grants on each operation. Scheduled executions retain the scopes of the token
-that authorized them and recheck current account access before dispatch.
+grants on each operation. [Scheduled runs](/Campfire/schedules/#create-a-schedule)
+retain the scope limit set when the schedule was last saved or enabled.
 Changing server access grants requires an owner or administrator session, or
 their full-access token.
 

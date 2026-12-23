@@ -54,10 +54,11 @@ Open `CAMPFIRE_PUBLIC_URL` from another device on the LAN or, for HTTPS,
 [check the proxy connection](/Campfire/reverse-proxy/#check-the-connection)
 and open your panel URL.
 
-Create the first administrator with the one-time setup token from the latest
-startup in the journal, a username, an email address, and a password. By
-default, use at least 15 characters, including an uppercase letter, a lowercase
-letter, a digit, and a symbol or punctuation mark (maximum 1,024 UTF-8 bytes).
+Create the first administrator with the one-time setup token from the journal,
+a username, an email address, and a password that meets the
+[password requirements](/Campfire/authentication/profile/#password-requirements).
+If you restart the panel before completing setup, use the new token from the
+latest startup.
 
 The service stores its data in `/var/lib/campfire`. Next,
 [add a Spark](/Campfire/spark-agent/) to run game servers.

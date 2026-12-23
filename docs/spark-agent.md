@@ -29,10 +29,13 @@ Then sign in to the panel as an administrator:
 3. Under **Access**, grant server creation to any users or roles who need it.
    Review the settings and choose **Add Spark**.
 4. The **Install Spark** helper opens automatically. Check that **Agent HTTPS
-   address** points to the panel's agent listener, then copy and run the
-   command on the game host. It installs and starts the systemd service and
-   saves the enrolled identity in `/var/lib/spark`.
-5. Confirm that **Sparks** shows the host as connected. Continue with
+   address** points to the panel's agent listener. If you use a custom certificate
+   and the game host doesn't trust its issuer, copy the CA's public certificate
+   to the game host and enter its absolute path in **Private CA file**.
+   Campfire-generated certificates need no extra step.
+5. Copy and run the command on the game host. It installs and starts the
+   systemd service and saves the enrolled identity in `/var/lib/spark`.
+6. Confirm that **Sparks** shows the host as connected. Continue with
    [creating your first server](/Campfire/first-server/) to map the allocated
    ports and allow player traffic through the firewall.
 
@@ -259,6 +262,9 @@ retention limits, and OOM interpretation.
 
 ## Maintenance
 
+Before restarting or updating Spark, let active installation, file, backup, and
+transfer operations finish.
+
 | Action           | When to use it                                                      |
 | ---------------- | ------------------------------------------------------------------- |
 | **Update**       | Install the newer Spark build offered by the panel.                 |
@@ -295,6 +301,12 @@ backups, and other applications' resources. It is not a general Docker system
 prune. Finish active server operations and transfers before confirming cleanup,
 and inspect the result for reclaimed resources.
 
-Before restarting or updating Spark, let active installation, file, backup, and
-transfer operations finish. Move or delete its servers before removing a Spark from the
-panel, then stop or uninstall the service on the old host.
+Before removing a Spark from the panel:
+
+1. Finish all jobs involving the Spark, including transfers to or from it.
+2. Move or delete its servers. Deleting a server leaves its backups behind.
+3. In **Backups**, search for `spark:<id>` and export anything you want to keep.
+   Unpin and delete all [independent local archives](/Campfire/server-backups/#server-deletion-and-independent-archives)
+   on that Spark, including backups marked **No server**.
+
+Once the panel removes the Spark, stop or uninstall the service on the old host.
