@@ -45,14 +45,14 @@ relevant fields into one Ember; do not combine mutually exclusive alternatives.
 | `updateUrl`        | string  | Optional definition update source                                         |
 | `id`, `revision`   | string  | Panel-managed identity and content revision                               |
 | `origin`           | object  | Optional import attribution and compatibility notes                       |
-| `images`           | object  | Required nonempty map of image labels to container references             |
+| `images`           | object  | Required map of 1–32 image labels to container references                 |
 | `startup`          | string  | One startup command; alternative to `startup_commands`                    |
 | `startup_commands` | object  | Named startup alternatives; cannot accompany a nonempty `startup`         |
 | `startup_mode`     | string  | `direct` (default) or `image`                                             |
 | `startup_shell`    | string  | `sh` (default), `bash`, or `ash`                                          |
 | `work_dir`         | string  | Required absolute container working directory                             |
 | `user`             | string  | Required numeric non-root `UID` or `UID:GID`                              |
-| `variables`        | array   | Variable definitions; empty if omitted                                    |
+| `variables`        | array   | Up to 128 variable definitions; empty if omitted                          |
 | `installer`        | object  | Optional script installer or managed SteamCMD installer                   |
 | `console_commands` | boolean | Whether the game accepts interactive console commands; defaults to `true` |
 | `stop`             | string  | Console command or signal notation; image default if omitted              |
@@ -124,7 +124,7 @@ source as the update URL. See [definition updates](/Campfire/embers/#definition-
 
 | Property        | Rules                                                                                                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `images`        | At least one label-to-image entry; references must be nonempty, contain no whitespace/nulls, and not begin with `-` |
+| `images`        | From 1 to 32 label-to-image pairs; references must be nonempty, contain no whitespace/nulls, and not begin with `-` |
 | `startup`       | Command template; referenced variables must be declared or built in                                                 |
 | `startup_mode`  | Both modes preserve `ENTRYPOINT`. `direct` replaces `CMD` with shell arguments; `image` keeps `CMD`.                |
 | `startup_shell` | Direct mode only: `sh`, `bash`, or `ash`; must exist in the selected image                                          |
@@ -188,7 +188,16 @@ values describe configuration, not live CPU or memory usage.
 
 ## Installer
 
-**SteamCMD:** For an anonymously downloadable Linux dedicated server, set `"installer": { "type": "steamcmd", "app_id": 896660 }`. Use the dedicated server tool's Steam App ID (a positive 32-bit unsigned integer), not the retail game ID. Do not specify `image`, `entrypoint` or `script` in this installer. The Ember still needs a **runtime** image and startup command. See the [vanilla Valheim example](https://github.com/dougmaitelli/Campfire/blob/master/config/embers/valheim-steamcmd.json).
+**SteamCMD:** For an anonymously downloadable Linux dedicated server, set
+`"installer": { "type": "steamcmd", "app_id": 896660 }`. Use the dedicated server
+tool's Steam App ID (a positive 32-bit unsigned integer), not the retail game ID.
+Do not specify `image`, `entrypoint` or `script` in this installer. The Ember
+still needs a **runtime** image and startup command.
+
+For the [vanilla Valheim example](https://github.com/dougmaitelli/Campfire/blob/master/config/embers/valheim-steamcmd.json),
+set `PASSWORD` under **Variables** when [creating the server](/Campfire/first-server/#2-create-the-server).
+It requires at least five characters and is not private. Use a game-only password;
+do not embed credentials in the Ember.
 
 A Linux x86-64 Spark must advertise `server.install.steamcmd.v2`. It runs
 Campfire's managed installer (`steamcmd:latest`) in a disposable container;
@@ -288,7 +297,7 @@ backups; hiding a field is not encryption.
 | `nullable`                 | boolean          | Allow an empty, non-required value to bypass pattern/type checks; defaults to `false` |
 | `min`, `max`               | number           | Numeric bounds for `integer` or `numeric`                                             |
 | `min_length`, `max_length` | integer          | String-length bounds measured in Unicode characters                                   |
-| `choices`                  | array of strings | Exact allowed values; empty/omitted means unrestricted                                |
+| `choices`                  | array of strings | Up to 128 exact values per variable; empty/omitted means unrestricted                 |
 
 Boolean values are the strings `"0"` and `"1"`.
 Integer values must fit a signed 64-bit integer. URL values must be absolute URLs
@@ -349,6 +358,7 @@ allocations; the definition neither opens firewalls nor configures forwarding.
     {
       "path": "settings.json",
       "parser": "json",
+      "create": true,
       "values": { "network.port": "{{SERVER_PORT}}" }
     }
   ]

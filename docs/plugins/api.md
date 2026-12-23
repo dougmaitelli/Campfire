@@ -27,8 +27,10 @@ On server tabs, the following calls use a private message channel:
   Campfire checks the user's access and asks for confirmation outside the frame.
   `true` means queued, not completed; `false` means cancelled.
 
-Calls reject with `unavailable` or `rate_limited` on failure. Each page can
-have eight requests in flight and send 16 requests per second. Campfire closes
+Calls reject with an `Error` object. Check `error.message` for `unavailable`
+or `rate_limited`, as in the [Game club example](https://github.com/dougmaitelli/Campfire/blob/master/plugins/examples/club/ui/party.html).
+
+Each page can have eight requests in flight and send 16 requests per second. Campfire closes
 the page on the 33rd message in a one-second window, counting both requests
 and clicks. It also closes the page if startup or confirmation times out.
 Never retry a timed-out action automatically: it may already have been accepted.
@@ -52,9 +54,7 @@ Any language can target this ABI. Export linear memory as `memory` and a functio
 
 ### Read input
 
-`sdk.Read(key, out)` returns the full byte count, `sdk.Missing` or `sdk.Invalid`. Pass `nil` for `out` to query the size. Check the result against `len(out)` before slicing.
-
-`read` returns the full size, `-1` for missing or `-2` for invalid or denied access. If the size exceeds `outCap`, **nothing is written**. Pass a zero capacity to query a size, then check the result again after reading. Do not treat any returned length as usable until it fits the buffer.
+`sdk.Read(key, out)` and the `read` import return the full byte count, `sdk.Missing` (`-1`) for a missing value or `sdk.Invalid` (`-2`) for an invalid or denied read. To query the size, pass `nil` for `out` or set `outCap` to zero. If the value doesn't fit, **nothing is written**. On every read, check that the result is nonnegative and fits the buffer before using it (`0 <= n && n <= len(out)` in TinyGo).
 
 | Key                                                                                        | Value                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |

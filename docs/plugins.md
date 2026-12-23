@@ -236,12 +236,17 @@ release while the current plugin is running.
 publisher's address. The panel downloads packages directly from the publisher,
 which can see the panel's IP address. This is independent of the plugin's own
 network permissions. Automatic checks continue even if the plugin is disabled.
-Turn them off separately to stop scheduled requests. Changing the update URL
-requires fresh consent.
+Turn them off separately to stop scheduled requests.
 
-Campfire checks due sources at startup and every ten minutes. Each automatic
-check waits at least 24 hours after the previous check, including a failure.
-A manual check does not have to wait. Checks never run the downloaded code,
+With automatic checks enabled, Campfire looks for due checks at startup and
+every ten minutes. A check is due if the **current package** has never been
+checked or its last check was at least 24 hours ago, even if it failed.
+
+A replacement or rollback starts unchecked. If the update URL is identical,
+your consent carries over and Campfire can check again at the next sweep.
+A different URL requires fresh consent.
+
+You can check manually at any time. Checks never run the downloaded code,
 change the installation or enable new permissions.
 
 When a newer version is available:
@@ -255,7 +260,7 @@ When a newer version is available:
    Disabling cancels queued work and pauses schedules.
 3. Choose **Update plugin** to install the package you reviewed. Check settings,
    approve the new permissions and enable it. Then
-   [update the paused schedules](#update-disable-or-remove).
+   [review paused schedules](#update-disable-or-remove).
 
 A failed check does not mean the installed version is current. Verify the source
 independently, especially if the publisher changed the contents of the installed
@@ -279,10 +284,14 @@ you need before reloading. Review the new configuration before approving it.
 Back up data before changing versions; an older version might not understand data
 written by a newer one.
 
-After an update or rollback, enable the approved plugin, then open
-[Schedules](/Campfire/schedules/#plugin-actions). Edit each paused schedule,
-reselect the action from the current package, save and resume the schedule.
-You must reselect the action even if its ID hasn't changed.
+After an update or rollback, enable the approved plugin and open
+[Schedules](/Campfire/schedules/#plugin-actions). **Resume only the schedules
+you still want to run.** Before resuming:
+
+- If the schedule's saved package digest differs from the installed one, edit
+  the schedule, reselect the action and save, even if the action ID is unchanged.
+  If a rollback restores the matching package, no reselection is needed.
+- If a one-time schedule's start time has passed, set a new future time.
 
 Removal deletes all managed versions of that plugin ID, settings, credentials,
 storage, plugin activity and schedule definitions.

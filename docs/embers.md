@@ -42,8 +42,15 @@ Campfire tracks the corresponding file on `main` for normal Ember update checks.
 
 1. Open **Embers → Import Ember** and upload, paste, or enter a public HTTPS URL.
 2. Review the image, installer, variables, and compatibility notes.
-3. Resolve blocking errors and acknowledge warnings, then choose **Import Ember**.
-4. [Create a server](/Campfire/first-server/#2-create-the-server) and test
+3. For an Egg, check the [startup mode](/Campfire/ember-schema/#placeholders)
+   in the visual editor’s **Runtime** step:
+   - **Use image launcher** (default for new Egg imports) if the image reads
+     `STARTUP`. Spark passes the Egg command there and preserves the image’s
+     default command, including boot-time setup such as SteamCMD updates.
+   - **Run startup command directly** if the image needs Spark to run the game
+     command. Select a shell available in the image.
+4. Resolve blocking errors and acknowledge warnings, then choose **Import Ember**.
+5. [Create a server](/Campfire/first-server/#2-create-the-server) and test
    installation and startup before relying on it for a live game. If the Ember
    offers named startup commands, select one in the server's **General** step.
 
@@ -53,6 +60,16 @@ scripts are unsupported. Unknown or missing format versions prevent import.
 Empty Egg lists exported as `[]`, `{}`, or `null` are accepted.
 
 ## Conversion behavior
+
+Startup mode does not change the installer. An Egg installation script that
+runs SteamCMD remains a custom script. Only [managed SteamCMD](/Campfire/ember-schema/#installer)
+provides Campfire’s public-build checks and [Update game files](/Campfire/servers/#update-game-files).
+Review any other setup the script performs before replacing it.
+
+Native Embers and saved imports without `startup_mode` keep direct execution.
+If you switch to the image launcher, remove any manual launcher wrapper and
+restore the original game command before restarting to avoid running the
+launcher twice.
 
 - Egg boolean variables retain their `"1"`/`"0"` values.
 - Plain `url` validation is preserved. Protocol-qualified rules such as
@@ -69,7 +86,7 @@ Empty Egg lists exported as `[]`, `{}`, or `null` are accepted.
 
 Warnings identify behavior to review, such as ports or panel-specific features.
 Neither a warning acknowledgement nor successful conversion guarantees the image
-or installer will work. New Egg imports select **Use image launcher**: Spark supplies the Egg command as `STARTUP` and preserves the image's default command, including boot-time setup such as SteamCMD updates. For a plain image that needs Spark to run the command, choose **Run startup command directly** in the visual editor’s **Runtime** step before importing. Native Embers without `startup_mode` and already-saved imports keep direct execution. When switching a server that used a manual launcher wrapper, restore the original game command before restarting so the launcher is not invoked twice.
+or installer will work.
 
 Blocking errors indicate behavior Campfire cannot preserve: examples include
 inherited definitions, external mounts, privileged installers, custom log-file

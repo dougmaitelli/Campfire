@@ -85,7 +85,8 @@ standalone Spark CLI.
 | Repository queries or migrations             | Also run `make test-postgres` with `CAMPFIRE_TEST_POSTGRES` set to a **disposable** database URL with `CREATE SCHEMA` access.                                                                       |
 | Frontend logic or components                 | `pnpm --dir web run test:unit` or `pnpm --dir web run test:functional`.                                                                                                                             |
 | Browser interactions, layout, or screenshots | `make test-e2e`. Use the [browser testing guide](https://github.com/dougmaitelli/Campfire/blob/master/e2e/README.md) to run a single flow or update baselines in the same Docker environment as CI. |
-| Before submitting                            | `make check` runs formatting checks, vet, lint, Go race tests, frontend checks, and the build. Browser, PostgreSQL, and documentation checks are separate.                                          |
+| Plugin SDK or examples                       | Check the [build and test prerequisites](/Campfire/plugins/examples/#build-and-test), then run `make test-plugin-sdk` as CI does.                                                                   |
+| Before submitting                            | `make check` runs formatting checks, vet, lint, Go race tests, frontend checks, and the build. Browser, PostgreSQL, plugin SDK, and docs checks are separate.                                       |
 
 ## Mock scenarios
 

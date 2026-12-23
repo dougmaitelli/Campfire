@@ -39,8 +39,9 @@ Spark connection. Expired or unavailable state does not mean zero players.
 ## Build a publisher
 
 Start with a test server and enable the integration as described above. Try the
-[Node.js example](#example-publisher) or use the curl requests in
-[Publishing state and events](/Campfire/game-integrations/publishing/).
+[curl requests](/Campfire/game-integrations/publishing/#publish-data) to send
+state and events without registration, or use the [Node.js example](#example-publisher)
+to try field labels too.
 
 - **State** describes what is true now, such as the player count. Send a complete snapshot regularly.
 - **Events** describe what happened, such as a player joining. Give each event a stable ID for retries.
@@ -53,14 +54,16 @@ uses built-in modules to register labels and send one state snapshot or event.
 Registration is optional, but this example waits for it to succeed, so Spark
 must be connected to Campfire. Each invocation sends the same revision 1
 definitions as the [registration example](/Campfire/game-integrations/publishing/#startup-registration-and-labels).
-If you already registered a higher revision or different definitions, use a
-fresh test server to avoid a `409`. Copy the script into a game container with
-Node.js:
+Use a fresh test server if you already registered a higher revision or different
+definitions. Copy the script into a game container with Node.js:
 
 ```sh
 node game-publisher.mjs state
 node game-publisher.mjs event
 ```
+
+If registration returns `409`, [check placement and integration settings](/Campfire/game-integrations/publishing/#startup-registration-and-labels)
+before changing revisions.
 
 It discovers `CAMPFIRE_GAME_SOCKET`; host-side development can supply the specific
 server's socket path as the second argument. It makes one attempt, not a production
@@ -78,15 +81,18 @@ worker. Never perform socket I/O, uploads, sleeps, or retries on the simulation
 thread.
 
 1. [Connect to the socket](/Campfire/game-integrations/publishing/#socket-discovery).
-   [Register labels](/Campfire/game-integrations/publishing/#startup-registration-and-labels)
-   if needed, but don't wait for registration to send events to Spark's offline queue.
-2. Send periodic complete state snapshots, keeping only the newest unsent state.
-3. Create each event envelope once. If loss before Spark accepts it matters,
-   persist it in a bounded producer outbox.
+2. Send periodic complete [state snapshots](/Campfire/game-integrations/publishing/#state-snapshots),
+   keeping only the newest unsent state.
+3. Create each [event envelope](/Campfire/game-integrations/publishing/#events) once.
+   If loss before Spark accepts it matters, persist it in a bounded producer outbox.
 4. Remove the outbox copy after `202`, acknowledging Spark's queue lifetime and
    placement limits.
 5. Retain attachment bytes and metadata until `204` or your retry budget expires.
 6. Use a short, bounded shutdown flush; never block game shutdown indefinitely.
+
+If you [register labels](/Campfire/game-integrations/publishing/#startup-registration-and-labels)
+at startup, do it independently so events can reach Spark's offline queue even
+when registration fails.
 
 Rate-limit normal traffic so event bursts do not starve state heartbeats. Media
 support is optional; state/event publishers need not implement attachments.

@@ -89,7 +89,9 @@ is interrupted and leaves the server `not_installed`, retry the maintenance
 action instead. For `reinstall`, use `mode: "keep"` to preserve existing files.
 
 For [runtime image updates](/Campfire/servers/#update-the-runtime-image), check
-`can_update_runtime` and wait until the server is idle and running or stopped.
+that `can_update_runtime` is true and `busy` is false. The server must be
+stopped or running with `ready: true`. After syncing a changed image, send
+`update_runtime` before restarting so Spark pulls before stopping the game.
 Spark selects the image from its deployment. Do not send an image or revision.
 
 Older Sparks lack `server.update_runtime.v1`. On completion, `runtime_update_result`

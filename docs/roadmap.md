@@ -25,7 +25,9 @@ New features should not grant existing plugins additional access without approva
 
 ## Automation
 
-- [ ] **Event-triggered actions** — Run one action on a server when a matching event
-      occurs. For example, restart the server when a specific error appears in its log.
-      Check permissions when the action runs and use a cooldown so repeated log lines
-      don’t trigger a restart loop.
+Today, approved plugins can respond to selected events by requesting a
+[power operation or backup](/Campfire/plugins/#server-actions). Campfire checks
+permissions and enforces a cooldown.
+
+- [ ] **Built-in event-triggered actions** — Let users configure a server action
+      for a matching event without installing a plugin.

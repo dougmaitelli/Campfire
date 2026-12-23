@@ -6,13 +6,14 @@ description: Look up Spark socket endpoints, queue behavior, retry limits, and p
 ## Spark socket endpoints
 
 Publish from inside the game container over the [private Unix socket](/Campfire/game-integrations/publishing/#socket-discovery).
-For request bodies, see [registration and publications](/Campfire/game-integrations/publishing/)
+For request bodies, see [state and events](/Campfire/game-integrations/publishing/#publish-data),
+[optional label registration](/Campfire/game-integrations/publishing/#startup-registration-and-labels)
 and [media uploads](/Campfire/game-integrations/media/).
 
 | Method and path                                   | Request                          | Success                                                                             |
 | ------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------- |
-| `PUT /v1/registration`                            | Label-registration JSON envelope | `204`: definitions durably stored in Campfire                                       |
 | `POST /v1/publish`                                | One state or event JSON envelope | State: `204`, snapshot accepted in memory; event: `202`, persisted in Spark's queue |
+| `PUT /v1/registration`                            | Label-registration JSON envelope | `204`: definitions durably stored in Campfire                                       |
 | `GET /v1/events/queue`                            | No body                          | `200` with queue-status JSON                                                        |
 | `PUT /v1/events/{event_id}/media/{attachment_id}` | Raw bytes and media headers      | `204`: attachment committed in Campfire                                             |
 
@@ -61,7 +62,7 @@ GET route.
 | `401` media                         | Check Spark's panel authentication; do not add a game API token.                                                                                        |
 | `403`                               | Stop publishing and report revoked configuration or server placement.                                                                                   |
 | `404` / `405`                       | Check the local `/v1` route and HTTP method.                                                                                                            |
-| `409` registration                  | Use the original manifest or a higher revision for changed definitions.                                                                                 |
+| `409` registration                  | Check server placement and integration settings first. Resend the current manifest unchanged or use a higher revision for changed definitions.          |
 | `409` event                         | Restore the original queued payload, or use a new ID for a distinct event.                                                                              |
 | `409` media with `Retry-After`      | Wait for the parent event to reach retained history, then retry unchanged.                                                                              |
 | `409` media without `Retry-After`   | The attachment ID has different content or metadata; do not overwrite it.                                                                               |

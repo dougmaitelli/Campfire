@@ -6,9 +6,9 @@ description: Create, install, and start a game server, then connect to it as a p
 ## Before you begin
 
 - **Administrators:** [install the panel](/Campfire/getting-started/) and
-  [enroll a Spark](/Campfire/spark-agent/). Check that the Spark is connected
-  and has [host ports available](/Campfire/spark-agent/#capacity-and-networking)
-  for the game's protocols.
+  [enroll a Spark](/Campfire/spark-agent/). Check that the Spark is connected.
+  You can [allocate host ports](/Campfire/spark-agent/#capacity-and-networking)
+  in advance or add eligible ports during creation.
 - **Other server creators:** ask an administrator for
   [creation access on the Spark](/Campfire/authentication/#creating-servers-and-granting-access),
   an imported Ember for your game, and available host ports. Then
@@ -39,6 +39,11 @@ Open **Servers → Create server**.
    port you need to an available host port with the same protocol. Remove
    unused [port mappings](/Campfire/servers/#port-mappings) rather than leaving
    rows incomplete. Allow the mapped host ports through the Spark host's firewall.
+   Administrators can choose **Add to Spark on create** when offered to allocate
+   the same port number and protocol declared by the Ember. Check the bind IP:
+   choices come from existing allocations, or `0.0.0.0` (all IPv4 interfaces)
+   if there are none. For a different bind IP, configure the allocation on the
+   Spark first.
 4. You can leave **Backups** and **Access** unchanged for now.
 5. Under **Review**, check the settings and choose **Create server**.
 

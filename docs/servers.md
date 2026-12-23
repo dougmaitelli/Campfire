@@ -316,6 +316,10 @@ skipping any that do not appear:
 Review and sync do not stop the game or run the installer. After syncing,
 choose the next step based on what changed:
 
+- **Runtime image changed:** choose [Update runtime image](#update-the-runtime-image)
+  before restarting. Spark pulls before stopping the game and restarts it only
+  if it was running and the image changed. Restart manually only if **Restart
+  required** remains after a successful update.
 - **Configuration only:** if **Restart required** appears, choose **Restart
   server** (`server.operate`) when players can disconnect. A stopped server
   uses the deployed configuration on its next start. Save-data paths apply

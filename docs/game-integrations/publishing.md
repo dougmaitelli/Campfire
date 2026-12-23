@@ -1,6 +1,6 @@
 ---
 title: Publishing state and events
-description: Connect to Spark from a game container, register field labels, and send snapshots and events.
+description: Connect to Spark from a game container, publish state snapshots and events, and optionally register field labels.
 ---
 
 [Enable the integration and restart the game](/Campfire/game-integrations/#use-a-game-integration)
@@ -21,73 +21,10 @@ path if an existing connection fails. The hostname in `http://spark/v1/publish`
 is only an HTTP host value: requests travel through the socket, not DNS or TCP.
 Do not send them to the panel's public URL or `/api/v1` endpoints.
 
-You can [publish data](#publish-data) immediately. Registration is optional.
-Spark can [queue events](/Campfire/game-integrations/api/#event-queue-and-retention)
+You can [publish data](#publish-data) immediately without
+[registering labels](#startup-registration-and-labels). Spark can
+[queue events](/Campfire/game-integrations/api/#event-queue-and-retention)
 even when disconnected from Campfire.
-
-### Startup registration and labels
-
-To give fields display labels, send `PUT /v1/registration` at startup with
-`Content-Type: application/json`. Registration creates no Activity entry.
-
-```json
-{
-  "version": 1,
-  "registration": {
-    "revision": 1,
-    "state_fields": { "game_mode": "Game mode" },
-    "event_fields": {
-      "game.announcement": {
-        "world": "World name",
-        "message": "Message",
-        "mod_version": "Mod version"
-      }
-    }
-  }
-}
-```
-
-This is the same revision 1 manifest as the [example publisher](/Campfire/game-integrations/#example-publisher).
-Use a test server without another publisher's registration. Save the example as
-`registration.json` and send it from the game container:
-
-```sh
-curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
-  --include --max-time 12 --request PUT \
-  --header 'Content-Type: application/json' \
-  --data-binary @registration.json \
-  http://spark/v1/registration
-```
-
-| Property                        | Rules                                                                                          |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `version`                       | Integer `1`                                                                                    |
-| `registration.revision`         | Positive, monotonically increasing integer, at most `9007199254740991`                         |
-| `registration.state_fields`     | Optional map of state field keys to labels; at most 32 entries                                 |
-| `registration.secondary_fields` | Optional set of state field IDs to show only under console details (see below)                 |
-| `registration.event_fields`     | Optional map of event types to field-label maps; at most 32 event types and 32 fields per type |
-
-Field keys and event types follow the [field-name rules](#field-types-and-limits).
-Labels are nonempty UTF-8 strings of at most 128 bytes, without control characters
-or leading/trailing whitespace. They are plain text, not HTML. The envelope must
-fit within 16 KiB. Registration defines labels, not values, so fields can be
-registered before they are published.
-
-Repeating identical definitions at the same revision is idempotent. Changed
-definitions require a higher revision; a stale revision or different definitions
-at the same revision return `409`. A newer manifest replaces all definitions:
-omitted definitions are removed, and an empty manifest is valid.
-
-A `204` confirms Campfire stored the definitions. They persist across panel and
-Spark restarts until replaced or the server is deleted. Spark does not queue
-registrations offline. On `503`, retry with bounded backoff without delaying
-event publication.
-
-Registered labels are authoritative; publications need only field keys and values.
-Unregistered keys display exactly as supplied. Labels do not change filter or
-card-selection identities. Updated registrations can rename fields in retained
-history, but do not rewrite messages already sent to Discord. Campfire supplies
-its own labels for built-in `players` and `capacity`.
 
 ## Publish data
 
@@ -128,8 +65,8 @@ curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
 | `fields`              | Optional map of up to 32 scalar or flat-list values   |
 | `field_labels`        | Optional inline-label map for unregistered publishers |
 
-With the [example registration](#startup-registration-and-labels), `game_mode` displays as **Game mode**.
-The unregistered list displays under its key, `player_names`.
+A `204` confirms Campfire accepted the snapshot. Without labels, look for
+`game_mode` and `player_names` in the server readings.
 
 State is a complete replacement: omitted fields clear previous values, and
 `{"version":1,"state":{}}` clears the snapshot. Omit unknown player counts;
@@ -166,8 +103,18 @@ or restarts outside Campfire take effect on the next runtime observation.
 }
 ```
 
-Send the event with the same curl request, substituting `event.json`. Generate
-its ID and timestamp once when the event happens, not on each request attempt.
+Save as `event.json`. Set the ID and timestamp once when the event happens,
+not on each request attempt.
+
+```sh
+curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
+  --include --max-time 12 \
+  --header 'Content-Type: application/json' \
+  --data-binary @event.json http://spark/v1/publish
+```
+
+A `202` confirms Spark queued the event. Check **Activity → Game events** for
+**World update** once Spark delivers it to Campfire.
 
 | Property       | Rules                                                                      |
 | -------------- | -------------------------------------------------------------------------- |
@@ -218,6 +165,73 @@ can read both built-in counts and all custom fields, including player lists,
 and may retain that data. Publish only information appropriate for these audiences.
 
 ## Field display options
+
+### Startup registration and labels
+
+To display `game_mode` as **Game mode** and label event fields, send
+`PUT /v1/registration` with `Content-Type: application/json`. You can register
+at startup, before publishing any values, or after trying the examples above.
+Registration is optional and creates no Activity entry.
+
+```json
+{
+  "version": 1,
+  "registration": {
+    "revision": 1,
+    "state_fields": { "game_mode": "Game mode" },
+    "event_fields": {
+      "game.announcement": {
+        "world": "World name",
+        "message": "Message",
+        "mod_version": "Mod version"
+      }
+    }
+  }
+}
+```
+
+This is the same revision 1 manifest as the [example publisher](/Campfire/game-integrations/#example-publisher).
+Use a test server without another publisher's registration. Save the example as
+`registration.json` and send it from the game container:
+
+```sh
+curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
+  --include --max-time 12 --request PUT \
+  --header 'Content-Type: application/json' \
+  --data-binary @registration.json \
+  http://spark/v1/registration
+```
+
+| Property                        | Rules                                                                                          |
+| ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `version`                       | Integer `1`                                                                                    |
+| `registration.revision`         | Positive, monotonically increasing integer, at most `9007199254740991`                         |
+| `registration.state_fields`     | Optional map of state field keys to labels; at most 32 entries                                 |
+| `registration.secondary_fields` | Optional set of state field IDs to show only under console details (see below)                 |
+| `registration.event_fields`     | Optional map of event types to field-label maps; at most 32 event types and 32 fields per type |
+
+Field keys and event types follow the [field-name rules](#field-types-and-limits).
+Labels are nonempty UTF-8 strings of at most 128 bytes, without control characters
+or leading/trailing whitespace. They are plain text, not HTML. The envelope must
+fit within 16 KiB.
+
+A `204` confirms Campfire stored the definitions. They persist across panel and
+Spark restarts until replaced or the server is deleted. Spark does not queue
+registrations offline. On `503`, retry with bounded backoff without delaying
+event publication.
+
+On `409`, first check that the server still exists, is assigned to this Spark,
+and has game integration enabled. A higher revision cannot fix invalid placement.
+If placement is correct, check for a stale revision or different definitions at
+the same revision. Resend the current manifest unchanged or use a higher revision
+for changes. A newer manifest replaces all definitions: omitted definitions are
+removed, and an empty manifest is valid.
+
+Registered labels are authoritative; publications need only field keys and values.
+Unregistered keys such as `player_names` display exactly as supplied. Labels do
+not change filter or card-selection identities. Updated registrations can rename
+fields in retained history, but do not rewrite messages already sent to Discord.
+Campfire supplies its own labels for built-in `players` and `capacity`.
 
 ### Secondary state fields
 

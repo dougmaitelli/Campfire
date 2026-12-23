@@ -101,7 +101,7 @@ alerts, Campfire sends the server name, alert title and guidance, not raw
 console output. Treat URLs containing credentials as secrets. Restart or
 recreate the panel after changing its environment settings.
 
-Administrators can inspect delivery counts, send a test notification, and
+Administrators can inspect Apprise delivery counts, send a test notification, and
 retry unexpired failures through the [notifications API](/Campfire/api/publishing/#notifications).
 For a single server message, use **Retry** in server **Activity** when available.
 
@@ -117,29 +117,22 @@ selected server events to other destinations, such as Telegram.
 
 ## Activity and delivery troubleshooting
 
-Open a server's **Activity** tab to investigate what happened without changing
-anyone's personal inbox read state:
-
-1. Choose **Operations** to follow operations and copy or transfer jobs, **Game
-   events** for mod publications, or **Notifications** for delivery outcomes.
-2. Use the available filters to narrow the history. Game events offer event-type
-   and field filters; notifications can be filtered by provider and destination.
-3. Open a source entry to inspect its details and related notifications. Open a
-   notification to inspect its destination, attempts, and source, or follow its
-   Discord link when available.
-4. Campfire retries temporary failures automatically. For a failed delivery,
-   fix the connection or permissions and choose **Retry** if available.
-   Campfire checks missing Discord receipts automatically and blocks resending
-   if the original message may already exist. See
-   [Discord delivery recovery](/Campfire/discord/#delivery-and-card-recovery).
+- **Inbox and Apprise:** Open the server's **Activity → Notifications** and
+  filter by provider. Open a message to see its source and any Apprise delivery
+  attempts. Fix the cause of a failed delivery, then choose **Retry** if available.
+- **Discord messages:** In **Activity → Notifications**, filter by destination.
+  Open the message to check attempts or follow its Discord link. Campfire
+  checks unconfirmed sends automatically. For a failed send, restore access
+  before [retrying the message](/Campfire/discord/#delivery-and-card-recovery).
+- **Discord cards:** Check **Card publishing** in the server's integration
+  settings or the [status page settings](/Campfire/status-pages/#publish-a-live-discord-card).
+- **Device push:** Check your inbox first. If the message is there, check the
+  [installed app's push setting](#push-on-this-device) and the device's
+  notification permissions. Activity has no per-device push receipts.
 
 Access follows the source's permissions; retry actions require the corresponding
 configuration or notification-management permissions. See
 [Permissions reference](/Campfire/authentication/permissions/#permissions-for-related-features).
-
-Job retry and cancellation act on the job itself, not its notifications. Follow
-[copy and transfer recovery](/Campfire/server-transfers/) for those operations.
-Administrators can use **Jobs** for a cross-server job view.
 
 ## Inbox retention
 

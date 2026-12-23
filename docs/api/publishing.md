@@ -33,7 +33,7 @@ A public entry reports `online`, `offline`, or `unknown` and includes availabili
 | `GET /notifications/unread`                | `notifications.read`   | Returns `{"unread":3}` when three visible messages are unread.                                        |
 | `PUT /notifications/{notificationID}/read` | `notifications.write`  | Send `{"read":true}` or `{"read":false}`. Returns `204`.                                              |
 | `POST /notifications/read-all`             | `notifications.write`  | Send `{"through_id":123}` using the highest notification ID you intend to acknowledge. Returns `204`. |
-| `GET /notifications/status`                | `notifications.manage` | Delivery counts, resource thresholds, sampling interval, and Apprise availability.                    |
+| `GET /notifications/status`                | `notifications.manage` | Pending and failed Apprise counts, resource thresholds, sampling interval, and Apprise availability.  |
 | `POST /notifications/test`                 | `notifications.manage` | Generate a test notification. Returns `202` with `notification_id` and `apprise_queued`.              |
 | `POST /notifications/retry-deliveries`     | `notifications.manage` | Requeue unexpired failed Apprise deliveries. Returns `204` even when none qualify.                    |
 
@@ -68,7 +68,7 @@ For each game server, a given `integration_id` and `channel_id` pair can have on
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `GET /servers/{id}/integrations/discord`                                         | Returns `connections`, `sources`, binding `items`, and available field labels.                          |
 | `POST /servers/{id}/integrations/discord`                                        | Send binding settings. Returns `201` with the saved binding.                                            |
-| `PUT /servers/{id}/integrations/discord`                                         | Apply a batch with `upserts` (each has `id` and `settings`) and `remove_ids`. Returns the updated list. |
+| `PUT /servers/{id}/integrations/discord`                                         | Send `upserts` (each has `id` and `settings`) and `remove_ids`. Returns an array of saved upserts only. |
 | `GET /servers/{id}/integrations/discord/{bindingID}`                             | Read one binding and its status.                                                                        |
 | `PUT /servers/{id}/integrations/discord/{bindingID}`                             | Replace the editable binding settings. Returns the saved binding.                                       |
 | `DELETE /servers/{id}/integrations/discord/{bindingID}`                          | Remove a single destination.                                                                            |
@@ -77,3 +77,5 @@ For each game server, a given `integration_id` and `channel_id` pair can have on
 | `POST /servers/{id}/integrations/discord/{bindingID}/card/retry`                 | Send `{}` to retry the destination's live card. Returns `204`.                                          |
 | `GET /servers/{id}/integrations/discord/{bindingID}/messages`                    | Page of delivery history. Optional `state` filter.                                                      |
 | `POST /servers/{id}/integrations/discord/{bindingID}/messages/{messageID}/retry` | Send `{}` to retry an eligible message delivery. Returns `204`.                                         |
+
+A removal-only batch returns `[]` even if other destinations remain. Use `GET /servers/{id}/integrations/discord` for the complete list in `items`.

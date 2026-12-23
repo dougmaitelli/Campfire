@@ -38,6 +38,11 @@ Different game servers can share a channel and have separate cards. Each game
 server can use a channel only once, even if the destination is disabled. Edit
 the existing destination to change its subscriptions rather than adding another.
 
+**Before enabling game events**, check what the game publishes. Filters select
+whole events, not which fields to share. A matching message can include the
+event title, body and up to 10 data fields, even fields you didn't filter on.
+[Screenshots and clips](#game-screenshots-and-clips) follow as separate messages.
+
 1. Open a game's console and choose
    **More server actions → Edit server → Integrations → Add integration**.
 2. Select the saved integration and a channel, then enable the destination.
@@ -99,7 +104,10 @@ channels, and network errors do not create replacement cards. Moving channels
 requires removal of the old card first. Disabling a card, destination, or global
 connection requests removal; restore bot access if cleanup remains pending.
 
-To publish several servers in one card, [publish a status page to Discord](/Campfire/status-pages/#publish-a-live-discord-card).
+A [multi-server Discord card](/Campfire/status-pages/#publish-a-live-discord-card)
+requires a **public status page**. The card shows names and availability, but
+anyone with the web page's URL can also see public game addresses and **all
+available game readings**, including player names if reported.
 
 ## Game screenshots and clips
 
@@ -116,19 +124,24 @@ uploaded to Discord remain there independently of panel retention.
 
 ## Delivery and card recovery
 
+For a failed delivery, fix the reported problem first. If the bot lost access,
+restore its permissions and verify the channel is available. **Saving unchanged
+settings does not retry delivery.** Use the recovery action when available:
+
+- **Notification:** Open the failed message in
+  [Activity → Notifications](/Campfire/notifications/#activity-and-delivery-troubleshooting)
+  and choose **Retry**. Retry each failed message you still want delivered.
+- **Card:** Open **Card publishing** in the server's integration settings or
+  the status page settings and choose **Retry card**.
+
 | What you see                            | What to do                                                                                           |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | No Discord servers in setup             | Check that the bot was installed in the intended Discord server, then reopen its form.               |
-| An unavailable channel                  | Fix role or channel permissions, reopen the server's integration settings, and save the destination. |
-| Failed notification or card             | Fix the reported issue, then choose **Retry** or **Retry card** if available.                        |
+| An unavailable channel                  | Restore bot permissions and reopen the server's integration settings to verify channel availability. |
 | Unconfirmed notification                | Campfire checks for the original message automatically.                                              |
 | Unconfirmed card                        | Use **Check card** to look for the message whose creation response was lost.                         |
 | A deliberately deleted card             | Leave the destination enabled; Campfire periodically checks and recreates confirmed missing cards.   |
 | Cleanup pending after a move or disable | Restore the bot's access to the old channel and retry.                                               |
-
-Open **Activity → Notifications** for delivery attempts and recovery actions. See
-[Activity troubleshooting](/Campfire/notifications/#activity-and-delivery-troubleshooting)
-for navigation and filtering.
 
 Discord rate limits pause the affected channel or connection until its cooldown
 ends. Credential failures pause the connection; channel failures pause only

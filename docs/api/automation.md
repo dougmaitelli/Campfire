@@ -42,13 +42,18 @@ For example, this `POST /schedules` body creates a **disabled** daily restart. S
 }
 ```
 
-Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, `command`, and [`plugin`](#plugin-actions). A `command` schedule needs the `command` text and `server.console.write`. A backup schedule accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules.
+Use a five-field cron expression for recurrence, or omit it and supply `next_run_at` in Unix seconds for a one-time execution. Actions are `start`, `stop`, `restart`, `kill`, `backup`, `command`, and [`plugin`](#plugin-actions).
+
+- **Command:** requires `server.console.write`. The `command` text is write-only. Supply it on creation or when switching to `command`. On a `PUT` that keeps the `command` action, omit `command` or send `""` to preserve the stored text.
+- **Backup:** accepts `backup_mode` (`full` or `savedata`) and `backup_stop_server`. Retention is configured on the server backup policy, not on schedules.
 
 Creating or editing a schedule, or changing its enabled state, sets the execution account and scope limit to the caller's. **Run now** uses the requester for that attempt only. See [schedule ownership and dispatch](/Campfire/schedules/#create-a-schedule).
 
 On backup schedule creation, `initial_backup: true` lets the server wizard retry a lost create response. Repeating the same request returns the original schedule only while its definition is unchanged. A different request or an intervening edit returns `412`; review the schedule instead of retrying the write.
 
 Use the returned run `id` to identify the attempt in execution history. `trigger` is `manual` for **Run now** and explicit retries, or `schedule` for automatic one-time and recurring runs. Inspect `state`, `message`, `started_at`, and `finished_at`. Terminal states include `succeeded`, `failed`, `interrupted`, `cancelled`, and `skipped`.
+
+**Run now** uses the current schedule. **Retry** creates a new run `id` with `retry_of` set to the original run ID. It reuses the original action, `only_when_running`, `backup_mode` and `backup_stop_server`, even after schedule edits. Only failed or interrupted `install`, `start`, `stop`, `restart`, `kill` and `backup` operations qualify. From server activity, check `can_retry_operation` on the entry details and use `operation.id` as `runID`, not the activity entry key.
 
 ### Plugin actions
 

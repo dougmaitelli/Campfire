@@ -51,6 +51,9 @@ command schedules cannot be saved or enabled. If support is disabled after a
 schedule is created, its next attempted execution fails with **This game does not
 support console commands.** No command is sent to Spark.
 
+Stored command text is write-only. When editing a command schedule, leave the
+command blank to keep it or enter a replacement.
+
 For backup schedules, choose **Full server** or **Save data only**, and optionally
 **Stop server during backup**. See [backup types](/Campfire/server-backups/#choose-a-backup-type)
 and [scheduled backup behavior](/Campfire/server-backups/#scheduled-backups)
@@ -124,5 +127,14 @@ Open a schedule to review its settings, past runs, and any reported errors.
 `server.schedules.manage` and the permission for the scheduled action, such as
 `server.operate` for a restart or `server.backups.create` for a backup.
 
-**Run now** and retrying a scheduled execution both require `server.schedules.run`
-and permission for the underlying action.
+Check the current server state before repeating an operation:
+
+- **Run now** uses the schedule's current settings.
+- **Retry** repeats a failed or interrupted start, stop, restart, kill, backup
+  or install. It keeps the original running condition, backup type and stop
+  option, even after edits. A backup retry can still stop the game. Commands
+  and skipped runs cannot be retried.
+
+Both create a new manual attempt with its own run ID. Automatic runs appear
+as scheduled. **Run now** and retries of scheduled work require
+`server.schedules.run` and permission for the action.

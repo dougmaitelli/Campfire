@@ -156,10 +156,11 @@ does not imply that every action is available. See
 
 ## Long-running work and recovery
 
-The panel coordinates work; Spark executes local container and filesystem
-operations. Schedules are dispatched by the panel using current authorization,
-while the assigned Spark performs the requested action. The panel must be running
-to dispatch scheduled work.
+The panel must be running to dispatch scheduled work. It checks current
+authorization and sends scheduled server actions to the assigned Spark for
+execution. Scheduled [plugin actions](#panel-plugins) run on the panel even
+when Spark is offline. Any power operation or backup a plugin requests still
+requires Spark.
 
 Recovery depends on the operation, not on a blanket promise that every browser
 request resumes. Copy and transfer jobs keep durable progress and recovery state
@@ -260,6 +261,8 @@ holds references, not the credential files or key. API responses and audit recor
 do not expose tokens. See [Discord integration](/Campfire/discord/) for provider
 behavior and recovery, and [Notifications](/Campfire/notifications/) for monitoring
 and Activity workflows.
+
+### Panel plugins
 
 [Panel plugins](/Campfire/plugins/) can subscribe to [selected server events](/Campfire/plugins/features/#event-selection),
 including game events but not media uploads.

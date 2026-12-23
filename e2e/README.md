@@ -111,8 +111,17 @@ against its own copy of the same server and UI. To reproduce one shard locally,
 run `sh e2e/scripts/docker.sh --shard=1/3`, replacing `1` with the shard number.
 Each `browser-test-results-<shard>` artifact contains the HTML report, failure
 screenshots, traces, and videos. Use `pnpm --dir e2e exec playwright show-report`
-to inspect a local report. For native interaction debugging, install Go and Node,
-run `pnpm install --frozen-lockfile` in `web/` and `e2e/`, then run
-`pnpm --dir e2e exec playwright install chromium` and `pnpm --dir e2e run test:e2e:ui`.
+to inspect a local report.
+
+For native interaction debugging, install the
+[local development prerequisites](../docs/development.md#start-the-application),
+then run from the repository root:
+
+```sh
+make dependencies
+pnpm --dir e2e exec playwright install chromium
+pnpm --dir e2e run test:e2e:ui
+```
+
 Outside the Docker runner, Playwright skips snapshot comparisons and updates;
 native fonts or browsers cannot overwrite the shared baselines by accident.
