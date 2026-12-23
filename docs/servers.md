@@ -126,11 +126,11 @@ Use **Console** to follow Docker image pulls, installer output, and the running
 game's standard output and error streams. Reading output requires
 `server.console.read`; sending commands requires `server.console.write`. A Log
 viewer can follow output without power controls or command access. See the
-[permission hierarchy](/Campfire/authentication/#permission-hierarchy).
+[permission hierarchy](/Campfire/authentication/permissions/#permission-hierarchy).
 
 **Console** shows current CPU, memory, and game-data disk usage. CPU and memory
 history covers the last hour. Gaps indicate unavailable readings. Disk usage
-has no history. For [secondary game readings](/Campfire/game-integrations/#secondary-state-fields),
+has no history. For [secondary game readings](/Campfire/game-integrations/publishing/#secondary-state-fields),
 choose **Show details**.
 
 **Uptime history** covers the last 24 hours in 15-minute intervals, even for

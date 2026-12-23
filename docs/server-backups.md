@@ -13,7 +13,7 @@ Storage indicators distinguish local storage (panel or Spark) from off-host S3.
 
 Creating, restoring, downloading, and deleting backups require separate grants;
 backup policy requires `server.configure`. See
-[Accounts and access](/Campfire/authentication/#permission-hierarchy) for the
+[Permissions reference](/Campfire/authentication/permissions/#permission-hierarchy) for the
 permissions and Backup maintainer preset.
 
 ## Choose a backup type
@@ -283,7 +283,7 @@ upgrade, Campfire does not guess it or purge their files; recover those bytes fr
 the original host. Configured S3 copies remain downloadable.
 
 Game snapshots do not replace backups of the panel database, its finalized upload
-library, and node identities; see [installation backups and upgrades](/Campfire/operations/).
+library, and node identities; see [Backup and disaster recovery](/Campfire/operations/backups/).
 If catalog registration cannot be confirmed after an upload is durably stored,
 Campfire keeps the file rather than risking deletion of a committed archive.
 Recover unregistered files from the panel state's `backups/` directory by importing

@@ -9,7 +9,7 @@ Spark's private metadata.
 
 Browsing and downloading require `server.files.read`. Editing, uploads, moving,
 archives, and chmod require `server.files.write`; deletion requires
-`server.files.delete`. See the [permission hierarchy](/Campfire/authentication/#permission-hierarchy)
+`server.files.delete`. See the [permission hierarchy](/Campfire/authentication/permissions/#permission-hierarchy)
 for prerequisite grants.
 
 Browsing, downloads, and file changes work while a game is running, starting,

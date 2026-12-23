@@ -102,7 +102,7 @@ SQLite and PostgreSQL store the same application records. Neither replaces the
 panel's private filesystem state: a database-only backup cannot recover the
 signing authority or decrypt integration credentials. Likewise, panel state does
 not replace Spark identities or game-data backups. See
-[Upgrades and recovery](/Campfire/operations/).
+[Backup and disaster recovery](/Campfire/operations/backups/).
 
 Game events are durable records with retention limits. Current game state is a
 replaceable, expiring snapshot, independent of runtime status. A running game can
@@ -205,8 +205,9 @@ These have deliberately different delivery guarantees:
 - **Media** succeeds after Campfire commits the attachment; the publisher retains
   responsibility for retrying interrupted uploads.
 
-See [Game integrations](/Campfire/game-integrations/) for the publishing contract,
-limits, and error handling.
+See [Publishing state and events](/Campfire/game-integrations/publishing/) for
+request examples and the [game integration API](/Campfire/game-integrations/api/)
+for limits and error handling.
 
 ### History pagination
 

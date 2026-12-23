@@ -45,7 +45,7 @@ Campfire checks both the token's scopes and its owner's current permissions on t
 | Export platform audit history                   | `audit.view` on an account with audit access                                      |
 | Read and mark the account's notifications       | `notifications.read` and `notifications.write`                                    |
 
-Include `server.view` when selecting any other `server.*` scope. Campfire adds prerequisite scopes at creation. For example, `server.files.read` also includes the underlying operation and console-reading permissions. See the [server permission hierarchy](/Campfire/authentication/#permission-hierarchy) and [platform scope catalog](/Campfire/authentication/#platform-token-scopes).
+Include `server.view` when selecting any other `server.*` scope. Campfire adds prerequisite scopes at creation. For example, `server.files.read` also includes the underlying operation and console-reading permissions. See the [server permission hierarchy](/Campfire/authentication/permissions/#permission-hierarchy) and [platform scope catalog](/Campfire/authentication/tokens/#platform-token-scopes).
 
 Select `*` alone for all token-eligible access held by the account. Even with `*`, plugin management, plugin schedules, plugin pages and direct plugin actions require your own browser session. `server.plugins.run` is a server permission, not a token scope.
 

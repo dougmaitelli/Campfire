@@ -178,7 +178,7 @@ panel's state directory as a matching backup. The directory contains the
 encryption key and encrypted token files; a database backup alone is insufficient.
 
 1. Stop the panel and take a consistent database and state backup, following
-   [Upgrades and recovery](/Campfire/operations/). Include both the database and
+   [Backup and disaster recovery](/Campfire/operations/backups/). Include both the database and
    filesystem state when using PostgreSQL.
 2. Restore the matching database, key, and credentials together. Preserve private
    ownership and permissions so only the panel's operating-system user can read

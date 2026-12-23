@@ -1,0 +1,47 @@
+---
+import MarkdownContent from "@astrojs/starlight/components/MarkdownContent.astro";
+import { getCollection, render } from "astro:content";
+
+// A fragment never reaches the server. Keep bookmarks into the former single-page
+// guides working, with a normal link at the target when JavaScript is disabled.
+const { id } = Astro.locals.starlightRoute.entry;
+const split = ["authentication", "operations", "game-integrations"].includes(
+  id,
+);
+const links: { slug: string; text: string; href: string }[] = [];
+if (split) {
+  const children = await getCollection("docs", (page) =>
+    page.id.startsWith(`${id}/`),
+  );
+  for (const child of children) {
+    const { headings } = await render(child);
+    for (const { slug, text } of headings) {
+      links.push({ slug, text, href: `/Campfire/${child.id}/#${slug}` });
+    }
+  }
+}
+---
+
+<MarkdownContent>
+  {links.map(({ slug, text, href }) => (
+    <a id={slug} class="moved-section" href={href} data-pagefind-ignore>
+      Continue to {text}
+    </a>
+  ))}
+  <slot />
+</MarkdownContent>
+
+{split && <script is:inline>
+  function followSection() {
+    const link = document.getElementById(location.hash.slice(1));
+    if (link?.matches("a.moved-section")) location.replace(link.href);
+  }
+  followSection();
+  window.addEventListener("hashchange", followSection);
+</script>}
+
+<style>
+  .moved-section:not(:target) {
+    display: none;
+  }
+</style>

@@ -62,7 +62,7 @@ for an example.
 - **[Ember catalog and imports](https://dougmaitelli.github.io/Campfire/embers/)** — browse the official game catalog or import your own Ember or supported Egg. Preview definitions, review warnings, and choose when to apply updates.
 - **User accounts and roles** — control access through platform roles, server ownership, and memberships. Each user can choose a panel language or follow their browser preference.
 - **Permission preview** — Admin-only, read-only “View as…” to inspect another user's access
-- **[Authentication and API tokens](https://dougmaitelli.github.io/Campfire/authentication/)** — local password accounts with optional two-factor authentication, OpenID Connect for single sign-on, and scoped, expiring personal tokens
+- **[Authentication](https://dougmaitelli.github.io/Campfire/authentication/oidc/)** — local password accounts with optional two-factor authentication, OpenID Connect for single sign-on, and [scoped, expiring API tokens](https://dougmaitelli.github.io/Campfire/authentication/tokens/)
 - **[Monitoring and notifications](https://dougmaitelli.github.io/Campfire/notifications/)** — view live resource usage, receive sustained resource and health alerts, and optionally deliver notifications through Apprise
 - **[Game integrations](https://dougmaitelli.github.io/Campfire/game-integrations/)** — display player counts, custom game state including player-name lists, and retained events with screenshots and clips published by game mods or adapters
 - **[Discord integration](https://dougmaitelli.github.io/Campfire/discord/)** — send filtered event notifications and game media to multiple channel destinations, and publish live server cards with selected game fields
@@ -158,9 +158,9 @@ and [full environment reference](config/campfire.env.example). Values added to
 Keep the `campfire-data` volume persistent: it holds private identities and the
 default SQLite database. Back up the panel volume, your database, and each
 Spark's state and game data before upgrades. Game snapshots protect individual
-games; they do not replace an installation backup. Follow the
-[upgrade and recovery guide](https://dougmaitelli.github.io/Campfire/operations/)
-for backup, upgrade, and administrator recovery procedures.
+games; they do not replace an [installation backup](https://dougmaitelli.github.io/Campfire/operations/backups/).
+See [Upgrading Campfire](https://dougmaitelli.github.io/Campfire/operations/)
+or [Administrator recovery](https://dougmaitelli.github.io/Campfire/operations/administrator-recovery/).
 
 ## Development
 

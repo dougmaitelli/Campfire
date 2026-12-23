@@ -194,7 +194,7 @@ preserves externally assigned quota projects and subvolumes.
 own subvolume. A Btrfs snapshot of the parent contains an empty directory at
 that path. It can preserve Spark's configuration and still omit every game save.
 Use a full Campfire backup for each server or include each data subvolume in
-your host snapshot job. See [host backup and recovery](/Campfire/operations/#btrfs-host-snapshots).
+your host snapshot job. See [host backup and recovery](/Campfire/operations/backups/#btrfs-host-snapshots).
 
 The panel identifies the accounting method and shows whether the configured
 allocation is enforced. Managed directories retain native usage counters with
@@ -284,7 +284,7 @@ re-enrollment.
 
 In **Features**, green means available, red means unavailable, and orange means
 Spark needs an update to use that feature. If remote update
-is unavailable, [upgrade the binary manually](/Campfire/operations/).
+is unavailable, [upgrade the binary manually](/Campfire/operations/#binary-upgrades).
 
 ### Cleanup and removal
 

@@ -14,7 +14,10 @@ export default defineConfig({
       logo: { src: "../web/public/brand/campfire.svg", alt: "Campfire" },
       favicon: "/favicon.png",
       customCss: ["./styles/docs.css"],
-      components: { Hero: "./components/Hero.astro" },
+      components: {
+        Hero: "./components/Hero.astro",
+        MarkdownContent: "./components/MarkdownContent.astro",
+      },
       editLink: {
         baseUrl: "https://github.com/dougmaitelli/Campfire/edit/master/docs/",
       },
@@ -42,7 +45,28 @@ export default defineConfig({
           label: "Configuration",
           items: [
             { label: "Settings reference", slug: "configuration" },
-            { label: "Accounts and access", slug: "authentication" },
+            {
+              label: "Accounts and access",
+              items: [
+                { label: "Users and roles", slug: "authentication" },
+                {
+                  label: "Permissions reference",
+                  slug: "authentication/permissions",
+                },
+                {
+                  label: "Authentication and OIDC",
+                  slug: "authentication/oidc",
+                },
+                {
+                  label: "My profile and security",
+                  slug: "authentication/profile",
+                },
+                {
+                  label: "API tokens and SSH keys",
+                  slug: "authentication/tokens",
+                },
+              ],
+            },
             { label: "Notifications", slug: "notifications" },
             { label: "Public status pages", slug: "status-pages" },
             { label: "Discord integration", slug: "discord" },
@@ -65,8 +89,17 @@ export default defineConfig({
         {
           label: "Operations",
           items: [
-            { label: "Upgrades and recovery", slug: "operations" },
+            { label: "Upgrading Campfire", slug: "operations" },
+            {
+              label: "Backup and disaster recovery",
+              slug: "operations/backups",
+            },
+            {
+              label: "Administrator recovery",
+              slug: "operations/administrator-recovery",
+            },
             { label: "Security and storage", slug: "security" },
+            { label: "Audit and retention", slug: "operations/audit" },
           ],
         },
         {
@@ -87,10 +120,24 @@ export default defineConfig({
         {
           label: "Development",
           items: [
-            { label: "Architecture", slug: "architecture" },
             { label: "Local development", slug: "development" },
+            { label: "Architecture", slug: "architecture" },
             { label: "Ember schema", slug: "ember-schema" },
-            { label: "Game integrations", slug: "game-integrations" },
+            {
+              label: "Game integrations",
+              items: [
+                { label: "Getting started", slug: "game-integrations" },
+                {
+                  label: "Publishing state and events",
+                  slug: "game-integrations/publishing",
+                },
+                {
+                  label: "Screenshots and clips",
+                  slug: "game-integrations/media",
+                },
+                { label: "API reference", slug: "game-integrations/api" },
+              ],
+            },
             {
               label: "Plugins",
               items: [

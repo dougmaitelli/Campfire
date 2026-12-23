@@ -6,7 +6,15 @@ export const collections = {
   docs: defineCollection({
     loader: glob({
       base: ".",
-      pattern: ["*.md", "*.mdx", "api/*.md", "plugins/*.md"],
+      pattern: [
+        "*.md",
+        "*.mdx",
+        "api/*.md",
+        "authentication/*.md",
+        "game-integrations/*.md",
+        "operations/*.md",
+        "plugins/*.md",
+      ],
     }),
     schema: docsSchema(),
   }),

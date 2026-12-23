@@ -133,7 +133,7 @@ with Compose.
 | `CAMPFIRE_OIDC_AUTO_LINK_EMAIL` | `--oidc-auto-link-email` | Link first-time OIDC logins by verified provider email to an admin-assigned address. Enables provisioning users without a password. Defaults to `false` |
 | `CAMPFIRE_DISABLE_LOCAL_LOGIN`  | `--disable-local-login`  | Require OIDC after an administrator has been linked; defaults to `false`                                                                                |
 
-See [accounts and access](/Campfire/authentication/) for provider setup and login safeguards.
+See [Authentication and OIDC](/Campfire/authentication/oidc/) for provider setup and login safeguards.
 For scripts that connect to this listener with a personal API token, see the
 [panel API reference](/Campfire/api/).
 
@@ -263,4 +263,4 @@ For systemd, edit `/etc/campfire/campfire.env` and run `sudo systemctl restart c
 
 Changing `CAMPFIRE_DATABASE` selects a different database; it does not migrate
 existing records between SQLite and PostgreSQL. Use the
-[operations guide](/Campfire/operations/) to back up state before changes.
+[backup guide](/Campfire/operations/backups/) to back up state before changes.

@@ -12,7 +12,7 @@ description: Configure monitoring alerts, your inbox, and optional Apprise deliv
 
 ## Push on this device
 
-1. [Install Campfire](/Campfire/authentication/#install-campfire-as-an-app).
+1. [Install Campfire](/Campfire/authentication/oidc/#install-campfire-as-an-app).
    On iPhone and iPad, use the Home Screen app on iOS/iPadOS 16.4 or later.
 2. The first time you open the app, choose **Enable notifications** and accept
    the browser's permission prompt, or choose **Not now**. If permission is
@@ -30,7 +30,7 @@ and sign in if needed.
 Signing out or revoking a device's session stops future sends for that session.
 Signing out keeps your push preference, so the app can subscribe again at your
 next sign-in. If you lose a device and its session has already expired, choose
-**Sign out all other devices** in [Active sessions](/Campfire/authentication/#active-sessions)
+**Sign out all other devices** in [Active sessions](/Campfire/authentication/oidc/#active-sessions)
 to stop push everywhere except this browser.
 
 The panel needs a trusted HTTPS origin (`CAMPFIRE_PUBLIC_URL`) and outbound
@@ -132,7 +132,7 @@ anyone's personal inbox read state:
 
 Access follows the source's permissions; retry actions require the corresponding
 configuration or notification-management permissions. See
-[Accounts and access](/Campfire/authentication/#permissions-for-related-features).
+[Permissions reference](/Campfire/authentication/permissions/#permissions-for-related-features).
 
 Job retry and cancellation act on the job itself, not its notifications. Follow
 [copy and transfer recovery](/Campfire/server-transfers/) for those operations.
