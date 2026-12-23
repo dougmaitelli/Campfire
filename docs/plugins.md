@@ -9,24 +9,31 @@ and server console tabs. It runs in Campfire, not on Spark or inside a game.
 You don't need to restart the panel. Discord and Apprise
 continue to work independently.
 
-See [Plugin examples](/Campfire/plugins/examples/) for packages you can build and try, or [Plugin development](/Campfire/plugin-development/) to write your own.
+To build your own package, follow the [plugin development walkthrough](/Campfire/plugin-development/).
 
 ## Install and approve
 
-Use an administrator session, not an API token or **View as**. Open **Plugins**
-from the sidebar.
+Use an administrator session, not an API token or **View as**. Get a
+`.campfire-plugin` file from a source you trust and check its origin and
+checksum independently. The publisher supplies the name, author and description.
+Campfire does not verify the publisher's identity.
 
-1. Obtain a `.campfire-plugin` package from a source you trust. Check its origin
-   and checksum independently. The package name, author, and description are
-   supplied by the publisher, not verified identities.
-2. Preview the package and review its version, pages, actions, permissions and network hosts.
-   Installation alone does not run the plugin.
-3. If **Settings** is available, fill in any required values and choose which
-   servers to assign. A sidebar-only plugin needs no server assignments.
-   New servers are never assigned automatically. Secret fields are write-only.
-   The panel accepts single-line secrets; use the [configuration API](/Campfire/api/administration/#plugin-configuration)
-   for credentials containing line breaks.
-4. Review and approve the package's permissions and network hosts to enable it.
+1. **Preview.** Open **Plugins → Install plugin** and select the file under
+   **Plugin package**. Campfire checks it and shows a preview without installing
+   or running it. Review the ID, version, pages, actions, permissions and hosts.
+2. **Install.** Choose **Install plugin** in the preview. The plugin opens
+   in **Overview** and stays disabled until you approve it.
+3. **Configure.** In **Settings**, enter any required values, select the
+   servers to assign and choose **Save changes**. New servers are never
+   assigned automatically. A sidebar-only plugin needs no server assignments;
+   if there's no **Settings** tab, go straight to **Permissions**.
+4. **Approve.** In **Permissions**, check the selected servers, permissions
+   and network hosts. Choose **Enable plugin**, then **Approve and enable**
+   in the confirmation dialog. Event subscriptions take effect immediately.
+
+Secret fields are write-only. The panel accepts single-line secrets; use the
+[configuration API](/Campfire/api/administration/#plugin-configuration) for
+credentials containing line breaks.
 
 You can change server assignments, settings and credentials while the plugin is
 enabled. Saving grants access to the selected servers immediately. Removing a

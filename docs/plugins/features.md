@@ -36,7 +36,10 @@ Use exact types such as `server.running` or `restart.failed`, not wildcards.
 - `<action>` is `start`, `stop`, `restart`, `kill`, `install`, `update`, `update_runtime` or `reinstall`.
 - `<result>` is `succeeded`, `failed`, `interrupted` or `skipped`. For operation results, `data.state` contains this result, not the server's power state.
 
-Omit `subscriptions` to receive all permitted categories. A nonempty list narrows delivery to the listed categories, each declared once and covered by its permission. Omit `rules` for all events in a category. Otherwise any one rule must match, and **all** conditions in that rule must match. An omitted or empty `type` matches any type; a supplied type matches exactly.
+An empty array **does not turn off events**:
+
+- Omit `subscriptions` or set it to `[]` to receive events from every permitted category. A nonempty list limits delivery to the listed categories. List each category once and request its permission.
+- Within a category, omit `rules` or set it to `[]` to receive every event in that category. With a nonempty list, at least one rule must match, and **all** conditions in that rule must match. An omitted or empty `type` matches any type; a nonempty type matches exactly.
 
 For example, `{"fields":{"state":"failed","operation_id":""}}` matches an event whose `data.state` is `failed` and whose `data.operation_id` exists. See the [subscription schema](/Campfire/plugins/manifest/#subscriptions) for matching rules and limits.
 

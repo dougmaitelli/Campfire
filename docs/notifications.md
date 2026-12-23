@@ -3,25 +3,42 @@ title: Notifications
 description: Configure monitoring alerts, your inbox, and optional Apprise delivery.
 ---
 
-**Notifications** holds messages for your account. Reading a message or marking
-all messages read affects only your inbox. Server messages follow your access to
-that server; Spark alerts are reserved for administrators.
+- Open the **Notifications** bell in the toolbar for **your inbox**. Reading
+  a message or marking all messages read affects only your account. Server
+  messages follow your access to that server; Spark alerts are for administrators.
+- Open a server's **Activity → Notifications** for its **delivery history**.
+  [Check destinations, attempts, and failures](#activity-and-delivery-troubleshooting)
+  without marking anyone's messages read.
 
-## Inbox retention
+## Push on this device
 
-Campfire keeps read and unread messages for **30 days** by default. This
-applies to every inbox message, including plugin and monitoring notifications.
-Cleanup waits for pending Apprise and device push deliveries. Removing a message
-also removes its inbox receipts and delivery history from server Activity, not
-the original event or messages already sent externally. The
-[operation retention setting](/Campfire/configuration/#activity-and-game-event-retention)
-controls how long Campfire keeps the original monitoring alert.
+1. [Install Campfire](/Campfire/authentication/#install-campfire-as-an-app).
+   On iPhone and iPad, use the Home Screen app on iOS/iPadOS 16.4 or later.
+2. The first time you open the app, choose **Enable notifications** and accept
+   the browser's permission prompt, or choose **Not now**. If permission is
+   already granted, push turns on automatically unless you opted out.
+3. To change your choice, open **My profile → Push notifications on this device**.
+   If notifications are blocked, allow them in the device's site or app settings
+   first. Turning push off on your phone leaves your desktop and inbox unchanged.
 
-Set `CAMPFIRE_NOTIFICATION_RETENTION_DAYS` to change the age limit, or `0`
-to disable age-based cleanup. This setting also applies to Apprise and
-[Discord delivery history](/Campfire/discord/#delivery-history-retention),
-which also has a per-destination cleanup limit. Restart the panel to apply the
-change. Retention does not extend the delivery deadline.
+Every **new** inbox message is eligible, even while the app is closed or after
+your sign-in expires. You do not need **Stay signed in on this device**.
+Receiving a push neither requires nor renews a login. The lock-screen notification
+does not show the message contents or mark it read. Tap it to open the inbox
+and sign in if needed.
+
+Signing out or revoking a device's session stops future sends for that session.
+Signing out keeps your push preference, so the app can subscribe again at your
+next sign-in. If you lose a device and its session has already expired, choose
+**Sign out all other devices** in [Active sessions](/Campfire/authentication/#active-sessions)
+to stop push everywhere except this browser.
+
+The panel needs a trusted HTTPS origin (`CAMPFIRE_PUBLIC_URL`) and outbound
+HTTPS to the browser's push provider, not inbound public internet access.
+Your device can receive notifications away from your LAN; opening a private
+panel still requires its usual network or VPN access. Preserve the panel state
+directory when migrating: it holds the signing identity browsers subscribed to.
+Delivery is best-effort; the inbox remains the record if a device is offline.
 
 ## Plugin messages
 
@@ -63,35 +80,6 @@ delete the inbox message.
 [Discord live cards](/Campfire/discord/#delivery-and-card-recovery) and
 [plugin executions](/Campfire/plugins/#execution-and-recovery) have separate
 recovery rules.
-
-### Push on this device
-
-[Install Campfire](/Campfire/authentication/#install-campfire-as-an-app).
-The first time you open the app, choose **Enable notifications** and accept
-the browser's permission prompt, or choose **Not now**. You can change
-this later in **My profile → Push notifications on this device**. If permission
-is already granted, push turns on automatically unless you opted out. If
-notifications are blocked, allow them in the device's site or app settings first.
-On iPhone and iPad, use the Home Screen app on iOS/iPadOS 16.4 or later.
-
-Every **new** message in your inbox is eligible, including while the app is
-closed or after your sign-in expires. You do not need to select **Stay signed
-in on this device**: receiving a push neither requires nor renews a login. The
-lock-screen notification does not expose the message contents or mark it read.
-Tapping it opens the inbox and asks you to sign in if needed. Turning push off on your
-phone leaves your desktop and your inbox unchanged. Signing out or revoking the
-device's session stops future sends for that session. Signing out does not turn
-off your push preference: the app can subscribe again at your next sign-in.
-If you lose a device and its session has already expired, choose **Sign out all
-other devices** in [Active sessions](/Campfire/authentication/#active-sessions) to stop push everywhere
-except this browser.
-
-The panel needs a trusted HTTPS origin (`CAMPFIRE_PUBLIC_URL`) and outbound
-HTTPS to the browser's push provider, not inbound public internet access.
-Your device can receive notifications away from your LAN; opening a private
-panel still requires its usual network or VPN access. Preserve the panel state
-directory when migrating: it holds the signing identity browsers subscribed to.
-Delivery is best-effort; the inbox remains the record if a device is offline.
 
 ### Apprise monitoring and console alerts
 
@@ -149,3 +137,19 @@ configuration or notification-management permissions. See
 Job retry and cancellation act on the job itself, not its notifications. Follow
 [copy and transfer recovery](/Campfire/server-transfers/) for those operations.
 Administrators can use **Jobs** for a cross-server job view.
+
+## Inbox retention
+
+Campfire keeps read and unread messages for **30 days** by default. This
+applies to every inbox message, including plugin and monitoring notifications.
+Cleanup waits for pending Apprise and device push deliveries. Removing a message
+also removes its inbox receipts and delivery history from server Activity, not
+the original event or messages already sent externally. The
+[operation retention setting](/Campfire/configuration/#activity-and-game-event-retention)
+controls how long Campfire keeps the original monitoring alert.
+
+Set `CAMPFIRE_NOTIFICATION_RETENTION_DAYS` to change the age limit, or `0`
+to disable age-based cleanup. This setting also applies to Apprise and
+[Discord delivery history](/Campfire/discord/#delivery-history-retention),
+which also has a per-destination cleanup limit. Restart the panel to apply the
+change. Retention does not extend the delivery deadline.

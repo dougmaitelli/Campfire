@@ -3,45 +3,48 @@ title: Your first server
 description: Create, install, and start a game server, then connect to it as a player.
 ---
 
-This guide takes you from an enrolled game host to a running game that players
-can connect to.
-
 ## Before you begin
 
-[Install the panel](/Campfire/getting-started/) and
-[enroll a Spark](/Campfire/spark-agent/) with a game address players can reach.
-The panel itself does not run game containers. Make sure the Spark is connected
-and that your account can create servers on it.
+- **Administrators:** [install the panel](/Campfire/getting-started/) and
+  [enroll a Spark](/Campfire/spark-agent/). Check that the Spark is connected
+  and has [host ports available](/Campfire/spark-agent/#capacity-and-networking)
+  for the game's protocols.
+- **Other server creators:** ask an administrator for
+  [creation access on the Spark](/Campfire/authentication/#creating-servers-and-granting-access),
+  an imported Ember for your game, and available host ports. Then
+  [skip to server creation](#2-create-the-server).
 
 ## 1. Import a game definition
 
-Open **Embers** and import a native Ember or supported Pterodactyl/Pelican Egg for
-your game. Review the image, installer, variables, and any compatibility warnings.
+Only an administrator can import an Ember. If your game is already listed in
+**Embers**, reuse that definition and continue to step 2.
 
-An imported Egg is converted into a native Ember. Successful conversion does not
-guarantee its image or installer will run; use the
-[Ember compatibility guide](/Campfire/embers/) if you need help choosing
-or reviewing a definition.
+1. Open **Embers → Browse official catalog**, select a game, and choose
+   **Review definition**. Alternatively, use **Import Ember** for a
+   [native Ember or supported Pterodactyl/Pelican Egg](/Campfire/embers/#import-a-definition).
+2. Check the image, installer, variables, and compatibility notes. Resolve
+   blocking errors, acknowledge any warnings, then choose **Import Ember**.
+
+Importing saves the definition. It does not install the game.
 
 ## 2. Create the server
 
-Open **Servers** and create a server:
+Open **Servers → Create server**.
 
-1. Choose its Spark and Ember under **General** and give it a recognizable name.
-2. Configure the game settings in **Variables**.
-3. Assign the resources the game needs and configure its port mappings. Use
-   available host ports and allow them through the Spark host's firewall.
-4. Finish creating the server.
-
-Keep the Ember's startup command for the initial setup unless your game requires
-an override. You can [edit the server configuration](/Campfire/servers/)
-later.
+1. Under **General**, name the server and choose its Ember, Spark, and image.
+   If **Startup command** appears, select the option for your game. Leave
+   **Startup command text** unchanged unless you need a custom override.
+2. Configure the game settings in **Variables** if that step appears.
+3. Under **Resources & ports**, assign CPU, memory, and disk. Map each game
+   port you need to an available host port with the same protocol. Allow
+   those host ports through the Spark host's firewall.
+4. Review the settings and choose **Create server**.
 
 ## 3. Install and start
 
-Install the server, then start it. Open its [console](/Campfire/servers/#console) to follow
-installation and startup output. Wait for the game to report that it is ready
-for players; a running process does not always mean startup has finished.
+Choose **Install** and follow the output in the [console](/Campfire/servers/#console).
+When installation finishes, choose **Start**. Wait for the game to report that
+it is ready for players; a running process does not always mean startup has finished.
 
 If installation or startup fails, check the console output and review the
 Ember's requirements and variable values before retrying.

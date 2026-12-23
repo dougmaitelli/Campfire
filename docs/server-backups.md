@@ -30,7 +30,7 @@ requests immediately, without deployment sync or restart.
 
 ## Create a backup
 
-Wait for **Running** or stop the server before creating or restoring a backup.
+Wait for **Running** or stop the server before creating a backup.
 You can still download existing backups during startup. Live backups copy files
 as they are read; they do not flush in-memory game saves or provide an atomic
 snapshot across files. Save the game first when possible, or stop it for a
@@ -90,26 +90,30 @@ restart completed. See [Schedules](/Campfire/schedules/) to configure recurring 
 
 ## Restore a backup
 
-Review which files will be replaced before confirming **Restore**. For a running
-server, Campfire stops the game, restores the backup, then restarts the game
-unless you clear **Restart server after restoring**.
+Review what will be replaced before confirming **Restore**. A full restore
+replaces all game files. A save-data restore replaces only the captured paths,
+including removing files added under those paths since the backup. Other
+installed files remain in place.
 
-**Keep the page open until the sequence finishes.** The panel starts each step
-only after the previous one succeeds. If a step fails, check which one before
-retrying: a failed stop prevents the restore, a failed restore leaves the game
-stopped, and a failed restart does not undo a successful restore.
+**Only the browser automates stopping, restoring, and restarting a running
+game.** If you use the API, stop the game first, wait for it to stop, then
+request the restore. Start it separately after a successful restore if needed.
 
-If the panel loses contact with Spark, the current step may still finish.
-The panel reports an unconfirmed result and does not start the next step.
-Check the server state before retrying.
+In the server's **Backups** tab, wait for **Running** or **Stopped** if the
+game is starting. Restoring a running game also requires `server.operate`
+and disconnects players. Clear **Restart server after restoring** to leave it
+stopped. A game that was already stopped stays stopped.
 
-A full restore replaces all game files. A save-data restore replaces only the
-captured paths, including removing files added under those paths since the backup.
-Other installed files remain in place. Reinstall a compatible game version before
-restoring older save-data archives onto an empty server. Portable save-data backups
-install the game first when the destination is not installed. A server that was
-already stopped remains stopped after either restore type. Check its console
-after starting it or completing a restore with restart selected.
+**Keep the page open until the sequence finishes.** The browser starts each
+step only after the previous one succeeds. A failed stop prevents the restore,
+a failed restore leaves the game stopped, and a failed restart does not undo
+a successful restore. If the connection drops, the current step may still
+finish. Check the server state before retrying an unconfirmed step and the
+console after startup.
+
+Reinstall a compatible game version before restoring older save-data archives
+onto an empty server. Portable save-data backups install the game first when the
+destination is not installed.
 
 Each archive records its type and selected paths. Restoring an older backup uses
 that snapshot's paths even if the Ember has changed.

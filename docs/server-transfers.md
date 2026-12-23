@@ -17,40 +17,68 @@ Copies preserve settings and backup policy, including hidden variable values, bu
 not access grants, schedules, notifications, historical backups, activity, or
 console history.
 
+## Before you start
+
+Complete any pending [Ember review](/Campfire/servers/#apply-an-ember-update)
+on the source, even for a settings-only copy. You can apply the update while
+the game runs. Check your access before planning downtime:
+
+- **Copy** and **Quick copy** require `servers.create`, `server.configure` on
+  the source, and provisioning access on the destination Spark. Including files
+  also requires `server.files.read` on the source.
+- **Transfer** requires both `sparks.manage` and `servers.manage_all`.
+  Owning or operating the server is not enough.
+
+For jobs that move or copy files, finish active operations and make sure the
+source Spark is online. Check that the destination is enabled, has capacity
+and available ports, and supports the server's features. You can queue a job
+for a disconnected destination, but work waits for both Sparks to connect.
+For a transfer, that wait adds to the game's downtime.
+
+### Space and archive limits
+
+Allow room for a temporary archive on each Spark and for the expanded files
+on the destination. Check the limits **before stopping the game**:
+
+- **Copy with files or Quick copy:** Campfire creates a portable full backup
+  of the game data, not the backup history. The compressed archive must fit
+  the panel's `CAMPFIRE_MAX_UPLOAD_MIB` limit (**1,024 MiB** by default).
+  The backup can contain up to **100,000 entries** and **100 GiB** of data
+  before compression.
+- **Transfer:** Count game files and completed **local backups** together.
+  They share a **100,000-entry** limit and a **100 GiB** limit before
+  compression. The compressed archive must also be **100 GiB** or smaller.
+  The panel's upload limit does not apply. S3-only backups do not add to
+  the transfer size.
+
+A settings-only copy needs no archive and works even during startup or while
+the source Spark is offline.
+
 ## Copy a server
 
 Open a server from **Servers**, then choose **More server actions → Copy** or
-**Quick copy**. The caller owns the new server; an Admin can select another owner
-through the Copy wizard. Creating a copy requires server creation, source
-configuration, and destination provisioning access. Including files also requires
-source file-read access.
+**Quick copy**. You own the new server unless an Admin selects another owner
+in the Copy wizard.
 
-A settings-only copy remains **Not installed** and can be created while the source
-is running or its Spark is offline.
-The destination follows the same restart-policy rules as a new server: a connected
-Spark must support a non-default policy; an offline Spark is checked when it
-receives the configuration.
+A settings-only copy remains **Not installed**. As for any new server, a
+connected destination Spark must support a non-default restart policy; an
+offline Spark is checked when it receives the configuration.
 
-For **Quick copy** or a copy with files, the source Spark must be online and the
-game must be **Running** or **Stopped**. During startup you can still copy settings
-without files. A running source stays running. The destination remains
-unavailable until copying finishes, then stays stopped without running the
-installer. Container ports are preserved; review the assigned host ports.
+For **Quick copy** or a copy with files, the game must be **Running** or
+**Stopped**. A running source stays running. Like a
+[live backup](/Campfire/server-backups/#create-a-backup), a live copy captures
+files as they are read and does not mirror subsequent changes. Stop the game
+first if you need a consistent snapshot.
 
-Live copies have the same consistency behavior as
-[live backups](/Campfire/server-backups/#create-a-backup): they capture files as
-they are read and do not mirror subsequent changes.
+The destination is unavailable until copying finishes, then stays stopped
+without running the installer. Container ports are preserved; review the
+assigned host ports.
 
 ## Move a server to another Spark
 
-Transferring requires both platform `sparks.manage` and `servers.manage_all`
-permissions; ordinary server operation access is not enough.
-
-1. Apply any pending Ember update, finish active operations, and stop the server.
-   A not-installed server can also be transferred. The source Spark must be
-   reachable so Campfire can confirm the server is idle.
+1. After checking the [archive limits](#space-and-archive-limits), stop the
+   server. A **Not installed** server can also be transferred.
 2. Open **More server actions → Transfer** and choose a different, enabled Spark.
-   It needs capacity and support for the server's required features.
 3. Review destination interfaces and host ports against the allowed ranges.
    Container ports and protocols stay unchanged. Ensure the destination firewall
    allows the selected ports.
@@ -65,12 +93,6 @@ permissions; ordinary server operation access is not enough.
    Review the connection address in the server editor before sharing it.
 
 ## Progress and recovery
-
-File-copy and transfer jobs can be queued for an enabled but disconnected
-destination. They wait for their required Sparks to connect before executing.
-Allow temporary space for a full archive on both Sparks, plus restoration staging
-on the destination. File copies use portable full backups and are subject to the
-backup upload limits.
 
 Open **Activity → Operations** and select the job to follow progress, retry, or
 cancel. Admins can use **Jobs** for a cross-server view. Leaving the page or

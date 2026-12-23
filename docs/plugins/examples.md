@@ -3,11 +3,11 @@ title: Plugin examples
 description: Build and try Campfire plugins that remember backups, add a game night page, publish a digest or send Telegram messages.
 ---
 
-Start with [Last backup](#last-backup) to try an event handler without credentials or network access. [Game club](#game-club) adds pages to the panel. [Backup digest](#backup-digest) and [Telegram](#telegram) send data to external services when enabled and triggered.
+For your first plugin, [build and test a copy of Last backup](/Campfire/plugin-development/). To try the bundled examples unchanged, use the commands below.
 
 ## Build and test
 
-Run the build command for your chosen example from the repository root. You need a POSIX shell, Docker and Info-ZIP `zip`. To use a local compiler instead of Docker, see [Build and preview the package](/Campfire/plugin-development/#build-and-preview-the-package).
+Check the [build requirements](/Campfire/plugin-development/#build-and-preview-the-package), then run the command for your chosen example from the repository root. On a test panel, [install and approve](/Campfire/plugins/#install-and-approve) the resulting `.campfire-plugin` file. Review the permissions and configure the settings described below before enabling it.
 
 To test all four examples without sending real messages, install Make, Node.js 24 or later, `unzip` and the Go version specified in `backend/go.mod`, then run:
 
@@ -15,9 +15,7 @@ To test all four examples without sending real messages, install Make, Node.js 2
 make test-plugin-sdk
 ```
 
-This builds fresh packages, checks Telegram's requests in Node.js and runs all four packages in Campfire's sandbox. The tests capture requests locally and need no credentials.
-
-To try an example on a panel, [install and approve](/Campfire/plugins/#install-and-approve) the `.campfire-plugin` package. Review the permissions and configure any settings described below before enabling it.
+This builds fresh packages and runs all four in Campfire's sandbox. It also checks Telegram's requests in Node.js. The tests capture requests locally and need no credentials.
 
 ## Last backup
 
@@ -27,7 +25,7 @@ The [backup example](https://github.com/dougmaitelli/Campfire/tree/master/plugin
 plugins/build.sh plugins/examples/backup .cache/plugins/backup.campfire-plugin
 ```
 
-Assign a server and check **Plugins → Activity** after its next successful backup. The handler saves the event ID in private storage without sending a notification:
+Assign a server and check **Plugins → Last backup → Activity** after its next successful backup. The handler saves the event ID in private storage without sending a notification:
 
 ```go
 package main
@@ -51,8 +49,6 @@ func remember() int32 {
 
 All assigned servers share the `last_backup` key. For a separate record per server, see [Backup digest](#backup-digest).
 
-To [write your own plugin](/Campfire/plugin-development/#write-a-plugin), copy `plugins/examples/backup/` to a new directory under `plugins/`, give it a unique `id` in `manifest.json` and edit `main.go`.
-
 ## Game club
 
 The [Game club example](https://github.com/dougmaitelli/Campfire/tree/master/plugins/examples/club) adds a **Game night** meetup calendar to the sidebar and a **Find a party** tab to assigned servers.
@@ -63,7 +59,7 @@ plugins/build.sh plugins/examples/club .cache/plugins/club.campfire-plugin
 
 The [manifest](https://github.com/dougmaitelli/Campfire/blob/master/plugins/examples/club/manifest.json) declares `ui.pages` for both pages and `servers.read` so the tab can display the server name. Open the tab and choose **Invite players** to request the manual `invite` action. Campfire checks your [permission to run actions](/Campfire/plugins/#delegate-manual-actions) and asks for confirmation.
 
-**Confirming the invitation sends an inbox notification to everyone who can view the server.** The handler uses `notifications.send`; opening the tab alone sends nothing.
+**Invitation queued** means Campfire accepted the action, not that it delivered a message. The handler requests an [inbox notification](/Campfire/plugins/#inbox-notifications) for everyone who can view the server. An administrator can check **Plugins → Game club → Activity** to see whether Campfire created the notification or suppressed it as a duplicate or because of the rate limit. Opening the tab alone sends nothing.
 
 ## Backup digest
 

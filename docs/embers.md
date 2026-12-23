@@ -5,8 +5,10 @@ description: Create, import, and update game definitions in the panel.
 
 An Ember defines how a game is installed, configured, started, monitored, and
 backed up. Multiple servers can share a definition while keeping separate values,
-resources, ports, and game data. For the native format, examples, and validation
-rules, see the [Ember schema reference](/Campfire/ember-schema/).
+resources, ports, and game data. Administrators manage definitions in **Embers**.
+Other server creators can [use an existing Ember](/Campfire/first-server/#2-create-the-server).
+For the native format, examples, and validation rules, see the
+[Ember schema reference](/Campfire/ember-schema/).
 
 ## Create or edit an Ember
 
@@ -39,10 +41,11 @@ Campfire tracks the corresponding file on `main` for normal Ember update checks.
 | Pelican      | `PLCN_v1`, `PLCN_v2`, `PLCN_v3` |
 
 1. Open **Embers → Import Ember** and upload, paste, or enter a public HTTPS URL.
-2. Review compatibility notes and choose a startup command if multiple are offered.
-3. Resolve blocking errors and acknowledge warnings before importing.
-4. Create a server, review its image, values, resources, and ports, then test
-   installation and startup before relying on it for a live game.
+2. Review the image, installer, variables, and compatibility notes.
+3. Resolve blocking errors and acknowledge warnings, then choose **Import Ember**.
+4. [Create a server](/Campfire/first-server/#2-create-the-server) and test
+   installation and startup before relying on it for a live game. If the Ember
+   offers named startup commands, select one in the server's **General** step.
 
 Import saves a definition; it does not download images, install a game, start it,
 or accept an EULA. Use a self-contained export: inherited configuration or installer
@@ -80,10 +83,6 @@ Definitions with a public update source can be checked and reviewed from **Ember
 Review and accept changes before replacing the local definition. Historical Ember
 versions are not retained.
 
-Servers retain saved values. Changes to those values—including newly added optional
-values—require review in the server wizard. Definition-only changes synchronize
-independently, and backup paths use the latest declaration. Synchronization does
-not run the installer or restart games; container changes take effect on the
-next restart after synchronization.
-Use reinstallation when game installation changes are needed. See
-[applying an Ember update](/Campfire/servers/#apply-an-ember-update).
+Updating the definition does not overwrite saved server values. Backup paths
+use the latest declaration immediately. For each affected server, check
+[whether to review values, sync the deployment, or restart](/Campfire/servers/#apply-an-ember-update).

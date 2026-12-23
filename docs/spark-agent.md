@@ -2,27 +2,42 @@
 title: Sparks
 ---
 
-Spark is the agent that runs game containers on a Linux game host. It needs a local Docker Engine
-(rootful or rootless) and the Docker CLI. Campfire's guided installer also needs systemd, curl,
-base64, and sudo access. Linux amd64 and arm64 packages are supported.
+Spark runs game containers on a Linux host. You can use the panel host or a
+separate machine.
 
 ## Install and enroll
 
-For a new host using rootless Docker, [prepare the game host](#use-rootless-docker)
-before generating the time-limited enrollment command.
+Prepare the game host **before** adding it in the panel:
 
-1. Create a Spark from **Sparks** in the panel.
-2. Open its enrollment helper and check the agent connection URL.
-3. Run the generated command on the game host. It installs Spark and its
-   systemd service and saves the enrolled identity in `/var/lib/spark`.
-4. Confirm that the Spark is connected, then open the game ports needed by players.
+- Use Linux amd64 or arm64 with systemd, sudo access, Bash, `curl`, `base64`,
+  `tar`, `sha256sum`, a running local Docker Engine, and the Docker CLI.
+- Allow outbound connections to the panel's agent TLS listener, normally TCP
+  `8443`. Spark needs no inbound management port.
+- For **rootless Docker**, [configure and verify the socket](#use-rootless-docker)
+  first. With the default system daemon, skip this step.
+- For **hard disk limits**, [prepare the game-data filesystem](#disk-quotas-and-host-storage)
+  before Spark starts. Without supported quotas, Spark can monitor disk usage
+  but cannot enforce a hard limit.
 
-The command contains a single-use token valid for 15 minutes. Generate another
-if it expires. Keep the token secret.
+Then sign in to the panel as an administrator:
 
-Spark connects outbound to the panel's agent TLS listener, normally port `8443`.
-It needs no inbound management port. Game traffic uses the host's allocated game
-ports, separately from the management connection.
+1. Choose **Sparks → Add Spark**, name the host, and leave it enabled.
+2. Under **Resources & networking → Port allocations**, use **Add port range**
+   to make host ports available for your game. Choose the bind IP and protocol.
+   For a single port, enter the same start and end number. Add separate ranges
+   for TCP and UDP if the game needs both.
+3. Under **Access**, grant server creation to any users or roles who need it.
+   Review the settings and choose **Add Spark**.
+4. The **Install Spark** helper opens automatically. Check that **Agent HTTPS
+   address** points to the panel's agent listener, then copy and run the
+   command on the game host. It installs and starts the systemd service and
+   saves the enrolled identity in `/var/lib/spark`.
+5. Confirm that **Sparks** shows the host as connected. Continue with
+   [creating your first server](/Campfire/first-server/) to map the allocated
+   ports and allow player traffic through the firewall.
+
+Keep the command secret. Its single-use token expires after 15 minutes.
+**Generate new command** invalidates the previous unused token.
 
 ### Use rootless Docker
 

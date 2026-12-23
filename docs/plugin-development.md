@@ -3,29 +3,77 @@ title: Plugin development
 description: Create a Campfire plugin, define its manifest, build a WebAssembly package and test it before release.
 ---
 
-A Campfire plugin is a WebAssembly module and a manifest packaged in a single `.campfire-plugin` file. The panel runs it in a sandbox. You don't need to rebuild Campfire or run a separate service.
-
-This guide uses TinyGo. See [Plugin features](/Campfire/plugins/features/) to choose triggers and permissions, and the [Plugin API](/Campfire/plugins/api/) for SDK functions and browser calls. Other languages can target the same [WebAssembly API v1](/Campfire/plugins/api/#webassembly-api-v1).
+Build a copy of [Last backup](/Campfire/plugins/examples/#last-backup) and try it on a test server. The plugin remembers the ID of the last successful backup event. It needs no credentials or network access at runtime. The panel runs it in a sandbox, so you don't need to rebuild Campfire or run a separate service.
 
 ## Write a plugin
 
-The [plugins directory](https://github.com/dougmaitelli/Campfire/tree/master/plugins) is a standalone Go module. It includes the [TinyGo SDK](https://github.com/dougmaitelli/Campfire/tree/master/plugins/sdk), a packaging script and [working examples](/Campfire/plugins/examples/). You can copy that directory alone to develop plugins. The commands below run from the repository root.
+The [plugins directory](https://github.com/dougmaitelli/Campfire/tree/master/plugins) is a standalone Go module with the [TinyGo SDK](https://github.com/dougmaitelli/Campfire/tree/master/plugins/sdk), a build script and [working examples](/Campfire/plugins/examples/). You only need this directory to build a plugin. Run the commands below from the repository root.
 
-Start with a copy of [Last backup](/Campfire/plugins/examples/#last-backup). It has just two source files and needs no credentials or network access at runtime.
+Copy the example to a new directory under `plugins/`:
 
 ```sh
 cp -R plugins/examples/backup plugins/my-plugin
 ```
 
-- **`manifest.json`** declares the plugin's identity, triggers and permissions. Change `id` to a unique value such as `example.my-plugin` and update `name`, `author` and `description`.
-- **`main.go`** implements the handler. Keep `package main`, the empty `main` function and the `//export handle` directive directly above `func handle() int32`. Edit the function passed to `sdk.Run` to change what the plugin does.
-- **`ui/`** is optional. Add it if your plugin supplies [browser pages](/Campfire/plugins/features/#plugin-pages). Put the finished HTML, scripts, styles and assets here, not the source project for your frontend.
-
-Campfire calls only `handle`, not `main` or `_initialize`. Call `sdk.Run` first inside `handle` so it initializes the Go runtime before invoking your function. Return a [handler result](/Campfire/plugins/api/#handler-results-and-retries) to tell Campfire whether the attempt succeeded, failed or can safely be retried.
-
-The build targets `wasm-unknown` without WASI or a scheduler. Avoid libraries that require OS services or large amounts of code. For example, `encoding/json` can exceed the [code budget](/Campfire/plugins/api/#runtime-limits).
+In `plugins/my-plugin/manifest.json`, change `id` from `examples.backup` to a unique ID such as `example.my-plugin`. Change `name` to `My backup tracker` and update `author` and `description`. Leave `main.go` unchanged for the first run.
 
 ## Package and manifest
+
+The build script packages two files into a `.campfire-plugin` ZIP:
+
+- `manifest.json` tells Campfire when to run the plugin and what it may do. Keep `events.backups` and `storage` in `permissions`. The `backup.succeeded` rule in `subscriptions` limits the handler to successful backups, excluding failed backups and restores.
+- `plugin.wasm` is the WebAssembly module compiled from `main.go`. Its `remember` function reads `event.id` and saves it under `last_backup` in private storage. It doesn't start a backup or read the archive.
+
+The example already sets `schema` and `api_version` to `1`. See the [manifest schema](/Campfire/plugins/manifest/) for other fields and [archive requirements](#archive-requirements) for optional files.
+
+## Build and preview the package
+
+You need a POSIX shell, Docker and Info-ZIP `zip`. Pass the source directory and the output filename to the build script:
+
+```sh
+plugins/build.sh plugins/my-plugin .cache/plugins/my-plugin.campfire-plugin
+```
+
+The script runs TinyGo 0.45.0 in a container with networking disabled. Only the initial image pull needs network access. To use a local installation of the same compiler instead, prefix the command with `TINYGO=tinygo`. The panel needs neither Docker nor TinyGo to run the package.
+
+On a test panel, sign in as an administrator. Open **Plugins → Install plugin** and select `.cache/plugins/my-plugin.campfire-plugin`. Campfire validates the package and shows a preview without installing it or running the handler. Look for **My backup tracker**, your new ID, version `1.0.0`, the `backup.succeeded` filter, private storage and **No network access**.
+
+## Test your plugin
+
+### Try it on a test server
+
+1. Choose **Install plugin** in the preview. The plugin is installed but not yet enabled.
+2. In **Settings**, select one test server and choose **Save changes**.
+3. In **Permissions**, check that only backup and restore events and private storage are requested. Choose **Enable plugin**, then **Approve and enable**. The subscription is now active.
+4. On the test server's **Backups** tab, [create a backup](/Campfire/server-backups/#create-a-backup) and wait for it to succeed.
+5. Open **Plugins → My backup tracker → Activity**. Look for `backup.succeeded` with status **Succeeded**. The handler saved the event ID without sending a notification. A failed backup should produce no run.
+
+If there's no run, check that the plugin was enabled and the server assigned before the backup finished. Campfire doesn't replay earlier events.
+
+### Check the packaged handler locally
+
+To check the storage write itself, run [TestBackupPackage](https://github.com/dougmaitelli/Campfire/blob/master/backend/internal/campfire/plugins/runtime/examples_test.go#L36-L59) against the package you just built. It checks that the handler writes the event ID to `last_backup` and that the manifest excludes failed backups. This requires the full repository and the Go version specified in `backend/go.mod`.
+
+```sh
+CAMPFIRE_BACKUP_PACKAGE="$PWD/.cache/plugins/my-plugin.campfire-plugin" \
+  go -C backend test -tags=pluginsdk -count=1 -run '^TestBackupPackage$' ./internal/campfire/plugins/runtime
+```
+
+The [bundled example tests](/Campfire/plugins/examples/#build-and-test) build their own packages, not your copy. For a handler that sends HTTP requests, the [Telegram tests](https://github.com/dougmaitelli/Campfire/blob/master/plugins/examples/telegram/telegram.test.mjs) show how to load `plugin.wasm` in Node.js, supply the `campfire` imports and capture requests without real credentials or network calls.
+
+Use a fresh WebAssembly instance for each attempt. Check the return code and what the handler stores, sends or requests. Include missing inputs and values larger than the handler's buffers. For external writes, check that a failure doesn't cause a duplicate send.
+
+## Adapt the example
+
+Choose [plugin features](/Campfire/plugins/features/) and declare at least one event permission, named action or page in the manifest. Campfire rejects modules that import functions without the required permissions. For [browser pages](/Campfire/plugins/features/#plugin-pages), put the finished assets in `ui/`, not the source project for your frontend.
+
+To change the handler, edit `remember` in `main.go`. Keep `package main`, the empty `main` function and the `//export handle` directive directly above `func handle() int32`. Campfire calls only `handle`, not `main` or `_initialize`. Call `sdk.Run` first inside `handle` so it initializes the Go runtime before invoking your function. Return a [handler result](/Campfire/plugins/api/#handler-results-and-retries) to indicate success, failure or a safe retry.
+
+The build targets `wasm-unknown` without WASI or a scheduler. Avoid libraries that require OS services or large amounts of code. For example, `encoding/json` can exceed the [code budget](/Campfire/plugins/api/#runtime-limits). Other languages can target the same [WebAssembly API v1](/Campfire/plugins/api/#webassembly-api-v1).
+
+Use test credentials and destinations before [enabling the plugin](/Campfire/plugins/#install-and-approve). Trigger an event or [run an action](/Campfire/plugins/#run-an-action) and check the actual result as well as the run status. A successful handler can request a server operation that Campfire later denies. For a page, open it with a user who has the intended access and check any actions it offers.
+
+## Archive requirements
 
 A `.campfire-plugin` is a ZIP with **nonempty regular files**, no encryption, directory entries, duplicate entries or extra files. Both the archive and the total expanded size must fit 16 MiB.
 
@@ -37,41 +85,9 @@ A `.campfire-plugin` is a ZIP with **nonempty regular files**, no encryption, di
 | `LICENSE`       | Optional; UTF-8 text, at most 128 KiB.                                                          |
 | `ui/…`          | Required for plugin pages only.                                                                 |
 
-The SDK packages the optional files if present in the source directory. Never include credentials. The digest identifies the entire archive, not just its executable.
+The build script packages the optional files if present in the source directory. Never include credentials. The digest identifies the entire archive, not just its executable.
 
-Use the [Plugin manifest schema](/Campfire/plugins/manifest/) for a complete `manifest.json`, field types, defaults and validation rules. Set `schema` and `api_version` to `1`, then declare at least one event permission, named action or page. Keep the manifest in sync with the handler: Campfire rejects modules that import functions without the required permissions.
-
-## Build and preview the package
-
-You need a POSIX shell, Docker and Info-ZIP `zip`. Pass the source directory and the output filename to the build script:
-
-```sh
-plugins/build.sh plugins/my-plugin .cache/plugins/my-plugin.campfire-plugin
-```
-
-The script compiles the Go package into `plugin.wasm` and bundles it with the manifest and any optional files. You don't need to compile the module separately.
-
-The script uses TinyGo 0.45.0 in a container with networking disabled. Only the initial image pull needs network access. To use a local installation of the same compiler instead, prefix the command with `TINYGO=tinygo`. Neither Docker nor TinyGo is needed to run a packaged plugin on the panel.
-
-Have an administrator [preview the package](/Campfire/plugins/#install-and-approve) to validate it against the panel's sandbox. Check the plugin ID, version, permissions and network hosts before approving it. Previewing a package does not run the handler.
-
-## Test your plugin
-
-### Check the packaged handler locally
-
-Test the compiled `plugin.wasm` from the archive you plan to install. The [Telegram tests](https://github.com/dougmaitelli/Campfire/blob/master/plugins/examples/telegram/telegram.test.mjs) show how to load it in Node.js, supply the `campfire` imports it uses and capture requests without real credentials or network calls.
-
-Use a fresh WebAssembly instance for each attempt. Check the return code and the effects of the handler: what it stores, sends or requests. Include missing inputs and values larger than the handler's buffers. For external writes, check that a failure doesn't cause a duplicate send.
-
-In the full repository, [run the bundled example tests](/Campfire/plugins/examples/#build-and-test) to check the SDK and sandbox together. `make test-plugin-sdk` tests the four bundled examples, not your new directory.
-
-### Try it on a test server
-
-1. Install the previewed package on a test panel, assign a test server and approve only the expected permissions. Use test credentials and destinations. **Enabling a plugin activates its event subscriptions immediately.**
-2. Trigger an event or [run an action](/Campfire/plugins/#run-an-action). For the unmodified backup handler, complete a backup and check **Plugins → Activity** for a successful run. A failed backup should not trigger it.
-3. Check the actual result as well as the run status. For instance, a successful handler can request a server operation that Campfire later denies. For a page, open it with a user who has the intended access and check any actions it offers.
-
-### Prepare a release
+## Prepare a release
 
 Before publishing an update, keep the same plugin ID and increase the manifest version. To check reproducibility, build to two filenames with the same toolchain and compare them with `cmp`. The script strips debug metadata and fixes ZIP entry order, mode and timestamps. Keep your own code free of build dates and absolute paths.
 

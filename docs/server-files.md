@@ -118,13 +118,9 @@ checked, the upload fails rather than replacing the changed file.
 Closing the conflict dialog cancels the remaining queue. **Cancel upload** stops
 the current file and remaining queue; completed uploads are kept. **Upload results**
 reports completed, explicitly skipped, failed, and not-uploaded files, with per-file
-details including replacements and renames. If the final commit response is lost,
-the result is **unconfirmed**, not assumed to have failed or completed; check the
-destination before retrying. A failed conflict check never falls back to a blind
-overwrite.
-
-Check individual upload and extraction results in **Files**, even after
-dismissing a message.
+details including replacements and renames. A failed conflict check never falls
+back to a blind overwrite. If the final response is lost, see
+[unconfirmed results](#progress-and-unconfirmed-results).
 
 ## Rename or delete items
 
@@ -165,17 +161,83 @@ extracting, downloading, or opening individual files. **Download** and **Extract
 are separate actions. Browsing requires `server.files.read` and a
 Spark with archive browsing support; it does not access the backup library.
 
-ZIP browsing reads the central directory, not file payloads (so it does **not**
-verify file checksums). Tar and RAR are sequential: Spark scans them without
-writing files, with a 64 MiB limit on both input and expanded data. Listings are
-limited to 1,000 items including implied folders, 128 KiB of path names, and a
-four-second scan target. ZIP directories are limited to 2 MiB of metadata. Unsafe,
-ambiguous, unsupported, or oversized archives fail without returning a partial listing.
+### Extract an archive
+
+Choose the destination before you start. Both options allow up to **100 GiB**
+of expanded data, subject to the server's disk allocation.
+
+- **New folder:** up to **100,000 entries**, with one overall result. If the
+  folder appears before extraction starts, Campfire stops rather than merging.
+- **Existing folder:** up to **1,000 expanded entries**, including parent
+  directories created for nested files. You get per-entry results and can
+  resolve conflicts. Existing folders keep their permissions and unrelated files.
+
+**There is no rollback.** Spark writes directly to the destination without a
+final review step. Cancellation, a bad checksum, an unsafe or duplicate path,
+or a limit can leave completed files and a partially written file. Stop the
+game first if it might write to the same files. Back up anything you might
+need to restore.
+
+1. Choose **Extract** on the archive. Enter a new or existing folder name, or
+   `.` or `./` for the current folder, and confirm.
+2. For each file conflict, choose **Skip**, **Overwrite**, or **Rename**.
+   A file cannot replace a folder or vice versa. In that case, skip or rename
+   the entry. Your choice for a folder applies to its contents too.
+3. Check the result in **Files**. If extraction stopped early, the results
+   cover only entries encountered so far.
+
+Unrelated entries continue while you decide. You can apply a choice to all
+remaining conflicts only when other conflicts are already known. If a file
+changes before Spark overwrites it, review the conflict again. Spark will not
+overwrite the source archive, even through a hard link.
+
+A conflict expires after **15 minutes** without an accepted response. Checking
+progress does not extend the wait. The deadline does not apply while Spark is
+decoding or copying files. Expiry stops unresolved work.
+
+Allow space on the Spark host's temporary filesystem as well as the game-data
+filesystem. Spark buffers only entries awaiting decisions and their blocked
+descendants outside game data. It removes temporary files on completion,
+cancellation, expiry, or graceful shutdown. After a crash, the host's
+temporary-file cleanup policy applies.
+
+Spark assigns new entries to the server's runtime user with private, writable
+permissions: `0600` for files and `0700` for directories and executables.
+Group, other, and special permission bits are discarded. Some ZIP archives
+do not record executable permissions.
+
+Campfire prevents transfers and operations that require exclusive file access
+from overlapping extraction. You can still check or cancel an extraction if a
+transfer is queued, but must resolve the transfer before starting extraction
+or answering conflicts. Cancellation releases the files only after active
+writers stop. See [disk quotas and host storage](/Campfire/spark-agent/#disk-quotas-and-host-storage).
+
+### Create an archive
 
 Use **Archive** to create one archive from the selected items. Choose the format
 with the archive name: `.tar.gz` (or `.tgz`) for gzip-compressed tar, or `.zip` for
 ZIP. To archive just one folder without changing your selection, use that
-folder's **Archive** action.
+folder's **Archive** action. Creating an archive never replaces existing files.
+Compression has a 30-minute limit.
+
+### Progress and unconfirmed results
+
+Compression and extraction show byte counts and a percentage when the total
+is known. **100% does not mean the operation succeeded.** Wait for confirmation,
+including when you cancel. Measurements that do not change for 30 seconds while
+you view them are marked stale.
+
+After a disconnect, Campfire checks the original extraction rather than starting
+another. Only the initiating account or token can manage it, and current
+permissions still apply. Neither compression nor extraction resumes after a
+Spark restart.
+
+For uploads, compression, or extraction, **unconfirmed** means Campfire could
+not verify the outcome. Check the destination before retrying. Even if all
+listed entries succeeded, extraction may not have finished or stopped. You can
+review upload and extraction results in **Files** after dismissing a message.
+
+### Supported formats
 
 | Format                                        | Extract                                    | Create |
 | --------------------------------------------- | ------------------------------------------ | ------ |
@@ -200,92 +262,12 @@ archives is unsupported; later members are not silently ignored.
 These formats apply to **Files**, not portable Campfire backup imports. Update
 older Sparks before using ZIP creation or the additional tar extraction formats.
 
-Compression and extraction report byte counts and a percentage when the total
-is known. **100% does not mean the operation succeeded**: wait for confirmation.
-Measurements that remain unchanged for 30 seconds while you view them are
-marked stale.
-
-Creating an archive never replaces existing files. If you cancel, wait for
-Campfire to confirm that it stopped. If the result is **unconfirmed**, check the
-destination before trying again. Compression has a 30-minute limit and does not
-resume after a Spark restart.
-
-Extract into a new or existing folder. Enter `.` or `./` to use the current
-folder. Existing directories merge normally, preserving unrelated contents and
-permissions; their existence alone does not trigger a question. There is no
-upfront plan or final apply step.
-
-Entries are read once and written directly into the destination. Nonconflicting
-entries continue while actual collisions are queued. File conflicts use the same
-**Skip / Overwrite / Rename** controls as uploads. Apply-to-all is offered only
-when other known conflicts remain. A file cannot replace a directory, or vice
-versa: choose Skip or Rename for those collisions. A blocking directory decision
-holds its archive subtree, not unrelated entries; skipping or renaming the parent
-also skips or relocates that subtree.
-
-Only entries awaiting decisions (including blocked descendants) are buffered in
-an OS temporary directory **outside game data**. Extraction creates no private
-staging folders or new reserved filename prefixes in the game-data volume. An
-approved entry is copied to its destination; it does not require a same-filesystem
-rename. Temporary conflict contents are removed on completion, cancellation,
-expiry, or graceful Spark shutdown. A process crash loses the operation; leftover
-OS temporary data is subject to the host's temporary-file cleanup policy.
-
-A conflict wait expires after **15 minutes** without an accepted response. Status
-polling does not extend it. Active decoding/copying is not subject to this human
-response deadline. Expiry stops unresolved work and keeps files already written.
-After a disconnect, Campfire checks the original extraction rather than
-starting another one. It never restarts an unavailable operation automatically.
-Every request checks current permissions and is bound to its initiating identity
-and server. A Spark restart does not resume a partially completed operation.
-
-Overwrite decisions are checked against the observed destination immediately
-before writing, after any allocation reconciliation. If it changed, review the
-actual conflict again. The source archive is protected from replacement, including
-through existing hardlinks. **Stop the game first** when consistent contents matter: these checks are optimistic, not a
-filesystem-wide lock against external game writes. Campfire does prevent its own
-filesystem-exclusive lifecycle operations and Spark transfers from overlapping an
-extraction. Cancellation releases that protection only after active writers stop.
-An already-queued transfer does not block extraction status or cancellation;
-starting extraction or answering conflicts remains fenced until the transfer is
-resolved.
-Allocation checks account for extracted/replaced files and periodically reconcile
-with game-data usage instead of rescanning the entire tree for every member. Where
-available, the Spark filesystem enforces the game-data allocation. See
-[disk quotas and host storage](/Campfire/spark-agent/#disk-quotas-and-host-storage).
-
-Extraction is not transactional. Errors, cancellation, bad checksums, duplicate
-normalized paths, unsafe later entries, or exhausted limits can leave completed
-files **and a partially written current file**. There is no rollback. Duplicate
-members stop extraction instead of silently keeping the first or last version.
-Results cover entries encountered before stopping; later members may not have
-been read. If a response cannot be recovered, unresolved outcomes are
-**unconfirmed**; check the destination before trying again. Operation-level
-cancellation is kept separately from encountered entry results, so cancelling
-before the first entry does not report a finished extraction. If stopping a
-running scanner cannot be confirmed, completion is unconfirmed even when all
-entries observed so far were written successfully.
-
-Extraction into an existing folder supports at most **1,000 expanded entries**,
-including parent directories created for nested files. Extraction into a new
-folder supports **100,000 entries** and shows an overall result rather than a
-per-file breakdown. Both support cancellation and have a **100 GiB** expansion limit.
-
-If a folder appears at a new destination before extraction starts, Campfire stops
-instead of merging or overwriting its contents. Cancellation or reaching a limit
-can leave partial files in either case. If Campfire cannot confirm whether the
-operation stopped, the result is **unconfirmed**; check the destination before
-retrying.
-
-Update older Sparks if they report that these archive operations are unsupported.
-Allow space on both the game-data filesystem and the OS temporary filesystem
-when many entries need conflict decisions.
-
-Extraction assigns files and folders to the server's runtime user and replaces
-archive permissions for newly created entries with private, writable defaults: `0600` for files and `0700`
-for directories. Executable files receive `0700`; group, other, and special
-permission bits are discarded. ZIP files created on some platforms do not record
-executable permissions.
+ZIP browsing reads the central directory, not file payloads (so it does **not**
+verify file checksums). Tar and RAR are sequential: Spark scans them without
+writing files, with a 64 MiB limit on both input and expanded data. Listings are
+limited to 1,000 items including implied folders, 128 KiB of path names, and a
+four-second scan target. ZIP directories are limited to 2 MiB of metadata. Unsafe,
+ambiguous, unsupported, or oversized archives fail without returning a partial listing.
 
 ## Permissions
 

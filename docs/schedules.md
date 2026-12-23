@@ -18,18 +18,40 @@ Use a named time zone that matches your intended local time. Account for dayligh
 saving changes when choosing a time, or use UTC for a fixed reference.
 
 The schedule runs with its owner's current access. Keep the account enabled and
-the required server permissions in place. The panel must be running to dispatch
-scheduled work. Server operations also require an available Spark.
+the required server permissions in place.
 
-**Only run when the server is running** skips the execution if the game is
-still starting, even if its container is running. The skipped run is recorded
-in history and does not run later when the game becomes ready.
+### When a run is due
+
+The panel must be running to dispatch scheduled work. For server actions,
+a disconnected Spark and a stopped game have different effects:
+
+- **Spark offline:** The schedule stays pending until the Spark reconnects.
+  If several recurring times pass, Campfire makes **one catch-up attempt**,
+  not one per missed time. A one-time schedule also waits for reconnection.
+- **Game stopped or still starting:** With **Only run when the server is running**
+  selected, Campfire records **Skipped** if the game is not running and ready
+  at the time of the attempt. It does not retry when the game becomes ready.
+  Without this option, the action's normal requirements still apply.
+
+**Run now** starts an immediate attempt. For a **one-time schedule**, this
+uses up the scheduled run and disables the schedule, even if the attempt fails
+or is skipped. It will not run again at the original time. Running a recurring
+schedule early leaves its next scheduled time in place.
+
+### Server actions
 
 Console-command schedules also require the Ember to support
 [console commands](/Campfire/ember-schema/#interactive-console-commands). Unsupported
 command schedules cannot be saved or enabled. If support is disabled after a
 schedule is created, its next attempted execution fails with **This game does not
 support console commands.** No command is sent to Spark.
+
+For backup schedules, choose **Full server** or **Save data only**, and optionally
+**Stop server during backup**. See [backup types](/Campfire/server-backups/#choose-a-backup-type)
+and [scheduled backup behavior](/Campfire/server-backups/#scheduled-backups)
+for save-data requirements, consistency, and stop/restart handling. If an Ember's
+save-data declarations are removed, a save-data schedule fails rather than
+silently switching to a full backup.
 
 ### Cron syntax
 
@@ -101,10 +123,3 @@ Open a schedule to review its settings, past runs, and any reported errors.
 and permission for the underlying action.
 Jobs created or enabled through an API token retain its scope limit
 and recheck the account's current access before dispatch.
-
-For backup schedules, choose **Full server** or **Save data only**, and optionally
-**Stop server during backup**. See [backup types](/Campfire/server-backups/#choose-a-backup-type)
-and [scheduled backup behavior](/Campfire/server-backups/#scheduled-backups)
-for save-data requirements, consistency, and stop/restart handling. If an Ember's
-save-data declarations are removed, a save-data schedule fails rather than
-silently switching to a full backup.

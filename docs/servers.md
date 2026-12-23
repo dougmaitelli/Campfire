@@ -16,7 +16,8 @@ Opening a tab does not grant permission to run actions.
 
 Check **Updates and pending changes** for Spark, Ember, game, and runtime image
 updates, deployments that need syncing, and changes that require a restart.
-Administrators can manage agent updates through **View Spark**.
+Administrators can manage agent updates through **View Spark**. For an
+[Ember update](#apply-an-ember-update), follow the notice on the server.
 
 Start, restart, game updates, reinstalls, and runtime image updates use the
 configuration already stored on Spark. A pending Ember review does not apply
@@ -300,14 +301,21 @@ means Spark has not reported the running limit.
 
 ## Apply an Ember update
 
-When an imported Ember changes, choose **Review Ember update** to apply the
-updated definition to the server's saved configuration, even while it runs. This
-does not stop the server or run the installer. Save-data paths apply immediately;
-container changes take effect on the next restart after sync. The available-update and
-pending-restart notices are independent, so both can appear if the Ember changes
-again before a restart.
+After an administrator [updates the shared definition](/Campfire/embers/#definition-updates),
+open **Updates and pending changes** on the server. Follow the notices in order,
+skipping any that do not appear:
 
-See [Ember definition updates](/Campfire/embers/#definition-updates)
-for changes to the reusable game definition, and
-[copies and transfers](/Campfire/server-transfers/) to duplicate a server or move
-it to another Spark.
+1. **Ember update available:** saved values need review, even if the Ember
+   only adds an optional variable. An administrator with `servers.manage_all`
+   must choose **Review Ember update**, check the changed settings, and select
+   **Update Ember**. `server.configure` alone is not enough.
+2. **Deployment sync pending:** choose **Sync deployment** (`server.operate`)
+   to send the saved settings to Spark. If the definition changed without
+   requiring new saved values, you can sync without opening the review wizard.
+3. **Restart required:** choose **Restart server** (`server.operate`) when
+   players can disconnect. A stopped server uses the deployed configuration
+   on its next start.
+
+Review and sync do not stop the game or run the installer. Save-data paths
+apply immediately without a restart. If the game needs files from a changed
+installer, sync first, then reinstall with `server.reinstall`.
