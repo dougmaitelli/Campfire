@@ -126,7 +126,7 @@ source as the update URL. See [definition updates](/Campfire/embers/#definition-
 | --------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `images`        | At least one label-to-image entry; references must be nonempty, contain no whitespace/nulls, and not begin with `-` |
 | `startup`       | Command template; referenced variables must be declared or built in                                                 |
-| `startup_mode`  | `direct` passes the command to the shell; `image` preserves the image's ENTRYPOINT and CMD                          |
+| `startup_mode`  | Both modes preserve `ENTRYPOINT`. `direct` replaces `CMD` with shell arguments; `image` keeps `CMD`.                |
 | `startup_shell` | Direct mode only: `sh`, `bash`, or `ash`; must exist in the selected image                                          |
 | `work_dir`      | Absolute container path; no comma, newline, or null character                                                       |
 | `user`          | Positive numeric UID, optionally followed by a numeric GID; root UID is not allowed                                 |
@@ -157,10 +157,12 @@ Use `{{NAME}}` for a declared variable or built-in environment value. Unknown
 startup placeholders are rejected. The same rules apply to a selected command
 and a server override.
 
-- **Direct** (`direct`, the native default): Spark converts `{{NAME}}` to
-  `${NAME}` rather than inserting the value into the command. It passes the
-  command to `startup_shell` with `-c`. The shell expands the reference, so
-  quote it when the value must stay a single argument.
+- **Direct** (`direct`, the native default): Spark preserves the image's
+  `ENTRYPOINT` and replaces `CMD` with `startup_shell`, `-c`, and the command.
+  If the image has an entrypoint, it must run the supplied command and arguments.
+  Spark converts `{{NAME}}` to `${NAME}` rather than inserting the value into
+  the command. The shell expands the reference, so quote it when the value must
+  stay a single argument.
 - **Image launcher** (`image`, the default for new Egg imports): Spark sets
   `STARTUP` to the template with `{{NAME}}` intact. It preserves the image's
   `ENTRYPOINT` and `CMD` and appends no shell arguments. Use a trusted launcher

@@ -2,19 +2,39 @@
 title: Game backups
 ---
 
-Use a server's **Backups** tab to create, download, restore, or delete snapshots.
-The main **Backups** page is an archive library. Backups have stable identities
-and an optional server association; an archive does not need a server to exist.
-Associated archives follow that server's backup permissions. Independent uploads
-belong to their uploader and are also available to administrators. Archives
-detached by server deletion have administrator custody, not former server-member
-access. API-token scopes and View-as restrictions apply to all of these paths.
-Storage indicators distinguish local storage (panel or Spark) from off-host S3.
+Use a server's **Backups** tab for that server's snapshots. The main **Backups**
+page is a library that also includes archives with **No server**.
 
-Creating, restoring, downloading, and deleting backups require separate grants;
-backup policy requires `server.configure`. See
-[Permissions reference](/Campfire/authentication/permissions/#permission-hierarchy) for the
-permissions and Backup maintainer preset.
+**Before deleting, check where the backup is stored.** Unpin it first if pinned.
+If you need to keep a copy, verify that another copy exists before proceeding.
+
+- On the server, **Delete local** removes only the Spark copy. **Delete S3**
+  removes only the off-host copy and stops automatic S3 uploads for that archive.
+- In the main **Backups** library, **Delete** permanently removes **all remaining
+  copies** of the archive, even if it still belongs to a server.
+
+Deleting a server instead [preserves its backups](#server-deletion-and-independent-archives).
+Deleting backups requires `server.backups.delete`. See the
+[Permissions reference](/Campfire/authentication/permissions/#permission-hierarchy)
+for separate grants and the Backup maintainer preset.
+
+| Goal                       | Where to start                                      | Access needed                                 |
+| -------------------------- | --------------------------------------------------- | --------------------------------------------- |
+| Back up an existing server | Server → **Backups** → **Create backup**            | `server.backups.create`                       |
+| Restore an existing server | Server → **Backups** → **Restore**                  | `server.backups.restore`                      |
+| Upload to a server         | Server → **Backups** → **Upload backup**            | `server.backups.create` on that server        |
+| Recreate from an archive   | **Backups** or **Servers** → **Create from backup** | `servers.create` and destination Spark access |
+| Store without a server     | Main **Backups** → **Upload backup**                | `servers.create`                              |
+| Duplicate a current server | [Copies and transfers](/Campfire/server-transfers/) | `servers.create` and destination Spark access |
+| Unpack ordinary files      | **Files** → **Extract**                             | `server.files.write`                          |
+
+Check source permissions too. Creating from a stored archive requires
+`server.backups.download`. Copying a current server requires `server.configure`
+and, if including game files, `server.files.read`. For ordinary archives, see
+[Extract an archive](/Campfire/server-files/#extract-an-archive).
+
+**Uploads and server recreation require portable Campfire backups.** A data-only
+snapshot can still restore its original server from that server's **Backups** tab.
 
 ## Choose a backup type
 
@@ -23,10 +43,15 @@ permissions and Backup maintainer preset.
 | **Full server**    | The whole game-data directory                              |
 | **Save data only** | Files and folders declared by the Ember's `savedata_paths` |
 
-Choose the type for each manual backup or backup schedule; there is no server-wide
-default. Save-data backups require the latest Ember to declare save paths. Pending
-server-value reviews do not block either type. Path changes apply to new backup
-requests immediately, without deployment sync or restart.
+Choose a type for each manual backup or schedule. Save-data backups use the
+latest Ember's save paths. Path changes apply to new backups without a sync
+or restart.
+
+**Full server** describes which files are included, not whether you can recreate
+the server. For either type, complete any pending
+[Ember review](/Campfire/servers/#apply-an-ember-update) **before** taking a
+[portable backup](#portable-backups-and-recovery). Backups made while a review
+is pending contain data only, without the settings needed for import.
 
 ## Create a backup
 
@@ -35,8 +60,10 @@ You can still download existing backups during startup. Live backups copy files
 as they are read; they do not flush in-memory game saves or provide an atomic
 snapshot across files. Save the game first when possible, or stop it for a
 consistent backup.
-Missing required save paths fail backup creation; missing optional paths are
-recorded in the archive.
+
+For a save-data backup, check that all required paths and at least one declared
+path exist. Otherwise the backup fails. Missing optional paths are recorded in
+the archive.
 
 ### Live progress
 
@@ -61,32 +88,14 @@ select a time zone, and check the next runs. Skip this option to leave backups
 unscheduled. Use **Schedules** for one-off backups or to change the timing,
 time zone, or backup type of an existing schedule.
 
-Retention applies to all backups on the server, whether manual or scheduled.
-For full and save-data backups, choose **Local retention** and **S3 retention**
-independently. To configure S3 retention, enable **Background S3 sync**
-for this server. Turning sync off pauses uploads and automatic S3
-expiry without resetting the settings. Local retention and explicit deletes are
-unchanged. An S3 deletion already in flight can finish; retries of pending
-automatic S3 deletions wait until sync is enabled again.
-Custom retention uses the count and age limits; selecting a
-calendar preset replaces those limits for that location. Choose 3 daily copies,
-7 daily copies, 7 daily plus 4 weekly copies, or 7 daily plus 4 weekly and 3
-monthly copies. Weekly periods use ISO weeks.
-The newest successful capture in each UTC period wins; overlapping periods need
-only one copy. Empty periods do not trigger backups. Pinned copies are always
-kept and do not consume a slot. Local and S3 copies are evaluated separately.
+Select **Stop server during backup** for a consistent snapshot. If the game
+was running, Spark tries to restart it even if the backup fails. A stopped game
+stays stopped. Check the [schedule history](/Campfire/schedules/) and server
+status to confirm both the backup and restart, even if the panel restarted
+during the job.
 
-For example, keep the three latest full backups locally and use the weekly
-preset for full backups in S3. Changing a retention rule affects existing as
-well as future unpinned copies at that location. It does not create a schedule
-or enable S3 synchronization.
-
-Backup schedules offer **Stop server during backup**. When selected, Spark stops
-a running server, creates the backup, and attempts to start it again even if
-backup creation fails. A server that was already stopped remains stopped. The
-sequence runs as one operation on Spark and continues if the panel restarts.
-Follow its execution history and server status to confirm both the backup and
-restart completed. See [Schedules](/Campfire/schedules/) to configure recurring work.
+Set [retention](#off-host-storage-and-retention) separately. It applies to
+manual and scheduled backups alike.
 
 ## Restore a backup
 
@@ -111,102 +120,64 @@ a successful restore. If the connection drops, the current step may still
 finish. Check the server state before retrying an unconfirmed step and the
 console after startup.
 
-Reinstall a compatible game version before restoring older save-data archives
-onto an empty server. Portable save-data backups install the game first when the
-destination is not installed.
+For save-data restores, check the paths captured in the backup, even if the
+Ember now lists different paths. On an empty server, install a compatible game
+version before restoring a data-only save. A portable save-data backup installs
+the game first if needed.
 
-Each archive records its type and selected paths. Restoring an older backup uses
-that snapshot's paths even if the Ember has changed.
-A portable save-data backup can represent a selected directory by the files under
-it; only an empty directory needs its own archive entry.
-
-Keep enough host space for the current game directory and a staged replacement
-at the same time. Save-data restores also stage the installed files they preserve.
-Restores assign files to the server's runtime user and use private, writable
-permissions: `0600` for files and `0700` for directories and executable files.
-This prevents read-only permissions from blocking future saves.
+Allow enough space on Spark for the current game directory and its replacement
+at the same time, even for a save-data restore. Restored files belong to the
+server's runtime user. Only that user has access: `0600` for files and `0700`
+for directories and executables.
 
 ## Portable backups and recovery
 
-When saved server values match the latest Ember, new backups also include the
-server settings and the complete Ember definition.
-Hidden variable values, including passwords and tokens, are included for exact
-recreation. Treat downloaded archives as sensitive credentials and store them
-privately. Import previews do not show hidden values.
+Portable backups include the server settings and complete Ember definition and
+can come from another Campfire installation. **Store downloads privately.**
+They include hidden passwords and tokens even though the import preview hides
+those values.
 
-To recover into an existing server, open its **Backups** and choose **Restore**
-on a portable archive. Use **Upload backup** first if the archive is on your
-computer. You can do this before the server's first install. Restoring preserves
-the server’s settings, ownership, and access grants.
+**Restore to an existing server.** If the archive is on your computer, choose
+**Upload backup** on that server's **Backups** tab. This stores it on the
+server's Spark without keeping a separate panel copy. Choose **Restore**
+separately, even before the first install if needed. The server keeps its
+settings, ownership and access grants.
 
-To recreate a server, choose **Create from backup** on a portable archive in
-**Backups**, or use **Create from backup** in **Servers** to upload an archive.
-Cancelling server creation does not discard an uploaded archive. Campfire
-copies the backup into the destination's catalog without consuming the original
-or changing its association.
+**Keep an independent archive.** Use **Upload backup** on the main **Backups**
+page to keep a copy on the panel without creating a server. The uploader and
+administrators can access it. Browser uploads must fit the configured file
+upload limit. Allow space on the panel for the archive and on the destination
+Spark for a copy and the restored files.
 
-Review the recovered settings, select a destination Spark, and allocate
-new host ports. Ownership and access grants are configured on the destination;
-source placement and grants are not copied. A full backup restores the filesystem
-without running the installer. A save-data backup installs game files before
-restoring the captured paths. The new server remains stopped after restoration.
+**Recreate a server.**
 
-An administrator can import the included Ember if no matching definition exists.
-Its installer is executable code: only import backups from a trusted source.
-Other server creators can use backups whose Ember already exists in the panel.
-Recreating non-default hidden variable values requires an administrator, matching
-the existing restriction on changing hidden variables.
-Uploading requires backup creation permission; restoration requires the separate
-backup restore permission. Creating from backup also requires server creation
-access to the destination Spark.
+1. Choose **Create from backup** on a stored archive in **Backups**, or in
+   **Servers** to upload one. Cancelling creation leaves a completed upload
+   in the library.
+2. Review the settings. If the panel has no matching Ember, an administrator
+   must import the included one. **Only import from a trusted source:** the
+   installer can run code. Recreating non-default hidden values also requires
+   an administrator.
+3. Select a destination Spark, allocate new host ports and set ownership and
+   access. Source placement and grants aren't copied.
+4. Wait for restoration to finish. A full backup skips the installer. A
+   save-data backup installs the game before restoring saves. The new server
+   stays stopped. Check its settings before starting it.
 
-Portable imports require embedded server settings and an Ember definition and
-can come from another Campfire installation. Data-only archives can be restored
-from their existing catalog but cannot be uploaded through this workflow. Review
-pending server-value changes before creating a portable snapshot. Backups made while that
-review is pending still protect data but omit portable server settings.
-Use **Upload backup** on the main **Backups** page to store an archive without
-creating a server. Uploading an independent archive requires server-creation
-permission. Reading an existing archive for creation requires backup-download
-permission as well as permission to create the destination server.
-
-Uploads targeting an existing server finalize only in that server's Spark backup
-store. The panel temporarily stages and validates the upload, then removes its
-staging file after publication or cancellation. It does not keep an additional
-independent copy. The Spark archive still appears in the shared Backups catalog
-with its own ID and server association. Uploads from the main Backups page and
-Create from backup instead share the panel's durable `backups/` store.
-
-Browser uploads use the configured file-upload limit. Incomplete upload sessions
-and preparation receipts expire after one hour; finalized library archives do not.
-Stored archives are inspected and copied in bounded chunks rather than requiring
-another browser upload or a second full temporary copy on the panel. Their
-internal delivery is bounded by the archive limit, not the browser-upload limit.
-Keep enough free space on the panel for stored uploads and on Spark for delivered
-archives plus staged restoration.
-
-The shared upload-session implementation owns temporary files, chunk validation,
-completion checks, and cleanup for game files and backup uploads. Destination
-validation and publication remain operation-specific. Panel staging lives in
-`uploads/` under its state directory; finalized uploads live in `backups/`.
-Finalization keeps a durable archive link before removing temporary session state.
-Expired abandoned staging files are cleaned on subsequent upload admission;
-finalized archives are never included in that sweep.
+The new server gets its own backup copy. The original stays in the library
+with its existing access rules.
 
 ## Name and pin snapshots
 
 Renaming or pinning a snapshot in **Backups** requires `server.backups.create`.
-Names are stored in the catalog; archive filenames and download/restore references
-remain stable. Metadata can be edited while its Spark is disconnected.
+You can do both while Spark is disconnected. Renaming changes the display name,
+not the archive filename.
 
 Pinned backups keep their existing local and S3 copies regardless of age or count
 limits and do not consume the retention slots reserved for ordinary backups.
-When S3 synchronization is enabled, pinned local backups also sync regardless of
-their age. Unpin a snapshot to make normal retention rules apply again; an old
-snapshot may then be removed during the next cleanup. Unpinning is also required
-before manually deleting a backup. Deleting a server preserves its backups and
-their pins; it only clears their server association. Unlinked archives do not
-inherit server retention policies when unpinned.
+With S3 sync enabled, eligible pinned backups sync regardless of age. Unpinning
+makes normal retention rules apply again, so the next cleanup may remove an
+old copy. Independent archives do not expire when unpinned.
 
 ## Off-host storage and retention
 
@@ -215,76 +186,67 @@ on the panel using the [environment example](/Campfire/configuration/).
 For Docker, add these settings to the Compose service; merely adding variables
 to `.env` does not forward settings absent from `compose.yaml`.
 
-Enable backup synchronization separately on each server and configure its local
-and remote retention policies. Inspect synchronization errors before assuming an
-archive has an off-host copy. Failed synchronization retains the local archive.
-Configure local and S3 keep-last counts and maximum ages separately for **Full
-server** and **Save data only** backups. Frequent save-data snapshots do not
-displace retained full snapshots. Zero disables each individual limit.
-The panel and Sparks must be able to reach and trust the storage endpoint for
-upload and restore workflows.
+Make sure the panel and Sparks can reach and trust the storage endpoint.
+Enable **Background S3 sync** on each server you want to protect. Check
+**Backups** for a completed S3 copy before relying on it. If sync fails,
+the local copy is retained. Check the reported error and endpoint access.
+
+Use `server.configure` to change backup policy. **Pin snapshots you need before
+shortening retention**: changes affect existing and future unpinned backups.
+
+- Set **Local retention** and **S3 retention** separately for each backup type.
+  Frequent save-data backups won't displace full backups. Enable sync to set
+  S3 retention.
+- Choose custom limits to keep the latest copies up to a maximum age. Set
+  either limit to zero to disable that limit.
+- Choose a calendar preset instead to keep 3 or 7 daily copies, optionally
+  adding 4 weekly and then 3 monthly copies to the 7 daily ones. Campfire keeps
+  the newest backup in each qualifying UTC day, ISO week or month. One backup
+  can cover several periods. A preset doesn't schedule backups or fill gaps.
+
+For example, keep the latest three full backups locally and seven daily plus
+four weekly full backups in S3. Turning sync off pauses uploads and automatic
+S3 expiry without resetting the rules. Local cleanup and manual deletion still
+work, and an S3 deletion already underway can finish.
 
 ## Server deletion and independent archives
 
-Deleting a server removes its containers and game data, but preserves local and
-S3 archives. The catalog clears `server_id` transactionally with removal of the
-server record. Existing independent archives are untouched. There is no deleted-
-server/origin table: private storage locators locate the bytes, while the public
-archive has only its own metadata and optional association to a live server.
+Deleting a server removes its containers and game data but preserves its local
+and S3 backups and their pins. These archives appear as **No server** and
+**only administrators** can access them. Former server grants no longer apply.
+Independent uploads remain available to their uploaders and administrators.
+API token scopes and **View as** restrictions still apply.
 
-Deletion inventories local archives first. If Spark is offline or its archive
-store cannot be inspected, deletion fails without forgetting the server or its
-backups; reconnect and retry. Backup preservation is the default deletion behavior
-under the existing lifecycle capability, with no separate capability or opt-in.
-Updated Sparks never remove the backup directory during deletion or retries.
-Upgrade older Sparks before deleting servers: older binaries may still remove
-archives, and the capability handshake does not distinguish that behavior.
+**Before deleting a server:**
 
-An uninstalled server with pending Ember value changes must first complete its
-Ember review, so Spark can receive the configuration needed for deletion. This
-preflight failure does not mark deletion as pending or prevent configuration
-review. Installed servers can still be deleted using their saved configuration
-without adopting pending Ember changes.
+1. Update older Sparks first. Older versions may delete local backups with the
+   server. Confirm you have a portable backup if you plan to recreate it.
+2. Reconnect Spark if offline. Campfire must be able to check its local
+   backups before deleting the server.
+3. If the server was never installed, finish any pending Ember review. An
+   installed server can be deleted without applying pending changes.
 
-Before dispatching deletion, the panel persists `servers.deletion_pending`.
-Retention and conflicting server operations remain blocked if the deletion response is
-lost, database cleanup fails, or the panel restarts. Retry server deletion to
-complete it; the intent disappears with the server record. It is transient
-lifecycle state, not a permanent archive-preservation marker or deleted-server
-entity. Archive mutation claims also check the custody state that was authorized,
-so an in-flight server-based grant cannot mutate an archive after detachment.
+If deletion is interrupted, check Spark and S3 availability and retry server
+deletion. While deletion is pending, retention and conflicting operations
+remain paused.
 
-Copy deletion checkpoints are saved before attempting another copy. If remote
-cleanup cannot be confirmed in the catalog, server deletion stops before setting
-its lifecycle intent, allowing the existing cleanup worker to retry. Once that
-checkpoint is settled, deleting the server preserves any remaining local copy
-without advertising a removed S3 copy.
+**Free storage or remove a Spark.** Independent archives never expire
+automatically. They continue to occupy panel, Spark or S3 storage. A Spark
+cannot be removed while it holds independent local backups.
 
-Independent archives have no automatic server-policy expiry or orphan cleanup.
-Their sizes remain in the catalog and their bytes continue consuming panel/Spark
-filesystem or S3 capacity, outside the deleted server's game-disk allocation.
-Monitor that storage and explicitly delete unneeded archives. Pins must first be
-removed. Partial explicit deletion checkpoints completed copy removal; independent
-archives require an explicit retry for remaining unavailable copies. A Spark's
-identity cannot be removed while it stores independent local archives: export or
-copy them elsewhere as needed, then explicitly delete them before removing that
-Spark.
+1. In **Backups**, search by archive ID, Spark name or Spark ID. Use
+   `spark:<id>` for an exact match, including **No server** archives. The
+   Spark removal error supplies this filter.
+2. Download and verify anything you need elsewhere. **Library deletion also
+   removes S3 copies.**
+3. Unpin and delete unneeded archives. If deletion fails, restore access to
+   the unavailable storage and retry to remove the remaining copies. Then
+   retry Spark removal.
 
-In **Backups**, search by archive ID or by the name or ID of the Spark currently
-storing the archive. Use `spark:<id>` to match that Spark exactly, including
-archives marked **No server**. If archives block Spark removal, the error
-provides this filter. Searches respect archive permissions and do not expose
-private filesystem paths or storage keys.
+If Campfire cannot locate an older local archive, recover it from the original
+host or download its S3 copy. If a completed panel upload is missing from the
+library, check the panel state's `backups/` directory and reimport the file.
+Do not clear this directory as temporary storage.
 
-The database upgrade assigns stable backup IDs, preserves existing object keys and
-metadata, and makes `server_id` nullable. Legacy orphan records remain visible to
-administrators. If their local storage location was already lost before this
-upgrade, Campfire does not guess it or purge their files; recover those bytes from
-the original host. Configured S3 copies remain downloadable.
-
-Game snapshots do not replace backups of the panel database, its finalized upload
-library, and node identities; see [Backup and disaster recovery](/Campfire/operations/backups/).
-If catalog registration cannot be confirmed after an upload is durably stored,
-Campfire keeps the file rather than risking deletion of a committed archive.
-Recover unregistered files from the panel state's `backups/` directory by importing
-them again; do not sweep that directory as temporary upload storage.
+Game snapshots do not replace backups of the panel database, upload library
+and node identities. See [Backup and disaster recovery](/Campfire/operations/backups/).

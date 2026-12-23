@@ -83,13 +83,20 @@ An action that needs no capabilities can omit `permissions` or use `[]`. With `h
 
 ## Subscriptions
 
+This filter selects `backup.succeeded` only when `data.backup_mode` is `savedata`. Full backups and restores don't trigger the handler.
+
 ```json
 {
-  "permissions": ["events.power"],
+  "permissions": ["events.backups"],
   "subscriptions": [
     {
-      "category": "power",
-      "rules": [{ "type": "restart.failed", "fields": { "operation_id": "" } }]
+      "category": "backup",
+      "rules": [
+        {
+          "type": "backup.succeeded",
+          "fields": { "backup_mode": "savedata" }
+        }
+      ]
     }
   ]
 }
@@ -102,7 +109,9 @@ An action that needs no capabilities can omit `permissions` or use `[]`. With `h
 | `rules[].type`   | Optional exact event type. Empty or omitted matches any type.                                                                                                                   |
 | `rules[].fields` | Optional object of up to 32 field names mapped to strings of at most 1,024 bytes each, without NUL.                                                                             |
 
-Nonempty event types and field names must match `^[a-z][a-z0-9._-]{0,63}$`. A nonempty subscription list limits delivery to the listed categories. Any rule may match, but all conditions within that rule must match. Field values compare case-insensitively against scalar text. An empty string tests for a scalar field's presence.
+Omitting `subscriptions` or setting it to `[]` accepts every permitted category. A nonempty list limits delivery to the listed categories. Any rule may match, but all conditions within that rule must match.
+
+Nonempty event types and field names must match `^[a-z][a-z0-9._-]{0,63}$`. Use field names from the event's `data` object without the `data.` prefix. Field values compare case-insensitively against scalar text. An empty string tests for a scalar field's presence.
 
 ## Actions
 

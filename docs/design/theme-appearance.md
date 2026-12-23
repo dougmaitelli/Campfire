@@ -1,6 +1,6 @@
 # Theme appearance implementation notes
 
-For installation and the supported JSON fields, see [installed panel themes](/Campfire/configuration/#installed-panel-themes). The six built-in manifests live in `web/src/themes/builtins/`; they pass through the same compiler at development time, rather than depending on a catalog request. Appearance is optional in the existing **version 1** format. The complete, loadable examples are `config/themes/graphite-grid.json` and `config/themes/soft-paper.json`.
+For installation and the supported JSON fields, see [installed panel themes](../configuration.md#installed-panel-themes). The six built-in manifests live in `web/src/themes/builtins/`; they pass through the same compiler at development time, rather than depending on a catalog request. Appearance is optional in the existing **version 1** format. The complete, loadable examples are `config/themes/graphite-grid.json` and `config/themes/soft-paper.json`.
 
 ## Path from manifest to component
 

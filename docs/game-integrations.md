@@ -24,10 +24,13 @@ A compatible mod handles publishing. You do not need to write a publisher to use
    is one available integration; review its requirements and privacy settings.
 2. Open **More server actions → Edit server**, enable **Enable game integration**,
    and save.
-3. Restart the game through Campfire so its container receives the private socket.
-4. Check server readings and **Activity → Game events**. Available fields and
+3. If **Deployment sync pending** appears, choose **Sync deployment** to send
+   the saved settings to Spark.
+4. Restart the game through Campfire so its container receives the private socket.
+   If the server is stopped, start it instead. See [Restart requirements](/Campfire/servers/#restart-requirements).
+5. Check server readings and **Activity → Game events**. Available fields and
    events depend on the mod.
-5. Optionally configure a [Discord destination](/Campfire/discord/). Enabling
+6. Optionally configure a [Discord destination](/Campfire/discord/). Enabling
    publishing alone does not send data to Discord.
 
 If data is missing, check the feature setting, container restart, mod logs, and
@@ -47,7 +50,9 @@ Start with a test server and enable the integration as described above. Try the
 
 The [Node.js publisher](https://github.com/dougmaitelli/Campfire/blob/master/scripts/game-publisher.mjs)
 uses built-in modules to register labels and send one state snapshot or event.
-Each invocation sends the same revision 1 definitions as the curl example.
+Registration is optional, but this example waits for it to succeed, so Spark
+must be connected to Campfire. Each invocation sends the same revision 1
+definitions as the [registration example](/Campfire/game-integrations/publishing/#startup-registration-and-labels).
 If you already registered a higher revision or different definitions, use a
 fresh test server to avoid a `409`. Copy the script into a game container with
 Node.js:
@@ -72,7 +77,9 @@ Capture state through the game's supported APIs, then hand it to a background
 worker. Never perform socket I/O, uploads, sleeps, or retries on the simulation
 thread.
 
-1. [Connect to the socket and register labels](/Campfire/game-integrations/publishing/#connect-and-register) before publishing.
+1. [Connect to the socket](/Campfire/game-integrations/publishing/#socket-discovery).
+   [Register labels](/Campfire/game-integrations/publishing/#startup-registration-and-labels)
+   if needed, but don't wait for registration to send events to Spark's offline queue.
 2. Send periodic complete state snapshots, keeping only the newest unsent state.
 3. Create each event envelope once. If loss before Spark accepts it matters,
    persist it in a bounded producer outbox.

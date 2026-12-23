@@ -46,16 +46,16 @@ viewport captures live in `screenshots/pages/`; element-only captures live in
 Confirmation dialogs use cropped desktop screenshots only. Check their mobile
 layout and interactions with assertions without adding mobile screenshot baselines.
 
-From the repository root, with Docker and Node installed:
+With Docker and Node installed, run the browser tests and compare screenshots
+against the existing baselines from the repository root:
 
 ```sh
 make test-e2e
-make screenshots
 ```
 
-Both commands run the same Linux/amd64 Playwright image as CI, using the exact
-Playwright version in `e2e/package.json`. To check a single spec without running
-the suite:
+The Docker runner uses the same Linux/amd64 Playwright image as CI, with the
+exact Playwright version in `e2e/package.json`. To check a single spec without
+running the suite:
 
 ```sh
 sh e2e/scripts/docker.sh backup-progress.spec.ts

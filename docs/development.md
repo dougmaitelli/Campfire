@@ -72,9 +72,12 @@ In a Linux checkout, run `make hooks` to install or refresh the [shared commit a
 Start with the smallest test that covers the change. Put regression tests beside the production behavior they protect; use `dev-mock` for manual validation rather than testing its seed data or simulated transitions.
 
 On macOS or Linux, run `make test-frontend` for frontend type checks and tests,
-or use the narrower commands below. Run `make pre-push`, `make test-backend`,
-`make test`, `make check`, and `make build` on Linux. A successful mock run
-does not exercise the standalone Spark CLI.
+or use the narrower commands below. The Linux-only targets overlap: choose
+`make pre-push` for backend checks without tests, `make test-backend` for
+backend tests, `make test` for backend and frontend tests, or `make build`
+for a build. Before submitting, run `make check` instead. It includes both
+`make test` and `make build`. A successful mock run does not exercise the
+standalone Spark CLI.
 
 | Change                                       | What to run                                                                                                                                                                                         |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -86,11 +89,14 @@ does not exercise the standalone Spark CLI.
 
 ## Mock scenarios
 
-In a fresh `make dev-mock` world, two example jobs lock three servers. Before
-sending commands to **Survival** or installing **Modded**, open **Jobs** and
-cancel the running copy from Survival to Modded. Before starting **Creative**,
-cancel its failed transfer. Wait for each job you cancel to show **Cancelled**.
-The Docker demo skips these jobs.
+In a fresh `make dev-mock` world, three example jobs reserve four servers.
+Open **Jobs** and cancel the job that affects your scenario:
+
+- Before sending commands to **Survival** or installing **Modded**, cancel the running copy from Survival to Modded.
+- Before starting **Creative**, cancel its failed transfer.
+- Before testing offline configuration changes on **Unavailable**, cancel its pending transfer. It blocks even settings-only copies.
+
+Wait for each job you cancel to show **Cancelled**. The Docker demo skips these jobs.
 
 Pick a scenario that makes the result of your change visible:
 

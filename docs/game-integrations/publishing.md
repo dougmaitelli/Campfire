@@ -21,9 +21,13 @@ path if an existing connection fails. The hostname in `http://spark/v1/publish`
 is only an HTTP host value: requests travel through the socket, not DNS or TCP.
 Do not send them to the panel's public URL or `/api/v1` endpoints.
 
+You can [publish data](#publish-data) immediately. Registration is optional.
+Spark can [queue events](/Campfire/game-integrations/api/#event-queue-and-retention)
+even when disconnected from Campfire.
+
 ### Startup registration and labels
 
-Before publishing, register field labels with `PUT /v1/registration` and
+To give fields display labels, send `PUT /v1/registration` at startup with
 `Content-Type: application/json`. Registration creates no Activity entry.
 
 ```json
@@ -74,51 +78,16 @@ definitions require a higher revision; a stale revision or different definitions
 at the same revision return `409`. A newer manifest replaces all definitions:
 omitted definitions are removed, and an empty manifest is valid.
 
-Wait for `204` before publishing. Registration is not queued offline; retry `503`
-with bounded backoff. Register at each adapter startup. Definitions persist across
-panel and Spark restarts until replaced or the server is deleted.
+A `204` confirms Campfire stored the definitions. They persist across panel and
+Spark restarts until replaced or the server is deleted. Spark does not queue
+registrations offline. On `503`, retry with bounded backoff without delaying
+event publication.
 
 Registered labels are authoritative; publications need only field keys and values.
 Unregistered keys display exactly as supplied. Labels do not change filter or
 card-selection identities. Updated registrations can rename fields in retained
 history, but do not rewrite messages already sent to Discord. Campfire supplies
 its own labels for built-in `players` and `capacity`.
-
-### Secondary state fields
-
-By default all published state readings are primary. To make **Game mode**
-secondary, resend the full example registration with `revision` set to `2`
-and add `"secondary_fields": ["field.game_mode"]` inside `registration`.
-Use `field.<key>` for custom fields and `players` or `capacity` for built-ins.
-IDs must be unique; registration may precede the readings themselves.
-
-To make all fields primary again, send revision `3` without `secondary_fields`.
-**Resend `state_fields` and `event_fields` in both revisions** to keep the
-labels. Each registration replaces the whole manifest.
-
-The dashboard and server list include only primary readings. Use **Show details**
-in **Console** for secondary readings. Keep players and capacity in the same
-group to show them together. **Secondary fields are not private**: the monitoring
-API still returns them, and the setting does not limit what public status pages
-or Discord cards can share.
-
-### Inline-label compatibility
-
-Publishers without registration may send `state.field_labels` or
-`event.field_labels`, mapping keys to labels using the same label limits. Each
-labeled key must exist in that publication's `fields` or `data`. Registered
-servers ignore inline labels in favor of their manifest.
-
-Without registration, state labels must be repeated in each complete snapshot;
-omitted labels fall back to the key. Event labels update a persistent dictionary
-per server, event type, and field key. An omitted event label preserves the known
-label; publishing the key as its label resets its display text. Replaying an
-existing event ID does not update labels. Retention cleanup removes unused event
-label definitions.
-
-Activity filters retain keys as identity. When multiple event types disagree on
-a field label, discovery falls back to the key. Without retained events containing
-a field, it disappears from discovery. Prefer registration for new publishers.
 
 ## Publish data
 
@@ -159,7 +128,7 @@ curl --unix-socket "$CAMPFIRE_GAME_SOCKET" \
 | `fields`              | Optional map of up to 32 scalar or flat-list values   |
 | `field_labels`        | Optional inline-label map for unregistered publishers |
 
-With the example registration, `game_mode` displays as **Game mode**.
+With the [example registration](#startup-registration-and-labels), `game_mode` displays as **Game mode**.
 The unregistered list displays under its key, `player_names`.
 
 State is a complete replacement: omitted fields clear previous values, and
@@ -173,7 +142,7 @@ To share the running game's version with panel plugins, publish it as a
 Never put credentials in a snapshot.
 
 Publish a complete snapshot periodically, for example every 15 seconds. State
-expires after 60 seconds without an update; events do not refresh it. Only the
+becomes stale after 60 seconds without an update; events do not refresh it. Only the
 latest snapshot is stored in memory, with no history, and a panel restart clears
 it. While disconnected, keep only the newest unsent snapshot.
 
@@ -247,3 +216,42 @@ that lists the server and Discord audiences when those fields appear on a [live 
 [Plugins approved for `servers.game_state`](/Campfire/plugins/#what-approval-grants)
 can read both built-in counts and all custom fields, including player lists,
 and may retain that data. Publish only information appropriate for these audiences.
+
+## Field display options
+
+### Secondary state fields
+
+By default all published state readings are primary. To make **Game mode**
+secondary, resend the full [example registration](#startup-registration-and-labels)
+with `revision` set to `2` and add `"secondary_fields": ["field.game_mode"]`
+inside `registration`.
+Use `field.<key>` for custom fields and `players` or `capacity` for built-ins.
+IDs must be unique; registration may precede the readings themselves.
+
+To make all fields primary again, send revision `3` without `secondary_fields`.
+**Resend `state_fields` and `event_fields` in both revisions** to keep the
+labels. Each registration replaces the whole manifest.
+
+The dashboard and server list include only primary readings. Use **Show details**
+in **Console** for secondary readings. Keep players and capacity in the same
+group to show them together. **Secondary fields are not private**: the monitoring
+API still returns them, and the setting does not limit what public status pages
+or Discord cards can share.
+
+### Inline-label compatibility
+
+Publishers without registration may send `state.field_labels` or
+`event.field_labels`, mapping keys to labels using the same label limits. Each
+labeled key must exist in that publication's `fields` or `data`. Registered
+servers ignore inline labels in favor of their manifest.
+
+Without registration, state labels must be repeated in each complete snapshot;
+omitted labels fall back to the key. Event labels update a persistent dictionary
+per server, event type, and field key. An omitted event label preserves the known
+label; publishing the key as its label resets its display text. Replaying an
+existing event ID does not update labels. Retention cleanup removes unused event
+label definitions.
+
+Activity filters retain keys as identity. When multiple event types disagree on
+a field label, discovery falls back to the key. Without retained events containing
+a field, it disappears from discovery. Prefer registration for new publishers.
