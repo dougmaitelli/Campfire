@@ -8,6 +8,8 @@ import type {
   ServerConfigurationChanges,
 } from "../../utils/serverConfigurationChanges";
 import {
+  blankPort,
+  changePortTarget,
   hostAvailable,
   parsePortTarget,
   portTargetText,
@@ -49,10 +51,7 @@ interface ServerResourcesStepProps {
     hostChange: ConfigurationChange | undefined;
   };
   onLimitsChange: (changes: Partial<Limits>) => void;
-  onAddPort: () => void;
-  onRemovePort: (index: number) => void;
-  onTargetChange: (index: number, text: string) => void;
-  onHostChange: (index: number, selection: string) => void;
+  onPortsChange: (ports: PortRow[]) => void;
 }
 
 export function ServerResourcesStep({
@@ -67,10 +66,7 @@ export function ServerResourcesStep({
   portError,
   getPortOptions,
   onLimitsChange,
-  onAddPort,
-  onRemovePort,
-  onTargetChange,
-  onHostChange,
+  onPortsChange,
 }: ServerResourcesStepProps) {
   const { t } = useTranslation();
   const primary = declared.find((p) => p.primary);
@@ -185,14 +181,56 @@ export function ServerResourcesStep({
           t("serverDrawer.removeMapping", { index1: index + 1 })
         }
         addLabel={t("serverDrawer.addMapping")}
-        onRemove={onRemovePort}
-        onAdd={onAddPort}
+        onRemove={(index) =>
+          onPortsChange(value.ports.filter((_, i) => i !== index))
+        }
+        onAdd={() => onPortsChange([...value.ports, blankPort()])}
       >
         {(port, index) => {
           const text = portTargetText(port);
           const target = parsePortTarget(text);
           const { declaration, used, newBinds, targetChange, hostChange } =
             getPortOptions(port, index);
+          function changePort(changes: Partial<PortRow>) {
+            onPortsChange(
+              value.ports.map((row, i) =>
+                i === index ? { ...row, ...changes } : row,
+              ),
+            );
+          }
+          function changeHost(selection: string) {
+            if (!selection) {
+              changePort({
+                host_port: 0,
+                bind_ip: "",
+                allocateOnCreate: false,
+              });
+              return;
+            }
+            if (selection.startsWith("add:")) {
+              const bind_ip = selection.slice(4);
+              if (declaration && newBinds.includes(bind_ip))
+                changePort({
+                  bind_ip,
+                  host_port: declaration.container,
+                  protocol: declaration.protocol,
+                  allocateOnCreate: true,
+                });
+              return;
+            }
+            const [allocationIndex, hostPort] = selection
+              .split(":")
+              .map(Number);
+            if (allocationIndex === undefined || hostPort === undefined) return;
+            const allocation = allocations[allocationIndex];
+            if (allocation)
+              changePort({
+                bind_ip: allocation.bind_ip,
+                protocol: allocation.protocol,
+                host_port: hostPort,
+                allocateOnCreate: false,
+              });
+          }
           const selected = allocations.findIndex(
             (allocation) =>
               allocation.bind_ip === port.bind_ip &&
@@ -226,7 +264,9 @@ export function ServerResourcesStep({
                   required
                   placeholder={t("serverDrawer.choosePort")}
                   value={text}
-                  onValueChange={(text) => onTargetChange(index, text)}
+                  onValueChange={(text) =>
+                    changePort(changePortTarget(port, text))
+                  }
                 />
               </FormField>
               <FormField
@@ -251,7 +291,7 @@ export function ServerResourcesStep({
                         ? `add:${port.bind_ip}`
                         : ""
                   }
-                  onValueChange={(selection) => onHostChange(index, selection)}
+                  onValueChange={changeHost}
                 >
                   <option value="">{t("serverDrawer.selectHostPort")}</option>
                   {newBinds.map((ip) => (

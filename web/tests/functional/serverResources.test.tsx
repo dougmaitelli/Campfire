@@ -3,7 +3,13 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { saveServer } from "../../src/api/servers";
-import { NetworkProtocol, RuntimeState } from "../../src/contracts/domains";
+import * as backups from "../../src/api/backups";
+import * as copies from "../../src/api/copies";
+import {
+  BackupStorage,
+  NetworkProtocol,
+  RuntimeState,
+} from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
 import { ServerResourcesStep } from "../../src/components/servers/ServerResourcesStep";
 import { ServerDrawer } from "../../src/drawers/ServerDrawer";
@@ -84,6 +90,13 @@ const server = serverFixture({
   status: RuntimeState.Running,
   created_at: "2026-11-01T00:00:00Z",
 });
+const policy = {
+  storage: BackupStorage.Local,
+  local_keep_last: 0,
+  local_max_age_days: 0,
+  remote_keep_last: 0,
+  remote_max_age_days: 0,
+};
 const props = {
   sparks: [
     {
@@ -102,7 +115,7 @@ const props = {
           bind_ip: port.bind_ip,
           protocol: port.protocol,
           start: 25566,
-          end: 25567,
+          end: 25568,
         },
       ],
     },
@@ -119,26 +132,58 @@ const button = (name: string) =>
 const host = () =>
   screen.getByRole<HTMLSelectElement>("combobox", { name: "Host port" });
 
+const step = {
+  value: { cpu_limit: 1, memory_mb: 1024, disk_mb: 0, ports: [port] },
+  disabled: false,
+  sparkName: "Spark",
+  declared: ember.required_ports,
+  emberSchema: ember.schema,
+  allocations: props.sparks[0]!.port_allocations,
+  portIssue: null,
+  portError: null,
+  getPortOptions: () => ({
+    declaration: ember.required_ports[0],
+    used: [],
+    newBinds: ["::1"],
+    targetChange: undefined,
+    hostChange: undefined,
+  }),
+  onLimitsChange: vi.fn(),
+  onPortsChange: vi.fn(),
+};
+
+test("the resources step reports typed host edits without changing the supplied mappings", async () => {
+  const user = userEvent.setup();
+  const onPortsChange = vi.fn();
+  render(<ServerResourcesStep {...step} onPortsChange={onPortsChange} />);
+  await user.selectOptions(
+    host(),
+    screen.getByRole("option", { name: /Add to Spark on create/ }),
+  );
+  expect(onPortsChange).toHaveBeenCalledWith([
+    { ...port, bind_ip: "::1", host_port: 25565, allocateOnCreate: true },
+  ]);
+  expect(host().selectedOptions[0]?.textContent).toContain("25566 / TCP");
+  await user.click(button("Remove mapping 1"));
+  expect(onPortsChange).toHaveBeenLastCalledWith([]);
+  await user.click(button("Add mapping"));
+  expect(onPortsChange).toHaveBeenLastCalledWith([
+    port,
+    {
+      container_port: 0,
+      host_port: 0,
+      bind_ip: "",
+      protocol: NetworkProtocol.TCP,
+    },
+  ]);
+});
+
 test("the resources step reports edits and displays only the limits supplied by its parent", async () => {
   const user = userEvent.setup();
   const onLimitsChange = vi.fn();
-  const step = {
-    value: { cpu_limit: 1, memory_mb: 1024, disk_mb: 0, ports: [] },
-    disabled: false,
-    sparkName: "Spark",
-    declared: [],
-    emberSchema: 2,
-    allocations: [],
-    portIssue: null,
-    portError: null,
-    onLimitsChange,
-    getPortOptions: vi.fn(),
-    onAddPort: vi.fn(),
-    onRemovePort: vi.fn(),
-    onTargetChange: vi.fn(),
-    onHostChange: vi.fn(),
-  };
-  const view = render(<ServerResourcesStep {...step} />);
+  const view = render(
+    <ServerResourcesStep {...step} onLimitsChange={onLimitsChange} />,
+  );
   const cpu = screen.getByRole<HTMLInputElement>("spinbutton", {
     name: "CPU cores",
   });
@@ -186,6 +231,108 @@ test("a Spark manager can reserve a declared port on create but cannot reuse an 
     undefined,
     [0],
   );
+});
+
+test("a copy can change its free host allocation but cannot reserve a new one", async () => {
+  const user = userEvent.setup();
+  const source = { ...server, ember_update_available: false };
+  const selected = { ...port, host_port: 25568 };
+  const create = vi.spyOn(copies, "createServerCopy").mockResolvedValueOnce({
+    ...source,
+    id: "copy",
+    ports: [selected],
+  });
+  render(
+    <ServerDrawer
+      {...props}
+      server={null}
+      copy={{ server: source, ember, policy }}
+    />,
+  );
+  await user.click(button("Next: Resources & ports"));
+  expect(host().selectedOptions[0]?.textContent).toContain("25567 / TCP");
+  expect(
+    screen.queryByRole("option", { name: /Add to Spark on create/ }),
+  ).toBeNull();
+  await user.selectOptions(
+    host(),
+    screen.getByRole("option", { name: "Select host port" }),
+  );
+  expect(button("Next: Backups").disabled).toBe(true);
+  await user.selectOptions(
+    host(),
+    screen.getByRole("option", { name: /25568 \/ TCP/ }),
+  );
+  for (const name of [
+    "Next: Backups",
+    "Next: Access",
+    "Next: Review",
+    "Copy",
+  ]) {
+    await user.click(button(name));
+  }
+  expect(create).toHaveBeenCalledWith(
+    source.id,
+    expect.objectContaining({ ports: [selected] }),
+    false,
+    null,
+    undefined,
+  );
+});
+
+test("retry after a backup policy failure reuses the committed host without allocating again", async () => {
+  const user = userEvent.setup();
+  const allocated = { ...port, host_port: 25565 };
+  const created = { ...server, id: "created", ports: [allocated] };
+  vi.mocked(saveServer)
+    .mockClear()
+    .mockResolvedValueOnce(created)
+    .mockResolvedValueOnce(created);
+  const savePolicy = vi
+    .spyOn(backups, "saveBackupPolicy")
+    .mockRejectedValueOnce(new Error("policy unavailable"))
+    .mockResolvedValueOnce({ ...policy, local_keep_last: 2 });
+  const onClose = vi.fn();
+  render(<ServerDrawer {...props} server={null} onClose={onClose} />);
+  await user.click(button("Next: Resources & ports"));
+  await user.selectOptions(
+    host(),
+    screen.getByRole("option", { name: /Add to Spark on create/ }),
+  );
+  await user.click(button("Next: Backups"));
+  const keep = screen.getByRole("spinbutton", { name: "Local copies to keep" });
+  await user.clear(keep);
+  await user.type(keep, "2");
+  async function submit() {
+    for (const name of [
+      "Next: Access",
+      "Next: Review",
+      "Create server",
+      "Save changes",
+    ]) {
+      await user.click(button(name));
+    }
+  }
+  await submit();
+  expect(await screen.findByText(/policy unavailable/)).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+  await user.click(button("Resources & ports"));
+  expect(
+    screen.queryByRole("option", { name: /Add to Spark on create/ }),
+  ).toBeNull();
+  expect(host().selectedOptions[0]?.textContent).toContain("25565 / TCP");
+
+  await user.click(button("Next: Backups"));
+  await submit();
+  expect(saveServer).toHaveBeenCalledTimes(2);
+  expect(saveServer).toHaveBeenLastCalledWith(
+    expect.objectContaining({ ports: [allocated] }),
+    created.id,
+    undefined,
+    [],
+  );
+  expect(savePolicy).toHaveBeenCalledTimes(2);
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 test("going back and forward keeps resource edits, the selected allocation and incomplete target text", async () => {

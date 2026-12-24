@@ -47,8 +47,6 @@ import { ServerReview } from "../components/servers/ServerReview";
 import {
   copyPorts,
   defaultPorts,
-  blankPort,
-  changePortTarget,
   newAllocationBinds,
   occupiedPorts,
   portMappingError,
@@ -369,14 +367,6 @@ export function ServerDrawer({
       ? "changed"
       : undefined;
   }
-  function changePort(index: number, changes: Partial<PortRow>) {
-    setValue({
-      ...value,
-      ports: value.ports.map((port, i) =>
-        i === index ? { ...port, ...changes } : port,
-      ),
-    });
-  }
   const [committedAllocations, setCommittedAllocations] = useState<
     PortAllocation[]
   >([]);
@@ -413,46 +403,6 @@ export function ServerDrawer({
       targetChange: portChange(index, ["container_port", "protocol"]),
       hostChange: portChange(index, ["bind_ip", "host_port", "protocol"]),
     };
-  }
-
-  function changeTarget(index: number, text: string) {
-    const port = value.ports[index];
-    if (port) changePort(index, changePortTarget(port, text));
-  }
-
-  function changeHost(index: number, selectedValue: string) {
-    if (selectedValue.startsWith("add:")) {
-      const port = value.ports[index];
-      if (!port) return;
-      const { declaration, newBinds } = getPortOptions(port, index);
-      const bind_ip = selectedValue.slice(4);
-      if (declaration && newBinds.includes(bind_ip))
-        changePort(index, {
-          bind_ip,
-          host_port: declaration.container,
-          protocol: declaration.protocol,
-          allocateOnCreate: true,
-        });
-      return;
-    }
-    if (!selectedValue) {
-      changePort(index, {
-        host_port: 0,
-        bind_ip: "",
-        allocateOnCreate: false,
-      });
-      return;
-    }
-    const [allocationIndex, hostPort] = selectedValue.split(":").map(Number);
-    if (allocationIndex === undefined || hostPort === undefined) return;
-    const next = allocations[allocationIndex];
-    if (next)
-      changePort(index, {
-        bind_ip: next.bind_ip,
-        protocol: next.protocol,
-        host_port: hostPort,
-        allocateOnCreate: false,
-      });
   }
 
   function changeBackupPolicy(next: BackupPolicy) {
@@ -1032,17 +982,7 @@ export function ServerDrawer({
               portError={portError}
               getPortOptions={getPortOptions}
               onLimitsChange={(limits) => setValue({ ...value, ...limits })}
-              onAddPort={() =>
-                setValue({ ...value, ports: [...value.ports, blankPort()] })
-              }
-              onRemovePort={(index) =>
-                setValue({
-                  ...value,
-                  ports: value.ports.filter((_, i) => i !== index),
-                })
-              }
-              onTargetChange={changeTarget}
-              onHostChange={changeHost}
+              onPortsChange={(ports) => setValue({ ...value, ports })}
             />
           ),
         },
