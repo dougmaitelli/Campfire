@@ -25,6 +25,7 @@ import { serverAction, type ServerActionRequest } from "../api/runtime";
 import { useServerRuntime } from "../hooks/useServerRuntime";
 import { useServerManagement } from "../hooks/useServerManagement";
 import { useMonitoring } from "../hooks/useMonitoring";
+import { EditorMonitoring } from "../hooks/useEditorMonitoring";
 import { useRequestError } from "../hooks/useRequestError";
 import { ServerState } from "../components/servers/ServerState";
 import {
@@ -419,21 +420,23 @@ export function ServerOperationsPage({
           restoringInDialog={acting && requestedAction === ServerAction.Restore}
         />
       )}
-      {management.dialogs}
-      {server && status?.crash_monitor_error && (
-        <InlineMessage tone="warning">
-          {status.crash_monitor_error}
-        </InlineMessage>
-      )}
-      {server && (
-        <ServerLogAlerts
-          key={server.id}
-          server={server}
-          busy={status?.busy === true}
-          monitorError={status?.log_monitor_error}
-          onServerSaved={onServerSaved}
-        />
-      )}
+      <EditorMonitoring.Provider value={monitoring.snapshot}>
+        {management.dialogs}
+        {server && status?.crash_monitor_error && (
+          <InlineMessage tone="warning">
+            {status.crash_monitor_error}
+          </InlineMessage>
+        )}
+        {server && (
+          <ServerLogAlerts
+            key={server.id}
+            server={server}
+            busy={status?.busy === true}
+            monitorError={status?.log_monitor_error}
+            onServerSaved={onServerSaved}
+          />
+        )}
+      </EditorMonitoring.Provider>
       {loadError && !server && (
         <InlineMessage role="alert">{loadError}</InlineMessage>
       )}

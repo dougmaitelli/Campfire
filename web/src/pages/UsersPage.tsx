@@ -8,7 +8,8 @@ import { InlineMessage } from "../components/status/InlineMessage";
 import { ListToolbar } from "../components/layout/ListToolbar";
 import { PageHeader } from "../components/layout/PageHeader";
 import { useState } from "react";
-import { listRoles, listUsers, type User } from "../api/access";
+import { useRoles } from "../hooks/useRoleCatalog";
+import { listUsers, type User } from "../api/access";
 import { useCollection } from "../hooks/useCollection";
 import { useAuthentication } from "../hooks/useAuthentication";
 import { UserDrawer } from "../drawers/UserDrawer";
@@ -20,7 +21,8 @@ import { useResourceSelection } from "../routing/useResourceSelection";
 export function UsersPage() {
   const { t } = useTranslation();
   const users = useCollection(listUsers);
-  const roles = useCollection(listRoles);
+  const roles = useRoles();
+  const roleNames = new Map(roles.items.map((role) => [role.id, role.name]));
   const auth = useAuthentication();
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
@@ -109,7 +111,7 @@ export function UsersPage() {
                 </td>
                 <td>
                   <ResourceLink href={links.role(user.role_id)}>
-                    {user.role.name}
+                    {roleNames.get(user.role_id) ?? user.role.name}
                   </ResourceLink>
                 </td>
                 <td>

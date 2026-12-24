@@ -4,6 +4,7 @@ import { SidebarPluginPagesProvider } from "./hooks/usePluginPages";
 import { SidebarPluginRoute } from "./routing/PluginPageRoute";
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
+import { RoleCatalogProvider } from "./hooks/useRoleCatalog";
 import { ResourceInspectionProvider } from "./routing/ResourceInspection";
 import { canAccessPage, routeRegistry } from "./routing/routeRegistry";
 import { DashboardLayout } from "./components/layout/DashboardLayout";
@@ -71,11 +72,13 @@ function ManagementApp() {
   const page = useCurrentPage();
   const auth = useAuthentication();
   let content;
+  let roleCatalog = false;
   if (page.id === "extension") {
     content = <SidebarPluginRoute path={page.path} />;
   } else if (!canAccessPage(auth.session, page.id)) {
     content = <EmptyPage title={t("app.youDoNotHaveAccessToThisPage")} />;
   } else {
+    roleCatalog = page.id === "users" || page.id === "roles";
     const { Page } = routeRegistry[page.id];
     content = (
       <Suspense fallback={<ContentState loading resource={page.label} />}>
@@ -84,12 +87,24 @@ function ManagementApp() {
     );
   }
 
+  const workspace = (
+    <ResourceInspectionProvider key={page.id}>
+      <DashboardLayout page={page}>{content}</DashboardLayout>
+    </ResourceInspectionProvider>
+  );
   return (
     <NotificationsProvider key={auth.session?.user_id}>
       <SidebarPluginPagesProvider managing={page.id === "plugins"}>
-        <ResourceInspectionProvider key={page.id}>
-          <DashboardLayout page={page}>{content}</DashboardLayout>
-        </ResourceInspectionProvider>
+        {roleCatalog ? (
+          <RoleCatalogProvider
+            key={page.id}
+            withPermissions={page.id === "roles"}
+          >
+            {workspace}
+          </RoleCatalogProvider>
+        ) : (
+          workspace
+        )}
       </SidebarPluginPagesProvider>
     </NotificationsProvider>
   );

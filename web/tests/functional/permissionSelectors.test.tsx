@@ -1,4 +1,6 @@
+/// <reference lib="es2024.promise" />
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,6 +11,8 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { APITokensDrawer } from "../../src/drawers/APITokensDrawer";
 import { RoleDrawer } from "../../src/drawers/RoleDrawer";
+import { RolesPage } from "../../src/pages/RolesPage";
+import * as access from "../../src/api/access";
 import { RoleScope } from "../../src/contracts/domains";
 import * as tokens from "../../src/api/tokens";
 import * as permissions from "../../src/api/permissions";
@@ -367,6 +371,60 @@ test("switching permission modes retains custom selection without mixing wildcar
     [Permission.AllAccess],
     [],
   );
+});
+
+test("a deep-linked role editor uses the pending page catalog and expands dependencies", async () => {
+  const pending = Promise.withResolvers<PermissionDefinition[]>();
+  vi.mocked(permissions.permissionCatalog).mockReturnValue(pending.promise);
+  vi.spyOn(access, "listRoles").mockResolvedValue([
+    {
+      id: 7,
+      name: "Writers",
+      scope: RoleScope.Server,
+      builtin: false,
+      permissions: [Permission.ServerFilesWrite],
+    },
+  ]);
+  window.history.replaceState(null, "", "/#roles/7");
+  try {
+    render(<RolesPage />);
+    const editor = await screen.findByRole("dialog", { name: "Edit role" });
+    const save = within(editor).getByRole<HTMLButtonElement>("button", {
+      name: "Save role",
+    });
+    expect(save.disabled).toBe(true);
+    expect(permissions.permissionCatalog).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve(catalog));
+    expect(checkbox("Read files").checked).toBe(true);
+    expect(checkbox("View server").checked).toBe(true);
+    expect(save.disabled).toBe(false);
+    expect(permissions.permissionCatalog).toHaveBeenCalledOnce();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+test("a failed page catalog can be retried from the editor without losing its draft", async () => {
+  vi.spyOn(access, "listRoles").mockResolvedValue([]);
+  vi.mocked(permissions.permissionCatalog).mockRejectedValueOnce(
+    new Error("Catalog unavailable"),
+  );
+  render(<RolesPage />);
+  await screen.findByText("Catalog unavailable");
+  fireEvent.click(screen.getByRole("button", { name: "+ Create role" }));
+  const editor = within(screen.getByRole("dialog"));
+  expect(editor.getByRole("alert").textContent).toContain(
+    "Catalog unavailable",
+  );
+  expect(permissions.permissionCatalog).toHaveBeenCalledOnce();
+  fireEvent.change(editor.getByRole("textbox", { name: "Name" }), {
+    target: { value: "Custom" },
+  });
+  fireEvent.click(editor.getByRole("button", { name: "Retry" }));
+  await editor.findByRole("checkbox", { name: "Read files" });
+  expect(editor.getByDisplayValue("Custom")).toBeDefined();
+  expect(screen.queryByText("Catalog unavailable")).toBeNull();
+  expect(permissions.permissionCatalog).toHaveBeenCalledTimes(2);
 });
 
 test("server roles keep their required view permission and share the same tree", async () => {

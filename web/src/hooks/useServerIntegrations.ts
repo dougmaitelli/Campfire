@@ -19,7 +19,7 @@ import { IntegrationLimits } from "../config/policies";
 import type { GameEventRuleDraft } from "../components/servers/GameEventSubscriptionEditor";
 import { needsIntegrationPublishingCheck } from "../utils/integrationSettings";
 import { randomUUID } from "../utils/randomUUID";
-import { useMonitoring } from "./useMonitoring";
+import { useEditorMonitoring } from "./useEditorMonitoring";
 
 export interface ServerIntegrationDraft {
   key: string;
@@ -58,9 +58,11 @@ export function useServerIntegrations(server: Server | null, active: boolean) {
   const { t } = useTranslation();
   const serverID = server?.id;
   const [overview, setOverview] = useState<ServerIntegrationList | null>(null);
-  const monitoring = useMonitoring(active && server?.game_integration === true);
-  const game = monitoring.snapshot?.servers.find((item) => item.id === serverID)
-    ?.game?.state;
+  const snapshot = useEditorMonitoring(
+    active && server?.game_integration === true,
+  );
+  const game = snapshot?.servers.find((item) => item.id === serverID)?.game
+    ?.state;
   const [availableFields, setAvailableFields] = useState<
     Record<string, string | undefined>
   >({});

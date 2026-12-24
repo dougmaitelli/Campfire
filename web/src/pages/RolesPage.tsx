@@ -4,14 +4,10 @@ import { useTranslation } from "react-i18next";
 import { ContentPanel } from "../components/layout/ContentPanel";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { PageHeader } from "../components/layout/PageHeader";
-import { useEffect, useState } from "react";
-import {
-  Permission,
-  permissionCatalog,
-  type PermissionDefinition,
-} from "../api/permissions";
-import { deleteRole, listRoles, type Role } from "../api/access";
-import { useCollection } from "../hooks/useCollection";
+import { useState } from "react";
+import { useRolePermissions, useRoles } from "../hooks/useRoleCatalog";
+import { Permission } from "../api/permissions";
+import { deleteRole, type Role } from "../api/access";
 import { RoleDrawer } from "../drawers/RoleDrawer";
 
 import { Table, TableRow } from "../components/table/Table";
@@ -55,7 +51,7 @@ const permissionLabels: Record<string, string> = {
 export function RolesPage() {
   const { t } = useTranslation();
   const confirmation = useConfirmation();
-  const roles = useCollection(listRoles);
+  const roles = useRoles();
   const { selected: editing, select: setEditing } = useResourceSelection(
     roles.items,
     roles.canConfirmMissing,
@@ -63,27 +59,13 @@ export function RolesPage() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [catalog, setCatalog] = useState<PermissionDefinition[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  useEffect(() => {
-    const controller = new AbortController();
-    void permissionCatalog(controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) setCatalog(items);
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : t("roleDrawer.unableToLoadPermissions"),
-          );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setCatalogLoading(false);
-      });
-    return () => controller.abort();
-  }, [t]);
+  const permissionDetails = useRolePermissions();
+  const catalog = permissionDetails.data ?? [];
+  const catalogLoading = !permissionDetails.data && !permissionDetails.error;
+  const pageError =
+    error ??
+    permissionDetails.error ??
+    (roles.items.length ? roles.error : null);
   function edit(role: Role) {
     if (busy) return;
     setError(null);
@@ -136,9 +118,7 @@ export function RolesPage() {
           },
         }}
       />
-      {(error ?? (roles.items.length ? roles.error : null)) && (
-        <InlineMessage role="alert">{error ?? roles.error}</InlineMessage>
-      )}
+      {pageError && <InlineMessage role="alert">{pageError}</InlineMessage>}
       <ContentPanel aria-busy={roles.loading || catalogLoading}>
         <Table
           className="roles-table"
@@ -250,6 +230,7 @@ export function RolesPage() {
           key={editing?.id ?? "new"}
           role={editing}
           existingRoles={roles.items}
+          permissionDetails={permissionDetails}
           onClose={() => {
             setOpen(false);
             setEditing(null);

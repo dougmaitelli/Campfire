@@ -1,9 +1,17 @@
+/// <reference lib="es2024.promise" />
 import {
   RuntimeState,
   NotificationCategory,
   IntegrationCardState,
 } from "../../src/contracts/domains";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { ServerOperationsPage } from "../../src/pages/ServerOperationsPage";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { Permission } from "../../src/api/permissions";
 import type { Server } from "../../src/api/servers";
@@ -26,7 +34,30 @@ vi.mock("../../src/api/integrations", () => ({
   serverDiscordChannels: vi.fn(),
   saveServerIntegrationChanges: vi.fn(),
 }));
-vi.mock("../../src/api/monitoring", () => ({ readMonitoring: vi.fn() }));
+vi.mock(import("../../src/api/monitoring"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  readMonitoring: vi.fn(),
+}));
+vi.mock("../../src/hooks/useAuthentication", () => ({
+  useAuthentication: () => ({ session: null }),
+}));
+vi.mock("../../src/hooks/useServerRuntime", () => ({
+  useServerRuntime: () => ({ statuses: {} }),
+}));
+vi.mock("../../src/components/servers/ServerActivity", () => ({
+  ServerActivity: () => null,
+}));
+// Observe the editor hook at the settings drawer boundary without mounting the wizard.
+vi.mock("../../src/components/servers/ServerLogAlerts", () => ({
+  ServerLogAlerts: ({ server }: { server: Server }) => {
+    const editor = useServerIntegrations(server, true);
+    return (
+      <output aria-label="Editor fields">
+        {Object.keys(editor.availableFields).join(",")}
+      </output>
+    );
+  },
+}));
 
 const server = {
   id: "server",
@@ -228,8 +259,8 @@ test("disabling an existing card remains valid after publishing permission is re
   expect(saveServerIntegrationChanges).toHaveBeenCalledOnce();
 });
 
-test("shared wizard discovers reported card fields and retains them through snapshot expiry", async () => {
-  const snapshot: MonitoringSnapshot = {
+function gameSnapshot(): MonitoringSnapshot {
+  return {
     collected_at: 1,
     incomplete: false,
     sample_interval_seconds: 1,
@@ -272,6 +303,28 @@ test("shared wizard discovers reported card fields and retains them through snap
       },
     ],
   };
+}
+
+test.each([true, false])(
+  "the operations editor shares the pending page poll (game integration: %s)",
+  async (enabled) => {
+    const pending = Promise.withResolvers<MonitoringSnapshot>();
+    vi.mocked(readMonitoring).mockReturnValue(pending.promise);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ ...server, name: "Game", game_integration: enabled }),
+    );
+    render(<ServerOperationsPage serverID={server.id} tab="activity" />);
+    const fields = await screen.findByLabelText("Editor fields");
+    expect(readMonitoring).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve(gameSnapshot()));
+    if (enabled) expect(fields.textContent).toContain("field.invite_code");
+    else expect(fields.textContent).toBe("");
+    expect(readMonitoring).toHaveBeenCalledOnce();
+  },
+);
+
+test("standalone wizard discovers reported card fields and retains them through snapshot expiry", async () => {
+  const snapshot = gameSnapshot();
   vi.mocked(readMonitoring)
     .mockResolvedValueOnce(snapshot)
     .mockResolvedValue({ ...snapshot, servers: [] });

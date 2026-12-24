@@ -6,7 +6,8 @@ import { Button } from "../components/forms/Button";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { TextInput } from "../components/forms/TextInput";
 import { Select } from "../components/forms/Select";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useRolePermissions } from "../hooks/useRoleCatalog";
 import { saveRole, type Role } from "../api/access";
 import { Drawer } from "../components/layout/Drawer";
 import { DrawerDeleteButton } from "../components/layout/DrawerDeleteButton";
@@ -14,9 +15,7 @@ import { ServerPermissionTree } from "../components/permissions/ServerPermission
 import { PlatformPermissionFields } from "../components/permissions/PlatformPermissionFields";
 import {
   Permission,
-  permissionCatalog,
   expandPermissions,
-  type PermissionDefinition,
   type PermissionID,
 } from "../api/permissions";
 import { Fieldset } from "../components/forms/Fieldset";
@@ -36,6 +35,7 @@ const platformRolePermissions: PermissionID[] = [
 export function RoleDrawer({
   role,
   existingRoles = [],
+  permissionDetails,
   onClose,
   onSaved,
   onDelete,
@@ -44,6 +44,7 @@ export function RoleDrawer({
 }: {
   role: Role | null;
   existingRoles?: readonly Role[];
+  permissionDetails?: ReturnType<typeof useRolePermissions>;
   onClose: () => void;
   onSaved: (role: Role) => void;
   onDelete?: (() => void) | undefined;
@@ -57,35 +58,17 @@ export function RoleDrawer({
   const [scope, setScope] = useState<Role["scope"]>(
     role?.scope ?? RoleScope.Server,
   );
-  const [permissions, setPermissions] = useState(
+  const [selected, setPermissions] = useState(
     role?.permissions ?? [Permission.ServerView],
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [catalog, setCatalog] = useState<PermissionDefinition[]>([]);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const details = useRolePermissions(permissionDetails);
+  const catalog = details.data ?? [];
+  const permissions = expandPermissions(selected, catalog);
   const name =
     customName ??
     formatRoleName({ scope, permissions, catalog, existingRoles });
-  useEffect(() => {
-    const controller = new AbortController();
-    void permissionCatalog(controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) {
-          setCatalog(items);
-          setPermissions((current) => expandPermissions(current, items));
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setCatalogError(
-            cause instanceof Error
-              ? cause.message
-              : i18n.t("roleDrawer.unableToLoadPermissions"),
-          );
-      });
-    return () => controller.abort();
-  }, []);
   const pending = useRef(false);
   async function submit() {
     if (pending.current || role?.builtin) return;
@@ -164,8 +147,13 @@ export function RoleDrawer({
           <InlineMessage role="alert">{deleteError}</InlineMessage>
         )}
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
-        {catalogError && (
-          <InlineMessage role="alert">{catalogError}</InlineMessage>
+        {details.error && (
+          <InlineMessage role="alert">
+            {details.error}{" "}
+            <Button type="button" onClick={details.refresh}>
+              {t("common.retry")}
+            </Button>
+          </InlineMessage>
         )}
         <FormField label={t("common.name")}>
           <TextInput
@@ -206,8 +194,7 @@ export function RoleDrawer({
               disabled={busy || deleting || !catalog.length}
               onValueChange={(value) => {
                 const preset = presets.find(([label]) => label === value);
-                if (preset)
-                  setPermissions(expandPermissions([...preset[1]], catalog));
+                if (preset) setPermissions([...preset[1]]);
               }}
             >
               <option value="">{t("roleDrawer.choosePreset")}</option>

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { listUsers, listRoles } from "../api/access";
+import { useInspectionRoles, useRoles } from "../hooks/useRoleCatalog";
+import { listUsers } from "../api/access";
 import { listEmbers } from "../api/embers";
 import { listSchedules } from "../api/activity";
 import { listServers } from "../api/servers";
@@ -56,7 +57,7 @@ function InspectionState({
 
 export function InspectUser({ id, onClose }: InspectionProps) {
   const users = useCollection(listUsers);
-  const roles = useCollection(listRoles);
+  const roles = useRoles();
   const auth = useAuthentication();
   const user = users.items.find((item) => String(item.id) === id);
   useCloseMissing(users.canConfirmMissing && !user, onClose);
@@ -81,7 +82,7 @@ export function InspectUser({ id, onClose }: InspectionProps) {
 }
 
 export function InspectRole({ id, onClose }: InspectionProps) {
-  const roles = useCollection(listRoles);
+  const roles = useInspectionRoles();
   const role = roles.items.find((item) => String(item.id) === id);
   useCloseMissing(roles.canConfirmMissing && !role, onClose);
   if (!role) return <InspectionState error={roles.error} onClose={onClose} />;
