@@ -1,7 +1,8 @@
 import { ServersPage } from "../pages/ServersPage";
 import { ServerOperationsPage } from "../pages/ServerOperationsPage";
 import { useCurrentRoute } from "./useCurrentPage";
-import { parseResourceRoute } from "./routeRegistry";
+import { ServerTab } from "../contracts/domains";
+import { parseResourceRoute, routeRegistry } from "./routeRegistry";
 
 export function ServerRoute() {
   const route = useCurrentRoute();
@@ -9,7 +10,7 @@ export function ServerRoute() {
   let filePath: string | undefined;
   try {
     filePath =
-      tab === "files" && route.split("/")[3]
+      tab === ServerTab.Files && route.split("/")[3]
         ? decodeURIComponent(route.split("/")[3]!)
         : undefined;
   } catch {
@@ -19,7 +20,7 @@ export function ServerRoute() {
     <ServerOperationsPage
       key={id}
       serverID={id}
-      tab={tab ?? "console"}
+      tab={tab ?? routeRegistry.servers.resource.defaultTab}
       filePath={filePath}
     />
   ) : (

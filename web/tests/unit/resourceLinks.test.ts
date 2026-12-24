@@ -1,8 +1,11 @@
 import { expect, test } from "vitest";
+import { authenticatedSession } from "../fixtures";
+import { getCurrentPage } from "../../src/routing/navigation";
 import { formatVersion } from "../../src/utils/formatVersion";
 import { createResourceLinks } from "../../src/routing/resourceLinks";
 import { ResourceKind, ServerTab } from "../../src/contracts/domains";
 import {
+  canAccessPage,
   getRoute,
   getResourceRoute,
   parseResourceRoute,
@@ -17,8 +20,10 @@ test("development versions shorten SHAs without changing release versions", () =
 });
 
 test("registry resolves page access and resource inspection destinations", () => {
-  expect(getRoute("dashboard")?.adminOnly).toBe(false);
-  expect(getRoute("users")?.adminOnly).toBe(true);
+  expect(getRoute("dashboard")?.access).toBe("all");
+  expect(getRoute("users")?.access).toBe("administration");
+  expect(getRoute("plugins")?.access).toBe("managePlugins");
+  expect(getRoute("notifications")?.placement).toBe("toolbar");
   expect(getResourceRoute(ResourceKind.User)?.[0]).toBe("users");
   expect(getResourceRoute(ResourceKind.User)?.[1].resource?.operation).toBe(
     "manageUsers",
@@ -30,6 +35,21 @@ test("registry resolves page access and resource inspection destinations", () =>
     expect(getRoute(unknown)).toBeUndefined();
     expect(getResourceRoute(unknown as ResourceKind)).toBeUndefined();
   }
+});
+
+test("direct links use route access independently of sidebar placement", () => {
+  const admin = { ...authenticatedSession, admin: true };
+  const preview = {
+    ...admin,
+    view_as: { admin_user_id: 1, admin_name: "Admin", admin_username: "admin" },
+  };
+  expect(getCurrentPage("notifications").id).toBe("notifications");
+  expect(canAccessPage(authenticatedSession, "notifications")).toBe(true);
+  expect(canAccessPage(authenticatedSession, "users")).toBe(false);
+  expect(canAccessPage(authenticatedSession, "plugins")).toBe(false);
+  expect(canAccessPage(admin, "plugins")).toBe(true);
+  expect(canAccessPage(preview, "users")).toBe(true);
+  expect(canAccessPage(preview, "plugins")).toBe(false);
 });
 
 test("routes decode IDs and tolerate malformed URLs", () => {

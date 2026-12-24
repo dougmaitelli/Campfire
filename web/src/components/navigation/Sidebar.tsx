@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { panelReleaseURL } from "../../api/panelUpdate";
 import { navigation } from "../../routing/navigation";
-import { canAccessPage } from "../../routing/routeRegistry";
+import { canAccessPage, routeRegistry } from "../../routing/routeRegistry";
 import type { NavigationItem } from "../../routing/navigation";
 import { NavigationIcon } from "./NavigationIcon";
 import { PluginPageLinks } from "./PluginPageLinks";
@@ -78,7 +78,7 @@ export function Sidebar({
         {navigation
           .filter(
             (item) =>
-              item.id !== "notifications" &&
+              routeRegistry[item.id].placement === "sidebar" &&
               canAccessPage(auth.session, item.id),
           )
           .map((item) => (

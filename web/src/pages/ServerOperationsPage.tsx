@@ -12,7 +12,13 @@ import { RadioField } from "../components/forms/RadioField";
 import { ContentState } from "../components/layout/ContentState";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { PageHeader } from "../components/layout/PageHeader";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { APIError, API_READ_TIMEOUT_MS } from "../api/client";
 import { replaceCurrentRoute } from "../routing/useCurrentPage";
 import { getServer, serverNeedsEmberReview, type Server } from "../api/servers";
@@ -50,6 +56,22 @@ import { operationMessage } from "../components/servers/operationMessage";
 import "./server-operations.css";
 import "../components/navigation/tabs.css";
 import { canPerformServer } from "../permissions";
+
+const serverTabs = {
+  [ServerTab.Console]: {
+    permission: "readConsole",
+    label: "serverOperationsPage.consoleTab",
+  },
+  [ServerTab.Files]: {
+    permission: "readFiles",
+    label: "serverOperationsPage.filesTab",
+  },
+  [ServerTab.Backups]: { permission: "readBackups", label: "common.backups" },
+  [ServerTab.Activity]: { permission: "view", label: "serverActivity.title" },
+} as const satisfies Record<
+  ServerTab,
+  { permission: Parameters<typeof canPerformServer>[1]; label: string }
+>;
 
 const confirmations = {
   [ServerAction.Update]: {
@@ -153,28 +175,24 @@ export function ServerOperationsPage({
   const installAttempted =
     requestedAction === ServerAction.Install ||
     status?.operation === ServerAction.Install;
-  const tabPermissions = {
-    console: "readConsole",
-    files: "readFiles",
-    backups: "readBackups",
-    activity: "view",
-  } as const;
-  const allowedTabs = Object.entries(tabPermissions)
-    .filter(([, permission]) => canPerformServer(server, permission))
-    .map(([item]) => item);
+  // Enum order sets both the link order and the fallback for denied or unknown tabs.
+  const allowedTabs = Object.values(ServerTab).filter((id) =>
+    canPerformServer(server, serverTabs[id].permission),
+  );
   const pluginPages = useServerPluginPages(
     canPerformServer(server, "view") ? serverID : null,
   );
-  const pluginTab = tab.startsWith("plugin:");
-  const activeTab =
-    pluginTab || allowedTabs.includes(tab) ? tab : allowedTabs[0];
+  const pluginPath = tab.startsWith("plugin:") ? tab : undefined;
+  const activeTab = pluginPath
+    ? undefined
+    : (allowedTabs.find((id: string) => id === tab) ?? allowedTabs[0]);
   const { maintenanceRetry } = controls;
   const showInstallEmpty =
     controls.install &&
     !status?.busy &&
     !installAttempted &&
     !maintenanceRetry &&
-    !pluginTab &&
+    !pluginPath &&
     activeTab !== ServerTab.Activity &&
     activeTab !== ServerTab.Backups;
   useEffect(() => {
@@ -248,7 +266,7 @@ export function ServerOperationsPage({
     pending.current = true;
     beginAction(action);
     if (action === ServerAction.Install)
-      window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
+      window.location.hash = `servers/${encodeURIComponent(server.id)}/${ServerTab.Console}`;
     try {
       const result = await serverAction(server.id, request);
       setCurrentOperationID(result.operation_id ?? null);
@@ -285,7 +303,7 @@ export function ServerOperationsPage({
       setConfirmation(action);
     } else void act(action);
   }
-  let installAction;
+  let installAction: ReactElement | undefined;
   if (controls.install && (maintenanceRetry ? canReinstall : canOperate)) {
     let disabled = controls.blocked;
     let label = t(
@@ -311,6 +329,65 @@ export function ServerOperationsPage({
       </Button>
     );
   }
+  function renderBuiltInTab(selected: ServerTab, server: Server): ReactElement {
+    switch (selected) {
+      case ServerTab.Console:
+        return (
+          <>
+            {controls.install && !acting && !status?.busy && installAction && (
+              <div className="server-install-retry page-inset">
+                {installAction}
+              </div>
+            )}
+            <ServerConsole server={server} status={status} />
+            <div className="operations-resources console-panel page-inset">
+              <ResourceTiles
+                usage={usage}
+                cpuLimit={server.cpu_limit}
+                memoryMB={server.memory_mb}
+                diskMB={server.disk_mb}
+                elapsed={monitoring.elapsed}
+              />
+            </div>
+            <ResourceGraphs
+              serverID={server.id}
+              cpuLimit={server.cpu_limit}
+              memoryMB={server.memory_mb}
+            />
+            <ServerUptimeHistory serverID={server.id} />
+          </>
+        );
+      case ServerTab.Files:
+        return (
+          <ServerFileBrowser
+            key={`${server.id}:${filePath ?? ""}`}
+            initialFile={filePath}
+            server={server}
+            canWrite={canEditServerFiles(status)}
+          />
+        );
+      case ServerTab.Backups:
+        return (
+          <ServerBackups
+            server={server}
+            dismissal={dismissal}
+            onRestoreStart={() => beginAction(ServerAction.Restore)}
+            onRestoreEnd={(result, failure) => {
+              setActing(false);
+              if (result) runtime.upsert(result);
+              if (failure) {
+                // The contextual restore error owns this step, including after dismissal.
+                if (result?.operation_id) dismiss(result.operation_id);
+                setError({ message: failure });
+              } else setCurrentOperationID(result?.operation_id ?? null);
+            }}
+          />
+        );
+      case ServerTab.Activity:
+        return <ServerActivity key={server.id} server={server} />;
+    }
+  }
+
   return (
     <section className="server-operations" aria-labelledby="page-title">
       <PageHeader
@@ -361,8 +438,8 @@ export function ServerOperationsPage({
       />
       {server && !showInstallEmpty && (
         <GameStateReadings
-          key={`${serverID}:${activeTab}`}
-          allowDetails={activeTab === "console"}
+          key={`${serverID}:${pluginPath ?? activeTab}`}
+          allowDetails={activeTab === ServerTab.Console}
           game={
             monitoring.snapshot?.servers.find((item) => item.id === serverID)
               ?.game
@@ -432,27 +509,18 @@ export function ServerOperationsPage({
           className="tab-strip operations-tabs"
           aria-label={t("serverOperationsPage.serverOperations")}
         >
-          {(
-            [
-              ["console", t("serverOperationsPage.consoleTab")],
-              ["files", t("serverOperationsPage.filesTab")],
-              ["backups", t("common.backups")],
-              ["activity", t("serverActivity.title")],
-            ] as const
-          )
-            .filter(([item]) => allowedTabs.includes(item))
-            .map(([item, label]) => (
-              <a
-                key={item}
-                href={`#servers/${encodeURIComponent(server.id)}/${item}`}
-                aria-current={activeTab === item ? "page" : undefined}
-              >
-                {label}
-              </a>
-            ))}
+          {allowedTabs.map((id) => (
+            <a
+              key={id}
+              href={links.server(server.id, id)}
+              aria-current={activeTab === id ? "page" : undefined}
+            >
+              {t(serverTabs[id].label)}
+            </a>
+          ))}
           <PluginPageLinks
             pages={pluginPages}
-            current={activeTab}
+            current={pluginPath}
             serverID={server.id}
           />
         </nav>
@@ -472,66 +540,14 @@ export function ServerOperationsPage({
           </div>
         ) : (
           <div className="operations-workspace">
-            {pluginTab ? (
-              <PluginPageRoute pages={pluginPages} path={tab} server={server} />
-            ) : activeTab === "activity" ? (
-              <ServerActivity key={server.id} server={server} />
+            {pluginPath ? (
+              <PluginPageRoute
+                pages={pluginPages}
+                path={pluginPath}
+                server={server}
+              />
             ) : activeTab ? (
-              <>
-                {activeTab === "console" && (
-                  <>
-                    {controls.install &&
-                      !acting &&
-                      !status?.busy &&
-                      installAction && (
-                        <div className="server-install-retry page-inset">
-                          {installAction}
-                        </div>
-                      )}
-                    <ServerConsole server={server} status={status} />
-                    <div className="operations-resources console-panel page-inset">
-                      <ResourceTiles
-                        usage={usage}
-                        cpuLimit={server.cpu_limit}
-                        memoryMB={server.memory_mb}
-                        diskMB={server.disk_mb}
-                        elapsed={monitoring.elapsed}
-                      />
-                    </div>
-                    <ResourceGraphs
-                      serverID={server.id}
-                      cpuLimit={server.cpu_limit}
-                      memoryMB={server.memory_mb}
-                    />
-                    <ServerUptimeHistory serverID={server.id} />
-                  </>
-                )}
-                {activeTab === "files" && (
-                  <ServerFileBrowser
-                    key={`${server.id}:${filePath ?? ""}`}
-                    initialFile={filePath}
-                    server={server}
-                    canWrite={canEditServerFiles(status)}
-                  />
-                )}
-                {activeTab === "backups" && (
-                  <ServerBackups
-                    server={server}
-                    dismissal={dismissal}
-                    onRestoreStart={() => beginAction(ServerAction.Restore)}
-                    onRestoreEnd={(result, failure) => {
-                      setActing(false);
-                      if (result) runtime.upsert(result);
-                      if (failure) {
-                        // The contextual restore error owns this step, including after dismissal.
-                        if (result?.operation_id) dismiss(result.operation_id);
-                        setError({ message: failure });
-                      } else
-                        setCurrentOperationID(result?.operation_id ?? null);
-                    }}
-                  />
-                )}
-              </>
+              renderBuiltInTab(activeTab, server)
             ) : (
               <p className="field-help">
                 {t(

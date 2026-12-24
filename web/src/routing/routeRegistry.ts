@@ -18,7 +18,8 @@ interface ResourceDefinition {
 
 export interface RouteDefinition {
   Page: ComponentType;
-  adminOnly: boolean;
+  access: "all" | "administration" | "managePlugins";
+  placement: "sidebar" | "toolbar";
   resource?: ResourceDefinition;
 }
 
@@ -31,13 +32,15 @@ export const routeRegistry = {
         default: m.DashboardPage,
       })),
     ),
-    adminOnly: false,
+    access: "all",
+    placement: "sidebar",
   },
   sparks: {
     Page: lazy(() =>
       import("../pages/SparksPage").then((m) => ({ default: m.SparksPage })),
     ),
-    adminOnly: true,
+    access: "administration",
+    placement: "sidebar",
     resource: {
       kind: ResourceKind.Spark,
       operation: "manageSparks",
@@ -50,7 +53,8 @@ export const routeRegistry = {
     Page: lazy(() =>
       import("../pages/EmbersPage").then((m) => ({ default: m.EmbersPage })),
     ),
-    adminOnly: true,
+    access: "administration",
+    placement: "sidebar",
     resource: {
       kind: ResourceKind.Ember,
       operation: "manageEmbers",
@@ -63,7 +67,8 @@ export const routeRegistry = {
     Page: lazy(() =>
       import("./ServerRoute").then((m) => ({ default: m.ServerRoute })),
     ),
-    adminOnly: false,
+    access: "all",
+    placement: "sidebar",
     resource: {
       kind: ResourceKind.Server,
       defaultTab: ServerTab.Console,
@@ -76,19 +81,22 @@ export const routeRegistry = {
     Page: lazy(() =>
       import("../pages/BackupsPage").then((m) => ({ default: m.BackupsPage })),
     ),
-    adminOnly: false,
+    access: "all",
+    placement: "sidebar",
   },
   jobs: {
     Page: lazy(() =>
       import("../pages/JobsPage").then((m) => ({ default: m.JobsPage })),
     ),
-    adminOnly: true,
+    access: "administration",
+    placement: "sidebar",
   },
   users: {
     Page: lazy(() =>
       import("../pages/UsersPage").then((m) => ({ default: m.UsersPage })),
     ),
-    adminOnly: true,
+    access: "administration",
+    placement: "sidebar",
     resource: {
       kind: ResourceKind.User,
       operation: "manageUsers",
@@ -102,7 +110,8 @@ export const routeRegistry = {
     Page: lazy(() =>
       import("../pages/RolesPage").then((m) => ({ default: m.RolesPage })),
     ),
-    adminOnly: true,
+    access: "administration",
+    placement: "sidebar",
     resource: {
       kind: ResourceKind.Role,
       operation: "manageRoles",
@@ -118,7 +127,8 @@ export const routeRegistry = {
         default: m.SchedulesPage,
       })),
     ),
-    adminOnly: false,
+    access: "all",
+    placement: "sidebar",
     resource: {
       kind: ResourceKind.Schedule,
       Drawer: lazy(() =>
@@ -134,7 +144,8 @@ export const routeRegistry = {
         default: m.NotificationsPage,
       })),
     ),
-    adminOnly: false,
+    access: "all",
+    placement: "toolbar",
   },
   statusPages: {
     Page: lazy(() =>
@@ -142,19 +153,22 @@ export const routeRegistry = {
         default: m.StatusPagesPage,
       })),
     ),
-    adminOnly: true,
+    access: "administration",
+    placement: "sidebar",
   },
   plugins: {
     Page: lazy(() =>
       import("../pages/PluginsPage").then((m) => ({ default: m.PluginsPage })),
     ),
-    adminOnly: true,
+    access: "managePlugins",
+    placement: "sidebar",
   },
   audit: {
     Page: lazy(() =>
       import("../pages/AuditPage").then((m) => ({ default: m.AuditPage })),
     ),
-    adminOnly: true,
+    access: "administration",
+    placement: "sidebar",
   },
 } satisfies Record<string, RouteDefinition>;
 
@@ -164,13 +178,8 @@ export function canAccessPage(
   session: AuthState | null,
   page: PageID,
 ): boolean {
-  return (
-    !routeRegistry[page].adminOnly ||
-    canPerformPlatform(
-      session,
-      page === "plugins" ? "managePlugins" : "administration",
-    )
-  );
+  const { access } = routeRegistry[page];
+  return access === "all" || canPerformPlatform(session, access);
 }
 
 export function getRoute(id: string): RouteDefinition | undefined {

@@ -20,15 +20,17 @@ import { Permission } from "../../src/contracts/permissions";
 import { useServerPluginPages } from "../../src/hooks/usePluginPages";
 import { replaceCurrentRoute } from "../../src/routing/useCurrentPage";
 import { ServerRoute } from "../../src/routing/ServerRoute";
-import { authenticatedSession } from "../fixtures";
+import { RuntimeState } from "../../src/contracts/domains";
+import { authenticatedSession, runtimeStatus } from "../fixtures";
 
 let session = authenticatedSession;
+let statuses: Record<string, ReturnType<typeof runtimeStatus>>;
 vi.mock("../../src/hooks/useAuthentication", () => ({
   AuthenticationProvider: ({ children }: { children: ReactNode }) => children,
   useAuthentication: () => ({ session }),
 }));
 vi.mock("../../src/hooks/useServerRuntime", () => ({
-  useServerRuntime: () => ({ statuses: {} }),
+  useServerRuntime: () => ({ statuses }),
 }));
 vi.mock("../../src/hooks/useMonitoring", () => ({
   useMonitoring: () => ({ snapshot: null, elapsed: 0 }),
@@ -82,6 +84,7 @@ const dialog = HTMLDialogElement.prototype;
 const { showModal, close } = dialog;
 beforeEach(() => {
   session = authenticatedSession;
+  statuses = {};
   dialog.showModal = function () {
     this.open = true;
   };
@@ -127,6 +130,37 @@ test("one listing powers both menus and only the chosen extension opens", async 
   );
   expect(list).toHaveBeenCalledTimes(1);
   expect(list).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
+});
+
+test("admin navigation keeps notifications in the toolbar and extensions after built-ins", async () => {
+  session = { ...authenticatedSession, admin: true };
+  vi.spyOn(pages, "listPluginPages").mockResolvedValue([sidebar]);
+  replaceCurrentRoute("dashboard");
+  render(<App />);
+  const menu = within(
+    screen.getByRole("navigation", { name: "Main navigation" }),
+  );
+  await menu.findByRole("link", { name: /World map/ });
+  expect(
+    menu.getAllByRole("link").map((link) => link.getAttribute("href")),
+  ).toEqual([
+    "#dashboard",
+    "#sparks",
+    "#embers",
+    "#servers",
+    "#backups",
+    "#jobs",
+    "#users",
+    "#roles",
+    "#schedules",
+    "#statusPages",
+    "#plugins",
+    "#audit",
+    "#extension/atlas/map",
+  ]);
+  expect(
+    screen.getByRole("link", { name: /Notifications/ }).getAttribute("href"),
+  ).toBe("#notifications");
 });
 
 test("leaving management checks the new listing before opening an old link", async () => {
@@ -188,6 +222,27 @@ test("a server viewer without console or action grants can open an assigned tab"
   await screen.findByText("Plugin page unavailable.");
   expect(screen.queryByRole("article")).toBeNull();
   expect(screen.queryByText("Activity content")).toBeNull();
+});
+
+test("installation gates console but leaves assigned plugin tabs and activity reachable", async () => {
+  statuses[viewer.id] = runtimeStatus({
+    server_id: viewer.id,
+    state: RuntimeState.NotInstalled,
+  });
+  vi.mocked(servers.getServer).mockResolvedValue({
+    ...viewer,
+    permissions: [Permission.ServerView, Permission.ServerConsoleRead],
+  });
+  vi.spyOn(pages, "listPluginPages").mockResolvedValue([tab]);
+  replaceCurrentRoute("servers/world%2F1/console");
+  render(<ServerRoute />);
+  await screen.findByText("Ready to install");
+  const link = await screen.findByRole("link", { name: /World map/ });
+  fireEvent.click(link);
+  await screen.findByRole("article");
+  expect(screen.queryByText("Ready to install")).toBeNull();
+  act(() => replaceCurrentRoute("servers/world%2F1/activity"));
+  expect(screen.getByText("Activity content")).toBeTruthy();
 });
 
 test("a direct server tab waits for assignment and rejects trailing path segments", async () => {
