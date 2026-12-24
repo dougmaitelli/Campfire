@@ -78,7 +78,7 @@ func parsePanelConfig(ctx context.Context, args []string, output io.Writer) (pan
 	gameEventRetention := settings.CampfireGameEventRetentionDays.String(flags, strconv.Itoa(int(limits.DefaultGameEventRetention/limits.Day)), "game event retention in days, 1–3650")
 	gameEventLimit := settings.CampfireGameEventLimit.String(flags, strconv.Itoa(limits.DefaultGameEventLimit), "retained game events per server, 1–100000")
 
-	registerRuntimeSettings(flags)
+	runtimeOpts := registerRuntimeSettings(flags)
 
 	if err := flags.Parse(args); err != nil {
 		return panelConfig{}, err
@@ -112,7 +112,7 @@ func parsePanelConfig(ctx context.Context, args []string, output io.Writer) (pan
 		return panelConfig{}, err
 	}
 
-	alerts, apprise, err := notificationConfig(flags)
+	alerts, apprise, err := runtimeOpts.notificationConfig()
 	if err != nil {
 		return panelConfig{}, err
 	}
@@ -143,7 +143,7 @@ func parsePanelConfig(ctx context.Context, args []string, output io.Writer) (pan
 		return panelConfig{}, err
 	}
 
-	storage, err := backupStorageConfig(flags)
+	storage, err := runtimeOpts.backupStorageConfig()
 	if err != nil {
 		return panelConfig{}, err
 	}
@@ -152,7 +152,7 @@ func parsePanelConfig(ctx context.Context, args []string, output io.Writer) (pan
 		return panelConfig{}, fmt.Errorf("configure backup storage: %w", err)
 	}
 
-	interval, resourceRetention, err := resourceHistoryConfig(flags)
+	interval, resourceRetention, err := runtimeOpts.resourceHistoryConfig()
 	if err != nil {
 		return panelConfig{}, err
 	}
