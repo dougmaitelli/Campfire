@@ -449,15 +449,10 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 			return model.RuntimeStatus{}, err
 		}
 
-		e.Status.State, e.Status.Ready = status.State, status.Ready
-		e.Status.ContainerAbsent = status.ContainerAbsent
-		e.Status.ActiveRevision, e.Status.VerifiedDiskMB = status.ActiveRevision, status.VerifiedDiskMB
-		e.Status.RunningResources = status.RunningResources
+		applyObservation(&e.Status, status)
 		e.Status.LogObservation = status.LogObservation
-		e.Status.DiskQuotaEnforced = status.DiskQuotaEnforced
 		e.Status.DiskQuotaError = status.DiskQuotaError
 		e.Status.DiskQuotaErrorCode = status.DiskQuotaErrorCode
-		e.Status.RestartRequired = status.RestartRequired
 
 		return e.Status, nil
 	}
@@ -759,13 +754,7 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 
 	status, observeErr := m.observe(observeCtx, d, e)
 	if observeErr == nil {
-		e.Status.State, e.Status.Ready = status.State, status.Ready
-		e.Status.ContainerAbsent = status.ContainerAbsent
-		e.Status.ActiveRevision, e.Status.VerifiedDiskMB = status.ActiveRevision, status.VerifiedDiskMB
-		e.Status.RunningResources = status.RunningResources
-		e.Status.RestartRequired = status.RestartRequired
-
-		e.Status.DiskQuotaEnforced = status.DiskQuotaEnforced
+		applyObservation(&e.Status, status)
 		if e.Status.DiskQuotaErrorCode == "" {
 			e.Status.DiskQuotaError = status.DiskQuotaError
 			e.Status.DiskQuotaErrorCode = status.DiskQuotaErrorCode
@@ -858,6 +847,16 @@ func (m *Manager) inspect(ctx context.Context, id string) (string, error) {
 	return state, err
 }
 
+// Polling and completion handle log snapshots and quota failures separately.
+func applyObservation(dst *model.RuntimeStatus, status model.RuntimeStatus) {
+	dst.State, dst.Ready = status.State, status.Ready
+	dst.ContainerAbsent = status.ContainerAbsent
+	dst.ActiveRevision, dst.VerifiedDiskMB = status.ActiveRevision, status.VerifiedDiskMB
+	dst.RunningResources = status.RunningResources
+	dst.RestartRequired = status.RestartRequired
+	dst.DiskQuotaEnforced = status.DiskQuotaEnforced
+}
+
 func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (model.RuntimeStatus, error) {
 	observation, ready, monitored := m.logSnapshot(d.ServerID)
 
@@ -939,7 +938,7 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 		}
 	}
 
-	if state == "exited" || state == "created" {
+	if stoppedContainer(state) {
 		status.State = model.RuntimeStateStopped
 	}
 
@@ -997,7 +996,7 @@ func (m *Manager) perform(ctx context.Context, d model.Deployment, action model.
 			return err
 		}
 
-		if state == "missing" || state == "exited" || state == "created" {
+		if stoppedOrMissing(state) {
 			return nil
 		}
 
@@ -1348,7 +1347,7 @@ func (m *Manager) stop(ctx context.Context, d model.Deployment) error {
 		return err
 	}
 
-	if state == "missing" || state == "exited" || state == "created" {
+	if stoppedOrMissing(state) {
 		return nil
 	}
 
@@ -1405,7 +1404,7 @@ func (m *Manager) stopGame(ctx context.Context, id, signal string, sendCommand f
 					return err
 				}
 
-				if state == "missing" || state == "exited" || state == "created" {
+				if stoppedOrMissing(state) {
 					return nil
 				}
 

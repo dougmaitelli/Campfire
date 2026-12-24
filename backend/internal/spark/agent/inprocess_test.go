@@ -47,8 +47,8 @@ func localCommand(ctx context.Context, s *InProcessSession, cmd protocol.Command
 
 func TestInProcessInlineCommandsHoldReader(t *testing.T) {
 	for _, first := range []protocol.Command{
-		{Name: protocol.UpdateSpark},
-		{Name: protocol.ReinstallSpark},
+		{Name: protocol.UpdateSpark, SparkVersion: "v2"},
+		{Name: protocol.ReinstallSpark, SparkVersion: "v2"},
 		{Name: protocol.ServerFiles, Files: &model.FileRequest{ServerID: "one", Operation: model.FileOperationRead}},
 	} {
 		t.Run(string(first.Name), func(t *testing.T) {
@@ -255,5 +255,15 @@ func TestInProcessConsoleAndSparkLogsShareSlots(t *testing.T) {
 
 	if err := server(ctx, failConsumer); !errors.Is(err, consumerErr) {
 		t.Fatalf("reusing ended producer's slot: %v", err)
+	}
+}
+
+func TestInProcessRejectsMissingResult(t *testing.T) {
+	s, err := NewInProcessSession(&ConfigurationStore{}, "node", func(string) *model.SparkDiagnostics { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Execute(t.Context(), protocol.Command{ID: "id", Name: protocol.DiagnoseSpark, Deadline: time.Now().Add(time.Second)}); err == nil {
+		t.Fatal("accepted empty response")
 	}
 }

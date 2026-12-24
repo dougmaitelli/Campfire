@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"campfire/internal/campfire/agents/rpc"
 	"campfire/internal/campfire/service"
 	"campfire/internal/devfixture"
 	"campfire/internal/shared/model"
@@ -346,6 +347,11 @@ func (n *node) command(ctx context.Context, command protocol.Command) (protocol.
 	command.ID = rand.Text()
 	command.Deadline, _ = ctx.Deadline()
 
+	// Match the wire sender: reject unsupported commands before agent admission.
+	if err := protocol.RequireCommand(n.session.Capabilities(), command); err != nil {
+		return protocol.CommandResponse{}, err
+	}
+
 	return n.session.Execute(ctx, command)
 }
 
@@ -368,17 +374,13 @@ func (r *Runtime) dispatch(ctx context.Context, spark string, command protocol.C
 // Deploy delivers a server configuration and returns the node's storage receipt.
 func (r *Runtime) Deploy(ctx context.Context, spark string, d model.Deployment) (model.ConfigurationReceipt, error) {
 	result, err := r.dispatch(ctx, spark, protocol.Command{Name: protocol.ConfigureServer, Deployment: &d})
-	if err != nil {
-		return model.ConfigurationReceipt{}, err
-	}
-
-	return *result.Receipt, nil
+	return rpc.Receipt(result, err, d.ServerID)
 }
 
 // ReadDiagnostics samples the addressed node's virtual host.
 func (r *Runtime) ReadDiagnostics(ctx context.Context, spark string) (*model.SparkDiagnostics, error) {
 	result, err := r.dispatch(ctx, spark, protocol.Command{Name: protocol.DiagnoseSpark})
-	return result.Diagnostics, err
+	return rpc.Diagnostics(result, err)
 }
 
 // Resource readings describe the virtual host. Live probes share the panel's

@@ -47,7 +47,11 @@ func (m *Manager) downloadBackup(ctx context.Context, d model.Deployment, name s
 		return errors.New("could not prepare backup storage")
 	}
 
-	file, err := os.CreateTemp(directory, ".offhost-")
+	if err := admitBackup(directory, "", name); err != nil {
+		return err
+	}
+
+	file, err := os.CreateTemp(directory, backupDownloadPrefix)
 	if err != nil {
 		return errors.New("could not prepare backup download")
 	}
@@ -90,6 +94,10 @@ func (m *Manager) downloadBackup(ctx context.Context, d model.Deployment, name s
 
 	if err := file.Close(); err != nil {
 		return errors.New("could not save downloaded backup")
+	}
+
+	if err := admitBackup(directory, filepath.Base(file.Name()), name); err != nil {
+		return err
 	}
 
 	if err := os.Rename(file.Name(), filepath.Join(directory, name)); err != nil {

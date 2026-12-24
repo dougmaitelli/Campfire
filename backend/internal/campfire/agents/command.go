@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"campfire/internal/campfire/agents/rpc"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
@@ -18,69 +19,16 @@ var ErrDisconnected = errors.New("spark disconnected")
 // ErrDisconnected alone can also mean the acknowledgement was lost.
 var ErrDisconnectedBeforeSend = fmt.Errorf("%w before dispatch", ErrDisconnected)
 
-func validResponse(response protocol.CommandResponse) bool {
-	count := 0
-	if response.Diagnostics != nil {
-		count++
-	}
-
-	if response.Prune != nil {
-		count++
-	}
-
-	if response.SparkVersion != "" {
-		count++
-	}
-
-	if response.Job != nil {
-		count++
-	}
-
-	if response.Files != nil {
-		count++
-	}
-
-	if response.Error != nil {
-		count++
-	}
-
-	if response.Receipt != nil {
-		count++
-	}
-
-	if response.Status != nil {
-		count++
-	}
-
-	return count == 1
-}
-
 // PruneSpark requests bounded cleanup of unused Campfire Docker resources.
 func (h *Hub) PruneSpark(ctx context.Context, id string) (model.PruneResult, error) {
 	response, err := h.Execute(ctx, id, protocol.Command{Name: protocol.PruneSpark})
-	if err != nil {
-		return model.PruneResult{}, err
-	}
-
-	if response.Prune == nil || response.Prune.Containers < 0 || response.Prune.Images < 0 || response.Prune.Volumes < 0 {
-		return model.PruneResult{}, errors.New("invalid Spark prune acknowledgement")
-	}
-
-	return *response.Prune, nil
+	return rpc.Prune(response, err)
 }
 
 // UpdateSpark requests a verified client replacement; reconnection confirms the running version.
 func (h *Hub) UpdateSpark(ctx context.Context, id, version string) error {
 	response, err := h.Execute(ctx, id, protocol.Command{Name: protocol.UpdateSpark, SparkVersion: version})
-	if err != nil {
-		return err
-	}
-
-	if response.SparkVersion != version {
-		return errors.New("invalid Spark update acknowledgement")
-	}
-
-	return nil
+	return rpc.Update(response, err, version)
 }
 
 // ReinstallSpark waits for the replaced process to disconnect before acknowledging.
@@ -97,12 +45,8 @@ func (h *Hub) ReinstallSpark(ctx context.Context, id, version string) error {
 	}
 
 	response, err := h.execute(ctx, id, protocol.Command{Name: protocol.ReinstallSpark, SparkVersion: version}, current)
-	if err != nil {
+	if err := rpc.Reinstall(response, err, version); err != nil {
 		return err
-	}
-
-	if response.SparkVersion != version {
-		return errors.New("invalid Spark reinstall acknowledgement")
 	}
 
 	select {
@@ -116,48 +60,19 @@ func (h *Hub) ReinstallSpark(ctx context.Context, id, version string) error {
 // Job dispatches one bounded archive operation to an authenticated Spark.
 func (h *Hub) Job(ctx context.Context, id string, request model.JobRequest) (model.JobResult, error) {
 	response, err := h.Execute(ctx, id, protocol.Command{Name: protocol.ServerJob, Job: &request})
-	if err != nil {
-		return model.JobResult{}, err
-	}
-
-	if response.Job == nil || response.Job.ID != request.ID || response.Job.ServerID != request.ServerID || len(response.Job.Data) > model.FileLimit || response.Job.Size < 0 || response.Job.Size > 100<<30 || response.Job.Offset < 0 || response.Job.Offset > response.Job.Size || len(response.Job.Error) > 1024 {
-		return model.JobResult{}, errors.New("invalid transfer response")
-	}
-
-	return *response.Job, nil
+	return rpc.Job(response, err, request.ID, request.ServerID)
 }
 
 // Files dispatches file management over the existing authenticated agent session.
 func (h *Hub) Files(ctx context.Context, id string, request model.FileRequest) (model.FileResult, error) {
 	response, err := h.Execute(ctx, id, protocol.Command{Name: protocol.ServerFiles, Files: &request})
-	if err != nil {
-		var failure *protocol.CommandError
-		if errors.As(err, &failure) {
-			return model.FileResult{}, &model.FileError{Code: model.FileErrorCode(failure.Code), Message: failure.Message}
-		}
-
-		return model.FileResult{}, err
-	}
-
-	if response.Files == nil || response.Files.ServerID != request.ServerID {
-		return model.FileResult{}, errors.New("invalid file response")
-	}
-
-	return *response.Files, nil
+	return rpc.Files(response, err, request.ServerID)
 }
 
 // Action dispatches a typed lifecycle request to the assigned remote Spark.
 func (h *Hub) Action(ctx context.Context, id string, request model.RuntimeRequest) (model.RuntimeStatus, error) {
 	response, err := h.Execute(ctx, id, protocol.Command{Name: protocol.ServerAction, Runtime: &request})
-	if err != nil {
-		return model.RuntimeStatus{}, err
-	}
-
-	if response.Status == nil || response.Status.ServerID != request.ServerID {
-		return model.RuntimeStatus{}, errors.New("invalid runtime response")
-	}
-
-	return *response.Status, nil
+	return rpc.Status(response, err, request.ServerID)
 }
 
 // Execute waits for a matching response within the command's bounded time budget.
@@ -240,13 +155,5 @@ func (h *Hub) execute(ctx context.Context, id string, command protocol.Command, 
 // Deploy delivers a configuration and requires an acknowledgement for that server.
 func (h *Hub) Deploy(ctx context.Context, id string, deployment model.Deployment) (model.ConfigurationReceipt, error) {
 	result, err := h.Execute(ctx, id, protocol.Command{Name: protocol.ConfigureServer, Deployment: &deployment})
-	if err != nil {
-		return model.ConfigurationReceipt{}, err
-	}
-
-	if result.Receipt == nil || result.Receipt.ServerID != deployment.ServerID || len(result.Receipt.Revision) != 64 {
-		return model.ConfigurationReceipt{}, errors.New("invalid configuration acknowledgement")
-	}
-
-	return *result.Receipt, nil
+	return rpc.Receipt(result, err, deployment.ServerID)
 }

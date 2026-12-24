@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"campfire/internal/campfire/agents/rpc"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
@@ -42,11 +43,10 @@ func (r *Runtime) Action(ctx context.Context, spark string, q model.RuntimeReque
 	defer done()
 
 	response, err := n.command(ctx, protocol.Command{Name: protocol.ServerAction, Runtime: &q})
+	status, err := rpc.Status(response, err, q.ServerID)
 	if err != nil {
 		return model.RuntimeStatus{}, err
 	}
-
-	status := *response.Status
 
 	if q.Action == model.ServerActionCommand && strings.TrimSpace(q.Content) == "mock-runtime outdated" {
 		d, loadErr := n.store.Deployment(spark, q.ServerID)
@@ -70,11 +70,12 @@ func (r *Runtime) Action(ctx context.Context, spark string, q model.RuntimeReque
 		if d.Configuration.GameIntegration {
 			// Metrics reports the container state, not application readiness.
 			current, loadErr := n.command(ctx, protocol.Command{Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{ServerID: q.ServerID, Action: model.ServerActionStatus}})
+			sample, loadErr := rpc.Status(current, loadErr, q.ServerID)
 			if loadErr != nil {
 				return status, loadErr
 			}
 
-			if current.Status.Ready {
+			if sample.Ready {
 				if publishErr := r.opts.OnRunningSample(ctx, spark, q.ServerID); publishErr != nil && ctx.Err() == nil {
 					slog.Warn("Development game publication", "server", q.ServerID, "error", publishErr)
 				}

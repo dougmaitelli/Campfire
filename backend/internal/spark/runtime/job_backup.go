@@ -75,6 +75,11 @@ func (m *Manager) publishJobBackup(ctx context.Context, d model.Deployment, work
 	}
 
 	if !published {
+		// The transfer archive is outside the catalog and reserves no slot.
+		if err := admitBackup(directory, "", work.ArchiveName); err != nil {
+			return err
+		}
+
 		if err := os.Rename(name, filepath.Join(directory, work.ArchiveName)); err != nil {
 			return err
 		}

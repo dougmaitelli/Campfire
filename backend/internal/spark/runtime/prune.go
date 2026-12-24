@@ -120,7 +120,7 @@ func (m *Manager) Prune(ctx context.Context) (model.PruneResult, error) {
 		serverID := strings.TrimPrefix(row.Name, "campfire-")
 
 		removable := strings.HasSuffix(serverID, "-install") || deleted[serverID]
-		if !removable || (row.State != "exited" && row.State != "dead" && row.State != "created") {
+		if !removable || !inactiveContainer(row.State) {
 			continue
 		}
 

@@ -86,6 +86,10 @@ func (s *InProcessSession) Execute(ctx context.Context, cmd protocol.Command) (p
 	}
 
 	reply := s.store.executeNegotiated(ctx, s.id, cmd, s.capabilities)
+	if reply.ID != cmd.ID || !reply.HasExactlyOneResult() {
+		return protocol.CommandResponse{}, errors.New("invalid in-process command response")
+	}
+
 	if reply.Error != nil {
 		return reply, reply.Error
 	}

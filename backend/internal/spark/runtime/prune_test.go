@@ -30,7 +30,8 @@ func (d *pruneDocker) Run(_ context.Context, _ io.Reader, args ...string) (strin
 	switch strings.Join(args, " ") {
 	case "container ls --all --filter label=campfire.server --format {{json .}}":
 		return `{"ID":"game","Names":"campfire-existing","State":"exited"}
-{"ID":"installer","Names":"campfire-existing-install","State":"exited"}
+{"ID":"installer","Names":"campfire-existing-install","State":"dead"}
+{"ID":"absent","Names":"campfire-absent-install","State":"missing"}
 {"ID":"active","Names":"campfire-other-install","State":"running"}
 {"ID":"deleted","Names":"campfire-deleted","State":"exited"}`, nil
 	case "volume ls --quiet --filter label=campfire.server":
@@ -89,7 +90,7 @@ func TestPrunePreservesServersSharedImagesAndData(t *testing.T) {
 		joined := strings.Join(call, " ")
 
 		remove := strings.TrimPrefix(joined, "container ")
-		if slices.Contains(call, "--force") || strings.Contains(joined, "system prune") || remove == "rm game" || remove == "rm active" || joined == "image rm --no-prune "+docker.shared || joined == "volume rm used-campfire-volume" {
+		if slices.Contains(call, "--force") || strings.Contains(joined, "system prune") || remove == "rm game" || remove == "rm active" || remove == "rm absent" || joined == "image rm --no-prune "+docker.shared || joined == "volume rm used-campfire-volume" {
 			t.Fatal("unsafe cleanup command", call)
 		}
 	}

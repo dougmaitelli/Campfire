@@ -11,10 +11,67 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"campfire/internal/shared/model"
 )
+
+func TestOffHostBackupCapacity(t *testing.T) {
+	m, d, data := backupCapacityFixture(t)
+	e, err := m.load(d.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); _, _ = w.Write(data) }))
+	defer server.Close()
+	hash := sha256.Sum256(data)
+	source := &model.BackupSource{URL: server.URL, Size: int64(len(data)), Digest: hex.EncodeToString(hash[:])}
+	download := func(name string) error { return m.downloadBackup(t.Context(), d, name, source, e) }
+	name := "full-remote.tar.gz"
+	started, err := m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationBackupUploadBegin, Path: "full-pending.tar.gz", Size: source.Size})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireBackupCapacityError(t, download(name))
+	if requests.Load() != 0 {
+		t.Fatal("download started despite pending reservation")
+	}
+	if _, err := m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationBackupUploadCancel, Path: "full-pending.tar.gz", UploadID: started.UploadID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := download(name); err != nil {
+		t.Fatal(err)
+	}
+	if err := download(name); err != nil {
+		t.Fatal("replacement should reuse its slot", err)
+	}
+	requireBackupCapacityError(t, download("full-overflow.tar.gz"))
+}
+
+func TestOffHostRechecksCapacityBeforePublication(t *testing.T) {
+	m, d, data := backupCapacityFixture(t)
+	e, err := m.load(d.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(m.root(d.ServerID), "backups")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := os.WriteFile(filepath.Join(directory, "full-external.tar.gz"), data, 0600); err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write(data)
+	}))
+	defer server.Close()
+	hash := sha256.Sum256(data)
+	source := &model.BackupSource{URL: server.URL, Size: int64(len(data)), Digest: hex.EncodeToString(hash[:])}
+	requireBackupCapacityError(t, m.downloadBackup(t.Context(), d, "full-remote.tar.gz", source, e))
+	entries, err := os.ReadDir(directory)
+	if err != nil || len(entries) != backupArchiveLimit {
+		t.Fatalf("unexpected catalog after rejection: %d %v", len(entries), err)
+	}
+}
 
 func TestOffHostRestoreVerifiesBytesAndPreservesOriginalOnFailure(t *testing.T) {
 	valid := testArchive(t, []*tar.Header{{Name: "world", Typeflag: tar.TypeReg, Size: 4, Mode: 0600}})

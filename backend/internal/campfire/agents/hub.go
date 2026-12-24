@@ -326,7 +326,7 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case protocol.MessageTypeResponse:
-			if message.Response == nil || message.Response.ID == "" || !validResponse(*message.Response) {
+			if message.Response == nil || message.Response.ID == "" || !message.Response.HasExactlyOneResult() {
 				return
 			}
 

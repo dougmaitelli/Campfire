@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 
+	"campfire/internal/campfire/agents/rpc"
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
@@ -70,23 +71,19 @@ func (*Runtime) LatestSparkVersion(ctx context.Context) (string, error) {
 // PruneSpark removes unused container resources from the development node.
 func (r *Runtime) PruneSpark(ctx context.Context, id string) (model.PruneResult, error) {
 	result, err := r.dispatch(ctx, id, protocol.Command{Name: protocol.PruneSpark})
-	if err != nil {
-		return model.PruneResult{}, err
-	}
-
-	return *result.Prune, nil
+	return rpc.Prune(result, err)
 }
 
 // ReinstallSpark requests a fixture build even if the node already reports that version.
 func (r *Runtime) ReinstallSpark(ctx context.Context, id, version string) error {
-	_, err := r.dispatch(ctx, id, protocol.Command{Name: protocol.ReinstallSpark, SparkVersion: version})
-	return err
+	result, err := r.dispatch(ctx, id, protocol.Command{Name: protocol.ReinstallSpark, SparkVersion: version})
+	return rpc.Reinstall(result, err, version)
 }
 
 // UpdateSpark asks the node to install a newer fixture release.
 func (r *Runtime) UpdateSpark(ctx context.Context, id, version string) error {
-	_, err := r.dispatch(ctx, id, protocol.Command{Name: protocol.UpdateSpark, SparkVersion: version})
-	return err
+	result, err := r.dispatch(ctx, id, protocol.Command{Name: protocol.UpdateSpark, SparkVersion: version})
+	return rpc.Update(result, err, version)
 }
 
 // The isolated agent updates its reported build, never the running executable.

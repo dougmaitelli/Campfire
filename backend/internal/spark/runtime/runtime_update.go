@@ -78,7 +78,7 @@ func (m *Manager) updateRuntime(ctx context.Context, d model.Deployment, e *entr
 		return runtimeOutcome{}, err
 	}
 
-	if running && state != "running" || !running && state != "exited" && state != "created" && state != "missing" {
+	if running && state != "running" || !running && !stoppedOrMissing(state) {
 		return runtimeOutcome{}, errors.New("server power state changed during runtime pull; retry the update")
 	}
 
@@ -225,12 +225,11 @@ func (m *Manager) confirmRuntime(ctx context.Context, server string, e *entry) (
 			continue
 		}
 
-		switch state {
-		case "running":
-			if dockerImageID.MatchString(actual) {
-				return actual, nil
-			}
-		case "missing", "exited", "created", "dead":
+		if state == "running" && dockerImageID.MatchString(actual) {
+			return actual, nil
+		}
+
+		if inactiveOrMissing(state) {
 			return "", nil
 		}
 	}

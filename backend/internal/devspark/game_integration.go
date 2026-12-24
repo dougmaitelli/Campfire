@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"campfire/internal/campfire/agents/rpc"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/service"
 	"campfire/internal/devfixture"
@@ -113,8 +114,9 @@ func (r *Runtime) pollGame(ctx context.Context, spark, server string, now time.T
 	}
 	defer done()
 
-	status, err := n.command(ctx, protocol.Command{Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{ServerID: server, Action: model.ServerActionStatus}})
-	if err != nil || status.Status.State != model.RuntimeStateRunning {
+	response, err := n.command(ctx, protocol.Command{Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{ServerID: server, Action: model.ServerActionStatus}})
+	status, err := rpc.Status(response, err, server)
+	if err != nil || status.State != model.RuntimeStateRunning {
 		return err
 	}
 

@@ -15,10 +15,8 @@ import (
 	"campfire/internal/shared/utils"
 )
 
-const backupUploadPrefix = ".campfire-backup-upload-"
-
-// No upload sessions survive a Spark restart. Only unpublished staging files
-// have this reserved prefix; completed immutable archives are left alone.
+// Uploads, downloads and backup creation never resume their staging files
+// after a Spark restart. Leave completed archives and unrelated entries alone.
 func removeAbandonedBackupUploads(directory string) {
 	servers, err := os.ReadDir(directory)
 	if err != nil {
@@ -31,6 +29,9 @@ func removeAbandonedBackupUploads(directory string) {
 		}
 
 		backupDirectory := filepath.Join(directory, server.Name(), "backups")
+		if info, err := os.Lstat(backupDirectory); err != nil || !info.IsDir() {
+			continue
+		}
 
 		files, err := os.ReadDir(backupDirectory)
 		if err != nil {
@@ -38,7 +39,7 @@ func removeAbandonedBackupUploads(directory string) {
 		}
 
 		for _, file := range files {
-			if strings.HasPrefix(file.Name(), backupUploadPrefix) && file.Type().IsRegular() {
+			if isBackupStage(file) {
 				_ = os.Remove(filepath.Join(backupDirectory, file.Name()))
 			}
 		}
@@ -98,7 +99,7 @@ func (m *Manager) uploadBackup(ctx context.Context, e *entry, q model.FileReques
 			return result, fileFailure(model.FileConflict, "Backup already exists.")
 		}
 
-		if err := checkBackupCapacity(directory, 1); err != nil {
+		if err := admitBackup(directory, "", ""); err != nil {
 			return result, err
 		}
 
@@ -151,8 +152,18 @@ func (m *Manager) uploadBackup(ctx context.Context, e *entry, q model.FileReques
 			return result, err
 		}
 
-		// The existing staging file already owns this upload's archive slot.
-		if err := checkBackupCapacity(directory, 0); err != nil {
+		// PublishNoReplace may have linked this buffer before directory sync
+		// failed. Only that exact link shares the staging file's slot.
+		destination := filepath.Join(directory, q.Path)
+		published := ""
+		if target, err := os.Lstat(destination); err == nil {
+			source, err := file.Stat()
+			if err != nil || !target.Mode().IsRegular() || !os.SameFile(source, target) {
+				return result, fileFailure(model.FileConflict, "Backup already exists.")
+			}
+			published = q.Path
+		}
+		if err := admitBackup(directory, filepath.Base(file.Name()), published); err != nil {
 			return result, err
 		}
 
@@ -165,7 +176,7 @@ func (m *Manager) uploadBackup(ctx context.Context, e *entry, q model.FileReques
 			return result, fileFailure(model.FileInvalid, "Backup filename does not match its type.")
 		}
 
-		if err := upload.buffer.PublishNoReplace(filepath.Join(directory, q.Path)); err != nil {
+		if err := upload.buffer.PublishNoReplace(destination); err != nil {
 			return result, fileFailure(model.FileConflict, "Backup already exists or could not be published.")
 		}
 

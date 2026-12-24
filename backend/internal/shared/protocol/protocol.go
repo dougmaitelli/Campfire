@@ -100,6 +100,44 @@ type CommandResponse struct {
 	SparkVersion string                      `json:"spark_version,omitempty"`
 }
 
+// HasExactlyOneResult checks the result union independently of request correlation.
+func (response CommandResponse) HasExactlyOneResult() bool {
+	count := 0
+	if response.Diagnostics != nil {
+		count++
+	}
+
+	if response.Prune != nil {
+		count++
+	}
+
+	if response.SparkVersion != "" {
+		count++
+	}
+
+	if response.Job != nil {
+		count++
+	}
+
+	if response.Files != nil {
+		count++
+	}
+
+	if response.Error != nil {
+		count++
+	}
+
+	if response.Receipt != nil {
+		count++
+	}
+
+	if response.Status != nil {
+		count++
+	}
+
+	return count == 1
+}
+
 // Enrollment returns a signed identity after consuming a bootstrap token.
 type Enrollment struct {
 	ID          string `json:"id"`

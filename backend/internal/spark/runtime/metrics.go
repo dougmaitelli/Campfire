@@ -206,7 +206,7 @@ func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.Resour
 					entry.previous, entry.previousAt = sample, now
 				}
 			}
-		} else if actual == "exited" || actual == "created" || actual == "missing" || actual == "dead" {
+		} else if inactiveOrMissing(actual) {
 			zeroCPU, zeroMemory := float64(0), int64(0)
 			entry.usage.CPUPercent, entry.usage.MemoryBytes = &zeroCPU, &zeroMemory
 			entry.usage.SampledAt = now.Unix()
@@ -217,7 +217,7 @@ func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.Resour
 			entry.usage.ContainerError = "Docker state unavailable."
 		}
 
-		if actual == "exited" || actual == "created" || actual == "dead" {
+		if inactiveContainer(actual) {
 			entry.usage.State = model.RuntimeStateStopped
 		}
 

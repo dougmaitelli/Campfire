@@ -122,7 +122,7 @@ func (m *Manager) backupStopped(ctx context.Context, id string) error {
 		return errors.New("could not verify server state")
 	}
 
-	if state != "missing" && state != "exited" && state != "created" {
+	if !stoppedOrMissing(state) {
 		return errors.New("stop the server before this operation")
 	}
 
@@ -191,7 +191,7 @@ func (m *Manager) backupFiles(ctx context.Context, d model.Deployment, q model.F
 		}
 
 		for _, item := range entries {
-			if strings.HasPrefix(item.Name(), backupUploadPrefix) {
+			if isBackupStage(item) {
 				continue
 			}
 
@@ -361,11 +361,11 @@ func (m *Manager) createBackup(ctx context.Context, d model.Deployment, id strin
 		return errors.New("could not prepare backup storage")
 	}
 
-	if err := checkBackupCapacity(directory, 1); err != nil {
+	if err := admitBackup(directory, "", ""); err != nil {
 		return err
 	}
 
-	file, err := os.CreateTemp(directory, ".partial-")
+	file, err := os.CreateTemp(directory, backupCreationPrefix)
 	if err != nil {
 		return errors.New("could not prepare backup")
 	}
@@ -482,6 +482,10 @@ func (m *Manager) createBackup(ctx context.Context, d model.Deployment, id strin
 	}
 
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if err := admitBackup(directory, filepath.Base(file.Name()), ""); err != nil {
 		return err
 	}
 

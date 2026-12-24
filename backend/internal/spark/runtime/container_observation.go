@@ -33,6 +33,24 @@ type ProcessState struct {
 	StartedAt, FinishedAt time.Time
 }
 
+func stoppedContainer(state string) bool {
+	return state == "exited" || state == "created"
+}
+
+func stoppedOrMissing(state string) bool {
+	return state == "missing" || stoppedContainer(state)
+}
+
+// A dead container confirms inactivity for rollback, but not a clean stop
+// for maintenance or power operations.
+func inactiveContainer(state string) bool {
+	return stoppedContainer(state) || state == "dead"
+}
+
+func inactiveOrMissing(state string) bool {
+	return state == "missing" || inactiveContainer(state)
+}
+
 // For observations, an absent process is a known state, not a transport failure.
 func observeProcess(ctx context.Context, host ObservationHost, key string) (ProcessState, error) {
 	state, err := host.InspectProcess(ctx, key)
