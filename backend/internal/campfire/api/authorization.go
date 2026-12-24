@@ -21,20 +21,26 @@ func (a *API) platformPermission(permission model.PermissionID, next http.Handle
 	}
 }
 
-func (a *API) requireServer(w http.ResponseWriter, r *http.Request, action model.PermissionID) bool {
+func (a *API) checkServerPermission(r *http.Request, action model.PermissionID) error {
 	permissions, err := a.access.ServerPermissions(r.Context(), currentUser(r), r.PathValue("id"))
 	if err != nil {
-		writeError(w, err)
-		return false
+		return err
 	}
 
 	if !slices.Contains(permissions, accessperm.ServerView) {
-		writeError(w, service.ErrServerNotFound)
-		return false
+		return service.ErrServerNotFound
 	}
 
 	if action == "" || !slices.Contains(permissions, action) {
-		writeError(w, repository.ErrAccessDenied)
+		return repository.ErrAccessDenied
+	}
+
+	return nil
+}
+
+func (a *API) requireServer(w http.ResponseWriter, r *http.Request, action model.PermissionID) bool {
+	if err := a.checkServerPermission(r, action); err != nil {
+		writeError(w, err)
 		return false
 	}
 
@@ -64,19 +70,7 @@ func (a *API) serverOwner(next http.HandlerFunc) http.HandlerFunc {
 
 func (a *API) serverPermission(permission model.PermissionID, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		permissions, err := a.access.ServerPermissions(r.Context(), currentUser(r), r.PathValue("id"))
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-
-		if !slices.Contains(permissions, accessperm.ServerView) {
-			writeError(w, service.ErrServerNotFound)
-			return
-		}
-
-		if !slices.Contains(permissions, permission) {
-			writeError(w, repository.ErrAccessDenied)
+		if !a.requireServer(w, r, permission) {
 			return
 		}
 
