@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { Page } from "../api/pagination";
-import { API_READ_TIMEOUT_MS } from "../api/client";
 import { useCollection } from "./useCollection";
 
 // One request per displayed page. useCollection aborts superseded loads and
@@ -15,10 +14,7 @@ export function usePagedCollection<T>(
       {
         id: page,
         loader: load,
-        ...(await load(
-          AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]),
-          page,
-        )),
+        ...(await load(signal, page)),
       },
     ],
     [load, page],

@@ -1,5 +1,4 @@
 import {
-  API_READ_TIMEOUT_MS,
   apiDelete,
   apiFetch,
   apiJSON,
@@ -167,14 +166,8 @@ export function pluginWebhookURL(
   return `${window.location.origin}/api/v1/public/plugins/${encodeURIComponent(id)}/webhooks/${encodeURIComponent(actionID)}/${encodeURIComponent(serverID)}`;
 }
 
-function readSignal(signal: AbortSignal) {
-  return AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]);
-}
-
 export async function listPlugins(signal: AbortSignal) {
-  return readJSONArray<PluginSummary>(
-    await apiFetch(base, { signal: readSignal(signal) }),
-  );
+  return readJSONArray<PluginSummary>(await apiFetch(base, { signal }));
 }
 
 export async function getPlugin(id: string, signal: AbortSignal) {
@@ -238,7 +231,7 @@ export async function runPluginAction(
 }
 
 export async function listPluginServers(signal: AbortSignal) {
-  const servers = await listServers(readSignal(signal));
+  const servers = await listServers(signal);
   return servers.filter((server) => !server.deletion_pending);
 }
 
@@ -248,7 +241,7 @@ function revisionHeaders({ revision }: { revision: string }) {
 
 export async function listPluginUpdates(signal: AbortSignal) {
   return readJSONArray<PluginUpdate>(
-    await apiFetch(`${base}/updates`, { signal: readSignal(signal) }),
+    await apiFetch(`${base}/updates`, { signal }),
   );
 }
 

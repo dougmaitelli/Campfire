@@ -1,11 +1,12 @@
 import i18n from "../i18n";
 import { useRequestError } from "./useRequestError";
-import { ConnectionError } from "../api/client";
+import { API_READ_TIMEOUT_MS, ConnectionError } from "../api/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export function useCollection<T extends { id: string | number }>(
   list: (signal: AbortSignal) => Promise<T[]>,
   refreshIntervalMs?: number,
+  timeoutMs: number | null = API_READ_TIMEOUT_MS,
 ) {
   const [items, setItems] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
@@ -15,7 +16,16 @@ export function useCollection<T extends { id: string | number }>(
   const active = useRef<AbortController | null>(null);
   const load = useCallback(
     (controller: AbortController) =>
-      list(controller.signal)
+      // Keep navigation cancellation distinct from a deadline: only the
+      // former should suppress errors and skip completion of this read.
+      list(
+        timeoutMs === null
+          ? controller.signal
+          : AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(timeoutMs),
+            ]),
+      )
         .then((result) => {
           if (!controller.signal.aborted) {
             setItems(result);
@@ -35,7 +45,7 @@ export function useCollection<T extends { id: string | number }>(
           if (!controller.signal.aborted) setLoading(false);
           if (active.current === controller) active.current = null;
         }),
-    [list],
+    [list, timeoutMs],
   );
   const refresh = useCallback(async () => {
     active.current?.abort();

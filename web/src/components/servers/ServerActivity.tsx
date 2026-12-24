@@ -10,7 +10,6 @@ import {
   readActivityChoices,
   serverActivityURL,
 } from "../../api/serverActivity";
-import { API_READ_TIMEOUT_MS } from "../../api/client";
 import { useCurrentRoute } from "../../routing/useCurrentPage";
 import { useCollection } from "../../hooks/useCollection";
 import { usePagination } from "../../hooks/usePagination";
@@ -44,7 +43,7 @@ export function ServerActivity({ server }: { server: Server }) {
           page,
           page_size: navigation.pageSize,
         },
-        AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]),
+        signal,
       );
       if (!signal.aborted)
         setPoll(value.items.some(activityInProgress) ? 2000 : 10000);
@@ -71,13 +70,7 @@ export function ServerActivity({ server }: { server: Server }) {
         ? [
             {
               id: server.id,
-              ...(await readActivityChoices(
-                server.id,
-                AbortSignal.any([
-                  signal,
-                  AbortSignal.timeout(API_READ_TIMEOUT_MS),
-                ]),
-              )),
+              ...(await readActivityChoices(server.id, signal)),
             },
           ]
         : [],

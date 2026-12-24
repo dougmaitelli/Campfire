@@ -9,7 +9,7 @@ import type { Server } from "../../api/servers";
 import { changeJob } from "../../api/jobs";
 import { retryExecution } from "../../api/activity";
 import { dismissLogAlert } from "../../api/logAlerts";
-import { APIError, API_READ_TIMEOUT_MS } from "../../api/client";
+import { APIError } from "../../api/client";
 import { useCollection } from "../../hooks/useCollection";
 import { useConfirmation } from "../../hooks/useConfirmation";
 import { canPerformServer } from "../../permissions";
@@ -76,11 +76,7 @@ function ActivityEntryDrawer({
       // Changing the interval to zero still starts a one-shot collection read.
       if (!active.current) return [];
       try {
-        const value = await readActivityDetails(
-          server.id,
-          entryKey,
-          AbortSignal.any([signal, AbortSignal.timeout(API_READ_TIMEOUT_MS)]),
-        );
+        const value = await readActivityDetails(server.id, entryKey, signal);
         if (!signal.aborted) setPoll(activityInProgress(value) ? 2000 : 10000);
         return [{ ...value, id: value.key }];
       } catch (cause) {
