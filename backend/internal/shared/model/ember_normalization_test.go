@@ -1,46 +1,69 @@
 package model
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
+	"slices"
 	"testing"
 )
 
 func TestEmberNormalization(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		schema  int
-		ports   []RequiredPort
-		primary int
-	}{
-		{"older with ports", 1, []RequiredPort{{Container: 25575, Protocol: NetworkTCP}, {Container: 25565, Protocol: NetworkTCP}}, 25575},
-		{"older without ports", 1, nil, 0},
-		{"current without primary", 2, []RequiredPort{{Container: 25565, Protocol: NetworkTCP}}, 0},
-		{"current with primary", 2, []RequiredPort{{Container: 25575, Protocol: NetworkTCP}, {Container: 25565, Protocol: NetworkTCP, Primary: true}}, 25565},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			source := Ember{Schema: test.schema, RequiredPorts: test.ports}
-			before := append([]RequiredPort(nil), source.RequiredPorts...)
+	data, err := os.ReadFile("testdata/ember_normalization.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-			normalized := source.Normalized()
-			if normalized.Schema != CurrentEmberSchema {
-				t.Fatal("reader did not normalize schema")
+	var cases []struct {
+		Name     string `json:"name"`
+		Input    Ember  `json:"input"`
+		Expected Ember  `json:"expected"`
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(cases) == 0 {
+		t.Fatal("no Ember normalization examples")
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			before := tc.Input
+			before.RequiredPorts = slices.Clone(tc.Input.RequiredPorts)
+
+			got := tc.Input.Normalized()
+			if got.Schema != CurrentEmberSchema || !reflect.DeepEqual(got, tc.Expected) {
+				t.Fatalf("got schema %d ports %+v, want schema %d ports %+v", got.Schema, got.RequiredPorts, tc.Expected.Schema, tc.Expected.RequiredPorts)
 			}
 
-			port, ok := normalized.PrimaryPort()
-			if port.Container != test.primary || ok != (test.primary != 0) {
-				t.Fatal("unexpected primary", normalized)
-			}
-
-			if source.Schema != test.schema || !reflect.DeepEqual(source.RequiredPorts, before) {
+			if !reflect.DeepEqual(tc.Input, before) {
 				t.Fatal("normalization mutated its input")
 			}
 
-			if !reflect.DeepEqual(normalized.Normalized(), normalized) {
+			if !reflect.DeepEqual(got.Normalized(), tc.Expected) {
 				t.Fatal("normalization is not idempotent")
+			}
+
+			ports := tc.Expected.RequiredPorts
+			index := slices.IndexFunc(ports, func(p RequiredPort) bool { return p.Primary })
+
+			var wantPort RequiredPort
+
+			wantOK := index >= 0
+			if wantOK {
+				wantPort = ports[index]
+			}
+
+			port, ok := got.PrimaryPort()
+			if port != wantPort || ok != wantOK {
+				t.Fatalf("PrimaryPort() = (%+v, %t), want (%+v, %t)", port, ok, wantPort, wantOK)
 			}
 		})
 	}
+}
 
+func TestEmberSchemaSupport(t *testing.T) {
 	for schema := 1; schema <= CurrentEmberSchema; schema++ {
 		source, _ := emberReviewFixture(t)
 		source.Schema = schema

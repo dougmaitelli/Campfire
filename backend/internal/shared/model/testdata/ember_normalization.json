@@ -1,0 +1,79 @@
+[
+  {
+    "name": "v1 without ports",
+    "input": { "schema": 1 },
+    "expected": { "schema": 2 }
+  },
+  {
+    "name": "v1 with an empty port list",
+    "input": { "schema": 1, "required_ports": [] },
+    "expected": { "schema": 2, "required_ports": [] }
+  },
+  {
+    "name": "v1 defaults to the first listed port, not the lowest number",
+    "input": {
+      "schema": 1,
+      "required_ports": [
+        { "container": 25575, "protocol": "udp", "description": "Game" },
+        { "container": 25565, "protocol": "tcp" }
+      ]
+    },
+    "expected": {
+      "schema": 2,
+      "required_ports": [
+        {
+          "container": 25575,
+          "protocol": "udp",
+          "description": "Game",
+          "primary": true
+        },
+        { "container": 25565, "protocol": "tcp", "primary": false }
+      ]
+    }
+  },
+  {
+    "name": "v1 keeps an existing primary on a later port",
+    "input": {
+      "schema": 1,
+      "required_ports": [
+        { "container": 25575, "protocol": "tcp" },
+        { "container": 25565, "protocol": "tcp", "primary": true }
+      ]
+    },
+    "expected": {
+      "schema": 2,
+      "required_ports": [
+        { "container": 25575, "protocol": "tcp" },
+        { "container": 25565, "protocol": "tcp", "primary": true }
+      ]
+    }
+  },
+  {
+    "name": "v2 keeps an intentional absence of a primary",
+    "input": {
+      "schema": 2,
+      "required_ports": [{ "container": 25565, "protocol": "tcp" }]
+    },
+    "expected": {
+      "schema": 2,
+      "required_ports": [{ "container": 25565, "protocol": "tcp" }]
+    }
+  },
+  {
+    "name": "v2 keeps a designated primary",
+    "input": {
+      "schema": 2,
+      "required_ports": [
+        { "container": 25575, "protocol": "tcp" },
+        { "container": 25565, "protocol": "tcp", "primary": true }
+      ]
+    },
+    "expected": {
+      "schema": 2,
+      "required_ports": [
+        { "container": 25575, "protocol": "tcp" },
+        { "container": 25565, "protocol": "tcp", "primary": true }
+      ]
+    }
+  }
+]
