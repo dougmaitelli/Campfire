@@ -6,10 +6,10 @@ import {
   ExtractionState,
 } from "../../contracts/domains";
 import { API_READ_TIMEOUT_MS } from "../../api/client";
-import i18n, { formattingLocale } from "../../i18n";
+import i18n from "../../i18n";
 import { useTranslation, Trans } from "react-i18next";
 import { PrerequisiteNote } from "../status/PrerequisiteNote";
-import { ActionGroup } from "../layout/ActionGroup";
+import { FileSelectionBar } from "../files/FileSelectionBar";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 import { FormField } from "../forms/FormField";
 import { Button } from "../forms/Button";
@@ -25,10 +25,6 @@ import { Textarea } from "../forms/Textarea";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Server } from "../../api/servers";
 import {
-  decodeBytes,
-  canOpenFile,
-  fileExtension,
-  encodeBytes,
   fileLimit,
   fileTransferLimit,
   manageFiles,
@@ -39,19 +35,14 @@ import { Panel } from "../layout/Panel";
 import { InputDialog } from "../layout/InputDialog";
 import { ConfirmDialog } from "../layout/ConfirmDialog";
 import { NavigationIcon } from "../navigation/NavigationIcon";
-import { Table, TableRow } from "../table/Table";
+import { canActivateEntry, FileEntryTable } from "../files/FileEntryTable";
 import { useTableSelection } from "../table/useTableSelection";
-import { TableSelectionCheckbox } from "../table/TableSelectionCheckbox";
-import { MarqueeSelection } from "../table/MarqueeSelection";
 import { useTableDragDrop } from "../table/useTableDragDrop";
 import { canMoveItems, moveFiles } from "../files/moveFiles";
-import { formatBytes } from "../../utils/formatBytes";
-import { EMPTY_VALUE } from "../../utils/formatDisplayValue";
 import "./files.css";
 import { Permission } from "../../api/permissions";
 import { canPerformServer } from "../../permissions";
-import { useNavigationGuard } from "../../hooks/useNavigationGuard";
-import { useConfirmation } from "../../hooks/useConfirmation";
+import { useFileEditor } from "../files/useFileEditor";
 import { FileDropZone } from "../files/FileDropZone";
 import { FileUploadProgress } from "../files/FileUploadProgress";
 import type { UploadProgress } from "../files/uploadTypes";
@@ -72,20 +63,6 @@ import { useFileConflicts } from "../files/useFileConflicts";
 import { extractArchive } from "../files/extractArchive";
 import { uploadFiles as runUploads } from "../files/uploadFiles";
 import { normalizeFileName } from "../files/fileNames";
-
-interface Editor {
-  path: string;
-  text: string;
-  initial: string;
-  revision: string;
-}
-
-function canActivateEntry(entry: FileEntry) {
-  return (
-    (entry.kind === FileKind.File && isExtractableArchive(entry.name)) ||
-    canOpenFile(entry)
-  );
-}
 
 function join(directory: string, name: string) {
   return `${directory}${name}`;
@@ -111,30 +88,24 @@ export function ServerFileBrowser({
   initialFile?: string | undefined;
 }) {
   const { t } = useTranslation();
-  const { confirm, dialog: confirmationDialog } = useConfirmation();
-  const confirmDiscard = useCallback(
-    () =>
-      confirm({
-        title: t("serverFileBrowser.discardUnsavedFileChanges"),
-        description: t("confirmDialog.discardFileDescription"),
-        confirmLabel: t("confirmDialog.discard"),
-        warning: true,
-      }),
-    [confirm, t],
-  );
-  const fileActionLabels = {
-    permissions: t("serverFileBrowser.permissions"),
-    move: t("serverFileBrowser.move"),
-    archive: t("serverFileBrowser.archiveSelected"),
-    delete: t("common.delete"),
-  };
   const hasWritePermission = canPerformServer(server, "writeFiles");
   const hasDeletePermission = canPerformServer(server, "deleteFiles");
   const canWrite = runtimeCanWrite && hasWritePermission;
   const canDelete = canWrite && hasDeletePermission;
   const [directory, setDirectory] = useState("/");
   const [listed, setEntries] = useState<FileEntry[]>([]);
-  const [editor, setEditor] = useState<Editor | null>(null);
+  const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  const {
+    editor,
+    dirty,
+    openFile,
+    createFile,
+    editText,
+    save,
+    closeEditor,
+    confirmationDialog,
+  } = useFileEditor(server.id, busy, alive);
   const [partialFolder, setPartialFolder] = useState(false);
   const [revealed, setRevealed] = useState<{ name: string } | null>(null);
   const { sizes: activeSizes, stale: staleSizes } = useFolderSizes(
@@ -157,7 +128,6 @@ export function ServerFileBrowser({
       row?.scrollIntoView({ block: "nearest" });
     }
   }, [revealed]);
-  const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [maxUploadBytes, setMaxUploadBytes] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -195,7 +165,6 @@ export function ServerFileBrowser({
   const actionEntries = archiveFolder ? [archiveFolder] : selectedEntries;
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const pending = useRef(true);
-  const alive = useRef(true);
   const transfer = useRef<AbortController | null>(null);
   const uploadInput = useRef<HTMLInputElement | null>(null);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
@@ -256,12 +225,6 @@ export function ServerFileBrowser({
       setBulkAction({ kind: "move", destination });
     },
   });
-  useNavigationGuard(
-    true,
-    busy,
-    editor !== null && editor.text !== editor.initial,
-    confirmDiscard,
-  );
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -269,38 +232,6 @@ export function ServerFileBrowser({
       transfer.current?.abort();
     };
   }, []);
-  const openFile = useCallback(
-    async (path: string, signal?: AbortSignal) => {
-      const result = await manageFiles(
-        server.id,
-        { operation: FileOperation.Read, path },
-        signal,
-      );
-      let text: string;
-      try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(
-          decodeBytes(result.data ?? ""),
-        );
-        if (text.includes("\u0000")) throw new Error("binary");
-      } catch {
-        throw new Error(
-          i18n.t(
-            "serverFileBrowser.thisFileIsBinaryUseDownloadInsteadOfEditing",
-          ),
-        );
-      }
-      if (!result.revision)
-        throw new Error(i18n.t("serverFileBrowser.fileRevisionIsMissing"));
-      if (!signal?.aborted && alive.current)
-        setEditor({
-          path: result.path,
-          text,
-          initial: text,
-          revision: result.revision,
-        });
-    },
-    [server.id],
-  );
   const load = useCallback(
     (
       path: string,
@@ -451,18 +382,6 @@ export function ServerFileBrowser({
     anchor.download = entry.name;
     anchor.click();
   }
-  async function save() {
-    if (!editor) return;
-    const result = await manageFiles(server.id, {
-      operation: FileOperation.Write,
-      path: editor.path,
-      data: encodeBytes(new TextEncoder().encode(editor.text)),
-      revision: editor.revision,
-    });
-    if (!result.revision)
-      throw new Error(i18n.t("serverFileBrowser.fileRevisionIsMissing"));
-    setEditor({ ...editor, initial: editor.text, revision: result.revision });
-  }
   async function create(folder: boolean, value: string) {
     const name = entryName(value);
     if (name === null) return;
@@ -473,12 +392,7 @@ export function ServerFileBrowser({
       });
       await load(directory);
     } else {
-      setEditor({
-        path: join(directory, name),
-        text: "",
-        initial: "",
-        revision: "absent",
-      });
+      createFile(join(directory, name));
     }
   }
   async function rename(entry: FileEntry, value: string) {
@@ -689,12 +603,6 @@ export function ServerFileBrowser({
       }
     }
   }
-  async function closeEditor() {
-    if (!editor || busy) return;
-    if (editor.text !== editor.initial && !(await confirmDiscard())) return;
-    setEditor(null);
-    void perform(() => load(directory));
-  }
 
   return (
     <Panel
@@ -827,7 +735,7 @@ export function ServerFileBrowser({
           <Button
             disabled={busy}
             onClick={() => {
-              void closeEditor();
+              void closeEditor(() => void perform(() => load(directory)));
             }}
           >
             {t("serverFileBrowser.backToFiles")}
@@ -1127,12 +1035,10 @@ export function ServerFileBrowser({
                 readOnly={!canWrite}
                 disabled={busy}
                 spellCheck={false}
-                onChange={(event) =>
-                  setEditor({ ...editor, text: event.target.value })
-                }
+                onChange={(event) => editText(event.target.value)}
               />
             </FormField>
-            {editor.text !== editor.initial && (
+            {dirty && (
               <p className="list-summary" role="status">
                 {t("serverFileBrowser.unsavedChanges")}
               </p>
@@ -1182,267 +1088,77 @@ export function ServerFileBrowser({
                 {t("fileSearch.partialFolder")}
               </InlineMessage>
             )}
-            <MarqueeSelection selection={selection}>
-              <Table
-                className="file-list table-compact"
-                aria-label={t("serverFileBrowser.files")}
-                empty={loading || entries.length === 0}
-                loading={loading}
-                error={loadError?.message}
-                onRetry={retryListing}
-                resource={t("serverFileBrowser.files2")}
-                emptyMessage={t("serverFileBrowser.thisFolderIsEmpty")}
-              >
-                <thead>
-                  <tr>
-                    {hasWritePermission && (
-                      <th className="table-fit">
-                        <TableSelectionCheckbox selection={selection} />
-                      </th>
-                    )}
-                    <th className="file-icon-cell" />
-                    <th className="file-name-column">{t("common.name")}</th>
-                    <th className="table-fit table-mobile-hidden">
-                      {t("serverFileBrowser.fileType")}
-                    </th>
-                    <th className="table-fit">{t("common.size")}</th>
-                    <th className="table-fit table-date">
-                      {t("serverFileBrowser.modified")}
-                    </th>
-                    <th
-                      className="table-actions"
-                      aria-label={t("common.actions")}
-                    />
-                  </tr>
-                </thead>
-                <tbody ref={fileRows}>
-                  {entries.map((entry) => (
-                    <TableRow
-                      key={entry.name}
-                      {...(hasWritePermission
-                        ? selection.rowProps(entry.name)
-                        : {})}
-                      {...(revealed?.name === entry.name
-                        ? {
-                            ...(!hasWritePermission && { tabIndex: -1 }),
-                            "data-search-match": true,
-                          }
-                        : {})}
-                      {...drag.sourceProps(
-                        entry.name,
-                        selection.isSelected(entry.name) &&
-                          entry.kind !== FileKind.Unsupported,
-                      )}
-                      {...(entry.kind === FileKind.Directory
-                        ? drag.targetProps(`${directory}${entry.name}/`)
-                        : {})}
-                      onOpen={
-                        busy || !canActivateEntry(entry)
-                          ? undefined
-                          : () => {
-                              void perform(() => open(entry));
-                            }
-                      }
-                    >
-                      {hasWritePermission && (
-                        <td className="table-fit">
-                          <TableSelectionCheckbox
-                            selection={selection}
-                            id={entry.name}
-                          />
-                        </td>
-                      )}
-                      <td className="file-icon-cell">
-                        <span
-                          className={`file-entry-icon${entry.kind === FileKind.Directory ? " file-entry-folder" : ""}`}
-                        >
-                          <NavigationIcon
-                            name={
-                              entry.kind === FileKind.Directory
-                                ? "folder"
-                                : entry.kind === FileKind.File
-                                  ? "file"
-                                  : "link"
-                            }
-                          />
-                        </span>
-                      </td>
-                      <td className="file-name-column">
-                        <button
-                          {...drag.sourceProps(
-                            entry.name,
-                            entry.kind !== FileKind.Unsupported,
-                          )}
-                          className="file-name"
-                          disabled={busy || !canActivateEntry(entry)}
-                          {...(hasWritePermission
-                            ? selection.activationProps(entry.name)
-                            : {
-                                onClick: () => {
-                                  void perform(() => open(entry));
-                                },
-                              })}
-                        >
-                          <span className="file-entry-name">{entry.name}</span>
-                          {entry.kind === FileKind.Unsupported && (
-                            <span className="file-entry-meta">
-                              {t("serverFileBrowser.symbolicLinkOrSpecialFile")}
-                            </span>
-                          )}
-                        </button>
-                      </td>
-                      <td className="table-fit file-entry-meta table-mobile-hidden">
-                        {entry.kind === FileKind.Directory
-                          ? t("serverFileBrowser.folderType")
-                          : entry.kind === FileKind.Unsupported
-                            ? t("serverFileBrowser.specialType")
-                            : fileExtension(entry.name).toUpperCase() ||
-                              t("serverFileBrowser.fileTypeFallback")}
-                      </td>
-                      <td className="table-fit file-entry-meta">
-                        {entry.kind === FileKind.File
-                          ? formatBytes(entry.size)
-                          : entry.folder_bytes !== undefined
-                            ? `${entry.size_partial ? "≥ " : ""}${formatBytes(entry.folder_bytes)}`
-                            : EMPTY_VALUE}
-                      </td>
-                      <td className="table-fit file-entry-meta table-date">
-                        <time dateTime={entry.modified_at}>
-                          {new Date(entry.modified_at).toLocaleString(
-                            formattingLocale(),
-                          )}
-                        </time>
-                      </td>
-                      <td className="table-actions">
-                        <FileRowActions
-                          entry={entry}
-                          busy={busy}
-                          writable={canWrite}
-                          onDownload={() => void perform(() => download(entry))}
-                          onChecksum={() =>
-                            setChecksumPath(join(directory, entry.name))
-                          }
-                          onArchive={
-                            hasWritePermission
-                              ? () =>
-                                  setBulkAction({
-                                    kind: "compress",
-                                    folder: entry,
-                                  })
-                              : undefined
-                          }
-                          onExtract={
-                            hasWritePermission
-                              ? () => setFileAction({ kind: "extract", entry })
-                              : undefined
-                          }
-                          onCopy={
-                            hasWritePermission &&
-                            canPerformServer(server, "readFiles")
-                              ? () => setFileAction({ kind: "copy", entry })
-                              : undefined
-                          }
-                          onRename={
-                            hasWritePermission
-                              ? () => setFileAction({ kind: "rename", entry })
-                              : undefined
-                          }
-                          onDelete={
-                            hasWritePermission && hasDeletePermission
-                              ? () => confirmDelete([entry])
-                              : undefined
-                          }
-                        />
-                      </td>
-                    </TableRow>
-                  ))}
-                </tbody>
-              </Table>
-            </MarqueeSelection>
+            <FileEntryTable
+              entries={entries}
+              directory={directory}
+              rowsRef={fileRows}
+              revealedName={revealed?.name}
+              loading={loading}
+              busy={busy}
+              error={loadError?.message}
+              selectable={hasWritePermission}
+              selection={selection}
+              drag={drag}
+              onOpen={(entry) => void perform(() => open(entry))}
+              onRetry={retryListing}
+              renderActions={(entry) => (
+                <FileRowActions
+                  entry={entry}
+                  busy={busy}
+                  writable={canWrite}
+                  onDownload={() => void perform(() => download(entry))}
+                  onChecksum={() =>
+                    setChecksumPath(join(directory, entry.name))
+                  }
+                  onArchive={
+                    hasWritePermission
+                      ? () =>
+                          setBulkAction({
+                            kind: "compress",
+                            folder: entry,
+                          })
+                      : undefined
+                  }
+                  onExtract={
+                    hasWritePermission
+                      ? () => setFileAction({ kind: "extract", entry })
+                      : undefined
+                  }
+                  onCopy={
+                    hasWritePermission && canPerformServer(server, "readFiles")
+                      ? () => setFileAction({ kind: "copy", entry })
+                      : undefined
+                  }
+                  onRename={
+                    hasWritePermission
+                      ? () => setFileAction({ kind: "rename", entry })
+                      : undefined
+                  }
+                  onDelete={
+                    hasWritePermission && hasDeletePermission
+                      ? () => confirmDelete([entry])
+                      : undefined
+                  }
+                />
+              )}
+            />
             {hasWritePermission && (
-              <div
-                className="file-selection-bar page-inset"
-                role="group"
-                aria-label={t("common.actions")}
-              >
-                <span className="file-selection-count">
-                  <span className="visually-hidden">
-                    {t("serverFileBrowser.selectedCount", {
-                      count: selectedEntries.length,
-                    })}
-                  </span>
-                  <span className="file-selection-full" aria-hidden="true">
-                    {t("serverFileBrowser.selectedCount", {
-                      count: selectedEntries.length,
-                    })}
-                  </span>
-                  <span className="file-selection-compact" aria-hidden="true">
-                    {selectedEntries.length}
-                  </span>
-                </span>
-                <ActionGroup className="file-bulk-actions">
-                  <Button
-                    aria-label={t("table.clearSelection")}
-                    title={t("table.clearSelection")}
-                    disabled={selection.disabled || !selectedEntries.length}
-                    onClick={selection.clear}
-                  >
-                    <NavigationIcon name="close" />
-                    <span className="file-action-label">
-                      {t("table.clearSelection")}
-                    </span>
-                  </Button>
-                  <Button
-                    aria-label={fileActionLabels.permissions}
-                    title={fileActionLabels.permissions}
-                    disabled={busy || !canWrite || !selectedEntries.length}
-                    onClick={() => setPermissionsEntries(selectedEntries)}
-                  >
-                    <NavigationIcon name="permissions" />
-                    <span className="file-action-label">
-                      {fileActionLabels.permissions}
-                    </span>
-                  </Button>
-                  <Button
-                    aria-label={fileActionLabels.move}
-                    title={fileActionLabels.move}
-                    disabled={busy || !canWrite || !selectedEntries.length}
-                    onClick={() =>
-                      setBulkAction({ kind: "move", destination: directory })
-                    }
-                  >
-                    <NavigationIcon name="move" />
-                    <span className="file-action-label">
-                      {fileActionLabels.move}
-                    </span>
-                  </Button>
-                  <Button
-                    aria-label={fileActionLabels.archive}
-                    title={fileActionLabels.archive}
-                    disabled={busy || !canWrite || !selectedEntries.length}
-                    onClick={() => setBulkAction({ kind: "compress" })}
-                  >
-                    <NavigationIcon name="compress" />
-                    <span className="file-action-label">
-                      {fileActionLabels.archive}
-                    </span>
-                  </Button>
-                  {hasDeletePermission && (
-                    <Button
-                      className="file-bulk-delete"
-                      aria-label={fileActionLabels.delete}
-                      title={fileActionLabels.delete}
-                      disabled={busy || !canDelete || !selectedEntries.length}
-                      onClick={() => confirmDelete(selectedEntries)}
-                    >
-                      <NavigationIcon name="delete" />
-                      <span className="file-action-label">
-                        {fileActionLabels.delete}
-                      </span>
-                    </Button>
-                  )}
-                </ActionGroup>
-              </div>
+              <FileSelectionBar
+                count={selectedEntries.length}
+                canClear={!selection.disabled}
+                writable={!busy && canWrite}
+                onClear={selection.clear}
+                onPermissions={() => setPermissionsEntries(selectedEntries)}
+                onMove={() =>
+                  setBulkAction({ kind: "move", destination: directory })
+                }
+                onArchive={() => setBulkAction({ kind: "compress" })}
+                onDelete={
+                  hasDeletePermission
+                    ? () => confirmDelete(selectedEntries)
+                    : undefined
+                }
+              />
             )}
           </>
         )}

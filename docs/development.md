@@ -156,7 +156,7 @@ backup and retrying.
 
 ## Campfire-specific checks
 
-- **Translations:** Catalogs live in `web/src/i18n/locales/` and `backend/internal/shared/locales/`. Run `make test` to check keys and placeholders.
+- **Translations:** Shared web catalogs in `web/src/i18n/locales/` define the supported languages. Keep file browser groups in `web/src/components/files/locales/` with a matching file for each language. Each group belongs in only one catalog. Backend catalogs live in `backend/internal/shared/locales/`. Run `make test` to check keys and placeholders.
 - **Spark file operations:** Classify new requests in `backend/internal/shared/model/file_execution.go` and check authorization and negotiated capabilities. Test cancellation and conflicts for long operations, and verify whether a failed operation should leave partial files or publish nothing.
 - **MCP:** The integration test exercises the panel’s `/mcp` endpoint over Streamable HTTP. It runs with the regular Go tests in `make test-backend`; no build tags are needed.
 - **Crash diagnostics:** To exercise real Docker restart and OOM behavior, have `node:26-bookworm-slim` available locally and run `CAMPFIRE_TEST_CRASH_IMAGE=node:26-bookworm-slim go -C backend test -race ./internal/spark/runtime -run TestLiveDockerCrashEvidenceAcrossAutomaticRestarts -count=1`. This opt-in test does not pull the image.

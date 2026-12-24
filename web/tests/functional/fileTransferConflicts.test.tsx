@@ -280,6 +280,161 @@ async function choose(
   await user.click(within(dialog).getByRole("button", { name: "Continue" }));
 }
 
+test("dropping selected files reviews the destination without moving on cancel", async () => {
+  existing("one.txt");
+  existing("two.txt");
+  existing("world", FileKind.Directory);
+  const { user } = await start([]);
+  for (const name of ["one.txt", "two.txt"])
+    await user.click(screen.getByRole("checkbox", { name: `Select ${name}` }));
+
+  const values = new Map<string, string>();
+  const dataTransfer = {
+    get types() {
+      return [...values.keys()];
+    },
+    clearData: () => values.clear(),
+    setData: (key: string, value: string) => values.set(key, value),
+    getData: (key: string) => values.get(key) ?? "",
+  };
+  fireEvent.dragStart(screen.getByRole("button", { name: "one.txt" }), {
+    dataTransfer,
+  });
+  expect(screen.getByText(/Moving 2 items/)).toBeDefined();
+  fireEvent.drop(screen.getByRole("button", { name: "world" }), {
+    dataTransfer,
+  });
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Move selected items" }),
+  );
+  expect(dialog.getByDisplayValue("/world/")).toBeDefined();
+  expect(dialog.getByText(/Move 2 selected items/)).toBeDefined();
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(calls.some((call) => call.operation === FileOperation.Rename)).toBe(
+    false,
+  );
+  expect(
+    screen.getByRole<HTMLInputElement>("checkbox", { name: "Select one.txt" })
+      .checked,
+  ).toBe(true);
+
+  const move = screen.getByRole<HTMLButtonElement>("button", { name: "Move" });
+  expect(move.disabled).toBe(false);
+  await user.click(screen.getByRole("button", { name: "world" }));
+  await screen.findByText("This folder is empty.");
+  expect(move.disabled).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Server data" }));
+  expect(
+    (
+      await screen.findByRole<HTMLInputElement>("checkbox", {
+        name: "Select one.txt",
+      })
+    ).checked,
+  ).toBe(false);
+});
+
+async function openSettings() {
+  existing("settings.txt");
+  const { user } = await start([]);
+  const file = { server_id: server.id, path: "/settings.txt" };
+  vi.mocked(manageFiles).mockResolvedValueOnce({
+    ...file,
+    revision: "v1",
+    data: btoa("initial"),
+  });
+  await user.click(screen.getByRole("button", { name: "settings.txt" }));
+  return { user, file };
+}
+
+test("back to files keeps a dirty draft until discard is confirmed", async () => {
+  const { user } = await openSettings();
+  await user.type(await screen.findByDisplayValue("initial"), " draft");
+  const back = screen.getByRole("button", { name: "Back to files" });
+  await user.click(back);
+  const prompt = within(
+    screen.getByRole("dialog", { name: "Discard unsaved file changes?" }),
+  );
+  await user.click(prompt.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByDisplayValue("initial draft")).toBeDefined();
+  expect(
+    fireEvent(window, new Event("beforeunload", { cancelable: true })),
+  ).toBe(false);
+  await user.click(back);
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  await screen.findByRole("button", { name: "settings.txt" });
+  expect(
+    fireEvent(window, new Event("beforeunload", { cancelable: true })),
+  ).toBe(true);
+  expect(calls.some((call) => call.operation === FileOperation.Write)).toBe(
+    false,
+  );
+});
+
+test("file saves use the last acknowledged revision and reset the dirty guard", async () => {
+  const { user, file } = await openSettings();
+  const input = await screen.findByDisplayValue("initial");
+  for (const [revision, next] of [
+    ["v1", "v2"],
+    ["v2", "v3"],
+  ] as const) {
+    await user.clear(input);
+    await user.type(input, next);
+    vi.mocked(manageFiles).mockResolvedValueOnce({ ...file, revision: next });
+    await user.click(screen.getByRole("button", { name: "Save file" }));
+    expect(manageFiles).toHaveBeenLastCalledWith(server.id, {
+      operation: FileOperation.Write,
+      path: file.path,
+      revision,
+      data: btoa(next),
+    });
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    expect(
+      fireEvent(window, new Event("beforeunload", { cancelable: true })),
+    ).toBe(true);
+  }
+});
+
+test("search reveals the matching row in its directory even with read-only access", async () => {
+  existing("world/notes.txt");
+  const user = userEvent.setup();
+  render(
+    <ServerFileBrowser
+      server={{
+        ...server,
+        permissions: [Permission.ServerView, Permission.ServerFilesRead],
+      }}
+      canWrite
+    />,
+  );
+  await screen.findByText("This folder is empty.");
+  await user.click(screen.getByRole("button", { name: "Find a file" }));
+  await user.type(screen.getByRole("searchbox"), "notes");
+  vi.mocked(manageFiles).mockResolvedValueOnce({
+    server_id: server.id,
+    path: "/",
+    entries: [entry("world/notes.txt")],
+  });
+  await user.click(screen.getByRole("button", { name: "Search" }));
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  try {
+    await user.click(
+      await screen.findByRole("button", { name: "world/notes.txt" }),
+    );
+    const row = await screen.findByRole("row", { name: /notes.txt/ });
+    expect(document.activeElement).toBe(row);
+    expect(calls.at(-1)).toMatchObject({
+      operation: FileOperation.List,
+      path: "/world/",
+      browse: { reveal: "notes.txt" },
+    });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Upload Files" })).toBeNull();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = original;
+  }
+});
+
 test("uploads new files without prompting and reports every completed file", async () => {
   await start(["one.txt", "two.txt"]);
   await screen.findByText("2 files uploaded.");

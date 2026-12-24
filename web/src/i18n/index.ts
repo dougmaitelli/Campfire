@@ -1,14 +1,22 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 
-const modules = import.meta.glob<{ default: Record<string, unknown> }>(
+// Shared catalogs define supported languages. Each feature owns complete
+// top-level groups, keeping existing translation keys in the same namespace.
+const sharedCatalogs = import.meta.glob<Record<string, unknown>>(
   "./locales/*.json",
-  { eager: true },
+  { eager: true, import: "default" },
+);
+const fileCatalogs = import.meta.glob<Record<string, unknown>>(
+  "../components/files/locales/*.json",
+  { eager: true, import: "default" },
 );
 const resources: Record<string, { translation: Record<string, unknown> }> = {};
-for (const [path, module] of Object.entries(modules)) {
+for (const [path, shared] of Object.entries(sharedCatalogs)) {
   const language = path.match(/\/([^/]+)\.json$/)?.[1];
-  if (language) resources[language] = { translation: module.default };
+  if (!language) continue;
+  const files = fileCatalogs[`../components/files/locales/${language}.json`];
+  resources[language] = { translation: { ...shared, ...files } };
 }
 
 export const supportedLanguages = Object.keys(resources);

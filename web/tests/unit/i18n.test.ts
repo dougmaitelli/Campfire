@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
 import ts from "typescript";
 import i18n, { matchCatalog, supportedLanguages } from "../../src/i18n";
-import en from "../../src/i18n/locales/en.json";
+import sharedEn from "../../src/i18n/locales/en.json";
+import filesEn from "../../src/components/files/locales/en.json";
+
+const en = { ...sharedEn, ...filesEn };
 
 test("regional catalogs remain distinct and base preferences retain their default", () => {
   const variants = ["en", "qaa-US", "qaa-GB", "pt-BR", "pt-PT"];
@@ -40,6 +43,31 @@ test.each(supportedLanguages.filter((lang) => lang !== "en"))(
       }
     }
     check(en, i18n.getResourceBundle(lang, "translation"), lang);
+  },
+);
+
+test.each(supportedLanguages)(
+  "%s loads file translations alongside the shared catalog",
+  (lang) => {
+    const catalogs = import.meta.glob<Record<string, unknown>>(
+      "/src/components/files/locales/*.json",
+      { eager: true, import: "default" },
+    );
+    const files = catalogs[`/src/components/files/locales/${lang}.json`];
+    const shared = import.meta.glob<Record<string, unknown>>(
+      "/src/i18n/locales/*.json",
+      { eager: true, import: "default" },
+    )[`/src/i18n/locales/${lang}.json`];
+    expect(files).toHaveProperty("serverFileBrowser");
+    expect(Object.keys(files ?? {}).sort()).toEqual(
+      Object.keys(filesEn).sort(),
+    );
+    for (const key of Object.keys(filesEn))
+      expect(shared).not.toHaveProperty(key);
+    expect(i18n.getResourceBundle(lang, "translation")).toEqual({
+      ...shared,
+      ...files,
+    });
   },
 );
 
