@@ -17,12 +17,8 @@ import { ResourceLink } from "../components/navigation/ResourceLink";
 import { useResourceLinks } from "../routing/useResourceLinks";
 import { Fieldset } from "../components/forms/Fieldset";
 import { FormField } from "../components/forms/FormField";
-import { EditableList } from "../components/forms/EditableList";
 import { ServerVariableField } from "../components/servers/ServerVariableField";
 import "./server-drawer.css";
-import { EditableCombobox } from "../components/forms/EditableCombobox";
-import { DataAmountField } from "../components/forms/DataAmountField";
-import { CpuField } from "../components/forms/CpuField";
 import { TextInput } from "../components/forms/TextInput";
 import { RecurringTimingFields } from "../components/schedules/ScheduleTimingFields";
 import { useScheduleTiming } from "../hooks/useScheduleTiming";
@@ -53,9 +49,6 @@ import {
   defaultPorts,
   blankPort,
   changePortTarget,
-  parsePortTarget,
-  portTargetText,
-  hostAvailable,
   newAllocationBinds,
   occupiedPorts,
   portMappingError,
@@ -79,13 +72,13 @@ import { AccessGrantFields } from "../components/forms/AccessGrantFields";
 import { AccessGrantLabel } from "../components/forms/AccessGrantLabel";
 import type { StagedServerBackup } from "./stagedServerBackup";
 import { IndeterminateProgress } from "../components/status/IndeterminateProgress";
+import { ServerResourcesStep } from "../components/servers/ServerResourcesStep";
 import { ServerIntegrationsStep } from "../components/servers/ServerIntegrationsStep";
 import { useServerIntegrations } from "../hooks/useServerIntegrations";
 import {
   serverConfigurationChanges,
   type ConfigurationChange,
 } from "../utils/serverConfigurationChanges";
-import { ChangeIndicator } from "../components/status/ChangeIndicator";
 
 interface ServerDrawerProps {
   copy?: CopyTemplate | undefined;
@@ -398,31 +391,70 @@ export function ServerDrawer({
     server?.id ?? createdServer?.id,
   );
   const declared = ember?.required_ports ?? [];
-  const primary = declared.find((p) => p.primary);
-  const mapped = mappings.filter((p) => p.host_port && p.container_port);
-  const primaryMapped =
-    primary &&
-    mapped.some(
+  function getPortOptions(port: PortRow, index: number) {
+    const declaration = declared.find(
       (p) =>
-        p.container_port === primary.container &&
-        p.protocol === primary.protocol,
+        p.container === port.container_port && p.protocol === port.protocol,
     );
-  const useFirstMapping =
-    mapped.length > 0 && (ember?.schema === 1 || !primaryMapped);
-  const effectivePort = useFirstMapping
-    ? mapped[0]?.container_port
-    : (primary?.container ?? declared[0]?.container);
-  const portSource = useFirstMapping
-    ? primary && !primaryMapped
-      ? t("serverDrawer.unmappedPrimarySource", {
-          primary: `${primary.container}/${primary.protocol}`,
-        })
-      : t("serverDrawer.mappedPortSource")
-    : t(
-        primary
-          ? "serverDrawer.primaryPortSource"
-          : "serverDrawer.declaredPortSource",
-      );
+    const used = [...occupied, ...value.ports.filter((_, i) => i !== index)];
+    const newBinds =
+      !server &&
+      !createdServer &&
+      !copy &&
+      spark &&
+      declaration &&
+      canPerformPlatform(session, "manageSparks")
+        ? newAllocationBinds(spark, declaration, used)
+        : [];
+    return {
+      declaration,
+      used,
+      newBinds,
+      targetChange: portChange(index, ["container_port", "protocol"]),
+      hostChange: portChange(index, ["bind_ip", "host_port", "protocol"]),
+    };
+  }
+
+  function changeTarget(index: number, text: string) {
+    const port = value.ports[index];
+    if (port) changePort(index, changePortTarget(port, text));
+  }
+
+  function changeHost(index: number, selectedValue: string) {
+    if (selectedValue.startsWith("add:")) {
+      const port = value.ports[index];
+      if (!port) return;
+      const { declaration, newBinds } = getPortOptions(port, index);
+      const bind_ip = selectedValue.slice(4);
+      if (declaration && newBinds.includes(bind_ip))
+        changePort(index, {
+          bind_ip,
+          host_port: declaration.container,
+          protocol: declaration.protocol,
+          allocateOnCreate: true,
+        });
+      return;
+    }
+    if (!selectedValue) {
+      changePort(index, {
+        host_port: 0,
+        bind_ip: "",
+        allocateOnCreate: false,
+      });
+      return;
+    }
+    const [allocationIndex, hostPort] = selectedValue.split(":").map(Number);
+    if (allocationIndex === undefined || hostPort === undefined) return;
+    const next = allocations[allocationIndex];
+    if (next)
+      changePort(index, {
+        bind_ip: next.bind_ip,
+        protocol: next.protocol,
+        host_port: hostPort,
+        allocateOnCreate: false,
+      });
+  }
+
   function changeBackupPolicy(next: BackupPolicy) {
     setBackupPolicy(next);
     setPolicyDirty(true);
@@ -983,288 +1015,35 @@ export function ServerDrawer({
             ["cpu_limit", "memory_mb", "disk_mb", "ports"] as const
           ).some((key) => !!changes?.fields[key]),
           content: (
-            <Fieldset
-              className="form-stack page-inset"
+            <ServerResourcesStep
+              value={{
+                cpu_limit: value.cpu_limit,
+                memory_mb: value.memory_mb,
+                disk_mb: value.disk_mb,
+                ports: value.ports,
+              }}
               disabled={runtimeRestricted}
-            >
-              <p className="field-help">
-                <Trans
-                  i18nKey="serverDrawer.reserveCapacityOnSetTheResourcesAllocatedToThisServer"
-                  t={t}
-                  components={{
-                    sparkNameThe: (
-                      <>{spark?.name ?? t("serverDrawer.theSelectedSpark")}</>
-                    ),
-                  }}
-                />
-              </p>
-              <div className="form-grid">
-                <FormField
-                  label={t("serverDrawer.cpuCores")}
-                  change={changes?.fields.cpu_limit}
-                >
-                  <CpuField
-                    id="server-cpu"
-                    min={ResourceLimits.ServerMinCPU}
-                    value={value.cpu_limit}
-                    onValueChange={(cpu_limit) =>
-                      setValue({ ...value, cpu_limit })
-                    }
-                  />
-                </FormField>
-                <FormField
-                  label={t("common.memory")}
-                  change={changes?.fields.memory_mb}
-                >
-                  <DataAmountField
-                    id="server-memory"
-                    allowedUnits={["MiB", "GiB"]}
-                    unitLabel={t("common.memoryUnit")}
-                    min={ResourceLimits.MinMemoryMiB}
-                    max={ResourceLimits.MaxMemoryMiB}
-                    value={value.memory_mb}
-                    onValueChange={(memory_mb) =>
-                      setValue({ ...value, memory_mb })
-                    }
-                  />
-                </FormField>
-                <FormField
-                  label={t("common.disk")}
-                  change={changes?.fields.disk_mb}
-                  description={t(
-                    "serverDrawer.use0ForUnlimitedHardLimitsRequireDiskQuotaSupport",
-                  )}
-                >
-                  <DataAmountField
-                    id="server-disk"
-                    unitLabel={t("common.diskUnit")}
-                    min={0}
-                    max={ResourceLimits.MaxDiskMiB}
-                    value={value.disk_mb}
-                    onValueChange={(disk_mb) => setValue({ ...value, disk_mb })}
-                  />
-                </FormField>
-              </div>
-              <h4>
-                {t("serverDrawer.portMappings")}
-                {changes?.fields.ports && <ChangeIndicator change="changed" />}
-              </h4>
-              <p className="field-help">
-                {t(
-                  "serverDrawer.hostPortsMustBelongToTheSparkSAllocationRanges",
-                )}
-              </p>
-              {portIssue?.field === "count" && (
-                <p className="field-help">{portError}</p>
-              )}
-              {!declared.length && (
-                <p className="field-help">
-                  {t("serverDrawer.noDeclaredPorts")}
-                </p>
-              )}
-              <p className="field-help">
-                {effectivePort
-                  ? t("serverDrawer.effectivePort", {
-                      port: effectivePort,
-                      source: portSource,
-                    })
-                  : t("serverDrawer.emptyPort")}
-              </p>
-              <EditableList
-                items={value.ports}
-                maxItems={ResourceLimits.MaxPorts}
-                rowLabel={(index) =>
-                  `${t("serverDrawer.mapping")} ${index + 1}`
-                }
-                removeLabel={(index) =>
-                  t("serverDrawer.removeMapping", { index1: index + 1 })
-                }
-                addLabel={t("serverDrawer.addMapping")}
-                onRemove={(index) =>
-                  setValue({
-                    ...value,
-                    ports: value.ports.filter((_, i) => i !== index),
-                  })
-                }
-                onAdd={() => {
-                  setValue({ ...value, ports: [...value.ports, blankPort()] });
-                }}
-              >
-                {(port, index) => {
-                  const text = portTargetText(port);
-                  const target = parsePortTarget(text);
-                  const declaration = declared.find(
-                    (p) =>
-                      p.container === port.container_port &&
-                      p.protocol === port.protocol,
-                  );
-                  const label = (p: (typeof declared)[number]) =>
-                    [
-                      p.description,
-                      p.primary && t("serverDrawer.primaryPortSource"),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ");
-                  const used = [
-                    ...occupied,
-                    ...value.ports.filter((_, i) => i !== index),
-                  ];
-                  const newBinds =
-                    !server &&
-                    !createdServer &&
-                    !copy &&
-                    spark &&
-                    declaration &&
-                    canPerformPlatform(session, "manageSparks")
-                      ? newAllocationBinds(spark, declaration, used)
-                      : [];
-                  const selected = allocations.findIndex(
-                    (allocation) =>
-                      allocation.bind_ip === port.bind_ip &&
-                      allocation.protocol === port.protocol &&
-                      port.host_port >= allocation.start &&
-                      port.host_port <= allocation.end,
-                  );
-                  return (
-                    <>
-                      <FormField
-                        label={t("serverDrawer.containerPort")}
-                        description={[
-                          declaration && label(declaration),
-                          text &&
-                            portIssue?.index === index &&
-                            portIssue.field === "target" &&
-                            t(portIssue.key),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                        change={portChange(index, [
-                          "container_port",
-                          "protocol",
-                        ])}
-                      >
-                        <EditableCombobox
-                          id={`mapping-target-${index}`}
-                          options={declared.map((p) => ({
-                            value: `${p.container}/${p.protocol}`,
-                            label: label(p),
-                          }))}
-                          menuLabel={t("serverDrawer.showPortChoices")}
-                          emptyLabel={t("serverDrawer.noPortChoices")}
-                          required
-                          placeholder={t("serverDrawer.choosePort")}
-                          value={text}
-                          onValueChange={(value) =>
-                            changePort(index, changePortTarget(port, value))
-                          }
-                        />
-                      </FormField>
-                      <FormField
-                        label={i18n.t("serverDrawer.hostPort")}
-                        description={
-                          port.host_port > 0 &&
-                          portIssue?.index === index &&
-                          portIssue.field === "host"
-                            ? t(portIssue.key)
-                            : undefined
-                        }
-                        change={portChange(index, [
-                          "bind_ip",
-                          "host_port",
-                          "protocol",
-                        ])}
-                      >
-                        <Select
-                          id={`mapping-allocation-${index}`}
-                          required
-                          disabled={!target && !port.host_port}
-                          value={
-                            selected >= 0
-                              ? `${selected}:${port.host_port}`
-                              : port.allocateOnCreate
-                                ? `add:${port.bind_ip}`
-                                : ""
-                          }
-                          onValueChange={(selectedValue) => {
-                            if (selectedValue.startsWith("add:")) {
-                              const bind_ip = selectedValue.slice(4);
-                              if (declaration && newBinds.includes(bind_ip))
-                                changePort(index, {
-                                  bind_ip,
-                                  host_port: declaration.container,
-                                  protocol: declaration.protocol,
-                                  allocateOnCreate: true,
-                                });
-                              return;
-                            }
-                            if (!selectedValue) {
-                              changePort(index, {
-                                host_port: 0,
-                                bind_ip: "",
-                                allocateOnCreate: false,
-                              });
-                              return;
-                            }
-                            const [allocationIndex, hostPort] = selectedValue
-                              .split(":")
-                              .map(Number);
-                            if (
-                              allocationIndex === undefined ||
-                              hostPort === undefined
-                            )
-                              return;
-                            const next = allocations[allocationIndex];
-                            if (next)
-                              changePort(index, {
-                                bind_ip: next.bind_ip,
-                                protocol: next.protocol,
-                                host_port: hostPort,
-                                allocateOnCreate: false,
-                              });
-                          }}
-                        >
-                          <option value="">
-                            {t("serverDrawer.selectHostPort")}
-                          </option>
-                          {newBinds.map((ip) => (
-                            <option key={`add:${ip}`} value={`add:${ip}`}>
-                              {t("serverDrawer.addPortToSpark", {
-                                ip,
-                                port: declaration?.container,
-                                protocol: declaration?.protocol.toUpperCase(),
-                              })}
-                            </option>
-                          ))}
-                          {allocations.flatMap((entry, i) =>
-                            target?.protocol &&
-                            entry.protocol !== target.protocol
-                              ? []
-                              : Array.from(
-                                  { length: entry.end - entry.start + 1 },
-                                  (_, offset) => {
-                                    const hostPort = entry.start + offset;
-                                    return (
-                                      <option
-                                        key={`${i}:${hostPort}`}
-                                        value={`${i}:${hostPort}`}
-                                        disabled={
-                                          !hostAvailable(entry, hostPort, used)
-                                        }
-                                      >
-                                        {entry.bind_ip} · {hostPort} /{" "}
-                                        {entry.protocol.toUpperCase()}
-                                      </option>
-                                    );
-                                  },
-                                ),
-                          )}
-                        </Select>
-                      </FormField>
-                    </>
-                  );
-                }}
-              </EditableList>
-            </Fieldset>
+              sparkName={spark?.name}
+              declared={declared}
+              emberSchema={ember?.schema}
+              allocations={allocations}
+              changes={changes?.fields}
+              portIssue={portIssue}
+              portError={portError}
+              getPortOptions={getPortOptions}
+              onLimitsChange={(limits) => setValue({ ...value, ...limits })}
+              onAddPort={() =>
+                setValue({ ...value, ports: [...value.ports, blankPort()] })
+              }
+              onRemovePort={(index) =>
+                setValue({
+                  ...value,
+                  ports: value.ports.filter((_, i) => i !== index),
+                })
+              }
+              onTargetChange={changeTarget}
+              onHostChange={changeHost}
+            />
           ),
         },
         ...(!applyRevision
