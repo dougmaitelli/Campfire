@@ -88,6 +88,12 @@ standalone Spark CLI.
 | Plugin SDK or examples                       | Check the [build and test prerequisites](/Campfire/plugins/examples/#build-and-test), then run `make test-plugin-sdk` as CI does.                                                                   |
 | Before submitting                            | `make check` runs formatting checks, vet, lint, Go race tests, frontend checks, and the build. Browser, PostgreSQL, plugin SDK, and docs checks are separate.                                       |
 
+### Panel API reference
+
+`node docs/scripts/check-api-reference.mjs` checks every method and path in `routes.go` against the reference tables in `docs/api/`. For [console snippets](/Campfire/api/servers/#console-snippets) only, it also resolves each registered server permission and compares the JSON examples with the tagged fields in the POST input and `ConsoleSnippet`. Keep one row per method, use `—` for no request body, and show one item in the list response.
+
+Run `node --test docs/scripts/check-api-reference.test.mjs` to exercise the drift checks. Run `go -C backend test ./internal/campfire/api -run '^TestConsoleSnippetReference$' -count=1` to replay the create, list, and delete examples through the router. The Go test checks the status and full JSON response with the documented scope and verifies that console read access alone is denied.
+
 ## Mock scenarios
 
 In a fresh `make dev-mock` world, three example jobs reserve four servers.

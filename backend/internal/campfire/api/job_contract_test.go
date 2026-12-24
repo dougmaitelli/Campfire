@@ -41,6 +41,7 @@ func TestPublicJobWireContract(t *testing.T) {
 	}
 
 	finished := int64(110)
+
 	jobs := []database.ServerJob{
 		{
 			ID: "relocate", Type: model.JobTransfer, Status: model.JobRunning, Step: model.JobCopying,

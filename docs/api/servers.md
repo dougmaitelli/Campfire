@@ -150,17 +150,24 @@ settings, schedules, activity or retries.
 
 ## Console
 
-| Method and path                                   | Scope                  | Request and result                                                                         |
-| ------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /servers/{id}/console/history`               | `server.console.read`  | List up to 100 recently recorded submissions, newest first.                                |
-| `GET /servers/{id}/console/snippets`              | `server.console.write` | List this server's named snippets.                                                         |
-| `POST /servers/{id}/console/snippets`             | `server.console.write` | Save a snippet with `name` and `command`; returns the created snippet.                     |
-| `DELETE /servers/{id}/console/snippets/{snippet}` | `server.console.write` | Remove the snippet by its numeric ID.                                                      |
-| `GET /servers/{id}/console`                       | `server.console.read`  | Runtime status with recent console output in `logs` when available.                        |
-| `GET /servers/{id}/console/stream`                | `server.console.read`  | Long-lived `text/event-stream` with named events and JSON in the SSE `data` field.         |
-| `POST /servers/{id}/console`                      | `server.console.write` | Send `{"command":"…"}` to a server that supports console commands. Returns runtime status. |
+| Method and path                     | Scope                  | Request and result                                                                         |
+| ----------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /servers/{id}/console/history` | `server.console.read`  | List up to 100 recently recorded submissions, newest first.                                |
+| `GET /servers/{id}/console`         | `server.console.read`  | Runtime status with recent console output in `logs` when available.                        |
+| `GET /servers/{id}/console/stream`  | `server.console.read`  | Long-lived `text/event-stream` with named events and JSON in the SSE `data` field.         |
+| `POST /servers/{id}/console`        | `server.console.write` | Send `{"command":"…"}` to a server that supports console commands. Returns runtime status. |
 
 Stream events are `connecting`, `ready`, `output` (`content`), `heartbeat`, `ended`, and `denied`. Heartbeats are sent every five seconds. Stop on `denied`. On an interrupted connection, back off before reconnecting. Read the recent snapshot if needed. The stream does not supply replay IDs. See the [console request and sample event](/Campfire/api/guide/#follow-live-console-output).
+
+### Console snippets
+
+Save a named command to share it with other console writers on this server. Saving a snippet does not run it. The examples start with an empty list. To delete a snippet, replace `{snippet}` with its numeric `id` from the create or list response.
+
+| Method and path                                   | Scope                  | Request body                          | Status | Response body                                  |
+| ------------------------------------------------- | ---------------------- | ------------------------------------- | ------ | ---------------------------------------------- |
+| `POST /servers/{id}/console/snippets`             | `server.console.write` | `{"name":"Players","command":"list"}` | `201`  | `{"id":1,"name":"Players","command":"list"}`   |
+| `GET /servers/{id}/console/snippets`              | `server.console.write` | —                                     | `200`  | `[{"id":1,"name":"Players","command":"list"}]` |
+| `DELETE /servers/{id}/console/snippets/{snippet}` | `server.console.write` | —                                     | `200`  | `{}`                                           |
 
 ## Events and activity
 

@@ -55,7 +55,7 @@ jobs:
             browser:
               - '{e2e/**,screenshots/**}'
             docs:
-              - '{docs/**,screenshots/**,README.md,backend/internal/campfire/api/routes.go,config/**,compose*.yaml,web/public/brand/**,web/public/favicon.png,Makefile,scripts/package-release.mjs,.github/workflows/pages.yml,.github/workflows/ci.yml}'
+              - '{docs/**,screenshots/**,README.md,backend/internal/campfire/api/routes.go,backend/internal/campfire/api/console_library.go,backend/internal/campfire/database/console.go,backend/internal/campfire/permissions/identifiers.go,config/**,compose*.yaml,web/public/brand/**,web/public/favicon.png,Makefile,scripts/package-release.mjs,.github/workflows/pages.yml,.github/workflows/ci.yml}'
             demo:
               - '{demo/**,backend/e2e/**,e2e/scripts/**,web/public/brand/campfire.svg,.github/workflows/ci.yml}'
 
