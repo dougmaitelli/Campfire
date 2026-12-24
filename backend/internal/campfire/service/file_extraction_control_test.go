@@ -83,7 +83,7 @@ func TestTransferFenceAllowsExistingExtractionStatusAndCancel(t *testing.T) {
 		t.Fatal("extraction did not reach conflict wait")
 	}
 
-	f.service.Lifecycle.Remote = &extractionTransferRouter{transferRouter: f.router, fileCall: func(ctx context.Context, _ string, q model.FileRequest) (model.FileResult, error) {
+	f.service.Lifecycle.files = &extractionTransferRouter{transferRouter: f.router, fileCall: func(ctx context.Context, _ string, q model.FileRequest) (model.FileResult, error) {
 		return f.source.Files(ctx, d, q)
 	}}
 	if _, err := f.service.Begin(t.Context(), f.server.ID, "target", f.ports); err != nil {

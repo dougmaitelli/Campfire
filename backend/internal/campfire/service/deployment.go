@@ -22,12 +22,12 @@ type ConfigurationDispatcher interface {
 // DeploymentService assembles saved configurations and dispatches them to their assigned node.
 type DeploymentService struct {
 	ServerLockManager
-	deliveryMu sync.Mutex
-	Servers    *ServerService
-	Sparks     *SparkService
-	Embers     *EmberService
-	Remote     ConfigurationDispatcher
-	delivered  map[string]string
+	deliveryMu    sync.Mutex
+	Servers       *ServerService
+	Sparks        *SparkService
+	Embers        *EmberService
+	configuration ConfigurationDispatcher
+	delivered     map[string]string
 }
 
 func (s *DeploymentService) guardServer(ctx context.Context, id string) error {
@@ -124,7 +124,7 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 		return model.ConfigurationReceipt{}, validation.Detail(ErrInvalidServer, "deployment.review_required")
 	}
 
-	if s.Remote == nil {
+	if s.configuration == nil {
 		return model.ConfigurationReceipt{}, ErrDeploymentUnavailable
 	}
 
@@ -165,7 +165,7 @@ func (s *DeploymentService) sendConfiguration(ctx context.Context, server model.
 	// deployment. Don't let a later revert reuse the superseded cache entry.
 	s.forgetDelivery(id)
 
-	receipt, err := s.Remote.Deploy(ctx, server.SparkID, deployment)
+	receipt, err := s.configuration.Deploy(ctx, server.SparkID, deployment)
 	if err != nil {
 		return model.ConfigurationReceipt{}, errors.Join(ErrDeploymentUnavailable, err)
 	}

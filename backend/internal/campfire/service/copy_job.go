@@ -144,7 +144,7 @@ func (s *CopyService) archiveDigest(ctx context.Context, job model.CopyWork, siz
 }
 
 func (s *CopyService) upload(ctx context.Context, job model.CopyWork) (bool, error) {
-	remote := s.dispatch.jobs
+	remote := s.jobs
 	if remote == nil {
 		return false, ErrDeploymentUnavailable
 	}
@@ -208,7 +208,7 @@ func (s *CopyService) cleanup(ctx context.Context, job model.CopyWork) (bool, er
 	targetAbsent := false
 
 	if job.Phase == model.CopyCleanup {
-		remote := s.dispatch.jobs
+		remote := s.jobs
 		if remote == nil {
 			return false, ErrDeploymentUnavailable
 		}
@@ -219,7 +219,7 @@ func (s *CopyService) cleanup(ctx context.Context, job model.CopyWork) (bool, er
 	}
 
 	if job.Phase == model.CopyCancelling {
-		remote := s.dispatch.jobs
+		remote := s.jobs
 		if remote == nil {
 			return false, ErrDeploymentUnavailable
 		}

@@ -30,7 +30,7 @@ func TestNotificationsIsolationRevocationAndScopedTokens(t *testing.T) {
 	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
 	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
 	dispatch := &accessRuntime{}
-	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: dispatch}}
+	deployment := service.NewServerLifecycleService(servers, sparks, embers, dispatch)
 	store := repository.NewNotificationRepository(db.ORM())
 	notifications := service.NewNotificationService(store, deployment, auth)
 	panel := api.New(sparks, embers, servers).WithLifecycle(deployment).WithNotifications(notifications)

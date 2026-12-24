@@ -17,7 +17,7 @@ import (
 func TestPublicPageReadsOnlyPublishedHistoryWithoutSampling(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
 	runtime := &historyRuntime{}
-	activity.lifecycle.Remote = runtime
+	activity.lifecycle.actions, activity.lifecycle.History.metrics = runtime, runtime
 	store := repository.NewStatusPageRepository(db.ORM())
 
 	_, err := store.Save(t.Context(), "", statuspage.Input{Title: "Community", Slug: "community", Entries: []statuspage.Selection{{ServerID: "game", Name: "Public game"}}})

@@ -380,7 +380,7 @@ func TestDelegatedPluginOperationRechecksBothGrants(t *testing.T) {
 
 			run := invokePluginOperation(t, s, caller, item)
 
-			s.lifecycle.Remote = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
+			s.lifecycle.actions = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
 				keep := accessperm.ServerOperate
 				if revoke == accessperm.ServerOperate {
 					keep = accessperm.ServerPluginsRun
@@ -417,7 +417,7 @@ func TestPluginOperationRevokedDuringStatus(t *testing.T) {
 			run := invokePluginOperation(t, s, admin, item)
 			checked := false
 
-			s.lifecycle.Remote = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
+			s.lifecycle.actions = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
 				checked = true
 
 				var err error
@@ -540,13 +540,13 @@ func TestPluginOperationDisconnectBoundary(t *testing.T) {
 			connection := &activityConnectivity{}
 			connection.online.Store(true)
 			s.lifecycle.Sparks.connectivity = connection
-			s.lifecycle.Remote = &disconnectRuntime{activityRuntime: runtime, connection: connection, phase: phase}
+			s.lifecycle.actions = &disconnectRuntime{activityRuntime: runtime, connection: connection, phase: phase}
 
 			if err := processQueued(ctx, activity, run); err != nil {
 				t.Fatal(err)
 			}
 
-			s.lifecycle.Remote = runtime
+			s.lifecycle.actions = runtime
 
 			connection.online.Store(true)
 

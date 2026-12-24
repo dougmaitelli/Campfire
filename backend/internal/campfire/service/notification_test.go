@@ -82,7 +82,7 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 	}
 
 	runtime := &notificationRuntime{usage: model.ResourceUsage{ServerID: "game", State: "running", CPUPercent: new(float64(190)), MemoryBytes: new(int64(120 * 1048576)), DiskBytes: new(int64(950 * 1048576)), SampledAt: time.Now().Unix(), DiskSampledAt: time.Now().Unix(), DiskQuotaEnforced: true}}
-	deployment.Remote = runtime
+	deployment.History.metrics = runtime
 	service := NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, activity.auth)
 	service.Config.Duration = 0
 	deployment.History.Notifications = service
@@ -196,7 +196,7 @@ func TestFailedCollectionDoesNotEvaluateCachedResources(t *testing.T) {
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online
 	runtime := &notificationRuntime{usage: model.ResourceUsage{ServerID: "game", State: "running", CPUPercent: new(float64(190)), SampledAt: time.Now().Unix(), DiskQuotaEnforced: true}}
-	deployment.Remote = runtime
+	deployment.History.metrics = runtime
 
 	if err := deployment.History.Collect(t.Context()); err != nil {
 		t.Fatal(err)
@@ -241,7 +241,7 @@ func TestAlertObservationGapsFollowResourceInterval(t *testing.T) {
 			online := &activityConnectivity{}
 			online.online.Store(true)
 			deployment.Sparks.connectivity = online
-			deployment.Remote = &notificationRuntime{usage: model.ResourceUsage{ServerID: "game", State: "running", CPUPercent: new(float64(190)), SampledAt: time.Now().Unix(), DiskQuotaEnforced: true}}
+			deployment.History.metrics = &notificationRuntime{usage: model.ResourceUsage{ServerID: "game", State: "running", CPUPercent: new(float64(190)), SampledAt: time.Now().Unix(), DiskQuotaEnforced: true}}
 
 			notifications := NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, activity.auth)
 			deployment.History.Interval = interval

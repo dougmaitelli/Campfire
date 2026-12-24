@@ -293,7 +293,7 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
 	sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil)
 	runtime := &scheduleAPIRuntime{}
-	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: runtime}}
+	deployment := service.NewServerLifecycleService(servers, sparks, embers, runtime)
 	servers.WithRuntimeGuard(deployment)
 
 	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))

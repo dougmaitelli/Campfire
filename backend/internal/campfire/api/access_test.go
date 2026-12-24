@@ -121,9 +121,9 @@ func newAccessFixtureWithServices(t *testing.T, audit bool, configure func(*serv
 	sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), dispatch)
 	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
 	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
-	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: dispatch}}
+	deployment := service.NewServerLifecycleService(servers, sparks, embers, dispatch)
 	servers.WithSparks(sparks).WithRuntimeGuard(deployment)
-	copies := service.NewCopyService(repository.NewCopyRepository(db.ORM()), deployment)
+	copies := service.NewCopyService(repository.NewCopyRepository(db.ORM()), deployment, nil)
 	games := &service.GameIntegrationService{Servers: servers}
 	games.Events = service.NewGameEventService(repository.NewGameEventRepository(db.ORM()))
 	games.Media = service.NewGameMediaService(repository.NewGameMediaRepository(db.ORM()))

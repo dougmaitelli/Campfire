@@ -212,7 +212,7 @@ func TestConsoleCapabilityIsRecheckedImmediatelyBeforeCommandDispatch(t *testing
 
 	changed := false
 
-	s.lifecycle.Remote = &afterStatusRuntime{
+	s.lifecycle.actions = &afterStatusRuntime{
 		activityRuntime: runtime,
 		afterStatus: func() {
 			setScheduledConsoleCommands(t, s, false)

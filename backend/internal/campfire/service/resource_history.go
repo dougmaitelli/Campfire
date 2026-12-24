@@ -36,7 +36,8 @@ type ResourceHistoryService struct {
 	Interval      time.Duration
 	Retention     time.Duration
 	Notifications *NotificationService
-	delivery      *DeploymentService
+	sparks        *SparkService
+	metrics       RuntimeDispatcher
 	games         *gameObservations
 	collectMu     sync.Mutex
 	cancel        context.CancelFunc
@@ -45,7 +46,7 @@ type ResourceHistoryService struct {
 
 // NewResourceHistoryService constructs fleet sampling, compaction and retention jobs.
 func NewResourceHistoryService(store *repository.ResourceHistoryRepository, lifecycle *ServerLifecycleService) *ResourceHistoryService {
-	return &ResourceHistoryService{Store: store, delivery: &lifecycle.DeploymentService, games: &lifecycle.gameObservations, Interval: DefaultResourceInterval, Retention: DefaultResourceRetention}
+	return &ResourceHistoryService{Store: store, sparks: lifecycle.Sparks, metrics: lifecycle.actions, games: &lifecycle.gameObservations, Interval: DefaultResourceInterval, Retention: DefaultResourceRetention}
 }
 
 // Start begins bounded background jobs, including immediate collection and maintenance.
@@ -149,7 +150,7 @@ func (s *ResourceHistoryService) Collect(ctx context.Context) error {
 		return err
 	}
 
-	nodes, err := s.delivery.Sparks.List(cycle)
+	nodes, err := s.sparks.List(cycle)
 	if err != nil {
 		return err
 	}
@@ -241,12 +242,11 @@ func (s *ResourceHistoryService) sample(ctx context.Context, target model.Resour
 	ctx, cancel := context.WithTimeout(ctx, resourceSampleTimeout)
 	defer cancel()
 
-	dispatch, ok := s.delivery.Remote.(RuntimeDispatcher)
-	if !ok {
+	if s.metrics == nil {
 		return model.ResourceUsage{}, ErrDeploymentUnavailable
 	}
 
-	status, err := dispatch.Action(ctx, target.SparkID, model.RuntimeRequest{ServerID: target.ID, Action: model.ServerActionMetrics})
+	status, err := s.metrics.Action(ctx, target.SparkID, model.RuntimeRequest{ServerID: target.ID, Action: model.ServerActionMetrics})
 	if err != nil || status.ServerID != target.ID || status.Metrics == nil || status.Metrics.ServerID != target.ID || !validUsage(*status.Metrics) {
 		return model.ResourceUsage{}, ErrDeploymentUnavailable
 	}

@@ -56,7 +56,7 @@ func TestRunningEmberUpdatesApplyBackupPathsWithoutRestart(t *testing.T) {
 
 	original := wait(false)
 	router := &stagedConfigurationRouter{transferRouter: f.router}
-	d.Remote = router
+	d.configuration = router
 
 	ember, err := d.Embers.Get(ctx, f.server.EmberID)
 	if err != nil {
@@ -228,14 +228,14 @@ func TestEmberReviewRetainsBusyAndReservationGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d.Remote = &activityRuntime{status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning, Busy: true}}
+	d.actions = &activityRuntime{status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning, Busy: true}}
 
 	proposal := ember.ProposedServerConfiguration(f.server.ServerConfiguration)
 	if _, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, ember.ID, proposal); !errors.Is(err, ErrServerActive) {
 		t.Fatal("server-value review bypassed busy guard", err)
 	}
 
-	d.Remote = &activityRuntime{status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning}}
+	d.actions = &activityRuntime{status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning}}
 	input := proposal
 
 	input.Ports = append([]model.ServerPort(nil), input.Ports...)
@@ -251,7 +251,7 @@ func TestPendingEmberReviewUsesAcknowledgedDeployment(t *testing.T) {
 	f := newTransferFixture(t)
 	d, ctx := f.service.Lifecycle, t.Context()
 	router := &stagedConfigurationRouter{transferRouter: f.router, fail: true}
-	d.Remote = router
+	d.configuration = router
 
 	ember, err := d.Embers.Get(ctx, f.server.EmberID)
 	if err != nil {

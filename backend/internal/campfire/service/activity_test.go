@@ -93,7 +93,9 @@ func activityFixture(t *testing.T) (*ActivityService, *database.Database, *activ
 	auth := NewAuthService(repository.NewAuthRepository(db.ORM()))
 	embers := NewEmberService(repository.NewEmberRepository(db.ORM()))
 	runtime := &activityRuntime{status: model.RuntimeStatus{ServerID: "game", State: "stopped"}}
-	deployment := &ServerLifecycleService{DeploymentService: DeploymentService{Servers: NewServerService(repository.NewServerRepository(db.ORM()), embers), Sparks: NewSparkService(repository.NewSparkRepository(db.ORM()), nil), Embers: embers, Remote: runtime}}
+	servers := NewServerService(repository.NewServerRepository(db.ORM()), embers)
+	sparks := NewSparkService(repository.NewSparkRepository(db.ORM()), nil)
+	deployment := NewServerLifecycleService(servers, sparks, embers, runtime)
 	deployment.History = NewResourceHistoryService(repository.NewResourceHistoryRepository(db.ORM()), deployment)
 	activity := NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, auth)
 	deployment.Activity = activity

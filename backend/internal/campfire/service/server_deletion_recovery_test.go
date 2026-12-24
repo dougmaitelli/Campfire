@@ -99,7 +99,7 @@ func TestPendingServerDeletionFencesRetentionAcrossFailureAndRestart(t *testing.
 					t.Fatal(err)
 				}
 			} else {
-				backups.Lifecycle.Remote = lostDeleteResponse{router}
+				backups.Lifecycle.actions = lostDeleteResponse{router}
 			}
 
 			if err := backups.Lifecycle.Delete(t.Context(), f.server.ID); err == nil {
@@ -112,7 +112,8 @@ func TestPendingServerDeletionFencesRetentionAcrossFailureAndRestart(t *testing.
 			}
 			// Fresh service instances have no old lifecycle/backup locks or caches.
 			original := backups.Lifecycle
-			restarted := &ServerLifecycleService{DeploymentService: DeploymentService{Servers: NewServerService(repository.NewServerRepository(f.db.ORM()), original.Embers), Sparks: original.Sparks, Embers: original.Embers, Remote: router}}
+			servers := NewServerService(repository.NewServerRepository(f.db.ORM()), original.Embers)
+			restarted := NewServerLifecycleService(servers, original.Sparks, original.Embers, router)
 
 			backups = NewBackupService(repository.NewBackupRepository(f.db.ORM()), restarted, remote)
 

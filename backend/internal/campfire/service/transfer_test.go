@@ -427,8 +427,8 @@ func newTransferFixture(t *testing.T) *transferFixture {
 		"target": {Directory: filepath.Join(directory, "target-config"), Runtime: target},
 	}}
 	sparks.connectivity = router
-	deployment := &ServerLifecycleService{DeploymentService: DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: router}}
-	service := NewTransferService(repository.NewTransferRepository(db.ORM()), deployment)
+	deployment := NewServerLifecycleService(servers, sparks, embers, router)
+	service := NewTransferService(repository.NewTransferRepository(db.ORM()), deployment, router)
 	servers.WithRuntimeGuard(deployment)
 
 	if _, err := deployment.Action(ctx, server.ID, "install"); err != nil {
@@ -666,7 +666,7 @@ func TestTransferResumesAfterLostAcknowledgementAndSparkRestart(t *testing.T) {
 	f.target.Close()
 	f.target = transferManager(t, f.target.Directory)
 	f.router.stores["target"].Runtime = f.target
-	restarted := NewTransferService(f.service.Store, f.service.Lifecycle)
+	restarted := NewTransferService(f.service.Store, f.service.Lifecycle, f.router)
 
 	if err := restarted.Store.Retry(ctx, item.ID); err != nil {
 		t.Fatal(err)

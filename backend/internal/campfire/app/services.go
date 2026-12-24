@@ -69,10 +69,8 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	updater, _ := opts.Runtime.(service.SparkUpdater)
 	sparks.Updates = service.NewSparkUpdateService(sparks, updater)
 	servers := service.NewServerService(repository.NewServerRepository(orm), embers).WithSparks(sparks)
-	lifecycle := &service.ServerLifecycleService{
-		DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: opts.Runtime},
-		MaxUploadBytes:    opts.MaxUploadBytes,
-	}
+	lifecycle := service.NewServerLifecycleService(servers, sparks, embers, opts.Runtime)
+	lifecycle.MaxUploadBytes = opts.MaxUploadBytes
 	observer := &lifecycle.RuntimeObserver
 	servers.WithRuntimeGuard(lifecycle)
 
@@ -83,8 +81,9 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	}
 	observer.WithGameState(games)
 
-	transfers := service.NewTransferService(repository.NewTransferRepository(orm, publisher), lifecycle)
-	copies := service.NewCopyService(repository.NewCopyRepository(orm, publisher), lifecycle)
+	jobDispatch, _ := opts.Runtime.(service.JobDispatcher)
+	transfers := service.NewTransferService(repository.NewTransferRepository(orm, publisher), lifecycle, jobDispatch)
+	copies := service.NewCopyService(repository.NewCopyRepository(orm, publisher), lifecycle, jobDispatch)
 
 	handlers := map[model.JobType]service.JobHandler{
 		model.JobCopy:     copies.JobHandler(),

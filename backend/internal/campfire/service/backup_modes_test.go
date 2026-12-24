@@ -97,7 +97,7 @@ func TestStopForBackupDeliversSavedPolicyBeforeDispatch(t *testing.T) {
 	s, _, remote, _ := activityFixture(t)
 	d := s.lifecycle
 	r := &backupPolicyRuntime{activityRuntime: remote, reject: true}
-	d.Remote = r
+	d.configuration = r
 	ctx := t.Context()
 
 	server, err := d.Servers.Get(ctx, "game")

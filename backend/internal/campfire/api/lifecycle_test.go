@@ -299,7 +299,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 	manager.FileOwner = func(*os.File, string) error { return nil }
 	defer manager.Close()
 
-	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: &agent.ConfigurationStore{Directory: filepath.Join(directory, "servers"), Runtime: manager}}}
+	deployment := service.NewServerLifecycleService(servers, sparks, embers, &agent.ConfigurationStore{Directory: filepath.Join(directory, "servers"), Runtime: manager})
 	servers.WithSparks(sparks).WithRuntimeGuard(deployment)
 	activity := service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, service.NewAuthService(repository.NewAuthRepository(db.ORM())))
 	deployment.Activity = activity

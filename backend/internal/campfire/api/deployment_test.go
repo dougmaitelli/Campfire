@@ -32,7 +32,7 @@ func TestConfigurationDeliveryPlacementAndSnapshot(t *testing.T) {
 			sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil)
 			embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
 			servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
-			deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: &agent.ConfigurationStore{Directory: filepath.Join(dir, "remote")}}}
+			deployment := service.NewServerLifecycleService(servers, sparks, embers, &agent.ConfigurationStore{Directory: filepath.Join(dir, "remote")})
 			handler := authenticatedTestAPI(t, db, api.New(sparks, embers, servers).WithLifecycle(deployment))
 			node, ember, input := serverFixtureKind(t, handler, kind)
 
@@ -96,7 +96,8 @@ func TestConfigurationDeliveryPlacementAndSnapshot(t *testing.T) {
 
 			request(handler, "PATCH", "/api/v1/sparks/"+node.ID, `{"disabled":false}`)
 
-			deployment.Remote = nil
+			offline := service.NewServerLifecycleService(servers, sparks, embers, nil)
+			handler = authenticatedTestAPI(t, db, api.New(sparks, embers, servers).WithLifecycle(offline))
 
 			response = request(handler, "POST", endpoint, "{}")
 			if response.Code != http.StatusServiceUnavailable {

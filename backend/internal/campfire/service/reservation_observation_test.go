@@ -114,7 +114,7 @@ func TestOlderSparkExplainsUnconfirmedZeroDiskLimit(t *testing.T) {
 	ctx := t.Context()
 	d := f.service.Lifecycle
 	r := &activityRuntime{status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning}}
-	d.Remote = r
+	d.configuration, d.actions = r, r
 	next := f.server.ServerConfiguration
 
 	next.DiskMB = 0
@@ -222,7 +222,7 @@ func TestTransferAllocationsAcrossCutover(t *testing.T) {
 	check(16)
 
 	router := &pausedCleanupRouter{f.router, make(chan struct{}), make(chan struct{})}
-	d.Remote = router
+	f.service.jobs = router
 
 	startTestRunner(t, transferRunner(f.service))
 

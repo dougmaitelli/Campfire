@@ -55,7 +55,7 @@ func TestPartialPurgeThenServerDeletionPreservesReadableLocalCopy(t *testing.T) 
 				}
 			}
 
-			backups.Lifecycle.Remote = failedLocalCopyRemoval{router}
+			backups.Lifecycle.files = failedLocalCopyRemoval{router}
 			if err := backups.Delete(t.Context(), f.server.ID, rows[0].Name, model.BackupStorageAll); err != nil {
 				t.Fatal(err)
 			}

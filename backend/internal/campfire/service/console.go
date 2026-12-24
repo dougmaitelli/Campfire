@@ -12,6 +12,21 @@ type ConsoleDispatcher interface {
 	Console(context.Context, string, string, func(model.ConsoleEvent) error) error
 }
 
+type consoleChecker interface {
+	CheckConsole(string) error
+}
+
+// CheckConsole lets HTTP report a Spark rejection before opening the stream.
+func (s *ServerLifecycleService) CheckConsole(sparkID string) error {
+	if s.consoleCheck != nil {
+		if err := s.consoleCheck.CheckConsole(sparkID); err != nil {
+			return errors.Join(ErrDeploymentUnavailable, err)
+		}
+	}
+
+	return nil
+}
+
 // StreamConsole reads saved placement without deploying or locking lifecycle operations.
 func (s *ServerLifecycleService) StreamConsole(ctx context.Context, id string, emit func(model.ConsoleEvent) error) error {
 	server, err := s.Servers.Get(ctx, id)
@@ -24,16 +39,11 @@ func (s *ServerLifecycleService) StreamConsole(ctx context.Context, id string, e
 		return err
 	}
 
-	if node.Disabled {
+	if node.Disabled || s.console == nil {
 		return ErrDeploymentUnavailable
 	}
 
-	remote, ok := s.Remote.(ConsoleDispatcher)
-	if !ok {
-		return ErrDeploymentUnavailable
-	}
-
-	if err := remote.Console(ctx, node.ID, id, emit); err != nil {
+	if err := s.console.Console(ctx, node.ID, id, emit); err != nil {
 		return errors.Join(ErrDeploymentUnavailable, err)
 	}
 

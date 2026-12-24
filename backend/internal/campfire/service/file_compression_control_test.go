@@ -12,7 +12,7 @@ func TestTransferFenceAllowsCompressionStatusAndCancellation(t *testing.T) {
 	f := newTransferFixture(t)
 	calls := 0
 
-	f.service.Lifecycle.Remote = &extractionTransferRouter{transferRouter: f.router, fileCall: func(_ context.Context, _ string, q model.FileRequest) (model.FileResult, error) {
+	f.service.Lifecycle.files = &extractionTransferRouter{transferRouter: f.router, fileCall: func(_ context.Context, _ string, q model.FileRequest) (model.FileResult, error) {
 		calls++
 		return model.FileResult{ServerID: q.ServerID, Path: q.Path, Compression: &model.CompressionStatus{ID: q.Compression.ID, State: "running"}}, nil
 	}}

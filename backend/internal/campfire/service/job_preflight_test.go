@@ -17,6 +17,14 @@ type jobCapabilityRouter struct {
 	deliveries int
 }
 
+func (f *transferFixture) checkJobDeployments(missing string) *jobCapabilityRouter {
+	router := &jobCapabilityRouter{transferRouter: f.router, missing: missing}
+	d := f.service.Lifecycle
+	d.configuration, d.jobCheck = router, router
+
+	return router
+}
+
 func (r *jobCapabilityRouter) CheckCapabilities(spark string, required ...string) error {
 	available := protocol.SupportedCapabilities()
 	if spark == "target" {
@@ -69,8 +77,7 @@ func TestJobPreflightRejectsUnsupportedDeploymentsWithoutReservations(t *testing
 			t.Run(capability+"/"+string(workflow), func(t *testing.T) {
 				f, copies, _ := newCopyFixture(t)
 				enableJobFeature(t, f, capability)
-				router := &jobCapabilityRouter{transferRouter: f.router, missing: capability}
-				copies.setTestRemote(router)
+				router := f.checkJobDeployments(capability)
 
 				var err error
 				if workflow == model.JobCopy {
@@ -107,8 +114,7 @@ func TestCopyCanCancelAfterDestinationLosesDeploymentCapability(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, copies, _ := newCopyFixture(t)
 			enableJobFeature(t, f, protocol.CapabilityGameIntegration)
-			router := &jobCapabilityRouter{transferRouter: f.router}
-			copies.setTestRemote(router)
+			router := f.checkJobDeployments("")
 
 			target, err := copies.Create(t.Context(), f.server.ID, model.ServerConfiguration{SparkID: "target"}, 1, true, true, nil)
 			if err != nil {

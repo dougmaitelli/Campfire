@@ -166,17 +166,12 @@ func (s *BackupService) localArchiveFiles(ctx context.Context, row database.Back
 	}
 
 	node, err := s.Lifecycle.Sparks.Get(ctx, sparkID)
-	if err != nil || node.Disabled {
-		return model.FileResult{}, ErrDeploymentUnavailable
-	}
-
-	files, ok := s.Lifecycle.Remote.(FileDispatcher)
-	if !ok {
+	if err != nil || node.Disabled || s.Lifecycle.files == nil {
 		return model.FileResult{}, ErrDeploymentUnavailable
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	return files.Files(ctx, sparkID, model.FileRequest{ServerID: namespace, Operation: operation, Path: name, Offset: offset})
+	return s.Lifecycle.files.Files(ctx, sparkID, model.FileRequest{ServerID: namespace, Operation: operation, Path: name, Offset: offset})
 }

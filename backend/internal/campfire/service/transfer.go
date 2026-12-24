@@ -24,11 +24,12 @@ var errTransferCorrupt = errors.New("incoming archive checksum mismatch; retry w
 type TransferService struct {
 	Store     *repository.TransferRepository
 	Lifecycle *ServerLifecycleService
+	jobs      JobDispatcher
 }
 
 // NewTransferService creates the durable transfer coordinator.
-func NewTransferService(store *repository.TransferRepository, lifecycle *ServerLifecycleService) *TransferService {
-	return &TransferService{Store: store, Lifecycle: lifecycle}
+func NewTransferService(store *repository.TransferRepository, lifecycle *ServerLifecycleService, jobs JobDispatcher) *TransferService {
+	return &TransferService{Store: store, Lifecycle: lifecycle, jobs: jobs}
 }
 
 // JobHandler adapts the persisted transfer workflow for the shared runner.
@@ -53,7 +54,7 @@ func (s *TransferService) stepJob(ctx context.Context, id string) (bool, error) 
 // Begin reserves the destination only after observing a stopped source under
 // the same server lock used by power actions and configuration changes.
 func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, ports []model.ServerPort) (model.TransferWork, error) {
-	if _, ok := s.Lifecycle.Remote.(JobDispatcher); !ok {
+	if s.jobs == nil {
 		return model.TransferWork{}, ErrDeploymentUnavailable
 	}
 
@@ -146,13 +147,12 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 }
 
 func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool, error) {
-	remote, ok := s.Lifecycle.Remote.(JobDispatcher)
-	if !ok {
+	if s.jobs == nil {
 		return false, ErrDeploymentUnavailable
 	}
 
 	call := func(node string, operation model.JobOperation) (model.JobResult, error) {
-		return remote.Job(ctx, node, model.JobRequest{ID: t.ID, Attempt: t.Attempt, ServerID: t.ServerID, Operation: operation, Size: t.TotalBytes, Digest: t.Digest})
+		return s.jobs.Job(ctx, node, model.JobRequest{ID: t.ID, Attempt: t.Attempt, ServerID: t.ServerID, Operation: operation, Size: t.TotalBytes, Digest: t.Digest})
 	}
 	next := func(phase model.TransferPhase) (bool, error) {
 		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": phase, "error": ""})
@@ -185,7 +185,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 		}
 
 		// Keep the source receipt authoritative until placement commits.
-		receipt, err := s.Lifecycle.Remote.Deploy(ctx, t.TargetSparkID, deployments[1])
+		receipt, err := s.Lifecycle.configuration.Deploy(ctx, t.TargetSparkID, deployments[1])
 		if err != nil {
 			return false, err
 		}
@@ -232,7 +232,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 			return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": model.TransferPhaseImporting, "transferred_bytes": t.TotalBytes})
 		}
 
-		chunk, err := remote.Job(ctx, t.SourceSparkID, model.JobRequest{ID: t.ID, ServerID: t.ServerID, Operation: model.JobOperationRead, Offset: result.Offset})
+		chunk, err := s.jobs.Job(ctx, t.SourceSparkID, model.JobRequest{ID: t.ID, ServerID: t.ServerID, Operation: model.JobOperationRead, Offset: result.Offset})
 		if err != nil {
 			return false, err
 		}
@@ -241,7 +241,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 			return false, errors.New("source transfer archive changed")
 		}
 
-		ack, err := remote.Job(ctx, t.TargetSparkID, model.JobRequest{ID: t.ID, ServerID: t.ServerID, Operation: model.JobOperationWrite, Offset: result.Offset, Data: chunk.Data})
+		ack, err := s.jobs.Job(ctx, t.TargetSparkID, model.JobRequest{ID: t.ID, ServerID: t.ServerID, Operation: model.JobOperationWrite, Offset: result.Offset, Data: chunk.Data})
 		if err != nil {
 			return false, err
 		}

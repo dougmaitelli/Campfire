@@ -98,7 +98,7 @@ func TestWaitingEditPreservesLatestHiddenValues(t *testing.T) {
 
 func TestMetadataEditWithOmittedHiddenValuesDoesNotInspectBusyRuntime(t *testing.T) {
 	d, server := hiddenEditFixture(t)
-	d.Remote = &activityRuntime{status: model.RuntimeStatus{ServerID: server.ID, Busy: true}}
+	d.actions = &activityRuntime{status: model.RuntimeStatus{ServerID: server.ID, Busy: true}}
 	input := server.ServerConfiguration
 	input.Description, input.Variables = "New description", nil
 

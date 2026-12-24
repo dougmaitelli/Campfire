@@ -19,7 +19,7 @@ func TestIntegrationCardUsesCurrentPlacementAndMonitoringFreshnessWithoutNetwork
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online
 	runtime := &historyRuntime{}
-	deployment.Remote = runtime
+	deployment.actions, deployment.History.metrics = runtime, runtime
 
 	if err := db.ORM().Model(&database.Server{}).Where("id = ?", "game").Update("game_integration", true).Error; err != nil {
 		t.Fatal(err)

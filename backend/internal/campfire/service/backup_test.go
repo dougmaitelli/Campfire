@@ -114,7 +114,7 @@ func backupFixture(t *testing.T) (*transferFixture, *BackupService, *memoryBacku
 	}
 
 	router := &backupTestRouter{transferRouter: f.router}
-	f.service.Lifecycle.Remote = router
+	f.service.Lifecycle.files, f.service.Lifecycle.actions = router, router
 	remote := &memoryBackupStorage{objects: make(map[string][]byte)}
 	s := NewBackupService(repository.NewBackupRepository(f.db.ORM()), f.service.Lifecycle, remote)
 	f.service.Lifecycle.Backups = s

@@ -19,30 +19,15 @@ type ActiveCopyReader interface {
 
 // CopyService coordinates existing backup operations without moving the source.
 type CopyService struct {
-	dispatch  copyDispatchers
+	jobs      JobDispatcher
 	Store     *repository.CopyRepository
 	Lifecycle *ServerLifecycleService
 	Backups   *BackupService
 }
 
-// Optional transports are resolved once. Settings-only copies need none of them.
-type copyDispatchers struct {
-	runtime RuntimeDispatcher
-	files   FileDispatcher
-	jobs    JobDispatcher
-}
-
-func resolveCopyDispatchers(remote ConfigurationDispatcher) copyDispatchers {
-	runtime, _ := remote.(RuntimeDispatcher)
-	files, _ := remote.(FileDispatcher)
-	jobs, _ := remote.(JobDispatcher)
-
-	return copyDispatchers{runtime: runtime, files: files, jobs: jobs}
-}
-
 // NewCopyService constructs the persistent, bounded copy coordinator.
-func NewCopyService(store *repository.CopyRepository, lifecycle *ServerLifecycleService) *CopyService {
-	return &CopyService{Store: store, Lifecycle: lifecycle, dispatch: resolveCopyDispatchers(lifecycle.Remote)}
+func NewCopyService(store *repository.CopyRepository, lifecycle *ServerLifecycleService, jobs JobDispatcher) *CopyService {
+	return &CopyService{Store: store, Lifecycle: lifecycle, jobs: jobs}
 }
 
 // JobHandler adapts the persisted copy workflow for the shared runner.
@@ -136,11 +121,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 	}
 
 	if files {
-		if s.dispatch.runtime == nil {
-			return model.Server{}, ErrDeploymentUnavailable
-		}
-
-		if s.dispatch.files == nil {
+		if s.Lifecycle.actions == nil || s.Lifecycle.files == nil {
 			return model.Server{}, ErrDeploymentUnavailable
 		}
 
@@ -157,7 +138,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 			return model.Server{}, validation.Detail(repository.ErrJobState, "server.copy.source_busy")
 		}
 
-		if s.dispatch.jobs == nil {
+		if s.jobs == nil {
 			return model.Server{}, ErrDeploymentUnavailable
 		}
 	}
@@ -188,7 +169,7 @@ func (s *CopyService) Create(ctx context.Context, sourceID string, input model.S
 }
 
 func (s *CopyService) files(ctx context.Context, node, server string, request model.FileRequest) (model.FileResult, error) {
-	remote := s.dispatch.files
+	remote := s.Lifecycle.files
 	if remote == nil {
 		return model.FileResult{}, ErrDeploymentUnavailable
 	}
@@ -202,7 +183,7 @@ func (s *CopyService) files(ctx context.Context, node, server string, request mo
 }
 
 func (s *CopyService) action(ctx context.Context, node string, request model.RuntimeRequest) (model.RuntimeStatus, error) {
-	remote := s.dispatch.runtime
+	remote := s.Lifecycle.actions
 	if remote == nil {
 		return model.RuntimeStatus{}, ErrDeploymentUnavailable
 	}

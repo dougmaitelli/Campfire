@@ -19,7 +19,7 @@ func TestPublicGameDetailsUseStoredObservationsAndCurrentPlacement(t *testing.T)
 			online.online.Store(scenario != "disconnected")
 			d.Sparks.connectivity = online
 			remote := &historyRuntime{}
-			d.Remote = remote
+			d.actions, d.History.metrics = remote, remote
 
 			if err := db.ORM().Model(&database.Server{}).Where("id = ?", "game").Update("game_integration", true).Error; err != nil {
 				t.Fatal(err)

@@ -168,8 +168,7 @@ func TestQueuedJobsCheckCapabilitiesBeforeDeliveringOnConnection(t *testing.T) {
 	for _, mode := range []string{"copy", "quick", "transfer"} {
 		t.Run(mode, func(t *testing.T) {
 			f, copies, job := queuedJob(t, mode)
-			router := &jobCapabilityRouter{transferRouter: f.router, missing: protocol.CapabilityLifecycle}
-			copies.setTestRemote(router)
+			router := f.checkJobDeployments(protocol.CapabilityLifecycle)
 			f.router.targetOffline = false
 
 			runner := startTestRunner(t, queuedRunner(f, copies))
@@ -222,7 +221,7 @@ func TestJobsResumeDisconnectedUploadWithoutRetry(t *testing.T) {
 			f, copies, job := queuedJob(t, mode)
 			f.router.targetOffline = false
 			router := &disconnectingJobRouter{transferRouter: f.router, disconnected: make(chan struct{})}
-			copies.setTestRemote(router)
+			copies.jobs, f.service.jobs = router, router
 			runner := startTestRunner(t, queuedRunner(f, copies))
 
 			select {

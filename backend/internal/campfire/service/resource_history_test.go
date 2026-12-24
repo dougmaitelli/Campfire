@@ -52,7 +52,7 @@ func TestResourceCollectionSharedAcrossReadersAndPersistsFailures(t *testing.T) 
 	deployment.Sparks.connectivity = online
 	runtime := &historyRuntime{}
 
-	deployment.Remote = runtime
+	deployment.History.metrics = runtime
 	if err := deployment.History.Collect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestMonitoringExposesStoredSparkTotalsWithoutServerAccess(t *testing.T) {
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online
 	runtime := &historyRuntime{}
-	deployment.Remote = runtime
+	deployment.History.metrics = runtime
 
 	if err := db.ORM().Omit("Spark", "Ember", "Owner").Create(&database.Server{ID: "second", Name: "Second", SparkID: "node", EmberID: "ember", Image: "alpine:3.22", Variables: map[string]string{}, Ports: []model.ServerPort{}}).Error; err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestResourceJobsCancelInFlightCollection(t *testing.T) {
 	online.online.Store(true)
 	activity.lifecycle.Sparks.connectivity = online
 	runtime := &historyRuntime{block: true, started: make(chan struct{}, 1)}
-	activity.lifecycle.Remote = runtime
+	activity.lifecycle.History.metrics = runtime
 
 	history := activity.lifecycle.History
 	if err := history.Start(t.Context()); err != nil {

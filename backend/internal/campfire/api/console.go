@@ -28,11 +28,9 @@ func (a *API) streamConsole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if checker, ok := a.lifecycle.Remote.(interface{ CheckConsole(string) error }); ok {
-		if err := checker.CheckConsole(server.SparkID); err != nil {
-			writeError(w, errors.Join(service.ErrDeploymentUnavailable, err))
-			return
-		}
+	if err := a.lifecycle.CheckConsole(server.SparkID); err != nil {
+		writeError(w, err)
+		return
 	}
 
 	a.serveConsoleEvents(w, r, func(ctx context.Context, emit func(model.ConsoleEvent) error) error {

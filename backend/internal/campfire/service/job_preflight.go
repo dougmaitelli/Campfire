@@ -7,8 +7,12 @@ import (
 	"campfire/internal/shared/protocol"
 )
 
+type capabilityChecker interface {
+	CheckCapabilities(string, ...string) error
+}
+
 func (s *ServerLifecycleService) checkJobCapabilities(deployment model.Deployment, kind model.JobType) error {
-	if checker, ok := s.Remote.(interface{ CheckCapabilities(string, ...string) error }); ok {
+	if checker := s.jobCheck; checker != nil {
 		required := protocol.RequiredCapabilities(protocol.Command{Name: protocol.ConfigureServer, Deployment: &deployment})
 
 		required = append(required, protocol.CapabilityLifecycle, protocol.CapabilityJobs)

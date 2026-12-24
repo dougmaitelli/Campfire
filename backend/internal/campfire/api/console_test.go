@@ -7,13 +7,62 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/app"
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/panelorigin"
+	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/protocol"
 )
+
+type unavailableConsole struct {
+	accessRuntime
+	checked string
+}
+
+func (r *unavailableConsole) CheckConsole(spark string) error {
+	r.checked = spark
+	return protocol.Require(nil, protocol.CapabilityConsole)
+}
+
+func TestConsolePreflightRejectsBeforeStreaming(t *testing.T) {
+	state := t.TempDir()
+
+	db, err := database.Open(t.Context(), filepath.Join(state, "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	remote := &unavailableConsole{}
+	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
+	panel := app.New(db, auth, app.Options{StateDir: state, Runtime: remote})
+	handler := authenticatedTestAPI(t, db, panel.API(panelorigin.Origin{}))
+	spark, _, input := serverFixture(t, handler)
+
+	server, err := panel.Lifecycle.Servers.CreateOwned(t.Context(), input, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := remote.calls.Load()
+
+	response := request(handler, http.MethodGet, "/api/v1/servers/"+server.ID+"/console/stream", "")
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), protocol.CapabilityConsole) || response.Header().Get("Content-Type") == "text/event-stream" {
+		t.Fatal("console failure was not returned before stream headers", response.Code, response.Header(), response.Body)
+	}
+
+	if remote.checked != spark.ID || remote.calls.Load() != before {
+		t.Fatal("expected only a preflight on the assigned Spark", remote.checked)
+	}
+}
 
 func TestConsoleStreamingAndLiveRevocation(t *testing.T) {
 	t.Run("session", func(t *testing.T) { testConsoleStreamingAndLiveRevocation(t, "session") })

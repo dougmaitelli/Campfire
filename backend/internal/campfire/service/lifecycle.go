@@ -26,9 +26,33 @@ func requiresStableServer(action model.ServerAction) bool {
 type ServerLifecycleService struct {
 	DeploymentService
 	RuntimeObserver
+	actions        RuntimeDispatcher
+	files          FileDispatcher
+	console        ConsoleDispatcher
+	runtimeCheck   runtimeChecker
+	jobCheck       capabilityChecker
+	consoleCheck   consoleChecker
 	MaxUploadBytes int64
 	Activity       LifecycleActivity
 	Backups        LifecycleBackups
+}
+
+// NewServerLifecycleService binds the transport interfaces once. The checks
+// themselves still consult the current Spark session on every operation.
+func NewServerLifecycleService(servers *ServerService, sparks *SparkService, embers *EmberService, remote ConfigurationDispatcher) *ServerLifecycleService {
+	s := &ServerLifecycleService{DeploymentService: DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, configuration: remote}}
+	s.actions, _ = remote.(RuntimeDispatcher)
+	s.files, _ = remote.(FileDispatcher)
+	s.console, _ = remote.(ConsoleDispatcher)
+	s.runtimeCheck, _ = remote.(runtimeChecker)
+	s.jobCheck, _ = remote.(capabilityChecker)
+	s.consoleCheck, _ = remote.(consoleChecker)
+
+	return s
+}
+
+type runtimeChecker interface {
+	CheckRuntime(string, model.RuntimeRequest) error
 }
 
 // LifecycleBackups resolves restores and holds the deletion guard until cleanup finishes.
@@ -342,10 +366,7 @@ func (s *ServerLifecycleService) dispatchRequest(ctx context.Context, request mo
 		return model.RuntimeStatus{}, ErrDeploymentUnavailable
 	}
 
-	dispatch := s.Remote
-
-	runtime, ok := dispatch.(RuntimeDispatcher)
-	if !ok {
+	if s.actions == nil {
 		return model.RuntimeStatus{}, ErrDeploymentUnavailable
 	}
 
@@ -368,9 +389,7 @@ func (s *ServerLifecycleService) dispatchRequest(ctx context.Context, request mo
 		}
 	}
 
-	if checker, ok := dispatch.(interface {
-		CheckRuntime(string, model.RuntimeRequest) error
-	}); ok {
+	if checker := s.runtimeCheck; checker != nil {
 		if err := checker.CheckRuntime(node.ID, request); err != nil {
 			return model.RuntimeStatus{}, errors.Join(ErrDeploymentUnavailable, err)
 		}
@@ -406,7 +425,7 @@ func (s *ServerLifecycleService) dispatchRequest(ctx context.Context, request mo
 
 	s.beforeRuntimeAction(request)
 
-	status, err := runtime.Action(ctx, node.ID, request)
+	status, err := s.actions.Action(ctx, node.ID, request)
 	if err != nil {
 		s.invalidateStatus(id)
 
@@ -443,9 +462,7 @@ func (s *ServerLifecycleService) Delete(ctx context.Context, id string) error {
 	}
 	defer release()
 
-	if checker, ok := s.Remote.(interface {
-		CheckRuntime(string, model.RuntimeRequest) error
-	}); ok {
+	if checker := s.runtimeCheck; checker != nil {
 		server, err := s.Servers.Get(ctx, id)
 		if err != nil {
 			return err

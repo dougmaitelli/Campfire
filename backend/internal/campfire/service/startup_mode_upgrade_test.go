@@ -38,7 +38,7 @@ func TestConfigurationUpgradePreservesLocalLifecycle(t *testing.T) {
 	f, backups, _, router := backupFixture(t)
 	d := backups.Lifecycle
 	old := &priorConfigureRouter{backupTestRouter: router}
-	d.Remote = old
+	d.configuration = old
 	d.Sparks.connectivity = old
 	ctx := t.Context()
 
@@ -116,7 +116,7 @@ func TestStatusCollectionResumesConfigurationAfterUpgrade(t *testing.T) {
 	f, backups, _, router := backupFixture(t)
 	d := backups.Lifecycle
 	peer := &priorConfigureRouter{backupTestRouter: router}
-	d.Remote, d.Sparks.connectivity = peer, peer
+	d.configuration, d.Sparks.connectivity = peer, peer
 	d.History = NewResourceHistoryService(repository.NewResourceHistoryRepository(f.db.ORM()), d)
 	collector := NewRuntimeStatusService(d)
 

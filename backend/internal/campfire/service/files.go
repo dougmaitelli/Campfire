@@ -75,20 +75,13 @@ func (s *ServerLifecycleService) filesUnlocked(ctx context.Context, id string, r
 		return model.FileResult{}, err
 	}
 
-	if node.Disabled {
-		return model.FileResult{}, ErrDeploymentUnavailable
-	}
-
-	dispatch := s.Remote
-
-	files, ok := dispatch.(FileDispatcher)
-	if !ok {
+	if node.Disabled || s.files == nil {
 		return model.FileResult{}, ErrDeploymentUnavailable
 	}
 
 	request.ServerID = id
 
-	result, err := files.Files(ctx, node.ID, request)
+	result, err := s.files.Files(ctx, node.ID, request)
 	if err != nil {
 		var failure *model.FileError
 		if errors.As(err, &failure) {

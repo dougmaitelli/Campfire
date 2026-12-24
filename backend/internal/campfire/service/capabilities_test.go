@@ -55,7 +55,7 @@ func TestUnsupportedServerDeletionPreservesOffHostBackups(t *testing.T) {
 		t.Fatal("backup was not uploaded")
 	}
 
-	f.service.Lifecycle.Remote = &limitedCapabilityRouter{transferRouter: f.router, denyDelete: true}
+	f.service.Lifecycle.runtimeCheck = &limitedCapabilityRouter{transferRouter: f.router, denyDelete: true}
 	err := f.service.Lifecycle.Delete(ctx, f.server.ID)
 
 	var failure *protocol.CommandError
@@ -82,7 +82,10 @@ func (*limitedCapabilityRouter) CheckCapabilities(id string, required ...string)
 func TestCapabilityPreflightPreventsConfigurationChangesAndReservations(t *testing.T) {
 	f := newTransferFixture(t)
 	limited := &limitedCapabilityRouter{transferRouter: f.router}
-	f.service.Lifecycle.Remote = limited
+	d := f.service.Lifecycle
+	lifecycle := NewServerLifecycleService(d.Servers, d.Sparks, d.Embers, limited)
+	d.Servers.WithRuntimeGuard(lifecycle)
+	f.service = NewTransferService(f.service.Store, lifecycle, limited)
 	_, err := f.service.Lifecycle.Action(context.Background(), f.server.ID, "reinstall")
 
 	var failure *protocol.CommandError
