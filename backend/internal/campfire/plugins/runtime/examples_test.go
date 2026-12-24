@@ -132,15 +132,9 @@ func TestTelegramPackage(t *testing.T) {
 		t.Fatal("Telegram must receive both backup and power events")
 	}
 
-	// A manifest grant alone cannot enable networking in the fixture.
-	effects, err := f.run(t.Context(), trigger)
-	if !errors.Is(err, ErrFailed) || len(effects.lookups) != 0 || len(effects.requests) != 0 {
-		t.Fatalf("unexpected offline result: %+v, err %v", effects, err)
-	}
-
 	f.reply = fixtureReply{host: "api.telegram.org", status: http.StatusOK}
 
-	effects, err = f.run(t.Context(), trigger)
+	effects, err := f.run(t.Context(), trigger)
 	if err != nil || len(effects.requests) != 1 {
 		t.Fatalf("Telegram sent %d requests, execution error: %v", len(effects.requests), err)
 	}

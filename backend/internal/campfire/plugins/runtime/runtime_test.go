@@ -123,6 +123,7 @@ func TestSandboxLinkPolicy(t *testing.T) {
 		"ungranted network":   guest("http"),
 		"ungranted headers":   guest("header"),
 		"ungranted notice":    guest("notify"),
+		"ungranted start":     guest("server_start"),
 		"ungranted action":    guest("server_restart"),
 		"unbounded table":     testGuest{table: []byte{1, 0x70, 0, 1}, code: returnZero}.module(),
 		"large table":         testGuest{table: []byte{1, 0x70, 1, 1, 0x81, 0x20}, code: returnZero}.module(),
