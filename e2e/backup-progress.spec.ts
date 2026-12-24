@@ -1,4 +1,10 @@
-import { test, expect, screenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  screenshot,
+  runtimeStatus,
+  seedServerIDs,
+} from "./fixtures";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import type { CatalogBackupResponse } from "../web/src/api/backups";
 import { BackupState, WorkPhase } from "../web/src/contracts/domains";
@@ -10,9 +16,7 @@ test("backup creation stays in Backups and restore measurements survive tab chan
   await login(page);
   const now = await page.evaluate(() => Date.now());
   await page.clock.install({ time: new Date(now) });
-  const base = (await (
-    await page.request.get("/api/v1/servers/survival/status")
-  ).json()) as RuntimeStatus;
+  const base = await runtimeStatus(page, seedServerIDs.survival);
   let operation = "backup";
   let state = "running";
   let progress = {
@@ -44,7 +48,7 @@ test("backup creation stays in Backups and restore measurements survive tab chan
         : "",
     work_progress: progress,
   });
-  await mockServerStatus(page, "survival", status);
+  await mockServerStatus(page, seedServerIDs.survival, status);
   await page.route("**/api/v1/servers/survival/status", (route) =>
     route.fulfill({ json: status() }),
   );
@@ -122,7 +126,12 @@ test("backup creation stays in Backups and restore measurements survive tab chan
   await expect(group).toContainText(
     "Measured total reached; the operation is still in progress.",
   );
-  await page.clock.runFor(35000);
+  // Let one unchanged status poll finish, then jump past the stale deadline.
+  // Running every poll in simulated time can abort real in-flight requests.
+  await page.waitForEvent("requestfinished", (request) =>
+    request.url().endsWith("/api/v1/servers/status"),
+  );
+  await page.clock.fastForward(35_000);
   await expect(group).toContainText("No recent measurements");
   await expect(group.getByRole("progressbar")).toHaveCount(0);
   state = "failed";
@@ -214,11 +223,11 @@ test("a user-started restore shows measurements inside its locked dialog", async
     };
     await route.fulfill({ response, json: observed });
   });
-  await mockServerStatus(page, "creative", () =>
+  await mockServerStatus(page, seedServerIDs.creative, () =>
     observed && !release
       ? observed
       : {
-          server_id: "creative",
+          server_id: seedServerIDs.creative,
           state: "stopped",
           busy: false,
           ready: false,

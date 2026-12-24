@@ -61,30 +61,50 @@ test("the push worker shows a private notification with the panel closed", async
   await cdp.send("ServiceWorker.enable");
   await page.evaluate(async () => {
     await navigator.serviceWorker.register("/service-worker.js");
-    await navigator.serviceWorker.ready;
+  });
+  // `ready` can resolve while the worker is still activating.
+  await page.waitForFunction(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return registration.active?.state === "activated";
   });
   await page.close();
   await expect.poll(() => registrationId).not.toBe("");
+  // CDP acknowledges delivery before the worker finishes showNotification.
+  // Wait for the push event's lifetime promises before reading notifications.
+  let completed = false;
+  cdp.on("BackgroundService.backgroundServiceEventReceived", (event) => {
+    const entry = event.backgroundServiceEvent;
+    if (
+      entry.serviceWorkerRegistrationId === registrationId &&
+      entry.eventName === "Push event completed"
+    ) {
+      completed = true;
+    }
+  });
+  const service = "pushMessaging";
+  await cdp.send("BackgroundService.startObserving", { service });
+  await cdp.send("BackgroundService.setRecording", {
+    service,
+    shouldRecord: true,
+  });
   // Inject at Chromium's push boundary instead of depending on a live vendor.
   await cdp.send("ServiceWorker.deliverPushMessage", {
     origin,
     registrationId,
     data: JSON.stringify({ id: 41, body: "private server details" }),
   });
-  await expect
-    .poll(() =>
-      inspector.evaluate(async () => {
-        const registration = await navigator.serviceWorker.ready;
-        return (await registration.getNotifications()).map(
-          ({ tag, title, body }) => ({ tag, title, body }),
-        );
-      }),
-    )
-    .toEqual([
-      {
-        tag: "campfire-notification-41",
-        title: "Campfire",
-        body: expect.not.stringContaining("private server details"),
-      },
-    ]);
+  await expect.poll(() => completed).toBe(true);
+  const notifications = await inspector.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return (await registration.getNotifications()).map(
+      ({ tag, title, body }) => ({ tag, title, body }),
+    );
+  });
+  expect(notifications).toEqual([
+    {
+      tag: "campfire-notification-41",
+      title: "Campfire",
+      body: expect.not.stringContaining("private server details"),
+    },
+  ]);
 });
