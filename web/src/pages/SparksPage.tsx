@@ -6,17 +6,12 @@ import type { ActionMenuItem } from "../components/forms/ActionMenu";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { PageHeader } from "../components/layout/PageHeader";
 import { ConfirmDialog } from "../components/layout/ConfirmDialog";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SparksTable } from "../components/sparks/SparksTable";
 import { SparkDrawer } from "../drawers/SparkDrawer";
 import { EnrollSparkDrawer } from "../drawers/EnrollSparkDrawer";
 import { supportsCapability, type Spark } from "../api/sparks";
-import {
-  deleteSpark,
-  listSparks,
-  updateSparkClient,
-  pruneSpark,
-} from "../api/sparks";
+import { deleteSpark, updateSparkClient, pruneSpark } from "../api/sparks";
 import { useSparks } from "../hooks/useSparks";
 import { useMonitoring } from "../hooks/useMonitoring";
 
@@ -25,14 +20,19 @@ import { useResourceSelection } from "../routing/useResourceSelection";
 import { useConfirmation } from "../hooks/useConfirmation";
 
 const UPDATE_RECONNECT_TIMEOUT_MS = 120000;
-const UPDATE_STATUS_POLL_INTERVAL_MS = 2000;
-const UPDATE_STATUS_REQUEST_TIMEOUT_MS = 10000;
 
 export function SparksPage() {
   const { t } = useTranslation();
   const confirmation = useConfirmation();
-  const { sparks, loading, error, canConfirmMissing, refresh, addSpark } =
-    useSparks();
+  const {
+    sparks,
+    loading,
+    error,
+    canConfirmMissing,
+    observe,
+    refresh,
+    addSpark,
+  } = useSparks();
   const { selected: selectedDetails, select: setDetails } =
     useResourceSelection(sparks, canConfirmMissing);
   const monitoring = useMonitoring();
@@ -61,78 +61,64 @@ export function SparksPage() {
   const [pruning, setPruning] = useState(false);
   const [pruneError, setPruneError] = useState<string | null>(null);
   const [pruneResult, setPruneResult] = useState<string | null>(null);
-  const [waiting, setWaiting] = useState<{
-    id: string;
-    version: string;
-  } | null>(null);
-  useEffect(() => {
-    if (!waiting) return;
-    const controller = new AbortController();
-    const deadline = Date.now() + UPDATE_RECONNECT_TIMEOUT_MS;
-    let checking = false;
-    const timer = window.setInterval(() => {
-      if (checking) return;
-      checking = true;
-      void listSparks(
-        AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(UPDATE_STATUS_REQUEST_TIMEOUT_MS),
-        ]),
-      )
-        .then((items) => {
-          if (controller.signal.aborted) return;
-          const updated = items.find((item) => item.id === waiting.id);
-          if (updated?.connected && updated.agent_version === waiting.version) {
-            addSpark(updated);
-            setWaiting(null);
-            setUpdating(null);
-          } else if (Date.now() > deadline) {
-            setUpdateError(
-              i18n.t(
-                "sparksPage.theUpdateWasAcceptedButSparkHasNotReconnectedWith",
-              ),
-            );
-            setWaiting(null);
-            setUpdating(null);
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted && Date.now() > deadline) {
-            setUpdateError(
-              i18n.t(
-                "sparksPage.unableToConfirmTheUpdatedSparkConnectionRefreshToCheck",
-              ),
-            );
-            setWaiting(null);
-            setUpdating(null);
-          }
-        })
-        .finally(() => {
-          checking = false;
-        });
-    }, UPDATE_STATUS_POLL_INTERVAL_MS);
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-    };
-  }, [waiting, addSpark]);
+  const updateWatch = useRef<AbortController | null>(null);
+  useEffect(() => () => updateWatch.current?.abort(), []);
+
   async function updateClient(spark: Spark, force = false) {
-    if (updating || !spark.latest_agent_version) return;
+    const version = spark.latest_agent_version;
+    if (updating || !version) return;
     setUpdating(spark.id);
     setUpdateError(null);
     setConfirmUpdate(null);
     setConfirmForceUpdate(null);
+    const watch = new AbortController();
+    updateWatch.current = watch;
     try {
-      await updateSparkClient(spark.id, spark.latest_agent_version, force);
-      setWaiting({ id: spark.id, version: spark.latest_agent_version });
+      await updateSparkClient(spark.id, version, force);
     } catch (cause) {
+      if (watch.signal.aborted) return;
       setUpdateError(
         cause instanceof Error
           ? cause.message
           : i18n.t("sparksPage.unableToUpdateSpark"),
       );
       setUpdating(null);
+      return;
     }
+    if (watch.signal.aborted) return;
+
+    // ReinstallSpark acknowledges only after the old transport disconnects.
+    // The replacement may already be connected by the first post-acceptance poll.
+    let readFailed = true;
+    const deadline = window.setTimeout(() => {
+      setUpdateError(
+        readFailed
+          ? i18n.t(
+              "sparksPage.unableToConfirmTheUpdatedSparkConnectionRefreshToCheck",
+            )
+          : i18n.t(
+              "sparksPage.theUpdateWasAcceptedButSparkHasNotReconnectedWith",
+            ),
+      );
+      watch.abort();
+      setUpdating(null);
+    }, UPDATE_RECONNECT_TIMEOUT_MS);
+    const stop = observe((items) => {
+      readFailed = items === null;
+      const updated = items?.find((item) => item.id === spark.id);
+      if (updated?.connected && updated.agent_version === version) {
+        watch.abort();
+        setUpdating(null);
+      }
+    });
+    watch.signal.addEventListener(
+      "abort",
+      () => {
+        stop();
+        window.clearTimeout(deadline);
+      },
+      { once: true },
+    );
   }
   async function prune(spark: Spark) {
     if (pruning) return;

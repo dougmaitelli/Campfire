@@ -6,6 +6,8 @@ import type { Spark } from "../api/sparks";
 const SPARK_POLL_INTERVAL_MS = 2000;
 const SPARK_REQUEST_TIMEOUT_MS = 10000;
 
+type SparkObserver = (result: Spark[] | null) => void;
+
 export function useSparks() {
   const [sparks, setSparks] = useState<Spark[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -13,29 +15,42 @@ export function useSparks() {
   const [error, setError] = useState<string | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
 
+  // Only one update can be watched at a time. A failed inventory read emits null.
+  const observer = useRef<SparkObserver | null>(null);
+  const observe = useCallback((listener: SparkObserver) => {
+    observer.current = listener;
+    return () => {
+      if (observer.current === listener) observer.current = null;
+    };
+  }, []);
+
   const load = useCallback((controller: AbortController) => {
+    // Bind this read to the watcher present at request start, not at completion.
+    const listener = observer.current;
     return listSparks(
       AbortSignal.any([
         controller.signal,
         AbortSignal.timeout(SPARK_REQUEST_TIMEOUT_MS),
       ]),
     )
-      .then((result) => {
-        if (!controller.signal.aborted) {
+      .then(
+        (result) => {
+          if (controller.signal.aborted) return;
           setSparks(result);
           setHasLoaded(true);
           setError(null);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) {
+          if (listener === observer.current) listener?.(result);
+        },
+        (cause: unknown) => {
+          if (controller.signal.aborted) return;
           setError(
             cause instanceof Error
               ? cause.message
               : i18n.t("useSparks.unableToLoadSparks"),
           );
-        }
-      })
+          if (listener === observer.current) listener?.(null);
+        },
+      )
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
         if (activeRequest.current === controller) activeRequest.current = null;
@@ -84,6 +99,7 @@ export function useSparks() {
     loading,
     error,
     canConfirmMissing: hasLoaded && !loading && error === null,
+    observe,
     refresh,
     addSpark,
   };
