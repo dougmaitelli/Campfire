@@ -22,6 +22,11 @@ const (
 	JobCancelled  JobStatus = "cancelled"
 )
 
+// JobStatuses returns the lifecycle states accepted by job history filters.
+func JobStatuses() []JobStatus {
+	return []JobStatus{JobPending, JobRunning, JobFailed, JobCancelling, JobCompleted, JobCancelled}
+}
+
 // JobStep identifies the checkpoint preserved through failure and cancellation.
 type JobStep string
 

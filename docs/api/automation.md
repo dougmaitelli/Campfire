@@ -97,7 +97,13 @@ Poll `GET /servers/{id}/jobs` and look through the [pages of `items`](/Campfire/
 - **Transfer:** Keep `sparks.manage` and `servers.manage_all` and include `server.view` for polling. Use the original server ID and match the job `id` returned by the `202` response.
 - **Copy with files or quick copy:** Use the new server's `id` from the `201` response and find the `copy` job with that `target_server_id`. You can also check the source server's history. Copy history requires `server.configure` on the server you query. A settings-only copy creates no job.
 
-Possible job statuses are `pending`, `running`, `failed`, `cancelling`, `completed`, and `cancelled`. Use `waiting_for_sparks` to distinguish a job waiting on a host from one making progress. Refresh `can_retry` and `can_cancel` before exposing controls because both access and job step affect the available actions. See [copies and transfers](/Campfire/server-transfers/#progress-and-recovery) for recovery behavior.
+Possible job statuses are `pending`, `running`, `failed`, `cancelling`, `completed`, and `cancelled`. Use these values for the `status` filter on `GET /jobs`.
+
+- `finished_at` is `null` until the job finishes, then a Unix timestamp in seconds. A failed job can still be retried.
+- `waiting_for_sparks` lists the Spark IDs the job is waiting for. It is `[]` when the job is not waiting. `error` is an empty string when there is no error.
+- History retains the source and target IDs. If a server or Spark no longer exists, its name field contains its ID.
+
+Refresh `can_retry` and `can_cancel` before exposing controls because both access and job step affect the available actions. See [copies and transfers](/Campfire/server-transfers/#progress-and-recovery) for recovery behavior.
 
 ## Audit
 

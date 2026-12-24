@@ -12,11 +12,29 @@ import (
 	"campfire/internal/shared/model"
 )
 
+// jobProgress is the public projection, not the stored workflow checkpoint.
 type jobProgress struct {
-	repository.JobHistory
-	CanRetry         bool     `json:"can_retry"`
-	CanCancel        bool     `json:"can_cancel"`
-	WaitingForSparks []string `json:"waiting_for_sparks"`
+	ID               string          `json:"id"`
+	Type             model.JobType   `json:"type"`
+	SourceServerID   string          `json:"source_server_id"`
+	TargetServerID   string          `json:"target_server_id"`
+	SourceSparkID    string          `json:"source_spark_id"`
+	TargetSparkID    string          `json:"target_spark_id"`
+	Status           model.JobStatus `json:"status"`
+	Step             model.JobStep   `json:"step"`
+	TransferredBytes int64           `json:"transferred_bytes"`
+	TotalBytes       int64           `json:"total_bytes"`
+	Error            string          `json:"error"`
+	CreatedAt        int64           `json:"created_at"`
+	UpdatedAt        int64           `json:"updated_at"`
+	FinishedAt       *int64          `json:"finished_at"`
+	SourceName       string          `json:"source_name"`
+	TargetName       string          `json:"target_name"`
+	SourceSparkName  string          `json:"source_spark_name"`
+	TargetSparkName  string          `json:"target_spark_name"`
+	CanRetry         bool            `json:"can_retry"`
+	CanCancel        bool            `json:"can_cancel"`
+	WaitingForSparks []string        `json:"waiting_for_sparks"`
 }
 
 func (a *API) jobStore(w http.ResponseWriter) *repository.JobRepository {
@@ -28,7 +46,27 @@ func (a *API) jobStore(w http.ResponseWriter) *repository.JobRepository {
 }
 
 func (a *API) publicJob(r *http.Request, job repository.JobHistory) (jobProgress, error) {
-	item := jobProgress{JobHistory: job, WaitingForSparks: []string{}}
+	item := jobProgress{
+		ID:               job.ID,
+		Type:             job.Type,
+		SourceServerID:   job.SourceServerID,
+		TargetServerID:   job.TargetServerID,
+		SourceSparkID:    job.SourceSparkID,
+		TargetSparkID:    job.TargetSparkID,
+		Status:           job.Status,
+		Step:             job.Step,
+		TransferredBytes: job.TransferredBytes,
+		TotalBytes:       job.TotalBytes,
+		Error:            job.Error,
+		CreatedAt:        job.CreatedAt,
+		UpdatedAt:        job.UpdatedAt,
+		FinishedAt:       job.FinishedAt,
+		SourceName:       job.SourceName,
+		TargetName:       job.TargetName,
+		SourceSparkName:  job.SourceSparkName,
+		TargetSparkName:  job.TargetSparkName,
+		WaitingForSparks: []string{},
+	}
 	if a.sparks != nil {
 		item.WaitingForSparks = a.sparks.JobWaitingFor(job.ServerJob)
 	}
@@ -86,9 +124,10 @@ func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
 	filter := repository.JobFilter{}
 	if serverID == "" {
 		filter.Type = model.JobType(r.URL.Query().Get("type"))
-
 		filter.Status = model.JobStatus(r.URL.Query().Get("status"))
-		if filter.Type != "" && filter.Type != model.JobCopy && filter.Type != model.JobTransfer || !slices.Contains([]model.JobStatus{"", model.JobPending, model.JobRunning, model.JobFailed, model.JobCancelling, model.JobCompleted, model.JobCancelled}, filter.Status) {
+
+		if filter.Type != "" && filter.Type != model.JobCopy && filter.Type != model.JobTransfer ||
+			filter.Status != "" && !slices.Contains(model.JobStatuses(), filter.Status) {
 			writeMessage(w, http.StatusBadRequest, invalidJobFilter, nil)
 			return
 		}
