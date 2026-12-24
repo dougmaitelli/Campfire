@@ -50,7 +50,7 @@ func TestSchedulesAreNotSilentlyCappedAndExecutionsPageAuthorizedServers(t *test
 
 	store := repository.NewActivityRepository(f.db.ORM())
 
-	definitions, err := store.Schedules(t.Context(), 1, true, "")
+	definitions, err := store.Schedules(t.Context(), repository.ScheduleAccess{AllServers: true}, "")
 	if err != nil || len(definitions) != 501 {
 		t.Fatal("schedule definitions were truncated", len(definitions), err)
 	}
@@ -66,12 +66,12 @@ func TestSchedulesAreNotSilentlyCappedAndExecutionsPageAuthorizedServers(t *test
 		}
 	}
 
-	first, err := store.ExecutionPage(t.Context(), repository.ExecutionAccess{ServerIDs: []string{server.ID}}, "", "", pagination.Request{Page: 1, Size: 50})
+	first, err := store.ExecutionPage(t.Context(), repository.ScheduleAccess{ServerIDs: []string{server.ID}}, "", "", pagination.Request{Page: 1, Size: 50})
 	if err != nil || len(first.Items) != 50 || first.Pagination.TotalItems != 51 || first.Pagination.TotalPages != 2 {
 		t.Fatal(first, err)
 	}
 
-	second, err := store.ExecutionPage(t.Context(), repository.ExecutionAccess{ServerIDs: []string{server.ID}}, "", "", pagination.Request{Page: 2, Size: 50})
+	second, err := store.ExecutionPage(t.Context(), repository.ScheduleAccess{ServerIDs: []string{server.ID}}, "", "", pagination.Request{Page: 2, Size: 50})
 	if err != nil || len(second.Items) != 1 || second.Items[0].Content != "" || second.Items[0].ID != "run-060" {
 		t.Fatal(second, err)
 	}

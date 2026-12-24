@@ -65,19 +65,19 @@ func TestNumberedExecutionAndAuditPages(t *testing.T) {
 		}
 	}
 
-	runs, err := store.ExecutionPage(t.Context(), repository.ExecutionAccess{ServerIDs: []string{"visible"}}, "", "deleted", pagination.Request{Page: 2, Size: 50})
+	runs, err := store.ExecutionPage(t.Context(), repository.ScheduleAccess{ServerIDs: []string{"visible"}}, "", "deleted", pagination.Request{Page: 2, Size: 50})
 	if err != nil || len(runs.Items) != 5 || runs.Pagination.TotalItems != 55 || runs.Items[0].Content != "" {
 		t.Fatal(runs, err)
 	}
 
-	for _, scope := range []repository.ExecutionAccess{{}, {ServerIDs: []string{}}, {ServerIDs: []string{"other"}}} {
+	for _, scope := range []repository.ScheduleAccess{{}, {ServerIDs: []string{}}, {ServerIDs: []string{"other"}}} {
 		empty, err := store.ExecutionPage(t.Context(), scope, "visible", "", pagination.Request{Page: 1, Size: 50})
 		if err != nil || len(empty.Items) != 0 || empty.Pagination.TotalItems != 0 {
 			t.Fatal("empty or unrelated allowlist granted history access", empty, err)
 		}
 	}
 
-	all, err := store.ExecutionPage(t.Context(), repository.ExecutionAccess{AllServers: true}, "", "deleted", pagination.Request{Page: 2, Size: 50})
+	all, err := store.ExecutionPage(t.Context(), repository.ScheduleAccess{AllServers: true}, "", "deleted", pagination.Request{Page: 2, Size: 50})
 	if err != nil || len(all.Items) != 5 || all.Pagination.TotalItems != 55 {
 		t.Fatal("unrestricted history omitted retained runs", all, err)
 	}

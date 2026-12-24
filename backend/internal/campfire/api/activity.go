@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"slices"
 	"strconv"
 
 	"campfire/internal/campfire/database"
@@ -14,27 +13,13 @@ import (
 )
 
 func (a *API) listSchedules(w http.ResponseWriter, r *http.Request) {
-	p := currentUser(r)
-
-	items, err := a.activity.Store.Schedules(r.Context(), p.UserID, p.Admin, r.URL.Query().Get("server_id"))
+	items, err := a.activity.Schedules(r.Context(), currentUser(r), r.URL.Query().Get("server_id"))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
-	visible := items[:0]
-	for _, item := range items {
-		if item.Action == database.ScheduleActionPlugin && !p.CanManagePlugins() {
-			continue
-		}
-
-		permissions, err := a.access.ServerPermissions(r.Context(), p, item.ServerID)
-		if err == nil && slices.Contains(permissions, accessperm.ServerSchedulesRead) {
-			visible = append(visible, item)
-		}
-	}
-
-	writeJSON(w, http.StatusOK, visible)
+	writeJSON(w, http.StatusOK, items)
 }
 
 func (a *API) previewSchedule(w http.ResponseWriter, r *http.Request) {
@@ -193,33 +178,7 @@ func (a *API) listExecutions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	all, err := a.access.CanReadAllScheduleExecutions(r.Context(), p)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-
-	scope := repository.ExecutionAccess{AllServers: all, IncludePlugins: p.CanManagePlugins()}
-	if !scope.AllServers {
-		servers, err := a.servers.ListVisible(r.Context(), p)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-
-		if err := a.access.ApplyServerPermissions(r.Context(), p, servers); err != nil {
-			writeError(w, err)
-			return
-		}
-
-		for _, server := range servers {
-			if slices.Contains(server.Permissions, accessperm.ServerSchedulesRead) {
-				scope.ServerIDs = append(scope.ServerIDs, server.ID)
-			}
-		}
-	}
-
-	items, err := a.activity.Store.ExecutionPage(r.Context(), scope, r.URL.Query().Get("server_id"), r.URL.Query().Get("schedule_id"), request)
+	items, err := a.activity.ExecutionPage(r.Context(), p, r.URL.Query().Get("server_id"), r.URL.Query().Get("schedule_id"), request)
 	if err != nil {
 		writeError(w, err)
 		return

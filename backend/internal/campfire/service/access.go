@@ -142,19 +142,41 @@ func (s *AccessService) IndependentBackupPermissions(ctx context.Context, princi
 	return principal.restrictServer(roleActions(role)), err
 }
 
-// CanReadAllScheduleExecutions authorizes retained history independently of the
-// current inventory, while enforcing token scopes and their prerequisites.
-func (s *AccessService) CanReadAllScheduleExecutions(ctx context.Context, principal Principal) (bool, error) {
-	if !principal.Admin {
-		return false, nil
+// ScheduleAccess resolves schedule and history visibility before filtering or paging.
+func (s *AccessService) ScheduleAccess(ctx context.Context, principal Principal, serverID string) (repository.ScheduleAccess, error) {
+	scope := repository.ScheduleAccess{IncludePlugins: principal.CanManagePlugins()}
+	if !principal.tokenAllows(accessperm.ServerSchedulesRead) {
+		return scope, nil
 	}
 
-	role, err := s.store.Role(ctx, database.OwnerRole)
+	if principal.Admin {
+		// Unrestricted administrators can also read history for deleted servers.
+		role, err := s.store.Role(ctx, database.OwnerRole)
+		if err != nil {
+			return scope, err
+		}
+
+		scope.AllServers = slices.Contains(principal.restrictServer(roleActions(role)), accessperm.ServerSchedulesRead)
+
+		return scope, nil
+	}
+
+	servers, err := s.store.VisibleServerOwners(ctx, principal.UserID, serverID)
 	if err != nil {
-		return false, err
+		return scope, err
 	}
 
-	return slices.Contains(principal.restrictServer(roleActions(role)), accessperm.ServerSchedulesRead), nil
+	if err := s.ApplyServerPermissions(ctx, principal, servers); err != nil {
+		return scope, err
+	}
+
+	for _, server := range servers {
+		if slices.Contains(server.Permissions, accessperm.ServerSchedulesRead) {
+			scope.ServerIDs = append(scope.ServerIDs, server.ID)
+		}
+	}
+
+	return scope, nil
 }
 
 // ServerSummaryPage pages only the inventory visible to this account and credential.

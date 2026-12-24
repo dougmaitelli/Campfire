@@ -481,7 +481,7 @@ func TestPluginScheduleManualAvailabilityTracksLiveGrantAndPackage(t *testing.T)
 	check := func(unavailable bool) {
 		t.Helper()
 
-		items, err := activity.Schedules(ctx, def.RunAsUserID, true, def.ServerID)
+		items, err := activity.Schedules(ctx, repository.ScheduleAccess{AllServers: true, IncludePlugins: true}, def.ServerID)
 		if err != nil || len(items) != 1 || items[0].Enabled || !items[0].PluginManual || items[0].PluginUnavailable != unavailable {
 			t.Fatal("unexpected availability of paused manual action", items, err)
 		}

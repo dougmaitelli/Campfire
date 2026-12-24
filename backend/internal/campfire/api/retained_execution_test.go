@@ -170,9 +170,9 @@ func TestUnrestrictedExecutionAccessRespectsEffectiveScopes(t *testing.T) {
 		{"token blocked by scope limit", service.Principal{Admin: true, APITokenID: 1, TokenScopes: read, ScopeLimit: []accessperm.ID{accessperm.ServerView}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			allowed, err := f.auth.Access().CanReadAllScheduleExecutions(t.Context(), tc.principal)
-			if err != nil || allowed != tc.allowed {
-				t.Fatal("unexpected unrestricted execution access", allowed, err)
+			scope, err := f.auth.Access().ScheduleAccess(t.Context(), tc.principal, "")
+			if err != nil || scope.AllServers != tc.allowed {
+				t.Fatal("unexpected unrestricted execution access", scope.AllServers, err)
 			}
 		})
 	}

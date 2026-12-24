@@ -57,20 +57,38 @@ func scheduleViews(tx *gorm.DB) *gorm.DB {
 	return scheduleUsers(tx).Select(scheduleColumns+", CASE WHEN schedules.action = ? THEN NOT EXISTS (?) ELSE false END AS plugin_unavailable", database.ScheduleActionPlugin, available)
 }
 
-func visibleServers(tx *gorm.DB, userID int64) *gorm.DB {
-	return tx.Model(&database.Server{}).Select("servers.id").Where("owner_user_id = ?", userID).
-		Or("servers.id IN (?)", tx.Model(&database.ServerAccessGrant{}).Select("server_id").Joins("JOIN role_permissions ON role_permissions.role_id = server_access_grants.access_role_id").Where("permission = ? AND (user_id = ? OR server_access_grants.role_id IN (SELECT role_id FROM users WHERE id = ?))", accessperm.ServerView, userID, userID))
+// ReadSchedules binds grant resolution, counts and rows to one read snapshot.
+func (r *ActivityRepository) ReadSchedules(ctx context.Context, read func(*AccessRepository, *ActivityRepository) error) error {
+	return database.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		return read(NewAccessRepository(tx), NewActivityRepository(tx))
+	})
+}
+
+// ScheduleAccess bounds both definitions and execution history. An empty
+// allowlist denies access; AllServers also permits retained execution history.
+type ScheduleAccess struct {
+	AllServers     bool
+	IncludePlugins bool
+	ServerIDs      []string
+}
+
+func (access ScheduleAccess) apply(query *gorm.DB) *gorm.DB {
+	if !access.IncludePlugins {
+		query = query.Where("action <> ?", database.ScheduleActionPlugin)
+	}
+
+	if !access.AllServers {
+		query = query.Where("server_id IN ?", access.ServerIDs)
+	}
+
+	return query
 }
 
 // Schedules lists only servers currently visible to the caller.
-func (r *ActivityRepository) Schedules(ctx context.Context, userID int64, admin bool, serverID string) ([]database.Schedule, error) {
+func (r *ActivityRepository) Schedules(ctx context.Context, access ScheduleAccess, serverID string) ([]database.Schedule, error) {
 	items := []database.Schedule{}
 
-	query := scheduleViews(r.db.WithContext(ctx)).Order("schedules.created_at DESC, schedules.id DESC")
-	if !admin {
-		query = query.Where("schedules.action <> ? AND schedules.server_id IN (?)", database.ScheduleActionPlugin, visibleServers(r.db.WithContext(ctx), userID))
-	}
-
+	query := access.apply(scheduleViews(r.db.WithContext(ctx))).Order("schedules.created_at DESC, schedules.id DESC")
 	if serverID != "" {
 		query = query.Where("server_id = ?", serverID)
 	}
@@ -400,25 +418,11 @@ func (r *ActivityRepository) runs(ctx context.Context, userID int64, admin bool,
 	return items, err
 }
 
-// ExecutionAccess explicitly separates unrestricted history access from a
-// server allowlist. An empty allowlist never grants access to all servers.
-type ExecutionAccess struct {
-	AllServers     bool
-	IncludePlugins bool
-	ServerIDs      []string
-}
-
 // ExecutionPage applies execution access before counting or selecting a page.
 // Unrestricted readers can see retained history after its server is deleted.
-func (r *ActivityRepository) ExecutionPage(ctx context.Context, access ExecutionAccess, serverID, scheduleID string, request pagination.Request) (pagination.Page[database.ScheduleRun], error) {
+func (r *ActivityRepository) ExecutionPage(ctx context.Context, access ScheduleAccess, serverID, scheduleID string, request pagination.Request) (pagination.Page[database.ScheduleRun], error) {
 	query := r.db.WithContext(ctx).Model(&database.ScheduleRun{}).Omit("Content").Where("schedule_id <> ''")
-	if !access.IncludePlugins {
-		query = query.Where("action <> ?", database.ScheduleActionPlugin)
-	}
-
-	if !access.AllServers {
-		query = query.Where("server_id IN ?", access.ServerIDs)
-	}
+	query = access.apply(query)
 
 	if serverID != "" {
 		query = query.Where("server_id = ?", serverID)

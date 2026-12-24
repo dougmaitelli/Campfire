@@ -487,6 +487,10 @@ func verifyMCPCreation(t *testing.T, f *accessFixture, call func(*mcp.ClientSess
 		t.Fatal("created disabled schedule absent from schedule list")
 	}
 
+	if listing := call(limited, "list_schedules", target, false); !strings.Contains(listing, `"items":[]`) {
+		t.Fatal("server.view token could read schedules over MCP")
+	}
+
 	backup := map[string]string{"server_id": created.ID, "mode": "full"}
 	calls := f.runtime.calls.Load()
 

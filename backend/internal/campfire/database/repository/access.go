@@ -349,6 +349,34 @@ func (r *AccessRepository) Owner(ctx context.Context, serverID string) (*databas
 	return &user, err
 }
 
+func visibleServers(tx *gorm.DB, userID int64) *gorm.DB {
+	return authorizedServers(tx.Model(&database.Server{}), userID, false).Select("servers.id")
+}
+
+// VisibleServerOwners loads just the inventory keys needed for batched access checks.
+func (r *AccessRepository) VisibleServerOwners(ctx context.Context, userID int64, serverID string) ([]model.Server, error) {
+	query := visibleServers(r.db.WithContext(ctx), userID)
+	if serverID != "" {
+		query = query.Where("servers.id = ?", serverID)
+	}
+
+	var rows []struct {
+		ID          string
+		OwnerUserID int64
+	}
+	if err := query.Select("servers.id, servers.owner_user_id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	servers := make([]model.Server, len(rows))
+	for i, row := range rows {
+		servers[i].ID = row.ID
+		servers[i].OwnerUserID = row.OwnerUserID
+	}
+
+	return servers, nil
+}
+
 // ServerSummary is the inventory projection; runtime status comes from the panel cache.
 type ServerSummary struct {
 	ID      string             `json:"id"`

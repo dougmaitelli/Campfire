@@ -16,6 +16,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/recurrence"
 	"campfire/internal/shared/model"
@@ -52,6 +53,49 @@ func NewActivityService(store *repository.ActivityRepository, lifecycle *ServerL
 		Store: store, lifecycle: lifecycle, auth: auth,
 		active: make(map[string]bool), checking: make(map[string]bool),
 	}
+}
+
+func (s *ActivityService) readSchedules(ctx context.Context, principal Principal, serverID string, read func(*repository.ActivityRepository, repository.ScheduleAccess) error) error {
+	return s.Store.ReadSchedules(ctx, func(grants *repository.AccessRepository, store *repository.ActivityRepository) error {
+		access := AccessService{store: grants}
+
+		scope, err := access.ScheduleAccess(ctx, principal, serverID)
+		if err != nil {
+			return err
+		}
+
+		return read(store, scope)
+	})
+}
+
+// Schedules lists definitions visible to the current credential.
+func (s *ActivityService) Schedules(ctx context.Context, principal Principal, serverID string) ([]database.Schedule, error) {
+	var items []database.Schedule
+
+	err := s.readSchedules(ctx, principal, serverID, func(store *repository.ActivityRepository, scope repository.ScheduleAccess) error {
+		var err error
+
+		items, err = store.Schedules(ctx, scope, serverID)
+
+		return err
+	})
+
+	return items, err
+}
+
+// ExecutionPage applies the same credential scope before paging retained history.
+func (s *ActivityService) ExecutionPage(ctx context.Context, principal Principal, serverID, scheduleID string, request pagination.Request) (pagination.Page[database.ScheduleRun], error) {
+	var page pagination.Page[database.ScheduleRun]
+
+	err := s.readSchedules(ctx, principal, serverID, func(store *repository.ActivityRepository, scope repository.ScheduleAccess) error {
+		var err error
+
+		page, err = store.ExecutionPage(ctx, scope, serverID, scheduleID, request)
+
+		return err
+	})
+
+	return page, err
 }
 
 // Start recovers interrupted records and starts bounded background processing.
