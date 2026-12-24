@@ -12,6 +12,7 @@ import (
 
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
+	"campfire/internal/spark/runtime"
 )
 
 func localSession(t *testing.T, store *ConfigurationStore, servers ...string) *InProcessSession {
@@ -43,6 +44,25 @@ func localCommand(ctx context.Context, s *InProcessSession, cmd protocol.Command
 	}()
 
 	return done
+}
+
+func TestInProcessRemoteBackupFollowsRuntime(t *testing.T) {
+	s := localSession(t, &ConfigurationStore{Runtime: &runtime.Manager{}})
+	if err := s.Require(protocol.CapabilityBackupRemote); err == nil {
+		t.Fatal("advertised downloads without a transport")
+	}
+
+	if err := s.Require(protocol.CapabilityJobs, protocol.CapabilityBackups, protocol.CapabilityGameIntegration); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := runtime.New(t.Context(), t.TempDir())
+	t.Cleanup(manager.Close)
+
+	s = localSession(t, &ConfigurationStore{Runtime: manager})
+	if err := s.Require(protocol.CapabilityBackupRemote); err != nil {
+		t.Fatal("session suppressed configured downloads", err)
+	}
 }
 
 func TestInProcessInlineCommandsHoldReader(t *testing.T) {

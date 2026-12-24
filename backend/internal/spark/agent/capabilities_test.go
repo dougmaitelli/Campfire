@@ -109,6 +109,62 @@ func TestTraversalProbeOnlyRestrictsDependentFileOperations(t *testing.T) {
 	}
 }
 
+func TestJobCapabilityRequiresJobRuntime(t *testing.T) {
+	store := &ConfigurationStore{Directory: t.TempDir()}
+	if slices.Contains(store.capabilities(), protocol.CapabilityJobs) {
+		t.Error("advertised jobs without a runtime")
+	}
+
+	store.Runtime = &waitingSearchRuntime{}
+	if _, err := store.Deploy(t.Context(), "node", deploymentFixture("node", "game")); err != nil {
+		t.Fatal(err)
+	}
+
+	manager := runtime.New(t.Context(), t.TempDir())
+	t.Cleanup(manager.Close)
+
+	cmd := protocol.Command{ID: "status", Name: protocol.ServerJob, Deadline: time.Now().Add(time.Second), Job: &model.JobRequest{ID: "job", ServerID: "game", Operation: model.JobOperationStatus}}
+
+	res := store.executeNegotiated(t.Context(), "node", cmd, store.capabilities())
+	if res.Error == nil || res.Error.Code != protocol.ErrorUnsupportedCapability {
+		t.Errorf("dispatched job to runtime without Job: %+v", res.Error)
+	}
+
+	store.Runtime = manager
+
+	res = store.executeNegotiated(t.Context(), "node", cmd, store.capabilities())
+	if res.Error != nil || res.Job == nil || res.Job.State != model.JobStateAbsent {
+		t.Fatalf("job status on standalone Spark: %+v", res)
+	}
+}
+
+func TestRemoteBackupCapabilityRequiresDownloadSupport(t *testing.T) {
+	store := &ConfigurationStore{Runtime: &waitingSearchRuntime{}}
+	if slices.Contains(store.capabilities(), protocol.CapabilityBackupRemote) {
+		t.Error("advertised off-host downloads without a runtime probe")
+	}
+
+	store.Runtime = &runtime.Manager{}
+
+	cmd := protocol.Command{Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{Action: model.ServerActionRestore}}
+	if err := protocol.RequireCommand(store.capabilities(), cmd); err != nil {
+		t.Fatal("local restore requires a download transport", err)
+	}
+
+	cmd.Runtime.BackupSource = &model.BackupSource{}
+	if err := protocol.RequireCommand(store.capabilities(), cmd); err == nil {
+		t.Error("allowed off-host restore without a download transport")
+	}
+
+	manager := runtime.New(t.Context(), t.TempDir())
+	t.Cleanup(manager.Close)
+
+	store.Runtime = manager
+	if err := protocol.RequireCommand(store.capabilities(), cmd); err != nil {
+		t.Fatal("standalone Spark rejected off-host restore", err)
+	}
+}
+
 func TestQuotaCapabilityReflectsRuntimeSupport(t *testing.T) {
 	manager := &runtime.Manager{}
 	store := &ConfigurationStore{Runtime: manager}

@@ -16,8 +16,11 @@ import (
 	"campfire/internal/shared/workprogress"
 )
 
+// SupportsBackupDownload reports whether the host provided a transport for off-host restores.
+func (m *Manager) SupportsBackupDownload() bool { return m.backupTransport != nil }
+
 func (m *Manager) downloadBackup(ctx context.Context, d model.Deployment, name string, source *model.BackupSource, e *entry) error {
-	if m.backupTransport == nil {
+	if !m.SupportsBackupDownload() {
 		return errors.New("off-host backup downloads are unavailable on this Spark")
 	}
 

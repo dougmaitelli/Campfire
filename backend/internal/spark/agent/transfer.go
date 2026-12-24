@@ -7,6 +7,10 @@ import (
 	"campfire/internal/shared/model"
 )
 
+type jobRuntime interface {
+	Job(context.Context, model.Deployment, model.JobRequest) (model.JobResult, error)
+}
+
 // Job applies an archive operation using the server's stored deployment.
 func (s *ConfigurationStore) Job(ctx context.Context, id string, request model.JobRequest) (model.JobResult, error) {
 	deployment, err := s.savedDeployment(id, request.ServerID)
@@ -33,9 +37,7 @@ func (s *ConfigurationStore) Job(ctx context.Context, id string, request model.J
 		return model.JobResult{}, err
 	}
 
-	runtime, ok := s.Runtime.(interface {
-		Job(context.Context, model.Deployment, model.JobRequest) (model.JobResult, error)
-	})
+	runtime, ok := s.Runtime.(jobRuntime)
 	if !ok {
 		return model.JobResult{}, errors.New("spark transfer runtime unavailable")
 	}

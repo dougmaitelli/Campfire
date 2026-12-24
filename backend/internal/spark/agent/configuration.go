@@ -70,6 +70,14 @@ func (s *ConfigurationStore) capabilities() []string {
 		})
 	}
 
+	if _, ok := s.Runtime.(jobRuntime); !ok {
+		offered = slices.DeleteFunc(offered, func(c string) bool { return c == protocol.CapabilityJobs })
+	}
+
+	if rt, ok := s.Runtime.(interface{ SupportsBackupDownload() bool }); !ok || !rt.SupportsBackupDownload() {
+		offered = slices.DeleteFunc(offered, func(c string) bool { return c == protocol.CapabilityBackupRemote })
+	}
+
 	if monitor, ok := s.Runtime.(crashMonitorRuntime); !ok || !monitor.SupportsCrashMonitoring() {
 		offered = slices.DeleteFunc(offered, func(capability string) bool { return capability == protocol.CapabilityCrashRecords })
 	}

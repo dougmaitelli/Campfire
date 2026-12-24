@@ -29,9 +29,8 @@ type InProcessSession struct {
 // NewInProcessSession negotiates a local session using the supplied host sampler.
 func NewInProcessSession(store *ConfigurationStore, id string, sample func(string) *model.SparkDiagnostics) (*InProcessSession, error) {
 	// The local game endpoint delivers frames directly (PublishGame), even if
-	// a particular game never publishes. Off-host downloads are unavailable.
-	offered := slices.DeleteFunc(store.capabilities(), func(c string) bool { return c == protocol.CapabilityBackupRemote })
-	offered = append(offered, protocol.CapabilityGameIntegration)
+	// a particular game never publishes.
+	offered := append(store.capabilities(), protocol.CapabilityGameIntegration)
 
 	version, capabilities, err := protocol.Negotiate(protocol.Message{Protocol: protocol.ProtocolVersion, MinimumProtocol: protocol.MinimumProtocolVersion, Capabilities: offered})
 	if err != nil {
