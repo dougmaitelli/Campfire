@@ -64,16 +64,35 @@ If there's no run, check that the plugin was enabled and the server assigned bef
 
 ### Check the packaged handler locally
 
-To check the storage write itself, run [TestBackupPackage](https://github.com/dougmaitelli/Campfire/blob/master/backend/internal/campfire/plugins/runtime/examples_test.go#L36-L59) against the package you just built. It checks that the handler writes the event ID to `last_backup` and that the manifest excludes failed backups. This requires the full repository and the Go version specified in `backend/go.mod`.
+With the full repository and the Go version in `backend/go.mod`, run this from the repository root. It checks that your copy stores the event ID in `last_backup` and excludes failed backups. The [bundled example tests](/Campfire/plugins/examples/#build-and-test) build their own packages instead.
 
 ```sh
 CAMPFIRE_BACKUP_PACKAGE="$PWD/.cache/plugins/my-plugin.campfire-plugin" \
   go -C backend test -tags=pluginsdk -count=1 -run '^TestBackupPackage$' ./internal/campfire/plugins/runtime
 ```
 
-The [bundled example tests](/Campfire/plugins/examples/#build-and-test) build their own packages, not your copy. For a handler that sends HTTP requests, the [Telegram tests](https://github.com/dougmaitelli/Campfire/blob/master/plugins/examples/telegram/telegram.test.mjs) show how to load `plugin.wasm` in Node.js, supply the `campfire` imports and capture requests without real credentials or network calls.
+The [test fixture](https://github.com/dougmaitelli/Campfire/blob/master/backend/internal/campfire/plugins/runtime/handler_fixture_test.go) validates the ZIP and module with the panel's package parser and runs matching triggers through the real host bindings. Each call to `f.run` starts a fresh WebAssembly instance and returns that attempt's effects and error. Reuse `f` to keep private storage between calls.
 
-Use a fresh WebAssembly instance for each attempt. Check the return code and what the handler stores, sends or requests. Include missing inputs and values larger than the handler's buffers. For external writes, check that a failure doesn't cause a duplicate send.
+Storage reads, storage writes and notifications are off by default, even if the manifest grants them. Set `f.allowGet`, `f.allowPut` or `f.allowNotify` to `true` only for the operations your handler needs. The backup tracker only writes to storage.
+
+To test a change, append this function to [backend/internal/campfire/plugins/runtime/examples_test.go](https://github.com/dougmaitelli/Campfire/blob/master/backend/internal/campfire/plugins/runtime/examples_test.go) and replace `TestBackupPackage` with `TestMyPlugin` in the command above. Adapt the trigger and assertions to your handler. Keep the test in the backend, not in the standalone plugin module.
+
+```go
+func TestMyPlugin(t *testing.T) {
+	f := examplePackage(t, "CAMPFIRE_BACKUP_PACKAGE")
+	f.allowPut = true
+	trigger := &plugins.EventTrigger{Event: serverevents.Event{
+		ID: "operation:42", ServerID: "oak", Category: serverevents.BackupEvents, Type: "backup.succeeded",
+	}}
+
+	effects, err := f.run(t.Context(), trigger)
+	if err != nil || string(f.storage["last_backup"]) != trigger.Event.ID || len(effects.notices) != 0 {
+		t.Fatalf("storage %q, notices %v, err %v", f.storage, effects.notices, err)
+	}
+}
+```
+
+HTTP is denied by default, even with the `http` permission. To simulate a response, set `f.reply = fixtureReply{host: "ntfy.sh", status: http.StatusOK}` before the call, using a host from your manifest. The fixture never performs real DNS lookups or opens connections. Use dummy credentials in `f.settings` and check `effects.requests` for the method, URL, headers and body. See `TestDigestPackage` for a scheduled action and `TestTelegramPackage` for a failed POST that must not be retried. Also test missing inputs and values larger than your buffers.
 
 ## Adapt the example
 
