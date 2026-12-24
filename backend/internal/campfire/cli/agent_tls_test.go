@@ -49,6 +49,7 @@ func TestAgentPublicAddress(t *testing.T) {
 		{"[::]:8443", "", "", "https://localhost:8443"},
 		{"127.0.0.1:9443", "", "", "https://127.0.0.1:9443"},
 		{"[::1]:9443", "", "", "https://[::1]:9443"},
+		{":0", "", "", "https://localhost:0"},
 		{"", "", "https://panel.example.test", ""},
 	} {
 		origin, err := panelorigin.Parse(defaultAdminListen, test.panel)

@@ -36,25 +36,34 @@ type S3 struct {
 	bucket, prefix, identity string
 }
 
-// New returns nil when S3 is not configured, or a credential-chain-backed client.
-func New(ctx context.Context, c Config) (*S3, error) {
+// Validate checks bucket settings without loading the SDK credential chain.
+func (c Config) Validate() error {
 	if c.Bucket == "" {
 		if c.Endpoint != "" || c.Prefix != "" {
-			return nil, errors.New("S3 endpoint or prefix requires a bucket")
+			return errors.New("S3 endpoint or prefix requires a bucket")
 		}
 
-		return nil, nil
+		return nil
 	}
 
 	if c.Endpoint != "" {
 		u, err := url.Parse(c.Endpoint)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return nil, errors.New("invalid S3 endpoint")
+			return errors.New("invalid S3 endpoint")
 		}
 	}
 
 	if strings.ContainsAny(c.Prefix, "\\\x00\r\n") || strings.Contains(c.Prefix, "..") {
-		return nil, errors.New("invalid S3 prefix")
+		return errors.New("invalid S3 prefix")
+	}
+
+	return nil
+}
+
+// New returns nil when S3 is not configured, or a credential-chain-backed client.
+func New(ctx context.Context, c Config) (*S3, error) {
+	if err := c.Validate(); err != nil || c.Bucket == "" {
+		return nil, err
 	}
 
 	if c.Region == "" {

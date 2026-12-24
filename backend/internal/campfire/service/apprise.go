@@ -27,15 +27,24 @@ type AppriseClient struct {
 	client *http.Client
 }
 
-// NewAppriseClient returns nil when integration is disabled. No request is made.
-func NewAppriseClient(config AppriseConfig) (*AppriseClient, error) {
+// Validate checks the optional endpoint without creating a delivery client.
+func (config AppriseConfig) Validate() error {
 	if config.URL == "" {
-		return nil, nil
+		return nil
 	}
 
 	target, err := url.Parse(config.URL)
 	if err != nil || target.Hostname() == "" || target.Scheme != "http" && target.Scheme != "https" || target.Fragment != "" {
-		return nil, errors.New("CAMPFIRE_APPRISE_URL must be a complete HTTP or HTTPS notify endpoint")
+		return errors.New("CAMPFIRE_APPRISE_URL must be a complete HTTP or HTTPS notify endpoint")
+	}
+
+	return nil
+}
+
+// NewAppriseClient returns nil when integration is disabled. No request is made.
+func NewAppriseClient(config AppriseConfig) (*AppriseClient, error) {
+	if err := config.Validate(); err != nil || config.URL == "" {
+		return nil, err
 	}
 
 	return &AppriseClient{config: config, client: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil

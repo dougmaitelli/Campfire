@@ -13,7 +13,7 @@ import (
 	"campfire/internal/shared/settings"
 )
 
-func notificationConfig(flags *flag.FlagSet) (service.AlertConfig, *service.AppriseClient, error) {
+func notificationConfig(flags *flag.FlagSet) (service.AlertConfig, service.AppriseConfig, error) {
 	config := service.DefaultAlertConfig()
 	for _, item := range []struct {
 		setting cliutil.Setting
@@ -21,7 +21,7 @@ func notificationConfig(flags *flag.FlagSet) (service.AlertConfig, *service.Appr
 	}{{settings.CampfireAlertCPUPercent, &config.CPUPercent}, {settings.CampfireAlertMemoryPercent, &config.MemoryPercent}, {settings.CampfireAlertDiskPercent, &config.DiskPercent}} {
 		value, err := strconv.ParseFloat(settingValue(flags, item.setting, strconv.FormatFloat(*item.target, 'g', -1, 64)), 64)
 		if err != nil {
-			return config, nil, fmt.Errorf("%s must be a percentage", item.setting.EnvironmentName)
+			return config, service.AppriseConfig{}, fmt.Errorf("%s must be a percentage", item.setting.EnvironmentName)
 		}
 
 		*item.target = value
@@ -29,19 +29,19 @@ func notificationConfig(flags *flag.FlagSet) (service.AlertConfig, *service.Appr
 
 	duration, err := strconv.ParseInt(settingValue(flags, settings.CampfireAlertDurationSeconds, strconv.FormatInt(int64(config.Duration.Seconds()), 10)), 10, 64)
 	if err != nil || duration < 0 || duration > int64(limits.MaxAlertDuration/time.Second) {
-		return config, nil, fmt.Errorf("%s is outside its supported range", settings.CampfireAlertDurationSeconds.EnvironmentName)
+		return config, service.AppriseConfig{}, fmt.Errorf("%s is outside its supported range", settings.CampfireAlertDurationSeconds.EnvironmentName)
 	}
 
 	config.Duration = time.Duration(duration) * time.Second
 
 	health, err := strconv.ParseBool(settingValue(flags, settings.CampfireAlertHealthEnabled, strconv.FormatBool(config.Health)))
 	if err != nil {
-		return config, nil, fmt.Errorf("%s must be a boolean", settings.CampfireAlertHealthEnabled.EnvironmentName)
+		return config, service.AppriseConfig{}, fmt.Errorf("%s must be a boolean", settings.CampfireAlertHealthEnabled.EnvironmentName)
 	}
 
 	config.Health = health
 	if err := config.Validate(); err != nil {
-		return config, nil, err
+		return config, service.AppriseConfig{}, err
 	}
 
 	split := func(raw string) []string {
@@ -55,7 +55,11 @@ func notificationConfig(flags *flag.FlagSet) (service.AlertConfig, *service.Appr
 
 		return items
 	}
-	client, err := service.NewAppriseClient(service.AppriseConfig{URL: settingValue(flags, settings.CampfireAppriseURL, ""), URLs: split(settingValue(flags, settings.CampfireAppriseURLs, "")), Tags: split(settingValue(flags, settings.CampfireAppriseTags, ""))})
+	apprise := service.AppriseConfig{
+		URL:  settingValue(flags, settings.CampfireAppriseURL, ""),
+		URLs: split(settingValue(flags, settings.CampfireAppriseURLs, "")),
+		Tags: split(settingValue(flags, settings.CampfireAppriseTags, "")),
+	}
 
-	return config, client, err
+	return config, apprise, apprise.Validate()
 }

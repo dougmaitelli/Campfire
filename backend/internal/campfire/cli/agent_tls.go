@@ -92,7 +92,14 @@ func agentPublicAddress(listen, advertised, panelHost string) (string, error) {
 		host = "localhost"
 	}
 
-	return "https://" + net.JoinHostPort(host, port), nil
+	address := "https://" + net.JoinHostPort(host, port)
+
+	target, err := url.Parse(address)
+	if err != nil || target.Hostname() != host || target.Port() != port {
+		return "", errors.New("cannot derive a valid agent HTTPS origin from the listener")
+	}
+
+	return address, nil
 }
 
 func agentCertificateHosts(address string) []string {

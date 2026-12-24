@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -22,7 +21,6 @@ import (
 	"campfire/internal/campfire/backupstorage"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
-	"campfire/internal/campfire/panelorigin"
 	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/service"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -30,11 +28,7 @@ import (
 	"campfire/internal/campfire/themes"
 	"campfire/internal/campfire/webui"
 	"campfire/internal/shared/cliutil"
-	"campfire/internal/shared/limits"
-	"campfire/internal/shared/settings"
 )
-
-const defaultAdminListen = "127.0.0.1:8080"
 
 // Run starts the admin API and the dedicated agent TLS listener.
 func Run(ctx context.Context, args []string) error {
@@ -85,109 +79,39 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		return resetPassword(ctx, args[1:])
 	}
 
-	flags := flag.NewFlagSet("campfire", flag.ContinueOnError)
+	cfg, err := parsePanelConfig(ctx, args, os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
 
-	disableLocal, err := settings.CampfireDisableLocalLogin.Bool(flags, false, "require OIDC instead of passwords")
 	if err != nil {
 		return err
 	}
 
-	autoLinkEmail, err := settings.CampfireOIDCAutoLinkEmail.Bool(flags, false, "link first-time OIDC logins to an admin-assigned email verified by the provider")
-	if err != nil {
-		return err
-	}
-
-	listen := settings.CampfireListen.String(flags, defaultAdminListen, "browser and API listen address")
-	dbSource := registerDatabaseFlag(flags)
-	dataDir := registerDataDirFlag(flags)
-	sftpListen := settings.CampfireSFTPListen.String(flags, "", "optional SFTP listen address")
-	sftpKey := settings.CampfireSFTPHostKey.String(flags, "", "persistent SFTP SSH host key")
-	maxUpload := settings.CampfireMaxUploadMiB.String(flags, "1024", "maximum upload size in MiB")
-	publicURL := settings.CampfirePublicURL.String(flags, "", "browser origin (HTTPS or direct HTTP on a trusted private IP)")
-	oidcIssuer := settings.CampfireOIDCIssuer.String(flags, "", "optional OIDC issuer URL")
-	oidcClient := settings.CampfireOIDCClientID.String(flags, "", "OIDC client ID")
-	oidcSecret := settings.CampfireOIDCClientSecret.String(flags, "", "OIDC client secret")
-	agentListen := settings.CampfireAgentListen.String(flags, defaultAgentListen, "dedicated agent HTTPS listener; empty disables it")
-	agentPublicURL := settings.CampfireAgentPublicURL.String(flags, "", "reachable agent HTTPS origin; defaults to the panel hostname and agent port")
-	tlsCert := settings.CampfireAgentTLSCert.String(flags, "", "agent HTTPS certificate")
-	tlsKey := settings.CampfireAgentTLSKey.String(flags, "", "agent HTTPS private key")
-	version := flags.Bool(settings.Version.FlagName, false, "print release version and exit")
-	auditRetention := settings.CampfireAuditRetentionDays.String(flags, strconv.Itoa(limits.DefaultAuditRetentionDays), "audit record age limit in days; 0 keeps forever")
-	operationRetention := settings.CampfireOperationRetentionDays.String(flags, strconv.Itoa(limits.DefaultOperationRetentionDays), "completed operation history age limit in days; 0 keeps forever")
-	notificationRetention := settings.CampfireNotificationRetentionDays.String(flags, strconv.Itoa(limits.DefaultNotificationRetentionDays), "inbox and delivery history age limit in days; 0 disables age-based cleanup")
-	gameEventRetention := settings.CampfireGameEventRetentionDays.String(flags, strconv.Itoa(int(limits.DefaultGameEventRetention/limits.Day)), "game event retention in days, 1–3650")
-	gameEventLimit := settings.CampfireGameEventLimit.String(flags, strconv.Itoa(limits.DefaultGameEventLimit), "retained game events per server, 1–100000")
-
-	registerRuntimeSettings(flags)
-
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-
-		return err
-	}
-
-	if flags.NArg() != 0 {
-		return errors.New("unexpected positional arguments")
-	}
-
-	if *version {
+	if cfg.version {
 		return cliutil.PrintVersion("Campfire")
 	}
 
-	eventDays, err := strconv.Atoi(*gameEventRetention)
-	if err != nil || eventDays < limits.MinGameEventRetentionDays || eventDays > limits.MaxGameEventRetentionDays {
-		return errors.New("game event retention must be 1–3650 days")
-	}
+	return startPanel(ctx, cfg, options)
+}
 
-	eventMaximum, err := strconv.Atoi(*gameEventLimit)
-	if err != nil || eventMaximum < 1 || eventMaximum > limits.MaxGameEventLimit {
-		return errors.New("game event limit must be 1–100000 per server")
-	}
-
-	maxUploadBytes, err := parseMaxUpload(*maxUpload)
+func startPanel(ctx context.Context, cfg panelConfig, options StartupOptions) error {
+	apprise, err := service.NewAppriseClient(cfg.apprise)
 	if err != nil {
 		return err
-	}
-
-	retention, err := parseHistoryRetention(*auditRetention, *operationRetention, *notificationRetention)
-	if err != nil {
-		return err
-	}
-
-	alerts, apprise, err := notificationConfig(flags)
-	if err != nil {
-		return err
-	}
-
-	origin, err := panelorigin.Parse(*listen, *publicURL)
-	if err != nil {
-		return err
-	}
-
-	endpoint, err := agentPublicAddress(*agentListen, *agentPublicURL, origin.Hostname)
-	if err != nil {
-		return err
-	}
-
-	if (*tlsCert == "") != (*tlsKey == "") {
-		return fmt.Errorf("provide both --%s and --%s, or omit both for generated agent TLS", settings.CampfireAgentTLSCert.FlagName, settings.CampfireAgentTLSKey.FlagName)
 	}
 
 	ctx, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	db, err := database.Open(ctx, *dbSource)
+	db, err := database.Open(ctx, cfg.dbSource)
 	if err != nil {
 		return err
 	}
 
 	defer func() { _ = db.Close() }()
 
-	stateDir := stateDirectory(*dbSource, *dataDir)
-
-	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM())).WithMFASecrets(secretstore.Store{Directory: filepath.Join(stateDir, "auth-secrets")})
+	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM())).WithMFASecrets(secretstore.Store{Directory: filepath.Join(cfg.stateDir, "auth-secrets")})
 
 	var runtime app.Runtime
 
@@ -202,7 +126,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		}
 	}
 
-	provider, err := auth.ConfigureLoginProviders(ctx, service.OIDCConfig{Issuer: *oidcIssuer, ClientID: *oidcClient, ClientSecret: *oidcSecret, PublicURL: *publicURL, DisableLocal: *disableLocal, AutoLinkEmail: *autoLinkEmail})
+	provider, err := auth.ConfigureLoginProviders(ctx, cfg.oidc)
 	if err != nil {
 		return err
 	}
@@ -222,8 +146,8 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	var agentTLS *tls.Config
 
-	if *agentListen != "" {
-		authority, err := agents.LoadAuthority(filepath.Join(stateDir, "spark-authority.json"))
+	if cfg.agentListen != "" {
+		authority, err := agents.LoadAuthority(filepath.Join(cfg.stateDir, "spark-authority.json"))
 		if err != nil {
 			return fmt.Errorf("load agent authority: %w", err)
 		}
@@ -236,15 +160,15 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 		var serverCA func() []byte
 
-		if *tlsCert != "" {
-			certificate, err := tls.LoadX509KeyPair(*tlsCert, *tlsKey)
+		if cfg.tlsCert != "" {
+			certificate, err := tls.LoadX509KeyPair(cfg.tlsCert, cfg.tlsKey)
 			if err != nil {
 				return fmt.Errorf("load agent HTTPS certificate: %w", err)
 			}
 
 			agentTLS.Certificates = []tls.Certificate{certificate}
 		} else {
-			server, err := agents.LoadServerTLS(stateDir, agentCertificateHosts(endpoint))
+			server, err := agents.LoadServerTLS(cfg.stateDir, agentCertificateHosts(cfg.endpoint))
 			if err != nil {
 				return fmt.Errorf("load generated agent HTTPS certificate: %w", err)
 			}
@@ -253,15 +177,10 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 			serverCA = server.PEM
 		}
 
-		hub.WithEnrollmentEndpoint(endpoint, serverCA)
+		hub.WithEnrollmentEndpoint(cfg.endpoint, serverCA)
 	}
 
-	storageConfig, err := backupStorageConfig(flags)
-	if err != nil {
-		return err
-	}
-
-	objectStore, err := backupstorage.New(ctx, storageConfig)
+	objectStore, err := backupstorage.New(ctx, cfg.storage)
 	if err != nil {
 		return fmt.Errorf("configure backup storage: %w", err)
 	}
@@ -278,17 +197,17 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	services := app.New(db, auth, app.Options{
 		Runtime:        remote,
-		StateDir:       stateDir,
-		PushSubject:    origin.URL,
-		MaxUploadBytes: maxUploadBytes,
+		StateDir:       cfg.stateDir,
+		PushSubject:    cfg.origin.URL,
+		MaxUploadBytes: cfg.maxUploadBytes,
 		BackupStorage:  remoteBackups,
 		QueueExternal:  apprise != nil,
 		Discord:        discordClient,
 	})
 	deployment := services.Deployment
 	games := services.Games
-	games.Events.Retention = time.Duration(eventDays) * limits.Day
-	games.Events.MaxPerServer = eventMaximum
+	games.Events.Retention = cfg.eventRetention
+	games.Events.MaxPerServer = cfg.eventMaximum
 
 	if hub != nil {
 		hub.WithGameIntegrations(games.Receive)
@@ -308,20 +227,16 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	}
 
 	resources := services.History
-
-	resources.Interval, resources.Retention, err = resourceHistoryConfig(flags)
-	if err != nil {
-		return err
-	}
+	resources.Interval, resources.Retention = cfg.resourceInterval, cfg.resourceRetention
 
 	activity := services.Activity
-	activity.Retention = retention
-	services.Integrations.WithNotificationRetention(retention.NotificationAge())
+	activity.Retention = cfg.retention
+	services.Integrations.WithNotificationRetention(cfg.retention.NotificationAge())
 	notifications := services.Notifications
-	notifications.Config, notifications.Apprise = alerts, apprise
+	notifications.Config, notifications.Apprise = cfg.alerts, apprise
 
-	themeCatalog := themes.LoadDirectory(filepath.Join(stateDir, "themes"))
-	handler := services.API(origin).WithThemeCatalog(themeCatalog).WithAgentHub(hub).WithOIDC(provider).Handler()
+	themeCatalog := themes.LoadDirectory(filepath.Join(cfg.stateDir, "themes"))
+	handler := services.API(cfg.origin).WithThemeCatalog(themeCatalog).WithAgentHub(hub).WithOIDC(provider).Handler()
 
 	handler = webui.Handler(handler)
 	if options.WrapHandler != nil {
@@ -332,13 +247,8 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	var gateway *filesftp.Server
 
-	if *sftpListen != "" {
-		keyPath := *sftpKey
-		if keyPath == "" {
-			keyPath = filepath.Join(stateDir, "sftp_host_key")
-		}
-
-		key, err := filesftp.HostKey(keyPath)
+	if cfg.sftpListen != "" {
+		key, err := filesftp.HostKey(cfg.sftpKey)
 		if err != nil {
 			return fmt.Errorf("load SFTP host identity: %w", err)
 		}
@@ -411,7 +321,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 
 	listenConfig := net.ListenConfig{}
 
-	listener, err := listenConfig.Listen(ctx, "tcp", *listen)
+	listener, err := listenConfig.Listen(ctx, "tcp", cfg.listen)
 	if err != nil {
 		return fmt.Errorf("listen for admin API: %w", err)
 	}
@@ -420,7 +330,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	active = append(active, admin)
 
 	if hub != nil {
-		listener, err := listenConfig.Listen(ctx, "tcp", *agentListen)
+		listener, err := listenConfig.Listen(ctx, "tcp", cfg.agentListen)
 		if err != nil {
 			return fmt.Errorf("listen for agents: %w", err)
 		}
@@ -432,7 +342,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	stopped := make(chan error, len(active)+1)
 
 	if gateway != nil {
-		listener, err := listenConfig.Listen(ctx, "tcp", *sftpListen)
+		listener, err := listenConfig.Listen(ctx, "tcp", cfg.sftpListen)
 		if err != nil {
 			return fmt.Errorf("listen for SFTP: %w", err)
 		}

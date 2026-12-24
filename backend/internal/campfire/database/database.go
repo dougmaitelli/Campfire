@@ -84,18 +84,36 @@ func Open(ctx context.Context, source string) (*Database, error) {
 	return db, nil
 }
 
-func dialector(source string) (gorm.Dialector, error) {
-	if strings.HasPrefix(source, "postgres://") || strings.HasPrefix(source, "postgresql://") {
+// ValidateSource checks database source syntax without creating directories or
+// opening a connection. Driver-specific options are checked by Open.
+func ValidateSource(source string) error {
+	if isPostgres(source) {
 		parsed, err := url.Parse(source)
 		if err != nil || parsed.Host == "" || parsed.Path == "" || parsed.Path == "/" || parsed.Fragment != "" {
-			return nil, errors.New("invalid PostgreSQL URL: expected postgres://USER:PASSWORD@HOST:PORT/DATABASE")
+			return errors.New("invalid PostgreSQL URL: expected postgres://USER:PASSWORD@HOST:PORT/DATABASE")
 		}
 
-		return postgres.Open(source), nil
+		return nil
 	}
 
 	if strings.TrimSpace(source) == "" || strings.Contains(source, "://") {
-		return nil, errors.New("database must be a SQLite file path or PostgreSQL URL")
+		return errors.New("database must be a SQLite file path or PostgreSQL URL")
+	}
+
+	return nil
+}
+
+func isPostgres(source string) bool {
+	return strings.HasPrefix(source, "postgres://") || strings.HasPrefix(source, "postgresql://")
+}
+
+func dialector(source string) (gorm.Dialector, error) {
+	if err := ValidateSource(source); err != nil {
+		return nil, err
+	}
+
+	if isPostgres(source) {
+		return postgres.Open(source), nil
 	}
 
 	absolute, err := filepath.Abs(source)

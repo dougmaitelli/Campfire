@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/service"
 	"campfire/internal/shared/cliutil"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/settings"
@@ -95,7 +96,7 @@ func TestRuntimeFlagsReachServiceConfiguration(t *testing.T) {
 	}
 
 	alerts, apprise, err := notificationConfig(flags)
-	if err != nil || apprise == nil || alerts.CPUPercent != 70 || alerts.MemoryPercent != 71 || alerts.DiskPercent != 72 || alerts.Duration != 45*time.Second || alerts.Health {
+	if err != nil || apprise.URL != "https://example.com/notify/flag" || alerts.CPUPercent != 70 || alerts.MemoryPercent != 71 || alerts.DiskPercent != 72 || alerts.Duration != 45*time.Second || alerts.Health {
 		t.Fatal("notification flags not applied", alerts, err)
 	}
 
@@ -127,7 +128,12 @@ func TestAppriseFlagsReachDelivery(t *testing.T) {
 
 	flags := runtimeTestFlags(t, "--apprise-url="+remote.URL, "--apprise-urls=json://one, json://two", "--apprise-tags= admins, games ")
 
-	_, client, err := notificationConfig(flags)
+	_, apprise, err := notificationConfig(flags)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client, err := service.NewAppriseClient(apprise)
 	if err != nil || client == nil {
 		t.Fatal(client, err)
 	}
@@ -183,9 +189,9 @@ func TestRuntimeFlagsOverrideInvalidEnvironmentAndAllowEmptyValues(t *testing.T)
 		t.Fatal(err)
 	}
 
-	alerts, client, err := notificationConfig(flags)
-	if err != nil || !alerts.Health || alerts.CPUPercent != 0 || client != nil {
-		t.Fatal(alerts, client, err)
+	alerts, apprise, err := notificationConfig(flags)
+	if err != nil || !alerts.Health || alerts.CPUPercent != 0 || apprise.URL != "" {
+		t.Fatal(alerts, err)
 	}
 
 	storage, err := backupStorageConfig(flags)

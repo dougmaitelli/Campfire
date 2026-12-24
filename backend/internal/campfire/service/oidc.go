@@ -61,23 +61,32 @@ type OIDCService struct {
 	attempts map[string]oidcAttempt
 }
 
-func discoverOIDC(ctx context.Context, auth *AuthService, config OIDCConfig) (*OIDCService, error) {
+// Validate checks local settings without contacting the identity provider.
+func (config OIDCConfig) Validate() error {
 	if config.Issuer == "" {
 		if config.ClientID != "" || config.ClientSecret != "" || config.AutoLinkEmail {
-			return nil, errors.New("OIDC issuer and client ID are required when configuring OIDC")
+			return errors.New("OIDC issuer and client ID are required when configuring OIDC")
 		}
 
-		return nil, nil
+		return nil
 	}
 
 	issuer, err := url.Parse(config.Issuer)
 	if err != nil || !oidcURL(issuer) || issuer.RawQuery != "" || issuer.Fragment != "" || config.ClientID == "" {
-		return nil, errors.New("OIDC requires a valid HTTPS issuer and client ID (HTTP is allowed on loopback)")
+		return errors.New("OIDC requires a valid HTTPS issuer and client ID (HTTP is allowed on loopback)")
 	}
 
 	public, err := url.Parse(config.PublicURL)
 	if err != nil || !oidcURL(public) || public.RawQuery != "" || public.Fragment != "" || public.Path != "" && public.Path != "/" {
-		return nil, errors.New("OIDC requires an explicit public URL using HTTPS (HTTP is allowed on loopback)")
+		return errors.New("OIDC requires an explicit public URL using HTTPS (HTTP is allowed on loopback)")
+	}
+
+	return nil
+}
+
+func discoverOIDC(ctx context.Context, auth *AuthService, config OIDCConfig) (*OIDCService, error) {
+	if err := config.Validate(); err != nil || config.Issuer == "" {
+		return nil, err
 	}
 
 	client := &http.Client{Timeout: 15 * time.Second}
