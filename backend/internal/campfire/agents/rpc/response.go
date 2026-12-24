@@ -9,6 +9,7 @@ import (
 	"campfire/internal/shared/protocol"
 )
 
+// Prune returns the cleanup counts after checking that none are negative.
 func Prune(response protocol.CommandResponse, err error) (model.PruneResult, error) {
 	if err != nil {
 		return model.PruneResult{}, err
@@ -21,6 +22,7 @@ func Prune(response protocol.CommandResponse, err error) (model.PruneResult, err
 	return *response.Prune, nil
 }
 
+// Update verifies that Spark acknowledged the requested update version.
 func Update(response protocol.CommandResponse, err error, version string) error {
 	if err != nil {
 		return err
@@ -33,6 +35,7 @@ func Update(response protocol.CommandResponse, err error, version string) error 
 	return nil
 }
 
+// Reinstall verifies that Spark acknowledged the requested reinstall version.
 func Reinstall(response protocol.CommandResponse, err error, version string) error {
 	if err != nil {
 		return err
@@ -45,6 +48,7 @@ func Reinstall(response protocol.CommandResponse, err error, version string) err
 	return nil
 }
 
+// Job checks the job and server identities and validates transfer bounds.
 func Job(response protocol.CommandResponse, err error, id, server string) (model.JobResult, error) {
 	if err != nil {
 		return model.JobResult{}, err
@@ -57,6 +61,7 @@ func Job(response protocol.CommandResponse, err error, id, server string) (model
 	return *response.Job, nil
 }
 
+// Files checks the target server and translates command failures into file errors.
 func Files(response protocol.CommandResponse, err error, server string) (model.FileResult, error) {
 	if err != nil {
 		var failure *protocol.CommandError
@@ -74,6 +79,7 @@ func Files(response protocol.CommandResponse, err error, server string) (model.F
 	return *response.Files, nil
 }
 
+// Status returns the runtime status for the requested server.
 func Status(response protocol.CommandResponse, err error, server string) (model.RuntimeStatus, error) {
 	if err != nil {
 		return model.RuntimeStatus{}, err
@@ -86,6 +92,7 @@ func Status(response protocol.CommandResponse, err error, server string) (model.
 	return *response.Status, nil
 }
 
+// Receipt checks the target server and the length of the acknowledged revision.
 func Receipt(result protocol.CommandResponse, err error, server string) (model.ConfigurationReceipt, error) {
 	if err != nil {
 		return model.ConfigurationReceipt{}, err
@@ -98,6 +105,7 @@ func Receipt(result protocol.CommandResponse, err error, server string) (model.C
 	return *result.Receipt, nil
 }
 
+// Diagnostics requires a sample with a positive Spark clock reading.
 func Diagnostics(r protocol.CommandResponse, err error) (*model.SparkDiagnostics, error) {
 	if err != nil {
 		return nil, err

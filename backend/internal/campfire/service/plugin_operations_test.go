@@ -19,10 +19,12 @@ import (
 
 func fixtureActivity(t *testing.T, s *PluginService) *ActivityService {
 	t.Helper()
+
 	activity, ok := s.lifecycle.Activity.(*ActivityService)
 	if !ok || activity == nil {
 		t.Fatal("plugin fixture requires the activity service")
 	}
+
 	return activity
 }
 

@@ -755,6 +755,7 @@ func (m *Manager) run(ctx context.Context, cancel context.CancelFunc, d model.De
 	status, observeErr := m.observe(observeCtx, d, e)
 	if observeErr == nil {
 		applyObservation(&e.Status, status)
+
 		if e.Status.DiskQuotaErrorCode == "" {
 			e.Status.DiskQuotaError = status.DiskQuotaError
 			e.Status.DiskQuotaErrorCode = status.DiskQuotaErrorCode
