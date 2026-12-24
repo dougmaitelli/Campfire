@@ -3,10 +3,25 @@ GOLANGCI_LINT ?= $(CURDIR)/.bin/golangci-lint
 GOLANGCI_LINT_CACHE := $(CURDIR)/.cache/golangci-lint
 export GOLANGCI_LINT_CACHE
 
+# Freeze inputs before Make constructs any shell or prerequisite environment.
 VERSION ?= dev
-COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= unknown
-BUILD_LDFLAGS := -X campfire/internal/shared/buildinfo.Version=$(VERSION) -X campfire/internal/shared/buildinfo.Commit=$(COMMIT) -X campfire/internal/shared/buildinfo.Date=$(BUILD_DATE)
+override export VERSION := $(value VERSION)
+override export BUILD_DATE := $(value BUILD_DATE)
+
+# Let Make apply normal precedence: only command-line or -e overrides win.
+BUILD_LDFLAGS := $(value BUILD_LDFLAGS)
+ifeq ($(origin BUILD_LDFLAGS),file)
+build_flags = flags=$$(sh scripts/build-ldflags.sh)
+else
+override export BUILD_LDFLAGS := $(value BUILD_LDFLAGS)
+build_flags = flags="$$BUILD_LDFLAGS"
+endif
+
+ifeq ($(origin COMMIT),undefined)
+COMMIT := $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+endif
+override export COMMIT := $(value COMMIT)
 
 .PHONY: dependencies dependencies-backend dependencies-frontend \
 	build build-ui typecheck-ui build-campfire build-spark \
@@ -27,15 +42,17 @@ build: build-campfire build-spark
 
 build-campfire: build-ui build-spark-bundles
 	node scripts/prepare-ui.mjs
-	go -C backend build -tags production -buildvcs=false -trimpath -ldflags '$(BUILD_LDFLAGS)' -o ../bin/campfire ./cmd/campfire
-	go -C backend test -tags production -ldflags '$(BUILD_LDFLAGS)' ./internal/campfire/webui ./internal/campfire/sparkbundle
+	$(build_flags) && \
+	go -C backend build -tags production -buildvcs=false -trimpath -ldflags "$$flags" -o ../bin/campfire ./cmd/campfire && \
+	go -C backend test -tags production -ldflags "$$flags" ./internal/campfire/webui ./internal/campfire/sparkbundle
 
 build-spark:
-	go -C backend build -buildvcs=false -trimpath -ldflags '$(BUILD_LDFLAGS)' -o ../bin/spark ./cmd/spark
+	$(build_flags) && \
+	go -C backend build -buildvcs=false -trimpath -ldflags "$$flags" -o ../bin/spark ./cmd/spark
 
 .PHONY: build-spark-bundles
 build-spark-bundles:
-	VERSION='$(VERSION)' COMMIT='$(COMMIT)' BUILD_DATE='$(BUILD_DATE)' bash scripts/build-spark-bundles.sh
+	bash scripts/build-spark-bundles.sh
 
 typecheck-ui:
 	pnpm --dir web run typecheck
