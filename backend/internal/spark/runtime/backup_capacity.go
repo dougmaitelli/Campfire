@@ -26,15 +26,18 @@ func isBackupStage(entry fs.DirEntry) bool {
 	if !entry.Type().IsRegular() {
 		return false
 	}
+
 	if strings.HasPrefix(entry.Name(), backupUploadPrefix) {
 		return true
 	}
+
 	for _, prefix := range []string{backupDownloadPrefix, backupCreationPrefix} {
 		if suffix, ok := strings.CutPrefix(entry.Name(), prefix); ok {
 			n, err := strconv.ParseUint(suffix, 10, 32)
 			return err == nil && strconv.FormatUint(n, 10) == suffix
 		}
 	}
+
 	return false
 }
 
@@ -60,6 +63,7 @@ func backupDirectoryEntries(root *os.Root) ([]fs.DirEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	completed := 0
 
 	for _, entry := range entries {
@@ -89,12 +93,15 @@ func admitBackup(directory, stage, destination string) error {
 	if err != nil {
 		return err
 	}
+
 	projected := 1
+
 	for _, entry := range entries {
 		if entry.Name() != stage && entry.Name() != destination {
 			projected++
 		}
 	}
+
 	if projected > backupArchiveLimit {
 		return fileFailure(model.FileLimitExceeded, "Backup storage has reached the 1000-backup limit, including pending uploads.")
 	}

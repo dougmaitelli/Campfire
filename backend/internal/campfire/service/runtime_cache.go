@@ -18,6 +18,7 @@ type runtimeStatusCache struct {
 func (s *runtimeStatusCache) invalidateStatus(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.dropStatusLocked(id)
 }
 
@@ -31,12 +32,14 @@ func (s *runtimeStatusCache) pruneStatuses(targets []model.ResourceTarget) []str
 	defer s.mu.Unlock()
 
 	var removed []string
+
 	for id := range s.statuses {
 		if !present[id] {
 			s.dropStatusLocked(id)
 			removed = append(removed, id)
 		}
 	}
+
 	return removed
 }
 
@@ -52,6 +55,7 @@ func (s *runtimeStatusCache) CachedState(id, sparkID string) model.RuntimeState 
 	defer s.mu.Unlock()
 
 	now := time.Now()
+
 	status, observed := s.cachedStatusLocked(id, sparkID, now)
 	if !observed.IsZero() && now.Sub(observed) < 10*time.Second {
 		return status.State

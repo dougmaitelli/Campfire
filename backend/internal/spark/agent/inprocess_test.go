@@ -263,6 +263,7 @@ func TestInProcessRejectsMissingResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := s.Execute(t.Context(), protocol.Command{ID: "id", Name: protocol.DiagnoseSpark, Deadline: time.Now().Add(time.Second)}); err == nil {
 		t.Fatal("accepted empty response")
 	}

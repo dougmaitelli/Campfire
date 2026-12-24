@@ -120,6 +120,7 @@ func TestCopyInterruptedOperationsStartNewAttempt(t *testing.T) {
 			}
 
 			copies.setTestRemote(&interruptedCopyOperation{transferRouter: f.router, status: model.RuntimeStatus{ServerID: serverID, State: model.RuntimeStateStopped, OperationID: operationID, OperationState: model.OperationInterrupted}})
+
 			if _, err := copies.step(t.Context(), job); err != nil {
 				t.Fatal(err)
 			}
@@ -246,6 +247,7 @@ func TestCopyRetryRecognizesAnAlreadySuccessfulRestore(t *testing.T) {
 	f, copies, _ := newCopyFixture(t)
 	router := &lostRestoreAck{transferRouter: f.router}
 	copies.setTestRemote(router)
+
 	input := f.server.ServerConfiguration
 	input.SparkID = "target"
 
@@ -651,6 +653,7 @@ func TestBackupDiscoveryExcludesOnlyActiveCopyArchive(t *testing.T) {
 	job := copyJob(t, copies, saved.ID)
 	backups := copies.Backups
 	ordinary := "full-" + f.server.ID + ".tar.gz"
+
 	listing := model.FileResult{Entries: []model.FileEntry{
 		{Name: model.CopyArchiveName(job.ID), Size: 10},
 		{Name: ordinary, Size: 20},
@@ -765,11 +768,14 @@ func TestCopyUploadRecoversAfterSparkAndPanelRestart(t *testing.T) {
 func TestConfigurationOnlyCopyDoesNotRequireFileDispatch(t *testing.T) {
 	f, copies, _ := newCopyFixture(t)
 	copies.setTestRemote(struct{ ConfigurationDispatcher }{copies.Lifecycle.Remote})
+
 	input := f.server.ServerConfiguration
+
 	input.Name, input.SparkID, input.Ports = "Settings only", "target", f.ports
 	if _, err := copies.Create(t.Context(), f.server.ID, input, 1, false, true, nil); !errors.Is(err, ErrDeploymentUnavailable) {
 		t.Fatalf("file copy without a dispatcher: %v", err)
 	}
+
 	if _, err := copies.Create(t.Context(), f.server.ID, input, 1, false, false, nil); err != nil {
 		t.Fatal(err)
 	}
