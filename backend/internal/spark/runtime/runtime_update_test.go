@@ -170,7 +170,13 @@ func TestRuntimeUpdateSharedTagAndPowerState(t *testing.T) {
 		t.Fatal(s, h.created, h.pulled, h.stops)
 	}
 
-	if data, err := os.ReadFile(world); err != nil || string(data) != "saved" {
+	// The worker clears Busy before releasing its maintenance read lock.
+	// Wait for that release before reading the world and calling Prune.
+	m.maintenance.Lock()
+	data, err := os.ReadFile(world)
+	m.maintenance.Unlock()
+
+	if err != nil || string(data) != "saved" {
 		t.Fatal("lost world", string(data), err)
 	}
 

@@ -313,9 +313,8 @@ func TestConfigurationExamplesReachReadinessAfterRestart(t *testing.T) {
 			for _, a := range []model.ServerAction{model.ServerActionStart, model.ServerActionRestart} {
 				action(t, r, "spark", model.RuntimeRequest{ServerID: id, Action: a, OperationID: string(a)})
 				awaitSuccess(t, r, "spark", id)
+				awaitGameReadiness(t, r, "spark", id)
 			}
-
-			awaitGameReadiness(t, r, "spark", id)
 		})
 	}
 }
