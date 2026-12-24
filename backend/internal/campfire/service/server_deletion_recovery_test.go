@@ -29,6 +29,7 @@ func (r lostDeleteResponse) Action(ctx context.Context, spark string, request mo
 func TestDeleteClearsRuntimeAndDeliveryCaches(t *testing.T) {
 	f := newTransferFixture(t)
 	d := f.service.Lifecycle
+
 	id := f.server.ID
 	if _, ok := d.statuses[id]; !ok || d.delivered[id] == "" {
 		t.Fatal("installed server missing from caches")
@@ -41,6 +42,7 @@ func TestDeleteClearsRuntimeAndDeliveryCaches(t *testing.T) {
 	if _, ok := d.statuses[id]; ok {
 		t.Error("deleted server retained runtime status")
 	}
+
 	if _, ok := d.delivered[id]; ok {
 		t.Error("deleted server retained delivery revision")
 	}
@@ -113,6 +115,7 @@ func TestPendingServerDeletionFencesRetentionAcrossFailureAndRestart(t *testing.
 			restarted := &ServerLifecycleService{DeploymentService: DeploymentService{Servers: NewServerService(repository.NewServerRepository(f.db.ORM()), original.Embers), Sparks: original.Sparks, Embers: original.Embers, Remote: router}}
 
 			backups = NewBackupService(repository.NewBackupRepository(f.db.ORM()), restarted, remote)
+
 			restarted.Backups = backups
 			if err := backups.reconcile(t.Context(), f.server.ID); !errors.Is(err, repository.ErrServerDeleting) {
 				t.Fatal("retention did not honor pending deletion", err)

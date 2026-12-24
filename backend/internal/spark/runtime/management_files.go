@@ -135,24 +135,30 @@ func (m *Manager) acquireScan(ctx context.Context, e *entry, q model.FileRequest
 	if !measurement && e.searching {
 		return nil, nil, fileFailure(model.FileBusy, "Wait for the current file operation to finish.")
 	}
+
 	if err := m.scanAdmission(q.ServerID, e); err != nil {
 		return nil, nil, err
 	}
+
 	if !measurement {
 		e.searching = true
 		return ctx, func() { e.mu.Lock(); e.searching = false; e.mu.Unlock() }, nil
 	}
+
 	if e.measurement != nil {
 		return nil, nil, fileFailure(model.FileBusy, "Wait for the current file operation to finish.")
 	}
+
 	select {
 	case m.measurementSlots <- struct{}{}:
 	default:
 		return nil, nil, fileFailure(model.FileBusy, "File scan capacity reached. Try again shortly.")
 	}
+
 	ctx, cancel := context.WithCancel(ctx)
 	w := &folderWalk{cancel: cancel, done: make(chan struct{})}
 	e.measurement = w
+
 	return ctx, func() {
 		cancel()
 		close(w.done)

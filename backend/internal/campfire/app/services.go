@@ -82,6 +82,7 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 		Media:   service.NewGameMediaService(repository.NewGameMediaRepository(orm, publisher)),
 	}
 	observer.WithGameState(games)
+
 	transfers := service.NewTransferService(repository.NewTransferRepository(orm, publisher), lifecycle)
 	copies := service.NewCopyService(repository.NewCopyRepository(orm, publisher), lifecycle)
 

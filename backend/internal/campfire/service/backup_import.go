@@ -285,6 +285,7 @@ func (u *BackupUpload) publishBytes(ctx context.Context, lifecycle *ServerLifecy
 			if backups == nil {
 				return ErrDeploymentUnavailable
 			}
+
 			chunk, err := backups.ReadArchive(ctx, u.BackupID, request.Offset)
 			if err != nil {
 				return err

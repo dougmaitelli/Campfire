@@ -156,13 +156,16 @@ func (m *Manager) uploadBackup(ctx context.Context, e *entry, q model.FileReques
 		// failed. Only that exact link shares the staging file's slot.
 		destination := filepath.Join(directory, q.Path)
 		published := ""
+
 		if target, err := os.Lstat(destination); err == nil {
 			source, err := file.Stat()
 			if err != nil || !target.Mode().IsRegular() || !os.SameFile(source, target) {
 				return result, fileFailure(model.FileConflict, "Backup already exists.")
 			}
+
 			published = q.Path
 		}
+
 		if err := admitBackup(directory, filepath.Base(file.Name()), published); err != nil {
 			return result, err
 		}

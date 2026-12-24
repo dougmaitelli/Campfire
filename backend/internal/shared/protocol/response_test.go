@@ -17,18 +17,23 @@ func TestCommandResponseHasExactlyOneResult(t *testing.T) {
 		func(r *CommandResponse) { r.Receipt = &model.ConfigurationReceipt{} },
 		func(r *CommandResponse) { r.Status = &model.RuntimeStatus{} },
 	}
+
 	if (CommandResponse{ID: "id"}).HasExactlyOneResult() {
 		t.Fatal("ID alone is not a result")
 	}
+
 	for i, set := range variants {
 		var single CommandResponse
 		set(&single)
+
 		if !single.HasExactlyOneResult() {
 			t.Errorf("rejected single result: %+v", single)
 		}
+
 		for _, other := range variants[:i] {
 			pair := single
 			other(&pair)
+
 			if pair.HasExactlyOneResult() {
 				t.Errorf("accepted multiple results: %+v", pair)
 			}

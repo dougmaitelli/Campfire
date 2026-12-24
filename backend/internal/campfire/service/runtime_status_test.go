@@ -90,6 +90,7 @@ func TestRuntimeStatusCacheRejectsStalePlacementAndConsoleContent(t *testing.T) 
 func TestCachedStateRejectsPreviousPlacementAndInvalidTimes(t *testing.T) {
 	var cache runtimeStatusCache
 	cache.cacheStatus("source", model.RuntimeStatus{ServerID: "game", State: model.RuntimeStateRunning})
+
 	if got := cache.CachedState("game", "target"); got != model.RuntimeStateUnknown {
 		t.Errorf("destination inherited source state: %v", got)
 	}
@@ -107,10 +108,12 @@ func TestRuntimeCachePrunesOnlyRemovedServers(t *testing.T) {
 	for _, id := range []string{"keep", "gone"} {
 		cache.cacheStatus("node", model.RuntimeStatus{ServerID: id, State: model.RuntimeStateRunning})
 	}
+
 	removed := cache.pruneStatuses([]model.ResourceTarget{{ID: "keep", SparkID: "node"}})
 	if len(removed) != 1 || removed[0] != "gone" {
 		t.Fatalf("unexpected removed servers: %v", removed)
 	}
+
 	if cache.CachedState("keep", "node") != model.RuntimeStateRunning || cache.CachedState("gone", "node") != model.RuntimeStateUnknown {
 		t.Fatal("wrong cached state after pruning")
 	}
