@@ -16,8 +16,8 @@ import (
 
 func TestUserAndRoleAccessGrants(t *testing.T) {
 	f := newAccessFixture(t)
-	_, creator := f.user("creator", database.UserRole)
-	_, viewer := f.user("viewer", database.UserRole)
+	_, creator := f.seededRegularUser(t, "creator")
+	_, viewer := f.seededRegularUser(t, "viewer")
 	node, _, input := serverFixture(t, f.admin)
 	sparkAccess := "/api/v1/sparks/" + node.ID + "/access"
 

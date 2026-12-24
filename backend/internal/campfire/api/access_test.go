@@ -2,6 +2,9 @@ package api_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -179,9 +182,49 @@ func (f *accessFixture) user(name string, role int64) (database.User, http.Handl
 		f.t.Fatal(err)
 	}
 
-	return user, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return user, f.browser(token, session.CSRF)
+}
+
+// seededRegularUser is for permission checks only. Use f.user for account
+// creation, credentials, login or their audit events.
+func (f *accessFixture) seededRegularUser(t *testing.T, name string) (database.User, http.Handler) {
+	t.Helper()
+
+	store := repository.NewAuthRepository(f.db.ORM())
+	email := name + "@example.test"
+	user := database.User{Username: name, Email: email, OIDCLinkEmail: &email, RoleID: database.UserRole, CredentialVersion: 1}
+
+	if err := store.Access().CreateUser(t.Context(), &user); err != nil {
+		t.Fatal(err)
+	}
+
+	// Match the browser token format so every request goes through auth.Session.
+	randomToken := func() string {
+		var raw [32]byte
+
+		_, _ = rand.Read(raw[:])
+
+		return base64.RawURLEncoding.EncodeToString(raw[:])
+	}
+	token := randomToken()
+	now := time.Now()
+	session := database.UserSession{
+		Hash: fmt.Sprintf("%x", sha256.Sum256([]byte(token))), CSRF: randomToken(),
+		UserID: user.ID, CredentialVersion: user.CredentialVersion,
+		CreatedAt: now.Unix(), LastSeenAt: now.Unix(), ExpiresAt: now.Add(limits.SessionLifetime).Unix(),
+	}
+
+	if err := store.CreateSession(t.Context(), session, "", now); err != nil {
+		t.Fatal(err)
+	}
+
+	return user, f.browser(token, session.CSRF)
+}
+
+func (f *accessFixture) browser(token, csrf string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.AddCookie(&http.Cookie{Name: "campfire_session", Value: token})
-		r.Header.Set("X-CSRF-Token", session.CSRF)
+		r.Header.Set("X-CSRF-Token", csrf)
 		f.panel.ServeHTTP(w, r)
 	})
 }

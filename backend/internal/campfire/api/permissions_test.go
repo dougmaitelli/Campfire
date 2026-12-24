@@ -45,7 +45,7 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 	}
 	for _, check := range cases {
 		t.Run(check.name, func(t *testing.T) {
-			user, handler := f.user(check.name, database.UserRole)
+			user, handler := f.seededRegularUser(t, check.name)
 
 			body, err := json.Marshal(map[string]any{"name": check.name, "scope": "server", "permissions": append([]model.PermissionID{accessperm.ServerView}, check.grants...)})
 			if err != nil {
@@ -144,7 +144,7 @@ func TestScheduleReadersCannotToggleRestarts(t *testing.T) {
 		{"configurer", `["server.configure","server.schedules.read"]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			user, handler := f.user(tc.name, database.UserRole)
+			user, handler := f.seededRegularUser(t, tc.name)
 			response := request(f.admin, "POST", "/api/v1/roles", fmt.Sprintf(`{"name":%q,"scope":"server","permissions":%s}`, "Schedule "+tc.name, tc.permissions))
 
 			var role service.RoleView

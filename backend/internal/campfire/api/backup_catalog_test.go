@@ -57,9 +57,9 @@ func (l *catalogReadTrace) Trace(ctx context.Context, begin time.Time, fc func()
 
 func TestBackupCatalogFiltersServerPermissions(t *testing.T) {
 	f := newAccessFixture(t)
-	ownerUser, owner := f.user("owner", database.UserRole)
-	_, member := f.user("member", database.UserRole)
-	_, outsider := f.user("outsider", database.UserRole)
+	ownerUser, owner := f.seededRegularUser(t, "owner")
+	_, member := f.seededRegularUser(t, "member")
+	_, outsider := f.seededRegularUser(t, "outsider")
 	_, _, input := serverFixture(t, f.admin)
 	input.MemoryMB, input.DiskMB = 512, 1024
 	servers := make([]model.Server, 0, 2)
@@ -86,7 +86,7 @@ func TestBackupCatalogFiltersServerPermissions(t *testing.T) {
 	}
 	orm := f.db.ORM()
 	trace := traceCatalogReads(t, orm)
-	_, multiServerMember := f.user("multi-server-member", database.UserRole)
+	_, multiServerMember := f.seededRegularUser(t, "multi-server-member")
 
 	var firstServerReads int
 
