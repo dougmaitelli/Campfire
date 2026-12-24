@@ -96,6 +96,36 @@ func TestDiscordSetupPersistsPrivateCredentialsAndRotatesThem(t *testing.T) {
 	}
 }
 
+func TestDiscordBotChangeRequiresUnboundConnection(t *testing.T) {
+	_, setup, store, id := deliveryService(t, fixture.DiscordHandler())
+	ctx := t.Context()
+	admin := testPrincipal(true)
+
+	connection, err := setup.connection(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The fixture now reports bot 100 for a connection saved with bot 101.
+	connection.Config = json.RawMessage(`{"bot_id":"101","guild_id":"200"}`)
+	if err := store.UpdateConnection(ctx, connection); err != nil {
+		t.Fatal(err)
+	}
+
+	input := DiscordIntegrationInput{Enabled: true, GuildID: "200"}
+	if _, err := setup.Save(ctx, admin, input); !errors.Is(err, repository.ErrIntegrationConflict) {
+		t.Fatal("bot changed with an existing binding", err)
+	}
+
+	if err := store.DeleteBinding(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := setup.Save(ctx, admin, input); err != nil {
+		t.Fatal("bot change rejected after removing the last binding", err)
+	}
+}
+
 func TestDiscordDisableWorksWhenRemoteAccessFails(t *testing.T) {
 	var unavailable atomic.Bool
 

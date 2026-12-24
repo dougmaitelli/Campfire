@@ -218,13 +218,11 @@ func (s *DiscordIntegrationService) SaveServerIntegrationChanges(ctx context.Con
 				return err
 			}
 		}
-		// Vacate moving destinations only within this transaction. Discord IDs are
-		// numeric, so this reserved namespace cannot collide with a real channel.
-		// Worker references remain unchanged and readers never see these values.
+
+		// Free all moving destinations before assigning any of them so channels can swap.
 		for _, item := range prepared {
 			if item.previous != nil && item.previous.DestinationID != item.next.DestinationID {
-				if err := tx.Model(&database.ServerIntegration{}).Where("id = ? AND server_id = ?", item.next.ID, serverID).
-					Update("destination_id", "moving:"+item.next.ID).Error; err != nil {
+				if err := store.VacateBindingDestination(ctx, serverID, item.next.ID); err != nil {
 					return err
 				}
 			}

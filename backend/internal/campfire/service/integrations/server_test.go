@@ -195,6 +195,14 @@ func TestServerIntegrationRequiresConfigurationAndSourcePermissionsBeforeNetwork
 
 	calls.Store(0)
 
+	if _, err := setup.ServerChannels(ctx, "missing", "", nil); !errors.Is(err, repository.ErrAccessDenied) {
+		t.Fatal("missing server disclosed before checking permission", err)
+	}
+
+	if _, err := setup.ServerChannels(ctx, "missing", "", minimal); !errors.Is(err, repository.ErrIntegrationNotFound) {
+		t.Fatal("missing server was not reported as an absent integration", err)
+	}
+
 	for _, grants := range [][]model.PermissionID{nil, {accessperm.ServerView}, {accessperm.ServerConfigure}, {accessperm.ServerView, accessperm.ServerOperate}} {
 		if _, err := setup.singleServerSettings(ctx, "first", grants); !errors.Is(err, repository.ErrAccessDenied) {
 			t.Fatal("settings permission bypass", err)

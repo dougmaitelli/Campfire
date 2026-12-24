@@ -4,19 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"slices"
 	"time"
 
-	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	integrationmodel "campfire/internal/campfire/integrations"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/serverevents"
 	"campfire/internal/campfire/service/integrations/discord"
 	"campfire/internal/shared/model"
-
-	"gorm.io/gorm"
 )
 
 // SourceOption keeps data-source authorization independent of the provider.
@@ -78,14 +74,7 @@ func (s *DiscordIntegrationService) requireServerIntegration(ctx context.Context
 		return repository.ErrAccessDenied
 	}
 
-	var row database.Server
-
-	err := s.db.WithContext(ctx).Select("id").Where("id = ?", serverID).Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return repository.ErrIntegrationNotFound
-	}
-
-	return err
+	return repository.NewIntegrationRepository(s.db).RequireServer(ctx, serverID)
 }
 
 func serverBinding(ctx context.Context, store *repository.IntegrationRepository, serverID, bindingID string) (integrationmodel.Binding, integrationmodel.Connection, error) {

@@ -316,12 +316,12 @@ func (s *DiscordIntegrationService) Save(ctx context.Context, p Principal, input
 		}
 
 		if previous.ID != "" && access != nil && (oldConfig.GuildID != access.Guild.ID || oldConfig.BotID != access.Bot.ID) {
-			var bindings int64
-			if err := tx.Model(&database.ServerIntegration{}).Where("integration_id = ?", previous.ID).Count(&bindings).Error; err != nil {
+			hasBindings, err := store.HasBindings(ctx, previous.ID)
+			if err != nil {
 				return err
 			}
 
-			if bindings != 0 {
+			if hasBindings {
 				return repository.ErrIntegrationConflict
 			}
 		}

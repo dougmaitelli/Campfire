@@ -89,6 +89,22 @@ func (r *IntegrationRepository) ListConnections(ctx context.Context) ([]integrat
 	return result, nil
 }
 
+// RequireServer checks the binding source without loading server configuration.
+func (r *IntegrationRepository) RequireServer(ctx context.Context, serverID string) error {
+	var row database.Server
+
+	return integrationError(r.db.WithContext(ctx).Select("id").Where("id = ?", serverID).Take(&row).Error)
+}
+
+// HasBindings includes disabled bindings and status pages on this connection.
+func (r *IntegrationRepository) HasBindings(ctx context.Context, integrationID string) (bool, error) {
+	var row database.ServerIntegration
+
+	result := r.db.WithContext(ctx).Select("id").Where("integration_id = ?", integrationID).Limit(1).Find(&row)
+
+	return result.RowsAffected != 0, result.Error
+}
+
 // CreateBinding enforces one binding per server, connection, and destination.
 func (r *IntegrationRepository) CreateBinding(ctx context.Context, value integrations.Binding) error {
 	if err := value.Validate(); err != nil {
@@ -103,6 +119,17 @@ func (r *IntegrationRepository) CreateBinding(ctx context.Context, value integra
 	row := database.ServerIntegration{ID: value.ID, IntegrationID: value.IntegrationID, ServerID: value.ServerID, StatusPageID: value.StatusPageID, DestinationID: value.DestinationID, Enabled: value.Enabled, Subscriptions: value.Subscriptions, Card: value.Card, CreatedAt: now, UpdatedAt: now}
 
 	return integrationError(r.db.WithContext(ctx).Omit(clause.Associations).Create(&row).Error)
+}
+
+// VacateBindingDestination frees a unique destination without touching the card
+// reference. Call only in the transaction that will write the final destinations.
+// The temporary value cannot collide with a numeric Discord channel ID.
+func (r *IntegrationRepository) VacateBindingDestination(ctx context.Context, serverID, bindingID string) error {
+	result := r.db.WithContext(ctx).Model(&database.ServerIntegration{}).
+		Where("id = ? AND server_id = ?", bindingID, serverID).
+		Update("destination_id", "moving:"+bindingID)
+
+	return integrationResult(result)
 }
 
 // UpdateBinding preserves the current external card reference, including its old
