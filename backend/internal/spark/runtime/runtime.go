@@ -551,13 +551,9 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	}
 
 	if q.Action.LocksFileSystem() {
-		if err := e.drainFolderWalk(ctx); err != nil {
+		if err := e.checkMaintenanceScansLocked(ctx); err != nil {
 			return model.RuntimeStatus{}, err
 		}
-	}
-
-	if q.Action.LocksFileSystem() && e.searching {
-		return model.RuntimeStatus{}, errors.New("wait for the filename search to finish")
 	}
 
 	if q.Action.LocksFileSystem() && m.fileOperations.Active(q.ServerID) {

@@ -122,12 +122,8 @@ func (m *Manager) Job(ctx context.Context, d model.Deployment, q model.JobReques
 		return m.transferProgress(t)
 	}
 
-	if err := e.drainFolderWalk(ctx); err != nil {
+	if err := e.checkMaintenanceScansLocked(ctx); err != nil {
 		return model.JobResult{}, err
-	}
-
-	if e.searching {
-		return model.JobResult{}, errors.New("wait for the filename search to finish")
 	}
 
 	if e.PendingRuntimeUpdate != nil {

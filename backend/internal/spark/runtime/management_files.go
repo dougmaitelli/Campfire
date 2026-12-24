@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 
 	"campfire/internal/shared/model"
 	"campfire/internal/spark/runtime/fileops"
@@ -105,7 +106,7 @@ type folderWalk struct {
 
 // Caller owns e.mu through admission of the maintenance operation. A walk
 // closes done after filesystem access ends and before reacquiring e.mu.
-func (e *entry) drainFolderWalk(ctx context.Context) error {
+func (e *entry) checkMaintenanceScansLocked(ctx context.Context) error {
 	if w := e.measurement; w != nil {
 		w.cancel()
 
@@ -114,6 +115,10 @@ func (e *entry) drainFolderWalk(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+	}
+
+	if e.searching {
+		return errors.New("wait for the filename search to finish")
 	}
 
 	return nil

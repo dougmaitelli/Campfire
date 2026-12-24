@@ -31,8 +31,8 @@ func (m *Manager) CanUpdate() error {
 	for _, entry := range entries {
 		entry.mu.Lock()
 		entry.expireUploads(time.Now())
-		err := entry.drainFolderWalk(ctx)
-		busy := err != nil || entry.searching || entry.Status.Busy || entry.files.ActiveUploads() || len(entry.backupUploads) > 0 || m.fileOperations.Active(entry.Status.ServerID)
+		err := entry.checkMaintenanceScansLocked(ctx)
+		busy := err != nil || entry.Status.Busy || entry.files.ActiveUploads() || len(entry.backupUploads) > 0 || m.fileOperations.Active(entry.Status.ServerID)
 		entry.mu.Unlock()
 
 		if busy {

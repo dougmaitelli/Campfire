@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,41 @@ func TestScanCancelledBeforeRegistration(t *testing.T) {
 
 	if !e.searching {
 		t.Fatal("cancelled scan released another search")
+	}
+}
+
+func TestForegroundSearchBlocksMaintenanceButNotStatus(t *testing.T) {
+	m, d := fileTestManager(t)
+
+	e, err := m.load(d.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, release, err := m.acquireScan(t.Context(), e, model.FileRequest{ServerID: d.ServerID, Operation: model.FileOperationSearch})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer release()
+
+	_, err = m.Execute(t.Context(), d, model.RuntimeRequest{ServerID: d.ServerID, OperationID: "backup", Action: model.ServerActionBackup})
+	if err == nil || !strings.Contains(err.Error(), "filename search") {
+		t.Fatalf("backup during search: %v", err)
+	}
+
+	job := model.JobRequest{ID: "transfer", ServerID: d.ServerID, Operation: model.JobOperationExport}
+	if _, err := m.Job(t.Context(), d, job); err == nil || !strings.Contains(err.Error(), "filename search") {
+		t.Fatalf("export during search: %v", err)
+	}
+
+	job.Operation = model.JobOperationStatus
+	if _, err := m.Job(t.Context(), d, job); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.CanUpdate(); err == nil || !strings.Contains(err.Error(), "before updating Spark") {
+		t.Fatalf("self-update during search: %v", err)
 	}
 }
 
@@ -114,7 +150,7 @@ func TestScanMeasurementContentionAndDrain(t *testing.T) {
 	defer cancel()
 
 	e.mu.Lock()
-	err = e.drainFolderWalk(ctx)
+	err = e.checkMaintenanceScansLocked(ctx)
 	e.mu.Unlock()
 
 	if err != nil {
