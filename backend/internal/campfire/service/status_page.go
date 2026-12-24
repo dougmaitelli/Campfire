@@ -14,9 +14,9 @@ import (
 
 // StatusPageService separates administrator publication from anonymous availability.
 type StatusPageService struct {
-	Store      *repository.StatusPageRepository
-	Deployment *DeploymentService
-	Discord    *integrationservice.DiscordIntegrationService
+	Store     *repository.StatusPageRepository
+	Lifecycle *ServerLifecycleService
+	Discord   *integrationservice.DiscordIntegrationService
 }
 
 // List requires current administrator authority and unrestricted token scope.
@@ -91,8 +91,8 @@ func (s *StatusPageService) Public(ctx context.Context, slug string) (statuspage
 
 	games := map[string]gameStateObservation{}
 
-	if s.Deployment != nil {
-		states, err := s.Deployment.cachedGameStates(ctx, gameRequests)
+	if s.Lifecycle != nil {
+		states, err := s.Lifecycle.cachedGameStates(ctx, gameRequests)
 		if err != nil {
 			return result, err
 		}
@@ -103,13 +103,13 @@ func (s *StatusPageService) Public(ctx context.Context, slug string) (statuspage
 	}
 
 	histories := make(map[string]model.AvailabilityHistory, len(targets))
-	if s.Deployment != nil && s.Deployment.History != nil {
+	if s.Lifecycle != nil && s.Lifecycle.History != nil {
 		ids := make([]string, 0, len(targets))
 		for _, target := range targets {
 			ids = append(ids, target.ServerID)
 		}
 
-		histories, err = s.Deployment.History.Store.Availability(ctx, ids, observed.Unix())
+		histories, err = s.Lifecycle.History.Store.Availability(ctx, ids, observed.Unix())
 		if err != nil {
 			return result, err
 		}
@@ -138,7 +138,7 @@ func (s *StatusPageService) Public(ctx context.Context, slug string) (statuspage
 }
 
 func (s *StatusPageService) pageObservations(targets []repository.PublishedTarget) []runtimeStatusObservation {
-	if s.Deployment == nil {
+	if s.Lifecycle == nil {
 		return make([]runtimeStatusObservation, len(targets))
 	}
 
@@ -147,7 +147,7 @@ func (s *StatusPageService) pageObservations(targets []repository.PublishedTarge
 		requests = append(requests, model.ResourceTarget{ID: target.ServerID, SparkID: target.SparkID})
 	}
 
-	return s.Deployment.cachedRuntimeStatuses(requests)
+	return s.Lifecycle.cachedRuntimeStatuses(requests)
 }
 
 func pageAvailability(target repository.PublishedTarget, observation runtimeStatusObservation, readAt time.Time) (statuspage.State, int64) {

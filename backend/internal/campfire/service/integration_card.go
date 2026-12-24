@@ -10,7 +10,7 @@ import (
 
 // IntegrationCard reads saved public metadata and already-collected runtime
 // data. Building or previewing a card never contacts Spark or Discord.
-func (s *DeploymentService) IntegrationCard(ctx context.Context, id string, settings core.CardSettings) (core.LiveCard, error) {
+func (s *ServerLifecycleService) IntegrationCard(ctx context.Context, id string, settings core.CardSettings) (core.LiveCard, error) {
 	if err := settings.Validate(); err != nil {
 		return core.LiveCard{}, err
 	}

@@ -380,7 +380,7 @@ func (a *API) provisioning(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, editorOptions{Sparks: sparks, Embers: editorEmbers(embers), S3Available: a.deployment != nil && a.deployment.Backups != nil && a.deployment.Backups.Remote != nil})
+	writeJSON(w, http.StatusOK, editorOptions{Sparks: sparks, Embers: editorEmbers(embers), S3Available: a.lifecycle != nil && a.backups != nil && a.backups.Remote != nil})
 }
 
 func (a *API) serverEditor(w http.ResponseWriter, r *http.Request) {
@@ -409,5 +409,5 @@ func (a *API) serverEditor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	proposal, managedChanges := editorEmberConfiguration(server, ember)
-	writeJSON(w, http.StatusOK, editorOptions{Sparks: []model.Spark{spark}, Embers: []model.Ember{serverview.EditorEmber(ember)}, S3Available: a.deployment != nil && a.deployment.Backups != nil && a.deployment.Backups.Remote != nil, EmberConfiguration: &proposal, EmberManagedChanges: managedChanges})
+	writeJSON(w, http.StatusOK, editorOptions{Sparks: []model.Spark{spark}, Embers: []model.Ember{serverview.EditorEmber(ember)}, S3Available: a.lifecycle != nil && a.backups != nil && a.backups.Remote != nil, EmberConfiguration: &proposal, EmberManagedChanges: managedChanges})
 }

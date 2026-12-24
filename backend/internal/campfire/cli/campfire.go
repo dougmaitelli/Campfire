@@ -307,14 +307,14 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 		deployment.Sparks.Updates.WithFetcher(source.LatestSparkVersion)
 	}
 
-	resources := deployment.History
+	resources := services.History
 
 	resources.Interval, resources.Retention, err = resourceHistoryConfig(flags)
 	if err != nil {
 		return err
 	}
 
-	activity := deployment.Activity
+	activity := services.Activity
 	activity.Retention = retention
 	services.Integrations.WithNotificationRetention(retention.NotificationAge())
 	notifications := services.Notifications
@@ -343,7 +343,7 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 			return fmt.Errorf("load SFTP host identity: %w", err)
 		}
 
-		gateway = &filesftp.Server{Auth: auth, Deployment: deployment, Audit: activity.Store, HostKey: key}
+		gateway = &filesftp.Server{Auth: auth, Lifecycle: services.Lifecycle, Audit: activity.Store, HostKey: key}
 	}
 
 	updates := service.NewUpdateScheduler(services.PanelUpdates, deployment.Embers.Updates, services.Plugins.Updates)
@@ -370,8 +370,8 @@ func RunWithOptions(ctx context.Context, args []string, options StartupOptions) 
 	}
 	defer activity.Close()
 
-	deployment.Backups.Start(ctx)
-	defer deployment.Backups.Close()
+	services.Backups.Start(ctx)
+	defer services.Backups.Close()
 
 	if err := notifications.Start(ctx); err != nil {
 		return fmt.Errorf("start notifications: %w", err)

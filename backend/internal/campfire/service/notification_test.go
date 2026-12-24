@@ -72,7 +72,7 @@ func TestAlertTransitionsAreSustainedAndUnknownDoesNotRecover(t *testing.T) {
 
 func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 	activity, db, _, owner := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	online := &activityConnectivity{}
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online
@@ -191,7 +191,7 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 
 func TestFailedCollectionDoesNotEvaluateCachedResources(t *testing.T) {
 	activity, db, _, owner := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	online := &activityConnectivity{}
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online
@@ -237,7 +237,7 @@ func TestAlertObservationGapsFollowResourceInterval(t *testing.T) {
 	for _, interval := range []time.Duration{10 * time.Second, time.Minute} {
 		t.Run(interval.String(), func(t *testing.T) {
 			activity, db, _, owner := activityFixture(t)
-			deployment := activity.deployment
+			deployment := activity.lifecycle
 			online := &activityConnectivity{}
 			online.online.Store(true)
 			deployment.Sparks.connectivity = online
@@ -275,7 +275,7 @@ func TestAlertObservationGapsFollowResourceInterval(t *testing.T) {
 
 func TestDeletedAccountSkipsOnlyItsPersonalDelivery(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
-	service := NewNotificationService(repository.NewNotificationRepository(db.ORM()), activity.deployment, activity.auth)
+	service := NewNotificationService(repository.NewNotificationRepository(db.ORM()), activity.lifecycle, activity.auth)
 	ctx := t.Context()
 	titles := make(chan string, 2)
 
@@ -329,7 +329,7 @@ func TestDeletedAccountSkipsOnlyItsPersonalDelivery(t *testing.T) {
 func TestAppriseExpiresQueuedWorkAcrossDowntime(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
 	store := repository.NewNotificationRepository(db.ORM())
-	s := NewNotificationService(store, activity.deployment, activity.auth)
+	s := NewNotificationService(store, activity.lifecycle, activity.auth)
 	ctx := t.Context()
 	now := time.Now()
 	enqueue := func(at time.Time, attempts int, due time.Time) int64 {
@@ -418,7 +418,7 @@ func TestAppriseRejectsExcessiveRetryDelays(t *testing.T) {
 
 			activity, db, _, _ := activityFixture(t)
 			store := repository.NewNotificationRepository(db.ORM())
-			s := NewNotificationService(store, activity.deployment, activity.auth)
+			s := NewNotificationService(store, activity.lifecycle, activity.auth)
 
 			var err error
 
@@ -462,7 +462,7 @@ func TestAppriseDeliveryExhaustsAutomatically(t *testing.T) {
 	defer host.Close()
 
 	activity, db, _, _ := activityFixture(t)
-	s := NewNotificationService(repository.NewNotificationRepository(db.ORM()), activity.deployment, activity.auth)
+	s := NewNotificationService(repository.NewNotificationRepository(db.ORM()), activity.lifecycle, activity.auth)
 
 	var err error
 
@@ -547,7 +547,7 @@ func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 	}
 
 	activity, db, _, _ := activityFixture(t)
-	service := NewNotificationService(repository.NewNotificationRepository(db.ORM()), activity.deployment, activity.auth)
+	service := NewNotificationService(repository.NewNotificationRepository(db.ORM()), activity.lifecycle, activity.auth)
 	service.Apprise = client
 	ctx := context.Background()
 

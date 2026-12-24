@@ -17,9 +17,9 @@ import (
 )
 
 func TestPluginPagesRespectViewerAssignmentAndRevision(t *testing.T) {
-	var deployment *service.DeploymentService
+	var deployment *service.ServerLifecycleService
 
-	f := newAccessFixtureWithServices(t, true, func(d *service.DeploymentService, _ *service.ActivityService) { deployment = d })
+	f := newAccessFixtureWithServices(t, true, func(d *service.ServerLifecycleService, _ *service.ActivityService) { deployment = d })
 	_, _, input := serverFixture(t, f.admin)
 	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
 

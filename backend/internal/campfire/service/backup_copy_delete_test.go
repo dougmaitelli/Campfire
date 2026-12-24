@@ -55,7 +55,7 @@ func TestPartialPurgeThenServerDeletionPreservesReadableLocalCopy(t *testing.T) 
 				}
 			}
 
-			backups.Deployment.Remote = failedLocalCopyRemoval{router}
+			backups.Lifecycle.Remote = failedLocalCopyRemoval{router}
 			if err := backups.Delete(t.Context(), f.server.ID, rows[0].Name, model.BackupStorageAll); err != nil {
 				t.Fatal(err)
 			}
@@ -66,7 +66,7 @@ func TestPartialPurgeThenServerDeletionPreservesReadableLocalCopy(t *testing.T) 
 
 			if checkpointFails {
 				var failure *model.FileError
-				if err := backups.Deployment.Delete(t.Context(), f.server.ID); !errors.As(err, &failure) || failure.Code != model.FileBusy {
+				if err := backups.Lifecycle.Delete(t.Context(), f.server.ID); !errors.As(err, &failure) || failure.Code != model.FileBusy {
 					t.Fatal("detached an unconfirmed removal", err)
 				}
 
@@ -89,7 +89,7 @@ func TestPartialPurgeThenServerDeletionPreservesReadableLocalCopy(t *testing.T) 
 				t.Fatal("incorrect checkpoint", row, err)
 			}
 
-			if err := backups.Deployment.Delete(t.Context(), f.server.ID); err != nil {
+			if err := backups.Lifecycle.Delete(t.Context(), f.server.ID); err != nil {
 				t.Fatal(err)
 			}
 

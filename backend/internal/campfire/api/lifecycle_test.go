@@ -198,7 +198,7 @@ func TestRuntimeImageUpdateRequiresAnEligibleInstalledServer(t *testing.T) {
 }
 
 func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
-	f := newAccessFixtureWithServices(t, true, func(d *service.DeploymentService, a *service.ActivityService) { d.Activity = a })
+	f := newAccessFixtureWithServices(t, true, func(d *service.ServerLifecycleService, a *service.ActivityService) { d.Activity = a })
 	_, _, input := serverFixture(t, f.admin)
 	input.GameIntegration = true
 	created := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
@@ -299,11 +299,11 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 	manager.FileOwner = func(*os.File, string) error { return nil }
 	defer manager.Close()
 
-	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: &agent.ConfigurationStore{Directory: filepath.Join(directory, "servers"), Runtime: manager}}
+	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: &agent.ConfigurationStore{Directory: filepath.Join(directory, "servers"), Runtime: manager}}}
 	servers.WithSparks(sparks).WithRuntimeGuard(deployment)
 	activity := service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, service.NewAuthService(repository.NewAuthRepository(db.ORM())))
 	deployment.Activity = activity
-	handler := authenticatedTestAPI(t, db, api.New(sparks, embers, servers).WithDeployment(deployment).WithActivity(activity))
+	handler := authenticatedTestAPI(t, db, api.New(sparks, embers, servers).WithLifecycle(deployment).WithActivity(activity))
 	_, _, input := serverFixture(t, handler)
 
 	response := request(handler, "POST", "/api/v1/servers", configJSON(t, input))

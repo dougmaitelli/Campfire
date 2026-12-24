@@ -51,18 +51,18 @@ func (c AlertConfig) Validate() error {
 
 // NotificationService evaluates collected resources and delivers notifications.
 type NotificationService struct {
-	Store      *repository.NotificationRepository
-	Config     AlertConfig
-	Apprise    *AppriseClient
-	deployment *DeploymentService
-	auth       *AuthService
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
+	Store     *repository.NotificationRepository
+	Config    AlertConfig
+	Apprise   *AppriseClient
+	lifecycle *ServerLifecycleService
+	auth      *AuthService
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
 }
 
 // NewNotificationService constructs a persistent inbox and monitoring service.
-func NewNotificationService(store *repository.NotificationRepository, deployment *DeploymentService, auth *AuthService) *NotificationService {
-	return &NotificationService{Store: store, Config: DefaultAlertConfig(), deployment: deployment, auth: auth}
+func NewNotificationService(store *repository.NotificationRepository, lifecycle *ServerLifecycleService, auth *AuthService) *NotificationService {
+	return &NotificationService{Store: store, Config: DefaultAlertConfig(), lifecycle: lifecycle, auth: auth}
 }
 
 // Start validates alert settings and starts the external delivery worker.
@@ -272,7 +272,7 @@ func (s *NotificationService) observe(ctx context.Context, observation alertObse
 	return s.Store.Observe(ctx, key, s.Apprise != nil, func(state *database.AlertState) *events.MonitoringAlertChanged {
 		state.TargetType, state.TargetID = observation.TargetType, observation.TargetID
 
-		changed := transitionAlert(state, observation.Condition, observation.At.Unix(), int64(s.Config.Duration.Seconds()), int64((3*s.deployment.History.Interval + resourceSampleTimeout).Seconds()))
+		changed := transitionAlert(state, observation.Condition, observation.At.Unix(), int64(s.Config.Duration.Seconds()), int64((3*s.lifecycle.History.Interval + resourceSampleTimeout).Seconds()))
 		if !changed {
 			return nil
 		}
@@ -291,7 +291,7 @@ func (s *NotificationService) observe(ctx context.Context, observation alertObse
 }
 
 func (s *NotificationService) scan(ctx context.Context) error {
-	snapshot, err := s.deployment.Monitoring(ctx, Principal{Admin: true})
+	snapshot, err := s.lifecycle.Monitoring(ctx, Principal{Admin: true})
 	if err != nil {
 		return err
 	}

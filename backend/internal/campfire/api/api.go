@@ -24,33 +24,36 @@ import (
 
 // API translates HTTP requests into service calls.
 type API struct {
-	themeCatalog   themes.Catalog
-	panelVersion   func() string
-	sparks         *service.SparkService
-	embers         *service.EmberService
-	servers        *service.ServerService
-	agents         *agents.Hub
-	deployment     *service.DeploymentService
-	eventStore     *repository.GameEventRepository
-	mediaStore     *repository.GameMediaRepository
-	gameLabels     func(context.Context, string) (model.GameFieldLabels, error)
-	alertStore     *repository.LogAlertRepository
-	jobs           *repository.JobRepository
-	auth           *service.AuthService
-	access         *service.AccessService
-	origin         panelorigin.Origin
-	oidc           *service.OIDCService
-	activity       *service.ActivityService
-	serverActivity *repository.ServerActivityRepository
-	notifications  *service.NotificationService
-	push           *service.PushService
-	integrations   *integrationservice.DiscordIntegrationService
-	plugins        *service.PluginService
-	pluginUploads  chan struct{}
-	pageLoads      chan struct{}
-	backupImports  *service.BackupRecoveryService
-	statusPages    *service.StatusPageService
-	now            func() time.Time
+	themeCatalog    themes.Catalog
+	panelVersion    func() string
+	sparks          *service.SparkService
+	embers          *service.EmberService
+	servers         *service.ServerService
+	agents          *agents.Hub
+	lifecycle       *service.ServerLifecycleService
+	backups         *service.BackupService
+	eventStore      *repository.GameEventRepository
+	mediaStore      *repository.GameMediaRepository
+	gameLabels      func(context.Context, string) (model.GameFieldLabels, error)
+	alertStore      *repository.LogAlertRepository
+	jobs            *repository.JobRepository
+	copyService     *service.CopyService
+	transferService *service.TransferService
+	auth            *service.AuthService
+	access          *service.AccessService
+	origin          panelorigin.Origin
+	oidc            *service.OIDCService
+	activity        *service.ActivityService
+	serverActivity  *repository.ServerActivityRepository
+	notifications   *service.NotificationService
+	push            *service.PushService
+	integrations    *integrationservice.DiscordIntegrationService
+	plugins         *service.PluginService
+	pluginUploads   chan struct{}
+	pageLoads       chan struct{}
+	backupImports   *service.BackupRecoveryService
+	statusPages     *service.StatusPageService
+	now             func() time.Time
 }
 
 // WithThemeCatalog publishes the startup theme catalog, including to signed-out browsers.
@@ -104,6 +107,18 @@ func (a *API) WithAuthentication(auth *service.AuthService, origin panelorigin.O
 	return a
 }
 
+// WithBackups enables the managed backup catalog and retention policies.
+func (a *API) WithBackups(backups *service.BackupService) *API {
+	a.backups = backups
+	return a
+}
+
+// WithWorkflows registers copy and transfer services. Transfers also require WithJobs.
+func (a *API) WithWorkflows(copies *service.CopyService, transfers *service.TransferService) *API {
+	a.copyService, a.transferService = copies, transfers
+	return a
+}
+
 // WithJobs enables retained job history, retries and cancellation.
 func (a *API) WithJobs(store *repository.JobRepository) *API {
 	a.jobs = store
@@ -122,9 +137,9 @@ func (a *API) WithLogAlerts(store *repository.LogAlertRepository) *API {
 	return a
 }
 
-// WithDeployment enables explicit delivery of saved server configurations.
-func (a *API) WithDeployment(deployment *service.DeploymentService) *API {
-	a.deployment = deployment
+// WithLifecycle enables server operations and configuration delivery.
+func (a *API) WithLifecycle(lifecycle *service.ServerLifecycleService) *API {
+	a.lifecycle = lifecycle
 	return a
 }
 

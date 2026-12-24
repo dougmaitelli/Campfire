@@ -104,7 +104,7 @@ func newAccessFixtureWithAudit(t *testing.T, audit bool) *accessFixture {
 	return newAccessFixtureWithServices(t, audit, nil)
 }
 
-func newAccessFixtureWithServices(t *testing.T, audit bool, configure func(*service.DeploymentService, *service.ActivityService)) *accessFixture {
+func newAccessFixtureWithServices(t *testing.T, audit bool, configure func(*service.ServerLifecycleService, *service.ActivityService)) *accessFixture {
 	t.Helper()
 
 	db, err := database.Open(context.Background(), filepath.Join(t.TempDir(), "panel.db"))
@@ -118,25 +118,29 @@ func newAccessFixtureWithServices(t *testing.T, audit bool, configure func(*serv
 	sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), dispatch)
 	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
 	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
-	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: dispatch}
+	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: dispatch}}
 	servers.WithSparks(sparks).WithRuntimeGuard(deployment)
-	deployment.Copies = service.NewCopyService(repository.NewCopyRepository(db.ORM()), deployment)
+	copies := service.NewCopyService(repository.NewCopyRepository(db.ORM()), deployment)
 	games := &service.GameIntegrationService{Servers: servers}
 	games.Events = service.NewGameEventService(repository.NewGameEventRepository(db.ORM()))
 	games.Media = service.NewGameMediaService(repository.NewGameMediaRepository(db.ORM()))
 	deployment.WithGameState(games)
 	history := service.NewResourceHistoryService(repository.NewResourceHistoryRepository(db.ORM()), deployment)
 	deployment.History = history
-	deployment.Backups = service.NewBackupService(repository.NewBackupRepository(db.ORM()), deployment, nil)
+	backups := service.NewBackupService(repository.NewBackupRepository(db.ORM()), deployment, nil)
 	imports := service.NewBackupImports(t.TempDir(), service.BackupStagingCopies*model.DefaultUploadLimit)
-	deployment.Backups.LibraryDirectory = imports.ArchiveDirectory()
+	deployment.Backups = backups
+	copies.Backups = backups
+	backups.LibraryDirectory = imports.ArchiveDirectory()
 
 	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
-	recovery := &service.BackupRecoveryService{Sessions: imports, Backups: deployment.Backups, Embers: embers, Servers: servers, Access: auth.Access()}
-	panel := api.New(sparks, embers, servers).WithStatusPages(&service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment}).WithBackupImports(recovery).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithDeployment(deployment)
+	recovery := &service.BackupRecoveryService{Sessions: imports, Backups: backups, Embers: embers, Servers: servers, Access: auth.Access()}
+	panel := api.New(sparks, embers, servers).WithStatusPages(&service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Lifecycle: deployment}).WithBackupImports(recovery).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithLifecycle(deployment)
 	panel.WithGameData(games.Events.Store, games.Media.Store, games.StateLabels)
 	panel.WithLogAlerts(repository.NewLogAlertRepository(db.ORM()))
-	panel.WithJobs(repository.NewJobRepository(db.ORM()))
+	deployment.ActiveCopies = copies.Store
+	backups.ActiveCopies = copies.Store
+	panel.WithBackups(backups).WithWorkflows(copies, nil).WithJobs(repository.NewJobRepository(db.ORM()))
 	panel.WithNotifications(service.NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, auth))
 
 	if audit {

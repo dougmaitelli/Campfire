@@ -9,7 +9,7 @@ import (
 
 func TestConsoleCapabilityRejectsCommandsWithoutBlockingLogs(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	ember, err := d.Embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {

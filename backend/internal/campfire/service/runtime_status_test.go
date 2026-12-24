@@ -34,7 +34,7 @@ func TestRuntimeStatusEvidenceStaysOnSparkTransport(t *testing.T) {
 	}
 	check(remote.status, true)
 
-	live, err := activity.deployment.Action(t.Context(), "game", model.ServerActionStatus)
+	live, err := activity.lifecycle.Action(t.Context(), "game", model.ServerActionStatus)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestRuntimeStatusEvidenceStaysOnSparkTransport(t *testing.T) {
 		t.Fatal("lost public monitor error")
 	}
 
-	cached, err := activity.deployment.RuntimeStatuses(t.Context(), owner)
+	cached, err := activity.lifecycle.RuntimeStatuses(t.Context(), owner)
 	if err != nil || len(cached) != 1 {
 		t.Fatal(cached, err)
 	}
@@ -55,7 +55,7 @@ func TestRuntimeStatusEvidenceStaysOnSparkTransport(t *testing.T) {
 
 func TestRuntimeStatusCacheRejectsStalePlacementAndConsoleContent(t *testing.T) {
 	activity, _, _, owner := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	status := model.RuntimeStatus{ServerID: "game", State: model.RuntimeStateRunning, Ready: true, Logs: "private console", Metrics: &model.ResourceUsage{ServerID: "game"}}
 	deployment.cacheStatus("node", status)
 
@@ -84,5 +84,34 @@ func TestRuntimeStatusCacheRejectsStalePlacementAndConsoleContent(t *testing.T) 
 	rows, err = deployment.RuntimeStatuses(t.Context(), owner)
 	if err != nil || len(rows) != 0 {
 		t.Fatal("API token scopes leaked cached status", rows, err)
+	}
+}
+
+func TestCachedStateRejectsPreviousPlacementAndInvalidTimes(t *testing.T) {
+	var cache runtimeStatusCache
+	cache.cacheStatus("source", model.RuntimeStatus{ServerID: "game", State: model.RuntimeStateRunning})
+	if got := cache.CachedState("game", "target"); got != model.RuntimeStateUnknown {
+		t.Errorf("destination inherited source state: %v", got)
+	}
+
+	for _, offset := range []time.Duration{-10 * time.Second, time.Minute} {
+		cache.observed["game"] = time.Now().Add(offset)
+		if got := cache.CachedState("game", "source"); got != model.RuntimeStateUnknown {
+			t.Errorf("observation offset %v returned %v", offset, got)
+		}
+	}
+}
+
+func TestRuntimeCachePrunesOnlyRemovedServers(t *testing.T) {
+	var cache runtimeStatusCache
+	for _, id := range []string{"keep", "gone"} {
+		cache.cacheStatus("node", model.RuntimeStatus{ServerID: id, State: model.RuntimeStateRunning})
+	}
+	removed := cache.pruneStatuses([]model.ResourceTarget{{ID: "keep", SparkID: "node"}})
+	if len(removed) != 1 || removed[0] != "gone" {
+		t.Fatalf("unexpected removed servers: %v", removed)
+	}
+	if cache.CachedState("keep", "node") != model.RuntimeStateRunning || cache.CachedState("gone", "node") != model.RuntimeStateUnknown {
+		t.Fatal("wrong cached state after pruning")
 	}
 }

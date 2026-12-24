@@ -81,7 +81,7 @@ func TestTrackedOperationsRespectJobReservations(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			activity := s.deployment.Activity
+			activity := fixtureActivity(t, s)
 			if err := activity.process(ctx, run); err != nil {
 				t.Fatal(err)
 			}

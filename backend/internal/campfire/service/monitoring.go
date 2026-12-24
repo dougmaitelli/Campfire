@@ -71,7 +71,7 @@ func validUsage(usage model.ResourceUsage) bool {
 }
 
 // Metrics reads stored measurements; HTTP reads never trigger node sampling.
-func (s *DeploymentService) Metrics(ctx context.Context, id string) (model.ResourceUsage, error) {
+func (s *ServerLifecycleService) Metrics(ctx context.Context, id string) (model.ResourceUsage, error) {
 	if s.History == nil {
 		return model.ResourceUsage{}, ErrDeploymentUnavailable
 	}
@@ -80,7 +80,7 @@ func (s *DeploymentService) Metrics(ctx context.Context, id string) (model.Resou
 }
 
 // Monitoring authorizes inventory in one query and loads its latest stored samples.
-func (s *DeploymentService) Monitoring(ctx context.Context, principal Principal) (MonitoringSnapshot, error) {
+func (s *ServerLifecycleService) Monitoring(ctx context.Context, principal Principal) (MonitoringSnapshot, error) {
 	return s.monitoring(ctx, principal, nil)
 }
 
@@ -90,7 +90,7 @@ type monitoringWindow struct {
 	sparks  *pagination.Page[monitoringSparkSummary]
 }
 
-func (s *DeploymentService) monitoring(ctx context.Context, principal Principal, window *monitoringWindow) (MonitoringSnapshot, error) {
+func (s *ServerLifecycleService) monitoring(ctx context.Context, principal Principal, window *monitoringWindow) (MonitoringSnapshot, error) {
 	if s.History == nil {
 		return MonitoringSnapshot{}, ErrDeploymentUnavailable
 	}
@@ -234,16 +234,16 @@ func (s *DeploymentService) monitoring(ctx context.Context, principal Principal,
 	return snapshot, nil
 }
 
-func (s *DeploymentService) sparkConnected(sparkID string) bool {
+func (s *ServerLifecycleService) sparkConnected(sparkID string) bool {
 	return s.Sparks != nil && s.Sparks.connectivity != nil && s.Sparks.connectivity.Connected(sparkID)
 }
 
 // monitoredGame applies monitoring's sample and connectivity checks to cached game data.
-func (s *DeploymentService) monitoredGame(id, sparkID string, usage model.ResourceUsage, interval, now int64) *GameStateView {
+func (s *ServerLifecycleService) monitoredGame(id, sparkID string, usage model.ResourceUsage, interval, now int64) *GameStateView {
 	return s.monitoredGameView(id, sparkID, usage, interval, now, false)
 }
 
-func (s *DeploymentService) monitoredGameView(id, sparkID string, usage model.ResourceUsage, interval, now int64, countsOnly bool) *GameStateView {
+func (s *ServerLifecycleService) monitoredGameView(id, sparkID string, usage model.ResourceUsage, interval, now int64, countsOnly bool) *GameStateView {
 	if s.gameState == nil {
 		return nil
 	}
@@ -279,7 +279,7 @@ type MonitoringPage struct {
 
 // MonitoringPage returns server summaries visible to the principal and includes
 // Spark summaries for administrators with permission to manage Sparks.
-func (s *DeploymentService) MonitoringPage(ctx context.Context, principal Principal, request pagination.Request) (MonitoringPage, error) {
+func (s *ServerLifecycleService) MonitoringPage(ctx context.Context, principal Principal, request pagination.Request) (MonitoringPage, error) {
 	window := monitoringWindow{Request: request, servers: pagination.New[monitoringServerSummary](nil, request, 0)}
 
 	snapshot, err := s.monitoring(ctx, principal, &window)

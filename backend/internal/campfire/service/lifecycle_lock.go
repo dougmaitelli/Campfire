@@ -22,7 +22,7 @@ func (l *serverEditLock) applyReservation(server *model.Server) {
 
 // beforeEdit holds the lifecycle lock across a configuration save. Ember
 // revisions require runtime checks even for definition-only changes.
-func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input model.ServerConfiguration, revision bool) (*serverEditLock, error) {
+func (s *ServerLifecycleService) beforeEdit(ctx context.Context, id string, input model.ServerConfiguration, revision bool) (*serverEditLock, error) {
 	release, err := s.lockServer(ctx, id)
 	if err != nil {
 		return nil, err
@@ -89,15 +89,15 @@ func (s *DeploymentService) beforeEdit(ctx context.Context, id string, input mod
 }
 
 func (s *DeploymentService) acknowledged(server model.Server) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.deliveryMu.Lock()
+	defer s.deliveryMu.Unlock()
 
 	return !server.EmberReviewRequired && !server.DeploymentSyncRequired && server.EmberHash != "" && s.delivered[server.ID] == server.EmberHash
 }
 
 // Preserve the observed generation, not each intermediate drawer save. If the
 // observation is ambiguous, keep everything the old runtime might still use.
-func (s *DeploymentService) reservationBeforeEdit(server model.Server, status model.RuntimeStatus) *model.ReservationSnapshot {
+func (s *ServerLifecycleService) reservationBeforeEdit(server model.Server, status model.RuntimeStatus) *model.ReservationSnapshot {
 	previous := server.Reservation()
 	held := server.RetainedReservation
 
@@ -143,7 +143,7 @@ func (s *DeploymentService) reservationBeforeEdit(server model.Server, status mo
 	return &model.ReservationSnapshot{ResourceReservation: r, Revision: revision}
 }
 
-func (s *DeploymentService) reconcileReservation(ctx context.Context, server model.Server, status model.RuntimeStatus) error {
+func (s *ServerLifecycleService) reconcileReservation(ctx context.Context, server model.Server, status model.RuntimeStatus) error {
 	if status.ServerID != server.ID || status.Busy || status.RuntimeRecoveryPending || !s.acknowledged(server) {
 		return nil
 	}
@@ -194,38 +194,4 @@ func (s *DeploymentService) reconcileReservation(ctx context.Context, server mod
 	}
 
 	return s.Servers.store.UpdateRetainedReservation(ctx, server, next)
-}
-
-func (s *DeploymentService) lockServer(ctx context.Context, id string) (func(), error) {
-	s.mu.Lock()
-	if s.locks == nil {
-		s.locks = make(map[string]*deliveryLock)
-	}
-
-	lock := s.locks[id]
-	if lock == nil {
-		lock = &deliveryLock{gate: make(chan struct{}, 1)}
-		s.locks[id] = lock
-	}
-
-	lock.users++
-	s.mu.Unlock()
-
-	drop := func() {
-		s.mu.Lock()
-
-		lock.users--
-		if lock.users == 0 {
-			delete(s.locks, id)
-		}
-		s.mu.Unlock()
-	}
-
-	select {
-	case lock.gate <- struct{}{}:
-		return func() { <-lock.gate; drop() }, nil
-	case <-ctx.Done():
-		drop()
-		return nil, ctx.Err()
-	}
 }

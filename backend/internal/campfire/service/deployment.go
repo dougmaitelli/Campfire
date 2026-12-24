@@ -21,31 +21,13 @@ type ConfigurationDispatcher interface {
 
 // DeploymentService assembles saved configurations and dispatches them to their assigned node.
 type DeploymentService struct {
-	MaxUploadBytes   int64
-	Servers          *ServerService
-	Sparks           *SparkService
-	Embers           *EmberService
-	Remote           ConfigurationDispatcher
-	Activity         *ActivityService
-	Transfers        *TransferService
-	Copies           *CopyService
-	Backups          *BackupService
-	History          *ResourceHistoryService
-	gameState        *GameIntegrationService
-	ObserveLogAlerts func(context.Context, string, string, *model.LogObservation) error
-	Crashes          *repository.CrashRepository
-	mu               sync.Mutex
-	locks            map[string]*deliveryLock
-	statuses         map[string]model.RuntimeStatus
-	observed         map[string]time.Time
-	statusSparks     map[string]string
-	delivered        map[string]string
-}
-
-// WithGameState configures game state tracking before the service starts.
-func (s *DeploymentService) WithGameState(games *GameIntegrationService) *DeploymentService {
-	s.gameState = games
-	return s
+	ServerLockManager
+	deliveryMu sync.Mutex
+	Servers    *ServerService
+	Sparks     *SparkService
+	Embers     *EmberService
+	Remote     ConfigurationDispatcher
+	delivered  map[string]string
 }
 
 func (s *DeploymentService) guardServer(ctx context.Context, id string) error {
@@ -54,11 +36,6 @@ func (s *DeploymentService) guardServer(ctx context.Context, id string) error {
 	}
 
 	return s.Servers.store.GuardMutation(ctx, id)
-}
-
-type deliveryLock struct {
-	gate  chan struct{}
-	users int
 }
 
 // Sync delivers the saved definition without installing or starting a server.
@@ -158,9 +135,9 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 
 	revision := model.DeploymentHash(deployment)
 
-	s.mu.Lock()
+	s.deliveryMu.Lock()
 	delivered := s.delivered[id] == revision
-	s.mu.Unlock()
+	s.deliveryMu.Unlock()
 
 	if changedOnly && delivered {
 		return s.acknowledgeDelivery(ctx, server, model.ConfigurationReceipt{ServerID: id, Revision: revision})
@@ -186,9 +163,7 @@ func (s *DeploymentService) sendConfiguration(ctx context.Context, server model.
 	id := server.ID
 	// A lost or invalid receipt can mean Spark already replaced its local
 	// deployment. Don't let a later revert reuse the superseded cache entry.
-	s.mu.Lock()
-	delete(s.delivered, id)
-	s.mu.Unlock()
+	s.forgetDelivery(id)
 
 	receipt, err := s.Remote.Deploy(ctx, server.SparkID, deployment)
 	if err != nil {
@@ -199,13 +174,13 @@ func (s *DeploymentService) sendConfiguration(ctx context.Context, server model.
 		return model.ConfigurationReceipt{}, validation.Detail(ErrDeploymentUnavailable, "deployment.invalid_receipt")
 	}
 
-	s.mu.Lock()
+	s.deliveryMu.Lock()
 	if s.delivered == nil {
 		s.delivered = make(map[string]string)
 	}
 
 	s.delivered[id] = revision
-	s.mu.Unlock()
+	s.deliveryMu.Unlock()
 
 	return s.acknowledgeDelivery(ctx, server, receipt)
 }
@@ -220,4 +195,9 @@ func (s *DeploymentService) acknowledgeDelivery(ctx context.Context, server mode
 	}
 
 	return receipt, nil
+}
+func (s *DeploymentService) forgetDelivery(id string) {
+	s.deliveryMu.Lock()
+	delete(s.delivered, id)
+	s.deliveryMu.Unlock()
 }

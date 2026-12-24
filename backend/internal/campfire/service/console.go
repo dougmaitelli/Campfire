@@ -13,7 +13,7 @@ type ConsoleDispatcher interface {
 }
 
 // StreamConsole reads saved placement without deploying or locking lifecycle operations.
-func (s *DeploymentService) StreamConsole(ctx context.Context, id string, emit func(model.ConsoleEvent) error) error {
+func (s *ServerLifecycleService) StreamConsole(ctx context.Context, id string, emit func(model.ConsoleEvent) error) error {
 	server, err := s.Servers.Get(ctx, id)
 	if err != nil {
 		return err

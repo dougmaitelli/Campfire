@@ -69,7 +69,7 @@ func TestBackupUploadUsesStateStorageAndReservesAggregateCapacity(t *testing.T) 
 
 func TestPublishedBackupReleasesCapacityAndRechecksAccess(t *testing.T) {
 	f := newTransferFixture(t)
-	deployment := f.service.Deployment
+	deployment := f.service.Lifecycle
 	ctx := t.Context()
 
 	ember, err := deployment.Embers.Get(ctx, f.server.EmberID)
@@ -108,14 +108,14 @@ func TestPublishedBackupReleasesCapacityAndRechecksAccess(t *testing.T) {
 			return err
 		}
 
-		return u.Publish(ctx, deployment, id, func() error { return nil })
+		return u.Publish(ctx, deployment, nil, id, func() error { return nil })
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	err = imports.With(owner, token, func(u *BackupUpload) error {
-		return u.Publish(ctx, deployment, id, func() error { return repository.ErrAccessDenied })
+		return u.Publish(ctx, deployment, nil, id, func() error { return repository.ErrAccessDenied })
 	})
 	if !errors.Is(err, repository.ErrAccessDenied) {
 		t.Fatal("publication receipt bypassed current access", err)

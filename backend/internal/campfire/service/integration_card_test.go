@@ -14,7 +14,7 @@ import (
 
 func TestIntegrationCardUsesCurrentPlacementAndMonitoringFreshnessWithoutNetwork(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	online := &activityConnectivity{}
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online

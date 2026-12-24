@@ -36,7 +36,7 @@ func (r *priorConfigureRouter) SparkFeatures(string) (int, string, []string) {
 
 func TestConfigurationUpgradePreservesLocalLifecycle(t *testing.T) {
 	f, backups, _, router := backupFixture(t)
-	d := backups.Deployment
+	d := backups.Lifecycle
 	old := &priorConfigureRouter{backupTestRouter: router}
 	d.Remote = old
 	d.Sparks.connectivity = old
@@ -114,7 +114,7 @@ func TestConfigurationUpgradePreservesLocalLifecycle(t *testing.T) {
 
 func TestStatusCollectionResumesConfigurationAfterUpgrade(t *testing.T) {
 	f, backups, _, router := backupFixture(t)
-	d := backups.Deployment
+	d := backups.Lifecycle
 	peer := &priorConfigureRouter{backupTestRouter: router}
 	d.Remote, d.Sparks.connectivity = peer, peer
 	d.History = NewResourceHistoryService(repository.NewResourceHistoryRepository(f.db.ORM()), d)
@@ -128,8 +128,8 @@ func TestStatusCollectionResumesConfigurationAfterUpgrade(t *testing.T) {
 	}
 
 	for range 2 {
-		if err := collector.Collect(t.Context()); err != nil || peer.configures != 0 || d.CachedState(f.server.ID) != model.RuntimeStateStopped {
-			t.Fatal("expected status only", peer.configures, d.CachedState(f.server.ID), err)
+		if err := collector.Collect(t.Context()); err != nil || peer.configures != 0 || d.CachedState(f.server.ID, f.server.SparkID) != model.RuntimeStateStopped {
+			t.Fatal("expected status only", peer.configures, d.CachedState(f.server.ID, f.server.SparkID), err)
 		}
 	}
 

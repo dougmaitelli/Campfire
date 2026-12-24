@@ -72,7 +72,7 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 	ctx := t.Context()
 	activity, db, _, _ := activityFixture(t)
 	state := t.TempDir()
-	s := NewPluginService(db.ORM(), state, activity.deployment)
+	s := NewPluginService(db.ORM(), state, activity.lifecycle)
 	m := plugins.Manifest{ID: "example.events", Schema: 1, APIVersion: 1, Name: "Events", Version: "1.0.0", Permissions: []string{"events.power"}, Settings: []plugins.Setting{{Key: "token", Type: "secret", Required: true}, {Key: "chat", Type: "integer"}}}
 
 	first, err := s.Install(ctx, pluginBundle(t, m, 0))
@@ -208,7 +208,7 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
 	ctx := t.Context()
 	state := t.TempDir()
-	s := NewPluginService(db.ORM(), state, activity.deployment)
+	s := NewPluginService(db.ORM(), state, activity.lifecycle)
 	m := plugins.Manifest{ID: "example.credentials", Schema: 1, APIVersion: 1, Name: "Credentials", Version: "1.0.0", Permissions: []string{"events.power"}, Settings: []plugins.Setting{{Key: "token", Type: "secret", Required: true}}}
 
 	p, err := s.Install(ctx, pluginBundle(t, m, 0))
@@ -233,7 +233,7 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 	conn := db.ORM().Session(&gorm.Session{Initialized: true})
 	conn.Statement.ConnPool = lostPluginAckPool{pool}
 
-	interrupted := NewPluginService(conn, state, activity.deployment)
+	interrupted := NewPluginService(conn, state, activity.lifecycle)
 
 	config.ServerIDs = []string{"game"}
 	config.Settings["token"] = "original"
@@ -387,7 +387,7 @@ func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *test
 	ctx := t.Context()
 	activity, db, _, _ := activityFixture(t)
 	state := t.TempDir()
-	s := NewPluginService(db.ORM(), state, activity.deployment)
+	s := NewPluginService(db.ORM(), state, activity.lifecycle)
 	m := plugins.Manifest{
 		ID: "example.live", Schema: 1, APIVersion: 1, Name: "Live", Version: "1.0.0", Permissions: []string{"events.power"},
 		Settings: []plugins.Setting{{Key: "token", Type: "secret", Required: true}, {Key: "channel", Type: "string", Required: true}},
@@ -444,7 +444,7 @@ func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *test
 		t.Fatal("retired credential still available", err)
 	}
 
-	reopened := NewPluginService(db.ORM(), state, activity.deployment)
+	reopened := NewPluginService(db.ORM(), state, activity.lifecycle)
 
 	current, err := reopened.store.Get(ctx, m.ID)
 	if err != nil || current.State != "enabled" || !slices.Equal(current.ServerIDs, config.ServerIDs) {
@@ -459,7 +459,7 @@ func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *test
 func TestPluginStaleRemovalCannotDeleteReinstallation(t *testing.T) {
 	ctx := t.Context()
 	activity, db, _, _ := activityFixture(t)
-	s := NewPluginService(db.ORM(), t.TempDir(), activity.deployment)
+	s := NewPluginService(db.ORM(), t.TempDir(), activity.lifecycle)
 	m := plugins.Manifest{ID: "example.notify", Schema: 1, APIVersion: 1, Name: "Notify", Version: "1.0.0", Permissions: []string{"events.power"}}
 	pkg := pluginBundle(t, m, 0)
 
@@ -494,7 +494,7 @@ func TestPluginWorkerSuspendsFailuresAndNotifiesOnlyAdministrators(t *testing.T)
 	ctx := t.Context()
 	activity, db, _, _ := activityFixture(t)
 	state := t.TempDir()
-	s := NewPluginService(db.ORM(), state, activity.deployment)
+	s := NewPluginService(db.ORM(), state, activity.lifecycle)
 	m := plugins.Manifest{ID: "example.broken", Schema: 1, APIVersion: 1, Name: "Broken", Version: "1.0.0", Permissions: []string{"events.power", "servers.read"}}
 
 	p, err := s.Install(ctx, pluginBundle(t, m, 1))
@@ -524,7 +524,7 @@ func TestPluginWorkerSuspendsFailuresAndNotifiesOnlyAdministrators(t *testing.T)
 	}
 
 	// A new worker must pick up committed work without an in-memory wakeup.
-	s = NewPluginService(db.ORM(), state, activity.deployment)
+	s = NewPluginService(db.ORM(), state, activity.lifecycle)
 	for range 5 {
 		if claimed, err := s.deliverPlugin(ctx); !claimed || err != nil {
 			t.Fatal("lost work", err)

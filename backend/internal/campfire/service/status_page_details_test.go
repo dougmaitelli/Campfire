@@ -14,7 +14,7 @@ func TestPublicGameDetailsUseStoredObservationsAndCurrentPlacement(t *testing.T)
 	for _, scenario := range []string{"fresh", "old update", "future update", "stale sample", "sample error", "old usage placement", "old game placement", "old runtime placement", "disabled integration", "disabled spark", "disconnected", "invalidated", "stopped"} {
 		t.Run(scenario, func(t *testing.T) {
 			activity, db, _, _ := activityFixture(t)
-			d := activity.deployment
+			d := activity.lifecycle
 			online := &activityConnectivity{}
 			online.online.Store(scenario != "disconnected")
 			d.Sparks.connectivity = online
@@ -79,7 +79,7 @@ func TestPublicGameDetailsUseStoredObservationsAndCurrentPlacement(t *testing.T)
 				t.Fatal(err)
 			}
 
-			service := &StatusPageService{Store: store, Deployment: d}
+			service := &StatusPageService{Store: store, Lifecycle: d}
 
 			page, err := service.Public(t.Context(), "community")
 			if err != nil || len(page.Entries) != 1 {

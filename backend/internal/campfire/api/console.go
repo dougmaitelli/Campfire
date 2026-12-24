@@ -17,7 +17,7 @@ import (
 )
 
 func (a *API) streamConsole(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -28,7 +28,7 @@ func (a *API) streamConsole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if checker, ok := a.deployment.Remote.(interface{ CheckConsole(string) error }); ok {
+	if checker, ok := a.lifecycle.Remote.(interface{ CheckConsole(string) error }); ok {
 		if err := checker.CheckConsole(server.SparkID); err != nil {
 			writeError(w, errors.Join(service.ErrDeploymentUnavailable, err))
 			return
@@ -36,7 +36,7 @@ func (a *API) streamConsole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	a.serveConsoleEvents(w, r, func(ctx context.Context, emit func(model.ConsoleEvent) error) error {
-		return a.deployment.StreamConsole(ctx, server.ID, emit)
+		return a.lifecycle.StreamConsole(ctx, server.ID, emit)
 	}, func(checkCtx context.Context) bool {
 		principal, err := a.requestPrincipal(r.WithContext(checkCtx))
 		if err != nil {

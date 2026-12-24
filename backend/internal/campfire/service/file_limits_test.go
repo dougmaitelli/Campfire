@@ -9,7 +9,7 @@ import (
 )
 
 func TestUploadLimitCannotBeOverriddenByRequests(t *testing.T) {
-	deployment := &DeploymentService{MaxUploadBytes: 2 << 20}
+	deployment := &ServerLifecycleService{MaxUploadBytes: 2 << 20}
 	for _, request := range []model.FileRequest{
 		{Operation: "upload.begin", Size: 3 << 20, UploadLimit: model.FileTransferLimit},
 		{Operation: "upload.chunk", Offset: 2 << 20, Data: []byte("x"), UploadLimit: model.FileTransferLimit},
@@ -22,7 +22,7 @@ func TestUploadLimitCannotBeOverriddenByRequests(t *testing.T) {
 		}
 	}
 
-	if (&DeploymentService{}).UploadLimit() != model.DefaultUploadLimit {
+	if (&ServerLifecycleService{}).UploadLimit() != model.DefaultUploadLimit {
 		t.Fatal("incorrect default upload limit")
 	}
 }

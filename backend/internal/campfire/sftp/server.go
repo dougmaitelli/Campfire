@@ -26,7 +26,7 @@ import (
 type Server struct {
 	resumes          resumeTable
 	Auth             *service.AuthService
-	Deployment       *service.DeploymentService
+	Lifecycle        *service.ServerLifecycleService
 	Audit            *repository.ActivityRepository
 	HostKey          ssh.Signer
 	securityMu       sync.Mutex

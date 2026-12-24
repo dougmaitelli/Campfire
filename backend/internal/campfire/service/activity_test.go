@@ -93,7 +93,7 @@ func activityFixture(t *testing.T) (*ActivityService, *database.Database, *activ
 	auth := NewAuthService(repository.NewAuthRepository(db.ORM()))
 	embers := NewEmberService(repository.NewEmberRepository(db.ORM()))
 	runtime := &activityRuntime{status: model.RuntimeStatus{ServerID: "game", State: "stopped"}}
-	deployment := &DeploymentService{Servers: NewServerService(repository.NewServerRepository(db.ORM()), embers), Sparks: NewSparkService(repository.NewSparkRepository(db.ORM()), nil), Embers: embers, Remote: runtime}
+	deployment := &ServerLifecycleService{DeploymentService: DeploymentService{Servers: NewServerService(repository.NewServerRepository(db.ORM()), embers), Sparks: NewSparkService(repository.NewSparkRepository(db.ORM()), nil), Embers: embers, Remote: runtime}}
 	deployment.History = NewResourceHistoryService(repository.NewResourceHistoryRepository(db.ORM()), deployment)
 	activity := NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, auth)
 	deployment.Activity = activity
@@ -163,7 +163,7 @@ func TestStopInstallationRecordsInterruption(t *testing.T) {
 
 	runtime.status = model.RuntimeStatus{ServerID: "game", OperationID: run.ID, Operation: "install", State: "installing", Busy: true}
 
-	status, err := s.deployment.Action(ctx, "game", "stop")
+	status, err := s.lifecycle.Action(ctx, "game", "stop")
 	if err != nil || status.OperationID != run.ID || status.Busy {
 		t.Fatalf("stop installation: %+v, %v", status, err)
 	}
@@ -537,14 +537,14 @@ func TestOneOffScheduleConsumesOnlyItsStartedAttempt(t *testing.T) {
 func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
 	ctx := t.Context()
 	s, db, runtime, _ := activityFixture(t)
-	s.deployment.Sparks.connectivity = &activityConnectivity{}
+	s.lifecycle.Sparks.connectivity = &activityConnectivity{}
 
 	admin, err := s.principal(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	service := NewPluginService(db.ORM(), t.TempDir(), s.deployment)
+	service := NewPluginService(db.ORM(), t.TempDir(), s.lifecycle)
 	t.Cleanup(service.Close)
 
 	m := plugins.Manifest{
@@ -601,7 +601,7 @@ func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
 	}
 
 	// A Spark cannot complete panel work by reporting the same operation ID.
-	if err := s.deployment.recordObservation(ctx, "game", model.RuntimeStatus{OperationID: runs[0].ID}); err != nil {
+	if err := s.recordObservation(ctx, "game", model.RuntimeStatus{OperationID: runs[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -623,7 +623,7 @@ func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
 func TestOfflineSchedulesStayDefinitionsAndUseEditsOnReconnect(t *testing.T) {
 	s, db, runtime, owner := activityFixture(t)
 	connection := &activityConnectivity{}
-	s.deployment.Sparks.connectivity = connection
+	s.lifecycle.Sparks.connectivity = connection
 	item := savedSchedule(t, s, owner, "command")
 
 	ctx, cancel := context.WithCancel(t.Context())

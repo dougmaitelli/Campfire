@@ -100,11 +100,11 @@ func pluginArchiveWithAssets(t *testing.T, manifest string, files map[string]str
 
 func TestServerPluginActions(t *testing.T) {
 	var (
-		deployment *service.DeploymentService
+		deployment *service.ServerLifecycleService
 		activity   *service.ActivityService
 	)
 
-	f := newAccessFixtureWithServices(t, true, func(d *service.DeploymentService, a *service.ActivityService) {
+	f := newAccessFixtureWithServices(t, true, func(d *service.ServerLifecycleService, a *service.ActivityService) {
 		deployment, activity = d, a
 	})
 	_, _, input := serverFixture(t, f.admin)
@@ -283,11 +283,11 @@ func TestServerPluginActions(t *testing.T) {
 
 func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	var (
-		deployment *service.DeploymentService
+		deployment *service.ServerLifecycleService
 		activity   *service.ActivityService
 	)
 
-	f := newAccessFixtureWithServices(t, true, func(d *service.DeploymentService, a *service.ActivityService) {
+	f := newAccessFixtureWithServices(t, true, func(d *service.ServerLifecycleService, a *service.ActivityService) {
 		deployment, activity = d, a
 	})
 	state := t.TempDir()

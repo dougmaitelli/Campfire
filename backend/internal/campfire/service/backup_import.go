@@ -203,7 +203,7 @@ func (u *BackupUpload) Inspect(ctx context.Context) error {
 
 // Publish copies validated bytes into Spark's isolated immutable backup store.
 // Holding the delivery lock also prevents placement or configuration changes.
-func (u *BackupUpload) Publish(ctx context.Context, deployment *DeploymentService, id string, authorize func() error) error {
+func (u *BackupUpload) Publish(ctx context.Context, lifecycle *ServerLifecycleService, backups *BackupService, id string, authorize func() error) error {
 	if u.Target != id || u.Manifest.Format == 0 {
 		return model.FileProblem(model.FileInvalid, validation.New("backup.upload.wrong_server"))
 	}
@@ -211,20 +211,20 @@ func (u *BackupUpload) Publish(ctx context.Context, deployment *DeploymentServic
 	ctx, cancel := context.WithTimeout(ctx, BackupImportTimeout)
 	defer cancel()
 
-	if deployment.Backups != nil {
-		finish, err := deployment.Backups.acquire(id)
+	if backups != nil {
+		finish, err := backups.acquire(id)
 		if err != nil {
 			return err
 		}
 		defer finish()
 	}
 
-	release, err := deployment.lockServer(ctx, id)
+	release, err := lifecycle.lockServer(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	err = u.publishBytes(ctx, deployment, id, authorize)
+	err = u.publishBytes(ctx, lifecycle, backups, id, authorize)
 
 	release()
 
@@ -232,14 +232,14 @@ func (u *BackupUpload) Publish(ctx context.Context, deployment *DeploymentServic
 		return err
 	}
 
-	if deployment.Backups != nil {
-		return deployment.Backups.discover(ctx, id)
+	if backups != nil {
+		return backups.discover(ctx, id)
 	}
 
 	return nil
 }
 
-func (u *BackupUpload) publishBytes(ctx context.Context, deployment *DeploymentService, id string, authorize func() error) error {
+func (u *BackupUpload) publishBytes(ctx context.Context, lifecycle *ServerLifecycleService, backups *BackupService, id string, authorize func() error) error {
 	if err := authorize(); err != nil {
 		return err
 	}
@@ -248,18 +248,18 @@ func (u *BackupUpload) publishBytes(ctx context.Context, deployment *DeploymentS
 		return nil
 	}
 
-	if _, err := deployment.sync(ctx, id); err != nil {
+	if _, err := lifecycle.sync(ctx, id); err != nil {
 		return err
 	}
 
-	limit := deployment.UploadLimit()
+	limit := lifecycle.UploadLimit()
 	if u.FromLibrary {
 		limit = model.FileTransferLimit
 	} // Existing archives are not browser uploads.
 
 	request := model.FileRequest{Operation: model.FileOperationBackupUploadBegin, Path: u.Name, Size: u.size, UploadLimit: limit}
 
-	result, err := deployment.filesUnlocked(ctx, id, request)
+	result, err := lifecycle.filesUnlocked(ctx, id, request)
 	if err != nil {
 		return err
 	}
@@ -272,7 +272,7 @@ func (u *BackupUpload) publishBytes(ctx context.Context, deployment *DeploymentS
 
 		request.Operation = model.FileOperationBackupUploadCancel
 		request.Data = nil
-		_, _ = deployment.filesUnlocked(cleanup, id, request)
+		_, _ = lifecycle.filesUnlocked(cleanup, id, request)
 	}()
 
 	request.Operation = model.FileOperationBackupUploadChunk
@@ -282,7 +282,10 @@ func (u *BackupUpload) publishBytes(ctx context.Context, deployment *DeploymentS
 		}
 
 		if u.file == nil {
-			chunk, err := deployment.Backups.ReadArchive(ctx, u.BackupID, request.Offset)
+			if backups == nil {
+				return ErrDeploymentUnavailable
+			}
+			chunk, err := backups.ReadArchive(ctx, u.BackupID, request.Offset)
 			if err != nil {
 				return err
 			}
@@ -299,7 +302,7 @@ func (u *BackupUpload) publishBytes(ctx context.Context, deployment *DeploymentS
 			}
 		}
 
-		if _, err := deployment.filesUnlocked(ctx, id, request); err != nil {
+		if _, err := lifecycle.filesUnlocked(ctx, id, request); err != nil {
 			return err
 		}
 
@@ -313,7 +316,7 @@ func (u *BackupUpload) publishBytes(ctx context.Context, deployment *DeploymentS
 		return err
 	}
 
-	_, err = deployment.filesUnlocked(ctx, id, request)
+	_, err = lifecycle.filesUnlocked(ctx, id, request)
 	if err != nil {
 		return err
 	}

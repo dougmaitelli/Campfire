@@ -17,12 +17,12 @@ import (
 )
 
 func (a *API) listBackups(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.Backups == nil {
+	if a.lifecycle == nil || a.backups == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
-	items, err := a.deployment.Backups.Catalog(r.Context(), currentUser(r))
+	items, err := a.backups.Catalog(r.Context(), currentUser(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -33,23 +33,23 @@ func (a *API) listBackups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) getBackupPolicy(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.Backups == nil {
+	if a.lifecycle == nil || a.backups == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
-	policy, err := a.deployment.Backups.Store.Policy(r.Context(), r.PathValue("id"))
+	policy, err := a.backups.Store.Policy(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"policy": policy, "s3_available": a.deployment.Backups.Remote != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"policy": policy, "s3_available": a.backups.Remote != nil})
 }
 
 func (a *API) updateBackup(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.Backups == nil {
+	if a.lifecycle == nil || a.backups == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -59,7 +59,7 @@ func (a *API) updateBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := a.deployment.Backups.Update(r.Context(), r.PathValue("id"), r.PathValue("name"), input)
+	item, err := a.backups.Update(r.Context(), r.PathValue("id"), r.PathValue("name"), input)
 	if err != nil {
 		writeFileError(w, err)
 		return
@@ -71,31 +71,31 @@ func (a *API) updateBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) serverBackups(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
-	if a.deployment.Backups != nil {
-		items, err := a.deployment.Backups.List(r.Context(), r.PathValue("id"))
+	if a.backups != nil {
+		items, err := a.backups.List(r.Context(), r.PathValue("id"))
 		if err != nil {
 			writeFileError(w, err)
 			return
 		}
 
-		policy, err := a.deployment.Backups.Store.Policy(r.Context(), r.PathValue("id"))
+		policy, err := a.backups.Store.Policy(r.Context(), r.PathValue("id"))
 		if err != nil {
 			writeError(w, err)
 			return
 		}
 
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, map[string]any{"server_id": r.PathValue("id"), "entries": items, "policy": policy, "s3_available": a.deployment.Backups.Remote != nil})
+		writeJSON(w, http.StatusOK, map[string]any{"server_id": r.PathValue("id"), "entries": items, "policy": policy, "s3_available": a.backups.Remote != nil})
 
 		return
 	}
 
-	result, err := a.deployment.Files(r.Context(), r.PathValue("id"), model.FileRequest{Operation: model.FileOperationBackupList, Path: "."})
+	result, err := a.lifecycle.Files(r.Context(), r.PathValue("id"), model.FileRequest{Operation: model.FileOperationBackupList, Path: "."})
 	if err != nil {
 		writeFileError(w, err)
 		return
@@ -108,7 +108,7 @@ func (a *API) serverBackups(w http.ResponseWriter, r *http.Request) {
 func (a *API) downloadBackup(w http.ResponseWriter, r *http.Request) { a.streamBackup(w, r, false) }
 
 func (a *API) streamBackup(w http.ResponseWriter, r *http.Request, archive bool) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -119,7 +119,7 @@ func (a *API) streamBackup(w http.ResponseWriter, r *http.Request, archive bool)
 
 	request := model.FileRequest{Operation: model.FileOperationBackupRead, Path: r.PathValue("name")}
 	if archive {
-		row, err := a.deployment.Backups.Store.ByID(ctx, r.PathValue("backupID"))
+		row, err := a.backups.Store.ByID(ctx, r.PathValue("backupID"))
 		if err != nil {
 			writeError(w, err)
 			return
@@ -130,14 +130,14 @@ func (a *API) streamBackup(w http.ResponseWriter, r *http.Request, archive bool)
 
 	read := func() (model.FileResult, error) {
 		if archive {
-			return a.deployment.Backups.ReadArchive(ctx, r.PathValue("backupID"), request.Offset)
+			return a.backups.ReadArchive(ctx, r.PathValue("backupID"), request.Offset)
 		}
 
-		if a.deployment.Backups != nil {
-			return a.deployment.Backups.Read(ctx, r.PathValue("id"), request.Path, request.Offset)
+		if a.backups != nil {
+			return a.backups.Read(ctx, r.PathValue("id"), request.Path, request.Offset)
 		}
 
-		return a.deployment.Files(ctx, r.PathValue("id"), request)
+		return a.lifecycle.Files(ctx, r.PathValue("id"), request)
 	}
 
 	result, err := read()
@@ -208,7 +208,7 @@ func (a *API) streamBackup(w http.ResponseWriter, r *http.Request, archive bool)
 }
 
 func (a *API) saveBackupPolicy(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.Backups == nil {
+	if a.lifecycle == nil || a.backups == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -218,7 +218,7 @@ func (a *API) saveBackupPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.deployment.Backups.SavePolicy(r.Context(), r.PathValue("id"), input); err != nil {
+	if err := a.backups.SavePolicy(r.Context(), r.PathValue("id"), input); err != nil {
 		writeFileError(w, err)
 		return
 	}
@@ -227,7 +227,7 @@ func (a *API) saveBackupPolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) deleteBackup(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.Backups == nil {
+	if a.lifecycle == nil || a.backups == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -237,7 +237,7 @@ func (a *API) deleteBackup(w http.ResponseWriter, r *http.Request) {
 		location = model.BackupStorageAll
 	}
 
-	if err := a.deployment.Backups.Delete(r.Context(), r.PathValue("id"), r.PathValue("name"), location); err != nil {
+	if err := a.backups.Delete(r.Context(), r.PathValue("id"), r.PathValue("name"), location); err != nil {
 		writeFileError(w, err)
 		return
 	}

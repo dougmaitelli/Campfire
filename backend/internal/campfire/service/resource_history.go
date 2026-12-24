@@ -36,15 +36,16 @@ type ResourceHistoryService struct {
 	Interval      time.Duration
 	Retention     time.Duration
 	Notifications *NotificationService
-	deployment    *DeploymentService
+	delivery      *DeploymentService
+	games         *gameObservations
 	collectMu     sync.Mutex
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
 }
 
 // NewResourceHistoryService constructs fleet sampling, compaction and retention jobs.
-func NewResourceHistoryService(store *repository.ResourceHistoryRepository, deployment *DeploymentService) *ResourceHistoryService {
-	return &ResourceHistoryService{Store: store, deployment: deployment, Interval: DefaultResourceInterval, Retention: DefaultResourceRetention}
+func NewResourceHistoryService(store *repository.ResourceHistoryRepository, lifecycle *ServerLifecycleService) *ResourceHistoryService {
+	return &ResourceHistoryService{Store: store, delivery: &lifecycle.DeploymentService, games: &lifecycle.gameObservations, Interval: DefaultResourceInterval, Retention: DefaultResourceRetention}
 }
 
 // Start begins bounded background jobs, including immediate collection and maintenance.
@@ -148,13 +149,13 @@ func (s *ResourceHistoryService) Collect(ctx context.Context) error {
 		return err
 	}
 
-	nodes, err := s.deployment.Sparks.List(cycle)
+	nodes, err := s.delivery.Sparks.List(cycle)
 	if err != nil {
 		return err
 	}
 
-	if s.deployment.gameState != nil {
-		s.deployment.gameState.Retain(targets)
+	if s.games.gameState != nil {
+		s.games.gameState.Retain(targets)
 	}
 
 	nodeMap := make(map[string]model.Spark, len(nodes))
@@ -240,7 +241,7 @@ func (s *ResourceHistoryService) sample(ctx context.Context, target model.Resour
 	ctx, cancel := context.WithTimeout(ctx, resourceSampleTimeout)
 	defer cancel()
 
-	dispatch, ok := s.deployment.Remote.(RuntimeDispatcher)
+	dispatch, ok := s.delivery.Remote.(RuntimeDispatcher)
 	if !ok {
 		return model.ResourceUsage{}, ErrDeploymentUnavailable
 	}
@@ -250,8 +251,8 @@ func (s *ResourceHistoryService) sample(ctx context.Context, target model.Resour
 		return model.ResourceUsage{}, ErrDeploymentUnavailable
 	}
 
-	if s.deployment.gameState != nil {
-		s.deployment.gameState.Observe(target.ID, target.SparkID, *status.Metrics, began, status.Busy)
+	if s.games.gameState != nil {
+		s.games.gameState.Observe(target.ID, target.SparkID, *status.Metrics, began, status.Busy)
 	}
 
 	return *status.Metrics, nil

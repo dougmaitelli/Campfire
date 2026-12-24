@@ -123,8 +123,8 @@ func TestSFTPGatewayTransfersAndLiveTokenRevocation(t *testing.T) {
 
 	remote := &testFiles{}
 	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
-	deployment := &service.DeploymentService{Servers: service.NewServerService(repository.NewServerRepository(db.ORM()), embers), Sparks: service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil), Remote: remote, MaxUploadBytes: 2 * model.FileLimit}
-	gateway := &Server{Auth: auth, Deployment: deployment, Audit: repository.NewActivityRepository(db.ORM()), HostKey: key}
+	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: service.NewServerService(repository.NewServerRepository(db.ORM()), embers), Sparks: service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil), Remote: remote}, MaxUploadBytes: 2 * model.FileLimit}
+	gateway := &Server{Auth: auth, Lifecycle: deployment, Audit: repository.NewActivityRepository(db.ORM()), HostKey: key}
 	listenConfig := net.ListenConfig{}
 
 	listener, err := listenConfig.Listen(ctx, "tcp", "127.0.0.1:0")

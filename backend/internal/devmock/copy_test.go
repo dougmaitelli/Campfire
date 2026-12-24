@@ -18,7 +18,7 @@ import (
 	"campfire/internal/shared/model"
 )
 
-func jobTestWorld(t *testing.T) (*service.DeploymentService, string) {
+func jobTestWorld(t *testing.T) (*app.Services, string) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -50,15 +50,15 @@ func jobTestWorld(t *testing.T) (*service.DeploymentService, string) {
 
 	t.Cleanup(r.Close)
 
-	return app.New(db, auth, app.Options{Runtime: r, StateDir: dir}).Deployment, dir
+	return app.New(db, auth, app.Options{Runtime: r, StateDir: dir}), dir
 }
 
 // Copy validates the destination's negotiated capabilities inside the panel's
 // single-connection SQLite transaction. The in-process peer must not re-enter it.
 func TestCopySettingsWithCustomRestartPolicy(t *testing.T) {
-	deployment, _ := jobTestWorld(t)
+	panel, _ := jobTestWorld(t)
 
-	source, err := deployment.Servers.Get(t.Context(), "mock-restart-required")
+	source, err := panel.Deployment.Servers.Get(t.Context(), "mock-restart-required")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestCopySettingsWithCustomRestartPolicy(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 
-	saved, err := deployment.Copies.Create(ctx, source.ID, cfg, 1, false, false, nil)
+	saved, err := panel.Copies.Create(ctx, source.ID, cfg, 1, false, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestJobsQueueWhileDestinationCannotOpen(t *testing.T) {
 
 	for _, kind := range []model.JobType{model.JobCopy, model.JobTransfer} {
 		t.Run(string(kind), func(t *testing.T) {
-			d, dir := jobTestWorld(t)
+			panel, dir := jobTestWorld(t)
 			ctx := t.Context()
 			node := filepath.Join(dir, "sparks", "nodes", target)
 
@@ -103,7 +103,7 @@ func TestJobsQueueWhileDestinationCannotOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			report, err := d.Sparks.Get(ctx, target)
+			report, err := panel.Deployment.Sparks.Get(ctx, target)
 			if err != nil || report.Connected {
 				t.Fatalf("destination with unreadable state: %+v, %v", report, err)
 			}
@@ -112,35 +112,35 @@ func TestJobsQueueWhileDestinationCannotOpen(t *testing.T) {
 
 			switch kind {
 			case model.JobCopy:
-				saved, err := d.Copies.Create(ctx, "mock-restart-required", model.ServerConfiguration{SparkID: target}, 1, true, true, nil)
+				saved, err := panel.Copies.Create(ctx, "mock-restart-required", model.ServerConfiguration{SparkID: target}, 1, true, true, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
 
-				rows, err := d.Copies.Store.Jobs().List(ctx, saved.ID, []model.JobType{kind}, nil)
+				rows, err := panel.Copies.Store.Jobs().List(ctx, saved.ID, []model.JobType{kind}, nil)
 				if err != nil || len(rows) != 1 {
 					t.Fatalf("queued copy: %+v, %v", rows, err)
 				}
 
 				job = rows[0].ServerJob
 			case model.JobTransfer:
-				source, err := d.Servers.Get(ctx, "creative")
+				source, err := panel.Deployment.Servers.Get(ctx, "creative")
 				if err != nil {
 					t.Fatal(err)
 				}
 
-				work, err := d.Transfers.Begin(ctx, source.ID, target, source.Ports)
+				work, err := panel.Transfers.Begin(ctx, source.ID, target, source.Ports)
 				if err != nil {
 					t.Fatal(err)
 				}
 
-				job, err = d.Transfers.Store.Jobs().Get(ctx, work.ID)
+				job, err = panel.Transfers.Store.Jobs().Get(ctx, work.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			if got := d.Sparks.JobWaitingFor(job); job.Status != model.JobPending || !slices.Equal(got, []string{target}) {
+			if got := panel.Deployment.Sparks.JobWaitingFor(job); job.Status != model.JobPending || !slices.Equal(got, []string{target}) {
 				t.Fatalf("job %s: status %s, waiting for %v", job.ID, job.Status, got)
 			}
 
@@ -148,7 +148,7 @@ func TestJobsQueueWhileDestinationCannotOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if got := d.Sparks.JobWaitingFor(job); len(got) != 0 {
+			if got := panel.Deployment.Sparks.JobWaitingFor(job); len(got) != 0 {
 				t.Fatalf("job did not reconnect after repair: %v", got)
 			}
 		})

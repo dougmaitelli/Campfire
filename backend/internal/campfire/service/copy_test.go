@@ -119,7 +119,7 @@ func TestCopyInterruptedOperationsStartNewAttempt(t *testing.T) {
 				operationID, serverID = job.RestoreID, job.TargetServerID
 			}
 
-			copies.Deployment.Remote = &interruptedCopyOperation{transferRouter: f.router, status: model.RuntimeStatus{ServerID: serverID, State: model.RuntimeStateStopped, OperationID: operationID, OperationState: model.OperationInterrupted}}
+			copies.setTestRemote(&interruptedCopyOperation{transferRouter: f.router, status: model.RuntimeStatus{ServerID: serverID, State: model.RuntimeStateStopped, OperationID: operationID, OperationState: model.OperationInterrupted}})
 			if _, err := copies.step(t.Context(), job); err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +133,7 @@ func TestCopyInterruptedOperationsStartNewAttempt(t *testing.T) {
 				t.Fatal("interrupted operation kept its identity or lost its checkpoint", after)
 			}
 
-			copies.Deployment.Remote = f.router
+			copies.setTestRemote(f.router)
 			runCopyUntil(t, copies, job.ID, model.CopyComplete)
 		})
 	}
@@ -245,7 +245,7 @@ func (r *lostRestoreAck) Action(ctx context.Context, spark string, q model.Runti
 func TestCopyRetryRecognizesAnAlreadySuccessfulRestore(t *testing.T) {
 	f, copies, _ := newCopyFixture(t)
 	router := &lostRestoreAck{transferRouter: f.router}
-	copies.Deployment.Remote = router
+	copies.setTestRemote(router)
 	input := f.server.ServerConfiguration
 	input.SparkID = "target"
 
@@ -317,12 +317,15 @@ func newCopyFixture(t *testing.T) (*transferFixture, *CopyService, *copyDocker) 
 	docker := &copyDocker{states: map[string]string{"campfire-" + f.server.ID: "exited"}}
 	f.source.Docker = docker
 	f.target.Docker = &copyDocker{states: make(map[string]string)}
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	d.Sparks = NewSparkService(repository.NewSparkRepository(f.db.ORM()), f.router)
 	d.Servers.WithSparks(d.Sparks)
-	d.Backups = NewBackupService(repository.NewBackupRepository(f.db.ORM()), d, nil)
+	backups := NewBackupService(repository.NewBackupRepository(f.db.ORM()), d, nil)
 	s := NewCopyService(repository.NewCopyRepository(f.db.ORM()), d)
-	d.Copies = s
+	d.ActiveCopies = s.Store
+	d.Backups = backups
+	s.Backups = backups
+	backups.ActiveCopies = s.Store
 
 	return f, s, docker
 }
@@ -377,7 +380,7 @@ func TestCopyRunningSourcePreservesFilesAndState(t *testing.T) {
 			docker.states["campfire-"+f.server.ID] = "running"
 
 			policy := model.BackupPolicy{Storage: model.BackupStorageLocal, LocalKeepLast: 3}
-			if err := s.Deployment.Backups.SavePolicy(t.Context(), f.server.ID, policy); err != nil {
+			if err := s.Backups.SavePolicy(t.Context(), f.server.ID, policy); err != nil {
 				t.Fatal(err)
 			}
 
@@ -408,11 +411,11 @@ func TestCopyRunningSourcePreservesFilesAndState(t *testing.T) {
 			}
 
 			job := copyJob(t, s, saved.ID)
-			if _, err := s.Deployment.Action(t.Context(), saved.ID, model.ServerActionStart); !errors.Is(err, repository.ErrJobActive) {
+			if _, err := s.Lifecycle.Action(t.Context(), saved.ID, model.ServerActionStart); !errors.Is(err, repository.ErrJobActive) {
 				t.Fatal("unfinished copy could start", err)
 			}
 
-			if err := s.Deployment.Servers.Delete(t.Context(), f.server.ID); !errors.Is(err, repository.ErrJobActive) {
+			if err := s.Lifecycle.Servers.Delete(t.Context(), f.server.ID); !errors.Is(err, repository.ErrJobActive) {
 				t.Fatal("source was not protected", err)
 			}
 
@@ -448,7 +451,7 @@ func TestCopyRunningSourcePreservesFilesAndState(t *testing.T) {
 			}
 
 			for _, pair := range []struct{ id, state string }{{f.server.ID, "running"}, {saved.ID, "stopped"}} {
-				status, err := s.Deployment.Action(t.Context(), pair.id, model.ServerActionStatus)
+				status, err := s.Lifecycle.Action(t.Context(), pair.id, model.ServerActionStatus)
 				if err != nil || string(status.State) != pair.state {
 					t.Fatal("incorrect final state", pair, status, err)
 				}
@@ -501,7 +504,7 @@ func TestSettingsOnlyCopyChecksDestinationRestartPolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, copies, _ := newCopyFixture(t)
 			f.router.targetOffline = tc.offline
-			copies.Deployment.Sparks.connectivity = copyDestinationPeer{f.router, tc.supported}
+			copies.Lifecycle.Sparks.connectivity = copyDestinationPeer{f.router, tc.supported}
 			input := f.server.ServerConfiguration
 			input.Name, input.SparkID, input.Ports, input.RestartPolicy = "Settings copy", "target", f.ports, tc.policy
 
@@ -514,7 +517,7 @@ func TestSettingsOnlyCopyChecksDestinationRestartPolicy(t *testing.T) {
 					t.Fatalf("expected unsupported restart policy to reject the copy, got %v", err)
 				}
 
-				servers, err := copies.Deployment.Servers.List(ctx)
+				servers, err := copies.Lifecycle.Servers.List(ctx)
 				if err != nil || len(servers) != 1 || servers[0].ID != f.server.ID {
 					t.Fatalf("failed copy changed the server list: %+v, %v", servers, err)
 				}
@@ -531,7 +534,7 @@ func TestSettingsOnlyCopyChecksDestinationRestartPolicy(t *testing.T) {
 
 func TestCopyStartingSourceAllowsOnlySettings(t *testing.T) {
 	f, s, _ := newCopyFixture(t)
-	s.Deployment.Remote = &interruptedCopyOperation{transferRouter: f.router, status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning}}
+	s.setTestRemote(&interruptedCopyOperation{transferRouter: f.router, status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning}})
 	configuration := f.server.ServerConfiguration
 	configuration.Name, configuration.SparkID, configuration.Ports = "Settings copy", "target", f.ports
 
@@ -584,7 +587,7 @@ func TestCopyCancellationRemovesOnlyUnfinishedDestination(t *testing.T) {
 
 	runCopyUntil(t, s, job.ID, model.CopyCancelled)
 
-	if _, err := s.Deployment.Servers.Get(t.Context(), saved.ID); !errors.Is(err, ErrServerNotFound) {
+	if _, err := s.Lifecycle.Servers.Get(t.Context(), saved.ID); !errors.Is(err, ErrServerNotFound) {
 		t.Fatal("cancelled destination remains", err)
 	}
 
@@ -631,8 +634,34 @@ func TestCopyCanCancelBeforePreparingAndRetriesAfterOfflineCleanup(t *testing.T)
 
 	runCopyUntil(t, s, job.ID, model.CopyCancelled)
 
-	if _, err := s.Deployment.Servers.Get(t.Context(), saved.ID); !errors.Is(err, ErrServerNotFound) {
+	if _, err := s.Lifecycle.Servers.Get(t.Context(), saved.ID); !errors.Is(err, ErrServerNotFound) {
 		t.Fatal("queued destination remains", err)
+	}
+}
+
+func TestBackupDiscoveryExcludesOnlyActiveCopyArchive(t *testing.T) {
+	f, copies, _ := newCopyFixture(t)
+	ctx := t.Context()
+
+	saved, err := copies.Create(ctx, f.server.ID, model.ServerConfiguration{SparkID: "target"}, 1, true, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	job := copyJob(t, copies, saved.ID)
+	backups := copies.Backups
+	ordinary := "full-" + f.server.ID + ".tar.gz"
+	listing := model.FileResult{Entries: []model.FileEntry{
+		{Name: model.CopyArchiveName(job.ID), Size: 10},
+		{Name: ordinary, Size: 20},
+	}}
+	if err := backups.catalogLocal(ctx, f.server.ID, listing); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := backups.Store.List(ctx, f.server.ID)
+	if err != nil || len(rows) != 1 || rows[0].Name != ordinary {
+		t.Fatalf("expected only the ordinary backup, got %+v, err %v", rows, err)
 	}
 }
 
@@ -681,8 +710,13 @@ func TestCopyFailureRetainsReservationsAndRetryRestores(t *testing.T) {
 		t.Fatal("failed restore lost its checkpoint", job)
 	}
 
-	if _, err := s.Deployment.Action(t.Context(), saved.ID, model.ServerActionStart); !errors.Is(err, repository.ErrJobActive) {
+	if _, err := s.Lifecycle.Action(t.Context(), saved.ID, model.ServerActionStart); !errors.Is(err, repository.ErrJobActive) {
 		t.Fatal("failed destination could start", err)
+	}
+
+	status, err := s.Lifecycle.Action(t.Context(), saved.ID, model.ServerActionStatus)
+	if err != nil || !status.Busy || status.Ready || status.OperationState != model.OperationFailed || status.Error != checkpoint.Error {
+		t.Fatalf("failed copy lost its destination status: %+v, err %v", status, err)
 	}
 
 	f.target.Ownership = func(string, string) error { return nil }
@@ -718,8 +752,7 @@ func TestCopyUploadRecoversAfterSparkAndPanelRestart(t *testing.T) {
 	f.target = transferManager(t, f.target.Directory)
 	f.target.Docker = &copyDocker{states: make(map[string]string)}
 	f.router.stores["target"].Runtime = f.target
-	s = NewCopyService(repository.NewCopyRepository(f.db.ORM()), s.Deployment)
-	s.Deployment.Copies = s
+	s = NewCopyService(repository.NewCopyRepository(f.db.ORM()), s.Lifecycle)
 	startTestRunner(t, copyRunner(s))
 	waitJobStatus(t, s.Store.Jobs(), job.ID, model.JobCompleted)
 
@@ -727,4 +760,22 @@ func TestCopyUploadRecoversAfterSparkAndPanelRestart(t *testing.T) {
 	if err != nil || !bytes.Equal(data, f.world) {
 		t.Fatal("restart recovery changed world", err)
 	}
+}
+
+func TestConfigurationOnlyCopyDoesNotRequireFileDispatch(t *testing.T) {
+	f, copies, _ := newCopyFixture(t)
+	copies.setTestRemote(struct{ ConfigurationDispatcher }{copies.Lifecycle.Remote})
+	input := f.server.ServerConfiguration
+	input.Name, input.SparkID, input.Ports = "Settings only", "target", f.ports
+	if _, err := copies.Create(t.Context(), f.server.ID, input, 1, false, true, nil); !errors.Is(err, ErrDeploymentUnavailable) {
+		t.Fatalf("file copy without a dispatcher: %v", err)
+	}
+	if _, err := copies.Create(t.Context(), f.server.ID, input, 1, false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s *CopyService) setTestRemote(remote ConfigurationDispatcher) {
+	s.Lifecycle.Remote = remote
+	s.dispatch = resolveCopyDispatchers(remote)
 }

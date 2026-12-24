@@ -125,7 +125,7 @@ func TestMCPStreamablePanelAccess(t *testing.T) {
 		privatePath = "config/private-runtime.ini"
 	)
 
-	f := newAccessFixtureWithServices(t, true, func(deployment *service.DeploymentService, activity *service.ActivityService) {
+	f := newAccessFixtureWithServices(t, true, func(deployment *service.ServerLifecycleService, activity *service.ActivityService) {
 		deployment.Activity = activity
 	})
 	operator, browser := f.user("operator", database.UserRole)

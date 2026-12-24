@@ -27,7 +27,7 @@ func TestDefinitionUpdateWhileWaitingForLockRejectsStaleServer(t *testing.T) {
 	for _, action := range []string{"transfer", "sync", "copy"} {
 		t.Run(action, func(t *testing.T) {
 			f, copies, _ := newCopyFixture(t)
-			d := copies.Deployment
+			d := copies.Lifecycle
 
 			ctx, release, err := holdDefinition(t.Context(), f.server.EmberID)
 			if err != nil {
@@ -118,7 +118,7 @@ func TestServerEditRechecksDefinitionAfterWaitingForLock(t *testing.T) {
 
 		t.Run(name, func(t *testing.T) {
 			f, copies, _ := newCopyFixture(t)
-			d := copies.Deployment
+			d := copies.Lifecycle
 
 			ember, err := d.Embers.Get(t.Context(), f.server.EmberID)
 			if err != nil {

@@ -351,9 +351,10 @@ func (r *AccessRepository) Owner(ctx context.Context, serverID string) (*databas
 
 // ServerSummary is the inventory projection; runtime status comes from the panel cache.
 type ServerSummary struct {
-	ID     string             `json:"id"`
-	Name   string             `json:"name"`
-	Status model.RuntimeState `json:"status"`
+	ID      string             `json:"id"`
+	Name    string             `json:"name"`
+	SparkID string             `json:"-"`
+	Status  model.RuntimeState `json:"status"`
 }
 
 // ServerSummaryPage resolves the owner role, count and rows from the same access snapshot.
@@ -374,7 +375,7 @@ func (r *AccessRepository) ServerSummaryPage(ctx context.Context, userID int64, 
 			query = query.Where("(servers.owner_user_id IS NULL OR servers.owner_user_id <> ?)", userID)
 		}
 
-		page, err = pagination.Read[ServerSummary](query.Select("servers.id, servers.name").Order("servers.created_at, servers.id"), request)
+		page, err = pagination.Read[ServerSummary](query.Select("servers.id, servers.name, servers.spark_id").Order("servers.created_at, servers.id"), request)
 
 		return err
 	})

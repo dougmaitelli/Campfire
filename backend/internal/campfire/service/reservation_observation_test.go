@@ -12,7 +12,7 @@ import (
 	"campfire/internal/shared/model"
 )
 
-func waitIdleReservationStatus(t *testing.T, d *DeploymentService, id string) model.RuntimeStatus {
+func waitIdleReservationStatus(t *testing.T, d *ServerLifecycleService, id string) model.RuntimeStatus {
 	t.Helper()
 
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
@@ -37,7 +37,7 @@ func TestMissingDeploymentCannotReleaseLiveBindings(t *testing.T) {
 	f := newTransferFixture(t)
 	ctx := t.Context()
 
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	if _, err := d.Action(ctx, f.server.ID, model.ServerActionStart); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestMissingDeploymentCannotReleaseLiveBindings(t *testing.T) {
 func TestAccountingOnlyStartConfirmsLowerDiskReservation(t *testing.T) {
 	f := newTransferFixture(t)
 	ctx := t.Context()
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	f.source.Quota = nil
 	for _, mb := range []int64{16, 8, 0} {
@@ -112,7 +112,7 @@ func TestAccountingOnlyStartConfirmsLowerDiskReservation(t *testing.T) {
 func TestOlderSparkExplainsUnconfirmedZeroDiskLimit(t *testing.T) {
 	f := newTransferFixture(t)
 	ctx := t.Context()
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	r := &activityRuntime{status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning}}
 	d.Remote = r
 	next := f.server.ServerConfiguration
@@ -162,7 +162,7 @@ func (r *pausedCleanupRouter) Job(ctx context.Context, node string, q model.JobR
 func TestTransferAllocationsAcrossCutover(t *testing.T) {
 	f := newTransferFixture(t)
 	ctx := t.Context()
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	q := &reservationQuota{}
 	q.limit.Store(16)
 

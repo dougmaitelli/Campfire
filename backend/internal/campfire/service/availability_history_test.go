@@ -17,7 +17,7 @@ import (
 func TestPublicPageReadsOnlyPublishedHistoryWithoutSampling(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
 	runtime := &historyRuntime{}
-	activity.deployment.Remote = runtime
+	activity.lifecycle.Remote = runtime
 	store := repository.NewStatusPageRepository(db.ORM())
 
 	_, err := store.Save(t.Context(), "", statuspage.Input{Title: "Community", Slug: "community", Entries: []statuspage.Selection{{ServerID: "game", Name: "Public game"}}})
@@ -32,7 +32,7 @@ func TestPublicPageReadsOnlyPublishedHistoryWithoutSampling(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service := StatusPageService{Store: store, Deployment: activity.deployment}
+	service := StatusPageService{Store: store, Lifecycle: activity.lifecycle}
 
 	page, err := service.Public(t.Context(), "community")
 	if err != nil || len(page.Entries) != 1 {
@@ -62,8 +62,8 @@ func TestLifecycleAvailabilityPreservesCoverageAcrossBucketsAtEveryResourceInter
 	for _, seconds := range []int{1, 10, 60, 300} {
 		t.Run(fmt.Sprint(seconds), func(t *testing.T) {
 			activity, _, _, _ := activityFixture(t)
-			activity.deployment.History.Interval = time.Duration(seconds) * time.Second
-			collector := NewRuntimeStatusService(activity.deployment)
+			activity.lifecycle.History.Interval = time.Duration(seconds) * time.Second
+			collector := NewRuntimeStatusService(activity.lifecycle)
 			targets := []model.ResourceTarget{{ID: "game", SparkID: "node"}}
 
 			const base int64 = 1800000000
@@ -76,7 +76,7 @@ func TestLifecycleAvailabilityPreservesCoverageAcrossBucketsAtEveryResourceInter
 				}
 			}
 
-			result, err := activity.deployment.History.Store.Availability(t.Context(), []string{"game"}, base+600)
+			result, err := activity.lifecycle.History.Store.Availability(t.Context(), []string{"game"}, base+600)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -92,7 +92,7 @@ func TestLifecycleAvailabilityPreservesCoverageAcrossBucketsAtEveryResourceInter
 
 func TestLifecycleAvailabilityExpiresGapsAndClassifiesReadiness(t *testing.T) {
 	activity, _, _, _ := activityFixture(t)
-	collector := NewRuntimeStatusService(activity.deployment)
+	collector := NewRuntimeStatusService(activity.lifecycle)
 	targets := []model.ResourceTarget{{ID: "game", SparkID: "node"}}
 
 	const base int64 = 1800000000
@@ -114,12 +114,12 @@ func TestLifecycleAvailabilityExpiresGapsAndClassifiesReadiness(t *testing.T) {
 	record(base+66, model.RuntimeStateRunning, true)
 	record(base+66, model.RuntimeStateRunning, true) // Repeated collection adds no seconds.
 	// A new process must not fill the downtime since its previous observation.
-	collector = NewRuntimeStatusService(activity.deployment)
+	collector = NewRuntimeStatusService(activity.lifecycle)
 
 	record(base+100, model.RuntimeStateRunning, true)
 	record(base+103, model.RuntimeStateUnknown, false)
 
-	result, err := activity.deployment.History.Store.Availability(t.Context(), []string{"game"}, base+300)
+	result, err := activity.lifecycle.History.Store.Availability(t.Context(), []string{"game"}, base+300)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestLifecycleAvailabilityExpiresGapsAndClassifiesReadiness(t *testing.T) {
 
 func TestLifecycleAvailabilityDoesNotReuseStaleOrChangedPlacement(t *testing.T) {
 	activity, _, _, _ := activityFixture(t)
-	collector := NewRuntimeStatusService(activity.deployment)
+	collector := NewRuntimeStatusService(activity.lifecycle)
 	targets := []model.ResourceTarget{{ID: "game", SparkID: "node"}}
 
 	const base int64 = 1800000000
@@ -150,7 +150,7 @@ func TestLifecycleAvailabilityDoesNotReuseStaleOrChangedPlacement(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	result, err := activity.deployment.History.Store.Availability(t.Context(), []string{"game"}, base+300)
+	result, err := activity.lifecycle.History.Store.Availability(t.Context(), []string{"game"}, base+300)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestLifecycleAvailabilityDoesNotReuseStaleOrChangedPlacement(t *testing.T) 
 
 func TestLifecycleAvailabilityRetriesFailedWritesAndFencesClockRollback(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
-	collector := NewRuntimeStatusService(activity.deployment)
+	collector := NewRuntimeStatusService(activity.lifecycle)
 	targets := []model.ResourceTarget{{ID: "game", SparkID: "node"}}
 
 	const base int64 = 1800000000
@@ -205,7 +205,7 @@ func TestLifecycleAvailabilityRetriesFailedWritesAndFencesClockRollback(t *testi
 		}
 	}
 
-	result, err := activity.deployment.History.Store.Availability(t.Context(), []string{"game"}, base+300)
+	result, err := activity.lifecycle.History.Store.Availability(t.Context(), []string{"game"}, base+300)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestLifecycleAvailabilityRetriesFailedWritesAndFencesClockRollback(t *testi
 
 func TestRuntimeCollectorPersistsAvailabilityWithoutResourceCollection(t *testing.T) {
 	activity, db, runtime, _ := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	connected := &activityConnectivity{}
 	connected.online.Store(true)
 	deployment.Sparks.connectivity = connected

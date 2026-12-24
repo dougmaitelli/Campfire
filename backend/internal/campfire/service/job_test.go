@@ -153,13 +153,13 @@ func TestCopyJobProtectsEmberUntilCancellationCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ember, err := copies.Deployment.Embers.Get(t.Context(), f.server.EmberID)
+	ember, err := copies.Lifecycle.Embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	ember.Startup = "sleep 1800"
-	if _, err := copies.Deployment.Embers.Replace(t.Context(), ember.ID, ember); !errors.Is(err, repository.ErrJobActive) {
+	if _, err := copies.Lifecycle.Embers.Replace(t.Context(), ember.ID, ember); !errors.Is(err, repository.ErrJobActive) {
 		t.Fatal("job allowed its definition to change", err)
 	}
 
@@ -170,13 +170,13 @@ func TestCopyJobProtectsEmberUntilCancellationCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := copies.Deployment.Embers.Replace(t.Context(), ember.ID, ember); !errors.Is(err, repository.ErrJobActive) {
+	if _, err := copies.Lifecycle.Embers.Replace(t.Context(), ember.ID, ember); !errors.Is(err, repository.ErrJobActive) {
 		t.Fatal("cancellation released definition early", err)
 	}
 
 	runCopyUntil(t, copies, job.ID, model.CopyCancelled)
 
-	if _, err := copies.Deployment.Embers.Replace(t.Context(), ember.ID, ember); err != nil {
+	if _, err := copies.Lifecycle.Embers.Replace(t.Context(), ember.ID, ember); err != nil {
 		t.Fatal("completed cleanup retained definition lock", err)
 	}
 }

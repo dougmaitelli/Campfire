@@ -15,13 +15,13 @@ import (
 func setScheduledConsoleCommands(t *testing.T, s *ActivityService, enabled bool) {
 	t.Helper()
 
-	ember, err := s.deployment.Embers.Get(t.Context(), "ember")
+	ember, err := s.lifecycle.Embers.Get(t.Context(), "ember")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	ember.ConsoleCommands = &enabled
-	if _, err := s.deployment.Embers.Replace(t.Context(), ember.ID, ember); err != nil {
+	if _, err := s.lifecycle.Embers.Replace(t.Context(), ember.ID, ember); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -146,7 +146,7 @@ func TestConsoleCapabilityIsRecheckedAfterAcquiringExecutionLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	release, err := s.deployment.lockServer(ctx, run.ServerID)
+	release, err := s.lifecycle.lockServer(ctx, run.ServerID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestConsoleCapabilityIsRecheckedAfterAcquiringExecutionLock(t *testing.T) {
 	// Let the initial preflight read the enabled capability, but prevent the
 	// locked recheck until the real Ember definition has changed.
 	signal := &consolePreflightSignal{checked: make(chan struct{})}
-	s.deployment.Sparks.connectivity = signal
+	s.lifecycle.Sparks.connectivity = signal
 
 	done := make(chan error, 1)
 	go func() { done <- s.process(ctx, run) }()
@@ -212,7 +212,7 @@ func TestConsoleCapabilityIsRecheckedImmediatelyBeforeCommandDispatch(t *testing
 
 	changed := false
 
-	s.deployment.Remote = &afterStatusRuntime{
+	s.lifecycle.Remote = &afterStatusRuntime{
 		activityRuntime: runtime,
 		afterStatus: func() {
 			setScheduledConsoleCommands(t, s, false)

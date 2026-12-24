@@ -89,7 +89,7 @@ func TestScheduleRequestCancellationReleasesClaim(t *testing.T) {
 						t.Fatal(err)
 					}
 				} else {
-					s.deployment.Remote = &cancelledDispatchRuntime{activityRuntime: runtime, cancel: cancel, acknowledge: phase == "after-acknowledgement"}
+					s.lifecycle.Remote = &cancelledDispatchRuntime{activityRuntime: runtime, cancel: cancel, acknowledge: phase == "after-acknowledgement"}
 				}
 
 				var err error

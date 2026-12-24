@@ -94,7 +94,7 @@ func (h *fileHandler) callAudited(q model.FileRequest, action audit.Action, hold
 		q.Destination = strings.TrimPrefix(path.Clean("/"+q.Destination), "/")
 	}
 
-	result, err = h.server.Deployment.Files(ctx, h.id, q)
+	result, err = h.server.Lifecycle.Files(ctx, h.id, q)
 
 	return result, record, safeError(err)
 }

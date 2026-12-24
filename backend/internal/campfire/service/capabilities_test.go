@@ -55,8 +55,8 @@ func TestUnsupportedServerDeletionPreservesOffHostBackups(t *testing.T) {
 		t.Fatal("backup was not uploaded")
 	}
 
-	f.service.Deployment.Remote = &limitedCapabilityRouter{transferRouter: f.router, denyDelete: true}
-	err := f.service.Deployment.Delete(ctx, f.server.ID)
+	f.service.Lifecycle.Remote = &limitedCapabilityRouter{transferRouter: f.router, denyDelete: true}
+	err := f.service.Lifecycle.Delete(ctx, f.server.ID)
 
 	var failure *protocol.CommandError
 	if !errors.As(err, &failure) || failure.Code != "unsupported_capability" {
@@ -82,15 +82,15 @@ func (*limitedCapabilityRouter) CheckCapabilities(id string, required ...string)
 func TestCapabilityPreflightPreventsConfigurationChangesAndReservations(t *testing.T) {
 	f := newTransferFixture(t)
 	limited := &limitedCapabilityRouter{transferRouter: f.router}
-	f.service.Deployment.Remote = limited
-	_, err := f.service.Deployment.Action(context.Background(), f.server.ID, "reinstall")
+	f.service.Lifecycle.Remote = limited
+	_, err := f.service.Lifecycle.Action(context.Background(), f.server.ID, "reinstall")
 
 	var failure *protocol.CommandError
 	if !errors.As(err, &failure) || failure.Code != "unsupported_capability" || limited.deliveries != 0 {
 		t.Fatal("unsupported installer action delivered configuration", limited.deliveries, err)
 	}
 
-	if _, err := f.service.Deployment.Action(t.Context(), f.server.ID, model.ServerActionUpdateRuntime); !errors.As(err, &failure) || failure.Code != protocol.ErrorUnsupportedCapability || limited.deliveries != 0 {
+	if _, err := f.service.Lifecycle.Action(t.Context(), f.server.ID, model.ServerActionUpdateRuntime); !errors.As(err, &failure) || failure.Code != protocol.ErrorUnsupportedCapability || limited.deliveries != 0 {
 		t.Fatal("unsupported runtime update delivered configuration", limited.deliveries, err)
 	}
 

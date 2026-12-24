@@ -96,8 +96,8 @@ func (a *API) notificationStatus(w http.ResponseWriter, r *http.Request) {
 	config := a.notifications.Config
 
 	interval := service.DefaultResourceInterval
-	if a.deployment != nil && a.deployment.History != nil {
-		interval = a.deployment.History.Interval
+	if a.lifecycle != nil && a.lifecycle.History != nil {
+		interval = a.lifecycle.History.Interval
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"apprise_enabled": a.notifications.Apprise != nil, "pending": pending, "failed": failed, "cpu_percent": config.CPUPercent, "memory_percent": config.MemoryPercent, "disk_percent": config.DiskPercent, "duration_seconds": int64(config.Duration.Seconds()), "interval_seconds": int64(interval.Seconds()), "health_enabled": config.Health})

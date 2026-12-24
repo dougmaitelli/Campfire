@@ -9,7 +9,7 @@ import (
 
 func TestDeletionNeedsNeitherAnEmberReviewNorAnInitialDeployment(t *testing.T) {
 	f, _, _, _ := backupFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	input := f.server.ServerConfiguration
 	input.Name, input.SparkID, input.Ports = "Never deployed", "target", nil
 

@@ -32,7 +32,8 @@ type BackupStorage interface {
 // and off-host retention. One bounded worker runs per server, at most two total.
 type BackupService struct {
 	Store            *repository.BackupRepository
-	Deployment       *DeploymentService
+	Lifecycle        *ServerLifecycleService
+	ActiveCopies     ActiveCopyReader
 	Remote           BackupStorage
 	LibraryDirectory string
 	mu               sync.Mutex
@@ -45,8 +46,8 @@ type BackupService struct {
 }
 
 // NewBackupService creates the catalog and optional S3 reconciliation service.
-func NewBackupService(store *repository.BackupRepository, deployment *DeploymentService, remote BackupStorage) *BackupService {
-	return &BackupService{Store: store, Deployment: deployment, Remote: remote, active: make(map[string]bool), uploading: make(map[string]string)}
+func NewBackupService(store *repository.BackupRepository, lifecycle *ServerLifecycleService, remote BackupStorage) *BackupService {
+	return &BackupService{Store: store, Lifecycle: lifecycle, Remote: remote, active: make(map[string]bool), uploading: make(map[string]string)}
 }
 
 func (s *BackupService) acquire(id string) (func(), error) {
@@ -74,7 +75,7 @@ func (s *BackupService) Start(ctx context.Context) {
 		defer ticker.Stop()
 
 		for {
-			servers, err := s.Deployment.Servers.List(ctx)
+			servers, err := s.Lifecycle.Servers.List(ctx)
 			if err == nil {
 				for attempt := 0; attempt < len(servers); attempt++ {
 					s.mu.Lock()
@@ -154,7 +155,7 @@ func (s *BackupService) validatePolicy(p model.BackupPolicy) error {
 }
 
 func (s *BackupService) discover(ctx context.Context, id string) error {
-	result, err := s.Deployment.Files(ctx, id, model.FileRequest{Operation: model.FileOperationBackupList, Path: "."})
+	result, err := s.Lifecycle.Files(ctx, id, model.FileRequest{Operation: model.FileOperationBackupList, Path: "."})
 	if err != nil {
 		return err
 	}
@@ -163,7 +164,7 @@ func (s *BackupService) discover(ctx context.Context, id string) error {
 }
 
 func (s *BackupService) catalogLocal(ctx context.Context, id string, result model.FileResult) error {
-	server, err := s.Deployment.Servers.Get(ctx, id)
+	server, err := s.Lifecycle.Servers.Get(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -171,8 +172,8 @@ func (s *BackupService) catalogLocal(ctx context.Context, id string, result mode
 	seen := make(map[string]bool)
 	temporary := make(map[string]bool)
 
-	if s.Deployment.Copies != nil {
-		jobs, err := s.Deployment.Copies.Store.ActiveForServer(ctx, id)
+	if s.ActiveCopies != nil {
+		jobs, err := s.ActiveCopies.ActiveForServer(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -216,7 +217,7 @@ func (s *BackupService) catalogLocal(ctx context.Context, id string, result mode
 // List combines durable off-host entries with newly discovered local archives.
 // A disconnected Spark does not hide the off-host catalog.
 func (s *BackupService) List(ctx context.Context, id string) ([]model.Backup, error) {
-	if _, err := s.Deployment.Servers.Get(ctx, id); err != nil {
+	if _, err := s.Lifecycle.Servers.Get(ctx, id); err != nil {
 		return nil, err
 	}
 
@@ -302,7 +303,7 @@ func (s *BackupService) Read(ctx context.Context, id, name string, offset int64)
 
 	row, err := s.Store.Get(ctx, id, name)
 	if errors.Is(err, repository.ErrAccessNotFound) {
-		return s.Deployment.Files(ctx, id, model.FileRequest{Operation: model.FileOperationBackupRead, Path: name, Offset: offset})
+		return s.Lifecycle.Files(ctx, id, model.FileRequest{Operation: model.FileOperationBackupRead, Path: name, Offset: offset})
 	}
 
 	if err != nil {
@@ -408,7 +409,7 @@ func (s *BackupService) upload(ctx context.Context, row database.Backup) error {
 
 	newReader := func() io.Reader {
 		return &backupChunkReader{ctx: ctx, size: row.Size, read: func(ctx context.Context, offset int64) (model.FileResult, error) {
-			return s.Deployment.Files(ctx, row.ServerID, model.FileRequest{Operation: model.FileOperationBackupRead, Path: row.Name, Offset: offset})
+			return s.Lifecycle.Files(ctx, row.ServerID, model.FileRequest{Operation: model.FileOperationBackupRead, Path: row.Name, Offset: offset})
 		}}
 	}
 

@@ -10,7 +10,7 @@ import (
 )
 
 func (a *API) monitoring(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -24,7 +24,7 @@ func (a *API) monitoring(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		snapshot, err := a.deployment.MonitoringPage(ctx, currentUser(r), page)
+		snapshot, err := a.lifecycle.MonitoringPage(ctx, currentUser(r), page)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -35,7 +35,7 @@ func (a *API) monitoring(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	snapshot, err := a.deployment.Monitoring(ctx, currentUser(r))
+	snapshot, err := a.lifecycle.Monitoring(ctx, currentUser(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -45,12 +45,12 @@ func (a *API) monitoring(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) runtimeStatuses(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
-	statuses, err := a.deployment.RuntimeStatuses(r.Context(), currentUser(r))
+	statuses, err := a.lifecycle.RuntimeStatuses(r.Context(), currentUser(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -60,7 +60,7 @@ func (a *API) runtimeStatuses(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) serverAvailabilityHistory(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil || a.deployment.History == nil {
+	if a.lifecycle == nil || a.lifecycle.History == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -70,7 +70,7 @@ func (a *API) serverAvailabilityHistory(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 
-	histories, err := a.deployment.History.Store.Availability(ctx, []string{id}, a.now().Unix())
+	histories, err := a.lifecycle.History.Store.Availability(ctx, []string{id}, a.now().Unix())
 	if err != nil {
 		writeError(w, err)
 		return
@@ -87,7 +87,7 @@ func (a *API) sparkResourceHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) resourceHistory(w http.ResponseWriter, r *http.Request, spark bool) {
-	if a.deployment == nil || a.deployment.History == nil {
+	if a.lifecycle == nil || a.lifecycle.History == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -126,7 +126,7 @@ func (a *API) resourceHistory(w http.ResponseWriter, r *http.Request, spark bool
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 
-	history, err := a.deployment.History.History(ctx, spark, r.PathValue("id"), from, to, limit)
+	history, err := a.lifecycle.History.History(ctx, spark, r.PathValue("id"), from, to, limit)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -136,12 +136,12 @@ func (a *API) resourceHistory(w http.ResponseWriter, r *http.Request, spark bool
 }
 
 func (a *API) serverMetrics(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
-	usage, err := a.deployment.Metrics(r.Context(), r.PathValue("id"))
+	usage, err := a.lifecycle.Metrics(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, err)
 		return

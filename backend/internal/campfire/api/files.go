@@ -52,17 +52,17 @@ func (body fileRequestInput) command() model.FileRequest {
 }
 
 func (a *API) fileLimits(w http.ResponseWriter, _ *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]int64{"max_upload_bytes": a.deployment.UploadLimit()})
+	writeJSON(w, http.StatusOK, map[string]int64{"max_upload_bytes": a.lifecycle.UploadLimit()})
 }
 
 func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -130,7 +130,7 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	result, err := a.deployment.Files(r.Context(), r.PathValue("id"), input)
+	result, err := a.lifecycle.Files(r.Context(), r.PathValue("id"), input)
 	if err != nil {
 		writeFileError(w, err)
 		return
@@ -148,7 +148,7 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Minute))
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -159,7 +159,7 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := a.deployment.Files(r.Context(), r.PathValue("id"), request)
+	info, err := a.lifecycle.Files(r.Context(), r.PathValue("id"), request)
 	if err != nil {
 		writeFileError(w, err)
 		return
@@ -172,7 +172,7 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 
 	request.Operation, request.Revision = model.FileOperationReadChunk, info.Revision
 	for {
-		result, err := a.deployment.Files(r.Context(), r.PathValue("id"), request)
+		result, err := a.lifecycle.Files(r.Context(), r.PathValue("id"), request)
 		if err != nil {
 			if request.Offset == 0 {
 				writeFileError(w, err)

@@ -122,7 +122,7 @@ func TestServerDiscordIntegrationAPIEnforcesResourceAndSourceGrants(t *testing.T
 
 	setup := integrations.NewDiscordIntegrationService(f.db.ORM(), secretstore.Store{Directory: filepath.Join(t.TempDir(), "credentials")}, discord.NewClient(remote.URL, remote.Client()))
 	servers := service.NewServerService(repository.NewServerRepository(f.db.ORM()), nil)
-	panel := api.New(nil, nil, servers).WithIntegrations(setup).WithDeployment(&service.DeploymentService{Servers: servers})
+	panel := api.New(nil, nil, servers).WithIntegrations(setup).WithLifecycle(&service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers}})
 	admin := authenticatedTestAPI(t, f.db, panel)
 	expectAccess(t, admin, "PUT", "/api/v1/integrations/discord", `{"enabled":true,"guild_id":"200","token":"campfire-test-discord-token"}`, http.StatusOK)
 

@@ -18,7 +18,7 @@ func pluginServerFixture(t *testing.T) (*PluginService, *database.Database, *act
 	t.Helper()
 
 	activity, db, _, _ := activityFixture(t)
-	d := activity.deployment
+	d := activity.lifecycle
 	s := NewPluginService(db.ORM(), t.TempDir(), d)
 	ctx := t.Context()
 
@@ -50,7 +50,7 @@ func publishPluginGameState(t *testing.T, s *PluginService, state *model.GameSta
 	t.Helper()
 
 	frame := protocol.GameFrame{ServerID: "game", Publication: model.GamePublication{Version: 1, State: state}}
-	if err := s.deployment.gameState.Receive(t.Context(), "node", frame); err != nil {
+	if err := s.lifecycle.gameState.Receive(t.Context(), "node", frame); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -129,7 +129,7 @@ func TestPluginPageContextReadPermissions(t *testing.T) {
 
 func TestPluginServerInfoGrantsAndFreshness(t *testing.T) {
 	s, db, online := pluginServerFixture(t)
-	d := s.deployment
+	d := s.lifecycle
 	ctx := t.Context()
 	state := &model.GameState{Players: new(0), Capacity: new(24), Fields: map[string]any{"game_version": "1.1", "players": []any{"Sam"}}}
 	publishPluginGameState(t, s, state)
@@ -207,7 +207,7 @@ func TestPluginServerInfoGrantsAndFreshness(t *testing.T) {
 
 func TestPluginServerStateAndGameShareRuntimeObservation(t *testing.T) {
 	s, _, _ := pluginServerFixture(t)
-	d := s.deployment
+	d := s.lifecycle
 	publishPluginGameState(t, s, &model.GameState{Players: new(3)})
 
 	grants := plugins.Manifest{Permissions: []string{"servers.read", "servers.game_state"}}
@@ -268,7 +268,7 @@ func TestPluginWorkerStoresCurrentGameState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	admin, err := s.deployment.Activity.principal(ctx, 1)
+	admin, err := fixtureActivity(t, s).principal(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestPluginWorkerStoresCurrentGameState(t *testing.T) {
 
 func TestPluginGameStateAndMetricsShareSampleBoundary(t *testing.T) {
 	s, _, _ := pluginServerFixture(t)
-	d := s.deployment
+	d := s.lifecycle
 	d.History.Interval = 10 * time.Second
 	now := time.Unix(1000, 0)
 	d.gameState.now = func() time.Time { return now }

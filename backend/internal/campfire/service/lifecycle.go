@@ -9,8 +9,6 @@ import (
 
 	"campfire/internal/campfire/agents"
 	"campfire/internal/campfire/database"
-	"campfire/internal/campfire/database/repository"
-	"campfire/internal/campfire/execution"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 	"campfire/internal/shared/validation"
@@ -23,13 +21,29 @@ func requiresStableServer(action model.ServerAction) bool {
 	return action == model.ServerActionRestart || action == model.ServerActionBackup
 }
 
+// ServerLifecycleService coordinates runtime actions with configuration delivery.
+// Embedding keeps one server lock domain for edits, jobs and interactive actions.
+type ServerLifecycleService struct {
+	DeploymentService
+	RuntimeObserver
+	MaxUploadBytes int64
+	Activity       LifecycleActivity
+	Backups        LifecycleBackups
+}
+
+// LifecycleBackups resolves restores and holds the deletion guard until cleanup finishes.
+type LifecycleBackups interface {
+	Source(context.Context, string, string) (*model.BackupSource, error)
+	BeforeServerDelete(context.Context, string) (func(), error)
+}
+
 // RuntimeDispatcher invokes the runtime over a Spark session.
 type RuntimeDispatcher interface {
 	Action(context.Context, string, model.RuntimeRequest) (model.RuntimeStatus, error)
 }
 
 // Action submits a lifecycle operation to the server's assigned Spark.
-func (s *DeploymentService) Action(ctx context.Context, id string, action model.ServerAction) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) Action(ctx context.Context, id string, action model.ServerAction) (model.RuntimeStatus, error) {
 	if action == model.ServerActionDelete || action == database.ScheduleActionPlugin {
 		return model.RuntimeStatus{}, ErrInvalidServer
 	}
@@ -38,11 +52,11 @@ func (s *DeploymentService) Action(ctx context.Context, id string, action model.
 }
 
 // Backup creates a snapshot with a mode chosen for this invocation.
-func (s *DeploymentService) Backup(ctx context.Context, id string, mode model.BackupMode) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) Backup(ctx context.Context, id string, mode model.BackupMode) (model.RuntimeStatus, error) {
 	return s.runAction(ctx, id, model.ServerActionBackup, string(mode.Normalized()))
 }
 
-func (s *DeploymentService) backupOptions(ctx context.Context, id string, mode model.BackupMode) (model.BackupOptions, error) {
+func (s *ServerLifecycleService) backupOptions(ctx context.Context, id string, mode model.BackupMode) (model.BackupOptions, error) {
 	options := model.BackupOptions{Mode: mode.Normalized()}
 
 	server, err := s.Servers.Get(ctx, id)
@@ -72,7 +86,7 @@ func (s *DeploymentService) backupOptions(ctx context.Context, id string, mode m
 }
 
 // Reinstall reruns the installer, optionally clearing game files first.
-func (s *DeploymentService) Reinstall(ctx context.Context, id string, mode model.ReinstallMode) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) Reinstall(ctx context.Context, id string, mode model.ReinstallMode) (model.RuntimeStatus, error) {
 	if !mode.Valid() {
 		return model.RuntimeStatus{}, ErrInvalidServer
 	}
@@ -81,12 +95,12 @@ func (s *DeploymentService) Reinstall(ctx context.Context, id string, mode model
 }
 
 // Restore restores a named archive on the server's saved execution node.
-func (s *DeploymentService) Restore(ctx context.Context, id, name string) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) Restore(ctx context.Context, id, name string) (model.RuntimeStatus, error) {
 	return s.runAction(ctx, id, model.ServerActionRestore, name)
 }
 
 // Console reads bounded logs or sends one line of game console input.
-func (s *DeploymentService) Console(ctx context.Context, id, content string, read bool) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) Console(ctx context.Context, id, content string, read bool) (model.RuntimeStatus, error) {
 	action := model.ServerActionCommand
 	if read {
 		action = model.ServerActionLogs
@@ -95,7 +109,7 @@ func (s *DeploymentService) Console(ctx context.Context, id, content string, rea
 	return s.runAction(ctx, id, action, content)
 }
 
-func (s *DeploymentService) runAction(ctx context.Context, id string, action model.ServerAction, content string) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) runAction(ctx context.Context, id string, action model.ServerAction, content string) (model.RuntimeStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -108,7 +122,7 @@ func (s *DeploymentService) runAction(ctx context.Context, id string, action mod
 	return s.runActionUnlocked(ctx, id, action, content)
 }
 
-func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, action model.ServerAction, content string) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) runActionUnlocked(ctx context.Context, id string, action model.ServerAction, content string) (model.RuntimeStatus, error) {
 	if action != model.ServerActionStatus && action != model.ServerActionLogs && action != model.ServerActionDelete {
 		if err := s.guardServer(ctx, id); err != nil {
 			return model.RuntimeStatus{}, err
@@ -126,7 +140,7 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 		}
 
 		if err == nil && tracked {
-			if err := s.recordObservation(ctx, id, status); err != nil {
+			if err := s.Activity.recordObservation(ctx, id, status); err != nil {
 				return model.RuntimeStatus{}, err
 			}
 
@@ -183,7 +197,7 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 			if err == nil && status.Busy && (status.Operation == model.ServerActionInstall || status.Operation == model.ServerActionReinstall || status.Operation == model.ServerActionUpdate) {
 				status, err := s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: id, Action: action, Content: content})
 				if err == nil {
-					err = s.recordObservation(ctx, id, status)
+					err = s.Activity.recordObservation(ctx, id, status)
 				}
 
 				return status, err
@@ -195,45 +209,16 @@ func (s *DeploymentService) runActionUnlocked(ctx context.Context, id string, ac
 	if !tracked {
 		status, err := s.dispatchRequest(ctx, request)
 		if err == nil && s.Activity != nil && action == model.ServerActionStatus {
-			err = s.recordObservation(ctx, id, status)
+			err = s.Activity.recordObservation(ctx, id, status)
 		}
 
 		return status, err
 	}
 
-	run, err := s.Activity.BeginManual(ctx, id, action, content)
-	if err != nil {
-		return model.RuntimeStatus{}, err
-	}
-
-	request.OperationID = run.ID
-	status, err := s.dispatchRequest(ctx, request)
-
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer cancel()
-
-	if err != nil {
-		if recordErr := s.Activity.finish(recordCtx, run, execution.Interrupted, "Dispatch failed; verify server state before retrying."); recordErr != nil {
-			return model.RuntimeStatus{}, errors.Join(err, recordErr)
-		}
-
-		return model.RuntimeStatus{}, err
-	}
-
-	if status.Busy {
-		if err := s.Activity.Store.UpdateRun(recordCtx, run.ID, execution.Running, "", time.Now()); err != nil {
-			return model.RuntimeStatus{}, err
-		}
-	}
-
-	if err := s.Activity.observe(recordCtx, run, status); err != nil {
-		return model.RuntimeStatus{}, err
-	}
-
-	return status, nil
+	return s.Activity.dispatchManual(ctx, request, s.dispatchRequest)
 }
 
-func (s *DeploymentService) checkRuntimeUpdate(ctx context.Context, id string, status model.RuntimeStatus) error {
+func (s *ServerLifecycleService) checkRuntimeUpdate(ctx context.Context, id string, status model.RuntimeStatus) error {
 	switch {
 	case status.Busy:
 		return validation.Failure(ErrServerActive, "lifecycle.busy")
@@ -270,28 +255,7 @@ func (s *DeploymentService) checkRuntimeUpdate(ctx context.Context, id string, s
 	return validation.Detail(ErrInvalidServer, "lifecycle.runtime_install_required")
 }
 
-func (s *DeploymentService) recordObservation(ctx context.Context, id string, status model.RuntimeStatus) error {
-	if status.OperationID == "" {
-		return nil
-	}
-
-	run, err := s.Activity.Store.Run(ctx, status.OperationID)
-	if errors.Is(err, repository.ErrAccessNotFound) {
-		return nil
-	}
-
-	if err != nil {
-		return err
-	}
-
-	if run.ServerID == id && run.State == execution.Running && run.Action != database.ScheduleActionPlugin {
-		return s.Activity.observe(ctx, run, status)
-	}
-
-	return nil
-}
-
-func (s *DeploymentService) executeTracked(ctx context.Context, run database.ScheduleRun) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) executeTracked(ctx context.Context, run database.ScheduleRun) (model.RuntimeStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -310,7 +274,7 @@ func (s *DeploymentService) executeTracked(ctx context.Context, run database.Sch
 			return model.RuntimeStatus{}, errServerNotRunning
 		}
 
-		if err := s.recordObservation(ctx, run.ServerID, status); err != nil {
+		if err := s.Activity.recordObservation(ctx, run.ServerID, status); err != nil {
 			return model.RuntimeStatus{}, err
 		}
 
@@ -352,7 +316,7 @@ func needsDeployment(server model.Server) bool {
 	return server.EmberHash == "" || server.AllocationSyncRequired()
 }
 
-func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.RuntimeRequest) (model.RuntimeStatus, error) {
+func (s *ServerLifecycleService) dispatchRequest(ctx context.Context, request model.RuntimeRequest) (model.RuntimeStatus, error) {
 	id, action, content := request.ServerID, request.Action, request.Content
 	switch action {
 	case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionUpdateRuntime, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionDelete, model.ServerActionStatus, model.ServerActionLogs, model.ServerActionCommand, model.ServerActionBackup, model.ServerActionRestore:
@@ -440,24 +404,10 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		}
 	}
 
-	if s.gameState != nil {
-		if action == model.ServerActionBackup && request.BackupOptions.StopServer {
-			s.gameState.Invalidate(id)
-		}
-
-		// A runtime pull may leave the container untouched. Let the metrics
-		// sampler invalidate game state only if it observes a stop or restart.
-		switch action {
-		case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionStart, model.ServerActionStop, model.ServerActionRestart, model.ServerActionKill, model.ServerActionDelete, model.ServerActionRestore:
-			s.gameState.Invalidate(id)
-		}
-	}
-
+	s.beforeRuntimeAction(request)
 	status, err := runtime.Action(ctx, node.ID, request)
 	if err != nil {
-		s.mu.Lock()
-		delete(s.statuses, id)
-		s.mu.Unlock()
+		s.invalidateStatus(id)
 
 		return model.RuntimeStatus{}, errors.Join(ErrDeploymentUnavailable, err)
 	}
@@ -478,70 +428,11 @@ func (s *DeploymentService) dispatchRequest(ctx context.Context, request model.R
 		}
 	}
 
-	if action == model.ServerActionStatus && s.Copies != nil {
-		jobs, err := s.Copies.Store.ActiveForServer(ctx, id)
-		if err != nil {
-			return model.RuntimeStatus{}, err
-		}
-
-		for _, job := range jobs {
-			if job.TargetServerID == id {
-				status.Busy, status.Ready = true, false
-				status.Progress, status.Error = "Server copy: "+string(job.Step), job.Error
-
-				status.OperationState = model.OperationRunning
-				if job.Status == model.JobFailed {
-					status.OperationState = model.OperationFailed
-				}
-
-				break
-			}
-		}
-	}
-
-	if status.CanUpdateRuntime && (needsDeployment(server) || (node.Protocol > 0 && !slices.Contains(node.Capabilities, protocol.CapabilityUpdateRuntime))) {
-		status.CanUpdateRuntime = false
-	}
-
-	if s.Crashes != nil {
-		if err := s.Crashes.Observe(ctx, node.ID, id, status.Crashes); err != nil {
-			return model.RuntimeStatus{}, err
-		}
-	}
-
-	if s.ObserveLogAlerts != nil {
-		if err := s.ObserveLogAlerts(ctx, node.ID, id, status.LogObservation); err != nil {
-			return model.RuntimeStatus{}, err
-		}
-	}
-	// Matching evidence is retrieved through its own permission-checked API.
-	if status.LogObservation != nil {
-		status.LogMonitorError = status.LogObservation.Error
-	}
-
-	status = status.ForPanel()
-
-	if action != model.ServerActionLogs && action != model.ServerActionCommand {
-		s.cacheStatus(node.ID, status)
-	}
-
-	return status, nil
-}
-
-// CachedState supplies the latest observed state without blocking collection requests.
-func (s *DeploymentService) CachedState(id string) model.RuntimeState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if status, ok := s.statuses[id]; ok && time.Since(s.observed[id]) < 10*time.Second {
-		return status.State
-	}
-
-	return model.RuntimeStateUnknown
+	return s.observeRuntime(ctx, server, node, action, status)
 }
 
 // Delete removes the node runtime before releasing resource and port reservations.
-func (s *DeploymentService) Delete(ctx context.Context, id string) error {
+func (s *ServerLifecycleService) Delete(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -606,10 +497,8 @@ func (s *DeploymentService) Delete(ctx context.Context, id string) error {
 		return err
 	}
 
-	s.mu.Lock()
-	delete(s.statuses, id)
-	delete(s.observed, id)
-	s.mu.Unlock()
+	s.invalidateStatus(id)
+	s.forgetDelivery(id)
 
 	return nil
 }

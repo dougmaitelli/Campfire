@@ -96,7 +96,7 @@ func TestJobsWaitForConnectionAndResumeAfterPanelRestart(t *testing.T) {
 	for _, mode := range []string{"copy", "quick", "transfer"} {
 		t.Run(mode, func(t *testing.T) {
 			f, copies, job := queuedJob(t, mode)
-			d := copies.Deployment
+			d := copies.Lifecycle
 			runner := queuedRunner(f, copies)
 			runner.ctx = t.Context()
 			runner.pump()
@@ -152,12 +152,12 @@ func TestQueuedJobsCancelWithoutConnecting(t *testing.T) {
 			}
 
 			if mode != "transfer" {
-				if _, err := copies.Deployment.Servers.Get(t.Context(), job.TargetServerID); !errors.Is(err, ErrServerNotFound) {
+				if _, err := copies.Lifecycle.Servers.Get(t.Context(), job.TargetServerID); !errors.Is(err, ErrServerNotFound) {
 					t.Fatal("cancelled copy retained its destination", err)
 				}
 			}
 
-			if _, err := copies.Deployment.Servers.Get(t.Context(), f.server.ID); err != nil {
+			if _, err := copies.Lifecycle.Servers.Get(t.Context(), f.server.ID); err != nil {
 				t.Fatal("queued cancellation removed the source", err)
 			}
 		})
@@ -169,7 +169,7 @@ func TestQueuedJobsCheckCapabilitiesBeforeDeliveringOnConnection(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f, copies, job := queuedJob(t, mode)
 			router := &jobCapabilityRouter{transferRouter: f.router, missing: protocol.CapabilityLifecycle}
-			copies.Deployment.Remote = router
+			copies.setTestRemote(router)
 			f.router.targetOffline = false
 
 			runner := startTestRunner(t, queuedRunner(f, copies))
@@ -222,8 +222,7 @@ func TestJobsResumeDisconnectedUploadWithoutRetry(t *testing.T) {
 			f, copies, job := queuedJob(t, mode)
 			f.router.targetOffline = false
 			router := &disconnectingJobRouter{transferRouter: f.router, disconnected: make(chan struct{})}
-			d := copies.Deployment
-			d.Remote = router
+			copies.setTestRemote(router)
 			runner := startTestRunner(t, queuedRunner(f, copies))
 
 			select {

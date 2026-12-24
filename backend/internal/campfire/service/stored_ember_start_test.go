@@ -24,7 +24,7 @@ func TestStartWithStoredPrivateSavedataDeclaration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, db, remote, owner := activityFixture(t)
 			ctx := context.WithValue(t.Context(), actorKey{}, owner)
-			d := s.deployment
+			d := s.lifecycle
 
 			ember, err := d.Embers.Get(ctx, "ember")
 			if err != nil {

@@ -37,7 +37,7 @@ func TestAllocationSyncWithMatchingDeployment(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			f := newTransferFixture(t)
 
-			ctx, d, id := t.Context(), f.service.Deployment, f.server.ID
+			ctx, d, id := t.Context(), f.service.Lifecycle, f.server.ID
 			if scenario == "legacy" {
 				// Snapshots persisted before allocation acknowledgements had no flag.
 				if err := f.db.ORM().Exec("UPDATE servers SET retained_reservation = ? WHERE id = ?", `{"disk_mb":32}`, id).Error; err != nil {
@@ -86,7 +86,7 @@ func TestAllocationSyncWithMatchingDeployment(t *testing.T) {
 func TestStagedResourceReservations(t *testing.T) {
 	f := newTransferFixture(t)
 	ctx := t.Context()
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	q := &reservationQuota{}
 	q.used.Store(12)
 
@@ -198,9 +198,9 @@ func TestStagedResourceReservations(t *testing.T) {
 	syncSaved()
 	// A panel restart loses delivery cache, not the old reservation. A read-only
 	// status before the panel has redelivered cannot release anything.
-	d.mu.Lock()
+	d.deliveryMu.Lock()
 	d.delivered = nil
-	d.mu.Unlock()
+	d.deliveryMu.Unlock()
 	wait()
 
 	targets, err := repository.NewResourceHistoryRepository(f.db.ORM()).Targets(ctx, 0, true)

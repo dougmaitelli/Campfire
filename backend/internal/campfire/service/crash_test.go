@@ -12,7 +12,7 @@ import (
 
 func TestRuntimeCrashCollectionPersistsBeforeRedactingPublicStatus(t *testing.T) {
 	activity, db, runtime, owner := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	deployment.Crashes = repository.NewCrashRepository(db.ORM())
 	record := model.CrashRecord{ID: strings.Repeat("a", 64), ContainerID: strings.Repeat("b", 64), ExitedAt: time.Now().Unix(), ExitCode: 1, Reason: model.CrashReasonUnknown, Console: "private crash evidence"}
 

@@ -25,28 +25,28 @@ import (
 // Generation checks serialize mutations across panel processes, including work
 // already claimed while an administrator is changing a grant.
 type PluginService struct {
-	Updates    *PluginUpdateService
-	store      *repository.PluginRepository
-	secrets    secretstore.Store
-	modules    plugins.ModuleStore
-	deployment *DeploymentService
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	mu         sync.Mutex
-	active     map[string]context.CancelFunc
+	Updates   *PluginUpdateService
+	store     *repository.PluginRepository
+	secrets   secretstore.Store
+	modules   plugins.ModuleStore
+	lifecycle *ServerLifecycleService
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	mu        sync.Mutex
+	active    map[string]context.CancelFunc
 }
 
 // NewPluginService does not read, instantiate or start any installed code.
-func NewPluginService(db *gorm.DB, stateDir string, deployment *DeploymentService) *PluginService {
+func NewPluginService(db *gorm.DB, stateDir string, lifecycle *ServerLifecycleService) *PluginService {
 	store := repository.NewPluginRepository(db)
 
 	return &PluginService{
-		Updates:    newPluginUpdateService(store),
-		store:      store,
-		deployment: deployment,
-		active:     make(map[string]context.CancelFunc),
-		secrets:    secretstore.Store{Directory: filepath.Join(stateDir, "plugin-secrets")},
-		modules:    plugins.ModuleStore{Directory: filepath.Join(stateDir, "plugins")},
+		Updates:   newPluginUpdateService(store),
+		store:     store,
+		lifecycle: lifecycle,
+		active:    make(map[string]context.CancelFunc),
+		secrets:   secretstore.Store{Directory: filepath.Join(stateDir, "plugin-secrets")},
+		modules:   plugins.ModuleStore{Directory: filepath.Join(stateDir, "plugins")},
 	}
 }
 

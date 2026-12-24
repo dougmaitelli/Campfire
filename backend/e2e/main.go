@@ -88,7 +88,7 @@ func (g *generation) retire(ctx context.Context, keepSession bool) ([]retainedSe
 		g.panel.Integrations.Close()
 		g.panel.Plugins.Close()
 		g.panel.Jobs.Close()
-		g.panel.Deployment.History.Close()
+		g.panel.History.Close()
 		g.panel.Statuses.Close()
 	}
 
@@ -251,7 +251,7 @@ func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (
 	if game != nil {
 		game.remote = g.remote
 		game.games = panel.Games
-		panel.Deployment.History.Interval = time.Second
+		panel.History.Interval = time.Second
 	}
 
 	panel.Deployment.Sparks.Updates.WithFetcher(g.remote.LatestSparkVersion).Start(ctx)
@@ -263,7 +263,7 @@ func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (
 	}
 
 	if game != nil {
-		if err := panel.Deployment.History.Start(ctx); err != nil {
+		if err := panel.History.Start(ctx); err != nil {
 			return nil, err
 		}
 	}

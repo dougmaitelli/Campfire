@@ -9,7 +9,7 @@ import (
 
 func TestServerGameIntegrationPersistsAndRevokesPublishing(t *testing.T) {
 	f := newTransferFixture(t)
-	servers := f.service.Deployment.Servers
+	servers := f.service.Lifecycle.Servers
 	games := &GameIntegrationService{Servers: servers}
 
 	frame := protocol.GameFrame{ServerID: f.server.ID, Publication: model.GamePublication{Version: 1, State: &model.GameState{Players: new(1)}}}

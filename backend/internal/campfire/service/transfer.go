@@ -22,18 +22,18 @@ var errTransferCorrupt = errors.New("incoming archive checksum mismatch; retry w
 // TransferService coordinates persistent transfers without staging server data
 // on the panel. Both placement reservations remain held until final cleanup.
 type TransferService struct {
-	Store      *repository.TransferRepository
-	Deployment *DeploymentService
+	Store     *repository.TransferRepository
+	Lifecycle *ServerLifecycleService
 }
 
 // NewTransferService creates the durable transfer coordinator.
-func NewTransferService(store *repository.TransferRepository, deployment *DeploymentService) *TransferService {
-	return &TransferService{Store: store, Deployment: deployment}
+func NewTransferService(store *repository.TransferRepository, lifecycle *ServerLifecycleService) *TransferService {
+	return &TransferService{Store: store, Lifecycle: lifecycle}
 }
 
 // JobHandler adapts the persisted transfer workflow for the shared runner.
 func (s *TransferService) JobHandler() JobHandler {
-	return workflowHandler{sparks: s.Deployment.Sparks, step: s.stepJob}
+	return workflowHandler{sparks: s.Lifecycle.Sparks, step: s.stepJob}
 }
 
 func (s *TransferService) stepJob(ctx context.Context, id string) (bool, error) {
@@ -53,11 +53,11 @@ func (s *TransferService) stepJob(ctx context.Context, id string) (bool, error) 
 // Begin reserves the destination only after observing a stopped source under
 // the same server lock used by power actions and configuration changes.
 func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, ports []model.ServerPort) (model.TransferWork, error) {
-	if _, ok := s.Deployment.Remote.(JobDispatcher); !ok {
+	if _, ok := s.Lifecycle.Remote.(JobDispatcher); !ok {
 		return model.TransferWork{}, ErrDeploymentUnavailable
 	}
 
-	release, err := s.Deployment.lockServer(ctx, serverID)
+	release, err := s.Lifecycle.lockServer(ctx, serverID)
 	if err != nil {
 		return model.TransferWork{}, err
 	}
@@ -67,7 +67,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 		return model.TransferWork{}, err
 	}
 
-	server, err := s.Deployment.Servers.Get(ctx, serverID)
+	server, err := s.Lifecycle.Servers.Get(ctx, serverID)
 	if err != nil {
 		return model.TransferWork{}, err
 	}
@@ -86,7 +86,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 	}
 	defer releaseDefinition()
 
-	ember, err := s.Deployment.Embers.Get(ctx, server.EmberID)
+	ember, err := s.Lifecycle.Embers.Get(ctx, server.EmberID)
 	if err != nil {
 		return model.TransferWork{}, err
 	}
@@ -95,7 +95,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 		return model.TransferWork{}, validation.Detail(ErrInvalidServer, "server.transfer.ember_review")
 	}
 
-	if err := s.Deployment.checkJobSparks(ctx, server.SparkID, targetID); err != nil {
+	if err := s.Lifecycle.checkJobSparks(ctx, server.SparkID, targetID); err != nil {
 		return model.TransferWork{}, err
 	}
 
@@ -112,7 +112,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 		ports[i].BindIP = ip.Unmap().String()
 	}
 
-	status, err := s.Deployment.runActionUnlocked(ctx, serverID, model.ServerActionStatus, "")
+	status, err := s.Lifecycle.runActionUnlocked(ctx, serverID, model.ServerActionStatus, "")
 	if err != nil {
 		return model.TransferWork{}, err
 	}
@@ -130,7 +130,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 			return model.TransferWork{}, err
 		}
 
-		if err := s.Deployment.checkQueuedJobCapabilities(deployment, model.JobTransfer); err != nil {
+		if err := s.Lifecycle.checkQueuedJobCapabilities(deployment, model.JobTransfer); err != nil {
 			return model.TransferWork{}, errors.Join(ErrDeploymentUnavailable, err)
 		}
 	}
@@ -146,7 +146,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 }
 
 func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool, error) {
-	remote, ok := s.Deployment.Remote.(JobDispatcher)
+	remote, ok := s.Lifecycle.Remote.(JobDispatcher)
 	if !ok {
 		return false, ErrDeploymentUnavailable
 	}
@@ -160,7 +160,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 
 	switch t.Phase {
 	case model.TransferPhaseQueued:
-		ember, err := s.Deployment.Embers.Get(ctx, t.SourceConfiguration.EmberID)
+		ember, err := s.Lifecycle.Embers.Get(ctx, t.SourceConfiguration.EmberID)
 		if err != nil {
 			return false, err
 		}
@@ -173,19 +173,19 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 				return false, err
 			}
 
-			if err := s.Deployment.checkJobCapabilities(deployment, model.JobTransfer); err != nil {
+			if err := s.Lifecycle.checkJobCapabilities(deployment, model.JobTransfer); err != nil {
 				return false, err
 			}
 
 			deployments = append(deployments, deployment)
 		}
 
-		if err := s.Deployment.deployJobServer(ctx, deployments[0]); err != nil {
+		if err := s.Lifecycle.deployJobServer(ctx, deployments[0]); err != nil {
 			return false, err
 		}
 
 		// Keep the source receipt authoritative until placement commits.
-		receipt, err := s.Deployment.Remote.Deploy(ctx, t.TargetSparkID, deployments[1])
+		receipt, err := s.Lifecycle.Remote.Deploy(ctx, t.TargetSparkID, deployments[1])
 		if err != nil {
 			return false, err
 		}
@@ -291,10 +291,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 			return true, nil
 		}
 
-		s.Deployment.mu.Lock()
-		delete(s.Deployment.statuses, t.ServerID)
-		delete(s.Deployment.observed, t.ServerID)
-		s.Deployment.mu.Unlock()
+		s.Lifecycle.invalidateStatus(t.ServerID)
 
 		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": model.TransferPhaseComplete, "active": false, "error": ""})
 	case model.TransferPhaseCancelling:

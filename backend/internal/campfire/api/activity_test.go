@@ -289,13 +289,13 @@ func TestSchedulesExecutionAndAuditAPI(t *testing.T) {
 	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
 	sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil)
 	runtime := &scheduleAPIRuntime{}
-	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: runtime}
+	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: runtime}}
 	servers.WithRuntimeGuard(deployment)
 
 	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
 	activity := service.NewActivityService(repository.NewActivityRepository(db.ORM()), deployment, auth)
 	deployment.Activity = activity
-	panel := api.New(sparks, embers, servers).WithDeployment(deployment).WithActivity(activity)
+	panel := api.New(sparks, embers, servers).WithLifecycle(deployment).WithActivity(activity)
 
 	admin := authenticatedTestAPI(t, db, panel)
 	if err := activity.Start(ctx); err != nil {

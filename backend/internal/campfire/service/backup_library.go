@@ -154,7 +154,7 @@ func (s *BackupService) readLibraryFile(row database.Backup, offset int64) (mode
 
 func (s *BackupService) localArchiveFiles(ctx context.Context, row database.Backup, operation model.FileOperation, offset int64) (model.FileResult, error) {
 	if row.ServerID != "" {
-		return s.Deployment.Files(ctx, row.ServerID, model.FileRequest{Operation: operation, Path: row.Name, Offset: offset})
+		return s.Lifecycle.Files(ctx, row.ServerID, model.FileRequest{Operation: operation, Path: row.Name, Offset: offset})
 	}
 	// This is a storage locator only. It never grants former members access or
 	// appears as the archive's parent/source identity in the public catalog.
@@ -165,12 +165,12 @@ func (s *BackupService) localArchiveFiles(ctx context.Context, row database.Back
 		return model.FileResult{}, model.FileProblem(model.FileIO, validation.New("backup.library.missing_locator"))
 	}
 
-	node, err := s.Deployment.Sparks.Get(ctx, sparkID)
+	node, err := s.Lifecycle.Sparks.Get(ctx, sparkID)
 	if err != nil || node.Disabled {
 		return model.FileResult{}, ErrDeploymentUnavailable
 	}
 
-	files, ok := s.Deployment.Remote.(FileDispatcher)
+	files, ok := s.Lifecycle.Remote.(FileDispatcher)
 	if !ok {
 		return model.FileResult{}, ErrDeploymentUnavailable
 	}

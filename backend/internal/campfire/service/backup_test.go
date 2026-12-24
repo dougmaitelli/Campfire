@@ -114,10 +114,10 @@ func backupFixture(t *testing.T) (*transferFixture, *BackupService, *memoryBacku
 	}
 
 	router := &backupTestRouter{transferRouter: f.router}
-	f.service.Deployment.Remote = router
+	f.service.Lifecycle.Remote = router
 	remote := &memoryBackupStorage{objects: make(map[string][]byte)}
-	s := NewBackupService(repository.NewBackupRepository(f.db.ORM()), f.service.Deployment, remote)
-	f.service.Deployment.Backups = s
+	s := NewBackupService(repository.NewBackupRepository(f.db.ORM()), f.service.Lifecycle, remote)
+	f.service.Lifecycle.Backups = s
 
 	return f, s, remote, router
 }
@@ -241,9 +241,9 @@ func TestBackupLostUploadAcknowledgementAndDurableDeletion(t *testing.T) {
 		t.Fatal("lost ack not retained", row, err)
 	}
 
-	s = NewBackupService(s.Store, s.Deployment, remote)
+	s = NewBackupService(s.Store, s.Lifecycle, remote)
 
-	s.Deployment.Backups = s
+	s.Lifecycle.Backups = s
 	if err := s.reconcile(ctx, f.server.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -268,9 +268,9 @@ func TestBackupLostUploadAcknowledgementAndDurableDeletion(t *testing.T) {
 	}
 
 	remote.failDelete = false
-	s = NewBackupService(s.Store, s.Deployment, remote)
+	s = NewBackupService(s.Store, s.Lifecycle, remote)
 
-	s.Deployment.Backups = s
+	s.Lifecycle.Backups = s
 	if err := s.reconcile(ctx, f.server.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -386,11 +386,11 @@ func TestBackupDetachmentOnServerDeletionAndTransferGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.Deployment.Delete(ctx, f.server.ID); err != nil {
+	if err := s.Lifecycle.Delete(ctx, f.server.ID); err != nil {
 		t.Fatal("server deletion must not purge cloud backups", err)
 	}
 
-	if _, err := s.Deployment.Servers.Get(ctx, f.server.ID); !errors.Is(err, ErrServerNotFound) {
+	if _, err := s.Lifecycle.Servers.Get(ctx, f.server.ID); !errors.Is(err, ErrServerNotFound) {
 		t.Fatal("server not deleted", err)
 	}
 

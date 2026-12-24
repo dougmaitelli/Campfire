@@ -8,12 +8,12 @@ import (
 )
 
 func (a *API) transfers(w http.ResponseWriter) *service.TransferService {
-	if a.deployment == nil || a.deployment.Transfers == nil || a.jobs == nil {
+	if a.lifecycle == nil || a.transferService == nil || a.jobs == nil {
 		writeMessage(w, http.StatusServiceUnavailable, transfersUnavailable, nil)
 		return nil
 	}
 
-	return a.deployment.Transfers
+	return a.transferService
 }
 
 func (a *API) beginTransfer(w http.ResponseWriter, r *http.Request) {

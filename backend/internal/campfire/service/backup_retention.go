@@ -25,7 +25,7 @@ func remoteCandidates(rows []database.Backup, p model.BackupPolicy, now time.Tim
 }
 
 func (s *BackupService) reconcile(ctx context.Context, id string) error {
-	if err := s.Deployment.guardServer(ctx, id); err != nil {
+	if err := s.Lifecycle.guardServer(ctx, id); err != nil {
 		return err
 	}
 
@@ -155,7 +155,7 @@ func (s *BackupService) delete(ctx context.Context, id, name string, location mo
 	}
 	defer release()
 
-	if err := s.Deployment.guardServer(ctx, id); err != nil {
+	if err := s.Lifecycle.guardServer(ctx, id); err != nil {
 		return err
 	}
 
@@ -200,17 +200,17 @@ func (s *BackupService) delete(ctx context.Context, id, name string, location mo
 }
 
 func (s *BackupService) deleteCopies(ctx context.Context, row database.Backup) error {
-	release, err := s.Deployment.lockServer(ctx, row.ServerID)
+	release, err := s.Lifecycle.lockServer(ctx, row.ServerID)
 	if err != nil {
 		return err
 	}
 	defer release()
 
-	if err := s.Deployment.guardServer(ctx, row.ServerID); err != nil {
+	if err := s.Lifecycle.guardServer(ctx, row.ServerID); err != nil {
 		return err
 	}
 
-	status, statusErr := s.Deployment.runActionUnlocked(ctx, row.ServerID, model.ServerActionStatus, "")
+	status, statusErr := s.Lifecycle.runActionUnlocked(ctx, row.ServerID, model.ServerActionStatus, "")
 	if statusErr == nil && status.Busy {
 		return model.FileProblem(model.FileBusy, validation.New("backup.retention.server_busy"))
 	}
@@ -226,7 +226,7 @@ func (s *BackupService) deleteCopies(ctx context.Context, row database.Backup) e
 			return statusErr
 		}
 
-		_, err := s.Deployment.filesUnlocked(ctx, row.ServerID, model.FileRequest{Operation: model.FileOperationBackupDelete, Path: row.Name})
+		_, err := s.Lifecycle.filesUnlocked(ctx, row.ServerID, model.FileRequest{Operation: model.FileOperationBackupDelete, Path: row.Name})
 
 		var failure *model.FileError
 
@@ -258,7 +258,7 @@ func (s *BackupService) BeforeServerDelete(ctx context.Context, id string) (func
 		return nil, err
 	}
 
-	result, err := s.Deployment.filesUnlocked(ctx, id, model.FileRequest{Operation: model.FileOperationBackupList, Path: "."})
+	result, err := s.Lifecycle.filesUnlocked(ctx, id, model.FileRequest{Operation: model.FileOperationBackupList, Path: "."})
 	if err == nil {
 		err = s.catalogLocal(ctx, id, result)
 	}

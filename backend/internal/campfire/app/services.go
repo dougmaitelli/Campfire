@@ -35,7 +35,15 @@ type Options struct {
 // Services is the configured panel. The caller owns worker startup and shutdown.
 type Services struct {
 	Deployment    *service.DeploymentService
+	Lifecycle     *service.ServerLifecycleService
+	Backups       *service.BackupService
+	Activity      *service.ActivityService
+	History       *service.ResourceHistoryService
+	Observer      *service.RuntimeObserver
+	Locks         *service.ServerLockManager
 	Jobs          *service.JobService
+	Copies        *service.CopyService
+	Transfers     *service.TransferService
 	Notifications *service.NotificationService
 	Push          *service.PushService
 	Statuses      *service.RuntimeStatusService
@@ -61,21 +69,25 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	updater, _ := opts.Runtime.(service.SparkUpdater)
 	sparks.Updates = service.NewSparkUpdateService(sparks, updater)
 	servers := service.NewServerService(repository.NewServerRepository(orm), embers).WithSparks(sparks)
-	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: opts.Runtime, MaxUploadBytes: opts.MaxUploadBytes}
-	servers.WithRuntimeGuard(deployment)
+	lifecycle := &service.ServerLifecycleService{
+		DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: opts.Runtime},
+		MaxUploadBytes:    opts.MaxUploadBytes,
+	}
+	observer := &lifecycle.RuntimeObserver
+	servers.WithRuntimeGuard(lifecycle)
 
 	games := &service.GameIntegrationService{
 		Servers: servers,
 		Events:  service.NewGameEventService(repository.NewGameEventRepository(orm, publisher)),
 		Media:   service.NewGameMediaService(repository.NewGameMediaRepository(orm, publisher)),
 	}
-	deployment.WithGameState(games)
-	deployment.Transfers = service.NewTransferService(repository.NewTransferRepository(orm, publisher), deployment)
-	deployment.Copies = service.NewCopyService(repository.NewCopyRepository(orm, publisher), deployment)
+	observer.WithGameState(games)
+	transfers := service.NewTransferService(repository.NewTransferRepository(orm, publisher), lifecycle)
+	copies := service.NewCopyService(repository.NewCopyRepository(orm, publisher), lifecycle)
 
 	handlers := map[model.JobType]service.JobHandler{
-		model.JobCopy:     deployment.Copies.JobHandler(),
-		model.JobTransfer: deployment.Transfers.JobHandler(),
+		model.JobCopy:     copies.JobHandler(),
+		model.JobTransfer: transfers.JobHandler(),
 	}
 
 	if wrapper, ok := opts.Runtime.(interface {
@@ -87,34 +99,48 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 	}
 
 	jobs := service.NewJobService(repository.NewJobRepository(orm, publisher), handlers)
-	deployment.Activity = service.NewActivityService(repository.NewActivityRepository(orm, publisher), deployment, auth)
-	deployment.History = service.NewResourceHistoryService(repository.NewResourceHistoryRepository(orm, publisher), deployment)
-	notifications := service.NewNotificationService(repository.NewNotificationRepository(orm), deployment, auth)
-	deployment.History.Notifications = notifications
+	activity := service.NewActivityService(repository.NewActivityRepository(orm, publisher), lifecycle, auth)
+	lifecycle.Activity = activity
+	history := service.NewResourceHistoryService(repository.NewResourceHistoryRepository(orm, publisher), lifecycle)
+	notifications := service.NewNotificationService(repository.NewNotificationRepository(orm), lifecycle, auth)
+	observer.History = history
+	history.Notifications = notifications
 	logAlerts := repository.NewLogAlertRepository(orm)
-	deployment.ObserveLogAlerts = (&service.LogAlertService{Store: logAlerts, Notifications: notifications}).Observe
-	deployment.Crashes = repository.NewCrashRepository(orm)
+	observer.ObserveLogAlerts = (&service.LogAlertService{Store: logAlerts, Notifications: notifications}).Observe
+	observer.Crashes = repository.NewCrashRepository(orm)
 
-	imports := service.NewBackupImports(opts.StateDir, service.BackupStagingCopies*deployment.UploadLimit())
-	deployment.Backups = service.NewBackupService(repository.NewBackupRepository(orm), deployment, opts.BackupStorage)
-	deployment.Backups.LibraryDirectory = imports.ArchiveDirectory()
+	imports := service.NewBackupImports(opts.StateDir, service.BackupStagingCopies*lifecycle.UploadLimit())
+	backups := service.NewBackupService(repository.NewBackupRepository(orm), lifecycle, opts.BackupStorage)
+	lifecycle.Backups = backups
+	copies.Backups = backups
+	observer.ActiveCopies = copies.Store
+	backups.ActiveCopies = copies.Store
+	backups.LibraryDirectory = imports.ArchiveDirectory()
 
-	integration := integrations.NewDiscordIntegrationService(orm, secretstore.Store{Directory: filepath.Join(opts.StateDir, "integration-secrets")}, opts.Discord).WithCards(deployment)
-	pages := &service.StatusPageService{Store: repository.NewStatusPageRepository(orm), Deployment: deployment, Discord: integration}
+	integration := integrations.NewDiscordIntegrationService(orm, secretstore.Store{Directory: filepath.Join(opts.StateDir, "integration-secrets")}, opts.Discord).WithCards(lifecycle)
+	pages := &service.StatusPageService{Store: repository.NewStatusPageRepository(orm), Lifecycle: lifecycle, Discord: integration}
 	integration.WithStatusPageCards(pages.StatusPageCard)
 
 	return &Services{
-		Deployment:     deployment,
+		Deployment:     &lifecycle.DeploymentService,
+		Lifecycle:      lifecycle,
+		Activity:       activity,
+		History:        history,
+		Backups:        backups,
+		Observer:       observer,
+		Locks:          &lifecycle.ServerLockManager,
 		Jobs:           jobs,
+		Copies:         copies,
+		Transfers:      transfers,
 		Notifications:  notifications,
 		Push:           service.NewPushService(repository.NewPushRepository(orm), opts.StateDir, opts.PushSubject),
-		Statuses:       service.NewRuntimeStatusService(deployment),
+		Statuses:       service.NewRuntimeStatusService(lifecycle),
 		Games:          games,
 		Integrations:   integration,
-		Plugins:        service.NewPluginService(orm, opts.StateDir, deployment),
+		Plugins:        service.NewPluginService(orm, opts.StateDir, lifecycle),
 		PanelUpdates:   service.NewPanelUpdateService(),
 		auth:           auth,
-		imports:        &service.BackupRecoveryService{Sessions: imports, Backups: deployment.Backups, Embers: embers, Servers: servers, Access: auth.Access()},
+		imports:        &service.BackupRecoveryService{Sessions: imports, Backups: backups, Embers: embers, Servers: servers, Access: auth.Access()},
 		pages:          pages,
 		logAlerts:      logAlerts,
 		serverActivity: repository.NewServerActivityRepository(orm),
@@ -123,15 +149,17 @@ func New(db *database.Database, auth *service.AuthService, opts Options) *Servic
 
 // API exposes the configured services over HTTP, independently of their worker lifecycle.
 func (s *Services) API(origin panelorigin.Origin) *api.API {
-	d := s.Deployment
+	d := s.Lifecycle
 
 	return api.New(d.Sparks, d.Embers, d.Servers).
-		WithDeployment(d).
+		WithLifecycle(d).
 		WithGameData(s.Games.Events.Store, s.Games.Media.Store, s.Games.StateLabels).
 		WithLogAlerts(s.logAlerts).
 		WithJobs(s.Jobs.Store).
+		WithWorkflows(s.Copies, s.Transfers).
+		WithBackups(s.Backups).
 		WithBackupImports(s.imports).
-		WithActivity(d.Activity).
+		WithActivity(s.Activity).
 		WithNotifications(s.Notifications).
 		WithPush(s.Push).
 		WithIntegrations(s.Integrations).

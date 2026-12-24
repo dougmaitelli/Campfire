@@ -15,7 +15,7 @@ const runtimeStatusLifetime = 15 * time.Second
 
 // RuntimeStatusService collects once per fleet, independently of browser count.
 type RuntimeStatusService struct {
-	deployment     *DeploymentService
+	lifecycle      *ServerLifecycleService
 	collectMu      sync.Mutex
 	lastCrashPrune time.Time
 	availability   map[string]availabilityObservation
@@ -24,8 +24,8 @@ type RuntimeStatusService struct {
 }
 
 // NewRuntimeStatusService constructs the shared lifecycle status collector.
-func NewRuntimeStatusService(deployment *DeploymentService) *RuntimeStatusService {
-	return &RuntimeStatusService{deployment: deployment}
+func NewRuntimeStatusService(lifecycle *ServerLifecycleService) *RuntimeStatusService {
+	return &RuntimeStatusService{lifecycle: lifecycle}
 }
 
 // Start begins bounded background collection, including an immediate sample.
@@ -67,7 +67,7 @@ func (s *RuntimeStatusService) Collect(ctx context.Context) error {
 	s.collectMu.Lock()
 	defer s.collectMu.Unlock()
 
-	d := s.deployment
+	d := s.lifecycle
 	if d.Crashes != nil && time.Since(s.lastCrashPrune) >= time.Hour {
 		if err := d.Crashes.Prune(ctx); err != nil {
 			return err
@@ -93,21 +93,9 @@ func (s *RuntimeStatusService) Collect(ctx context.Context) error {
 		}
 	}
 
-	present := make(map[string]bool, len(targets))
-	for _, target := range targets {
-		present[target.ID] = true
+	for _, id := range d.pruneStatuses(targets) {
+		d.forgetDelivery(id)
 	}
-
-	d.mu.Lock()
-	for id := range d.statuses {
-		if !present[id] {
-			delete(d.statuses, id)
-			delete(d.observed, id)
-			delete(d.statusSparks, id)
-			delete(d.delivered, id)
-		}
-	}
-	d.mu.Unlock()
 
 	jobs := make(chan model.ResourceTarget)
 
@@ -161,30 +149,8 @@ func (s *RuntimeStatusService) Collect(ctx context.Context) error {
 	return s.recordAvailability(ctx, targets, observations, time.Now())
 }
 
-func (s *DeploymentService) cacheStatus(sparkID string, status model.RuntimeStatus) {
-	// Server viewing does not grant console access, and metrics have their own API.
-	status = status.ForPanel()
-	status.Logs, status.Metrics = "", nil
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.statuses == nil {
-		s.statuses = make(map[string]model.RuntimeStatus)
-		s.observed = make(map[string]time.Time)
-	}
-
-	if s.statusSparks == nil {
-		s.statusSparks = make(map[string]string)
-	}
-
-	s.statuses[status.ServerID] = status
-	s.observed[status.ServerID] = time.Now()
-	s.statusSparks[status.ServerID] = sparkID
-}
-
 // RuntimeStatuses authorizes every read; it never contacts Spark or Docker.
-func (s *DeploymentService) RuntimeStatuses(ctx context.Context, principal Principal) ([]model.RuntimeStatus, error) {
+func (s *RuntimeObserver) RuntimeStatuses(ctx context.Context, principal Principal) ([]model.RuntimeStatus, error) {
 	result := []model.RuntimeStatus{}
 	if !principal.tokenAllows(accessperm.ServerView) {
 		return result, nil
@@ -204,54 +170,4 @@ func (s *DeploymentService) RuntimeStatuses(ctx context.Context, principal Princ
 	}
 
 	return result, nil
-}
-
-type runtimeStatusObservation struct {
-	Status   model.RuntimeStatus
-	Observed time.Time
-	ValidFor time.Duration
-}
-
-// cachedRuntimeStatuses owns synchronization and freshness for cache-only reads.
-// Results follow target order; callers never manage the cache mutex.
-func (s *DeploymentService) cachedRuntimeStatuses(targets []model.ResourceTarget) []runtimeStatusObservation {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	now := time.Now()
-
-	result := make([]runtimeStatusObservation, 0, len(targets))
-	for _, target := range targets {
-		status, observed := s.cachedStatusLocked(target.ID, target.SparkID, now)
-
-		observation := runtimeStatusObservation{Status: status, Observed: observed}
-		if !observed.IsZero() {
-			observation.ValidFor = runtimeStatusLifetime - now.Sub(observed)
-		}
-
-		result = append(result, observation)
-	}
-
-	return result
-}
-
-// cachedStatus reads one placed server without allocating a batch.
-func (s *DeploymentService) cachedStatus(id, sparkID string) (model.RuntimeStatus, time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.cachedStatusLocked(id, sparkID, time.Now())
-}
-
-// cachedStatusLocked requires mu. Both private and published reads use the same
-// placement fence and observation lifetime, without performing runtime IO.
-func (s *DeploymentService) cachedStatusLocked(id, sparkID string, now time.Time) (model.RuntimeStatus, time.Time) {
-	status, ok := s.statuses[id]
-
-	observed := s.observed[id]
-	if !ok || s.statusSparks[id] != sparkID || observed.IsZero() || now.Sub(observed) >= runtimeStatusLifetime || observed.After(now) {
-		return model.RuntimeStatus{ServerID: id, State: model.RuntimeStateUnknown}, time.Time{}
-	}
-
-	return status, observed
 }

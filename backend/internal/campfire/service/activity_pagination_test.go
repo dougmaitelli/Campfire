@@ -19,7 +19,7 @@ func TestOfflineSchedulePageDoesNotStarveOnlineWork(t *testing.T) {
 	s, db, _, owner := activityFixture(t)
 	online := savedSchedule(t, s, owner, "command")
 	connection := &pagedScheduleConnectivity{}
-	s.deployment.Sparks.connectivity = connection
+	s.lifecycle.Sparks.connectivity = connection
 
 	node := database.Spark{ID: "offline", Name: "Offline", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	if err := db.ORM().Create(&node).Error; err != nil {

@@ -7,7 +7,7 @@ import (
 	"campfire/internal/shared/protocol"
 )
 
-func (s *DeploymentService) checkJobCapabilities(deployment model.Deployment, kind model.JobType) error {
+func (s *ServerLifecycleService) checkJobCapabilities(deployment model.Deployment, kind model.JobType) error {
 	if checker, ok := s.Remote.(interface{ CheckCapabilities(string, ...string) error }); ok {
 		required := protocol.RequiredCapabilities(protocol.Command{Name: protocol.ConfigureServer, Deployment: &deployment})
 
@@ -24,7 +24,7 @@ func (s *DeploymentService) checkJobCapabilities(deployment model.Deployment, ki
 
 // Disconnected destinations can reserve a queued job. Live feature checks run
 // again during preparation, before either endpoint receives configuration.
-func (s *DeploymentService) checkQueuedJobCapabilities(deployment model.Deployment, kind model.JobType) error {
+func (s *ServerLifecycleService) checkQueuedJobCapabilities(deployment model.Deployment, kind model.JobType) error {
 	id := deployment.Configuration.SparkID
 	if s.Sparks.connectivity == nil || !s.Sparks.connectivity.Connected(id) {
 		return nil
@@ -38,7 +38,7 @@ func (s *DeploymentService) checkQueuedJobCapabilities(deployment model.Deployme
 	return err
 }
 
-func (s *DeploymentService) checkJobSparks(ctx context.Context, ids ...string) error {
+func (s *ServerLifecycleService) checkJobSparks(ctx context.Context, ids ...string) error {
 	for _, id := range ids {
 		spark, err := s.Sparks.Get(ctx, id)
 		if err != nil {

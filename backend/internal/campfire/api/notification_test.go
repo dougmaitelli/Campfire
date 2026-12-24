@@ -30,10 +30,10 @@ func TestNotificationsIsolationRevocationAndScopedTokens(t *testing.T) {
 	embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
 	servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
 	dispatch := &accessRuntime{}
-	deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: dispatch}
+	deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: dispatch}}
 	store := repository.NewNotificationRepository(db.ORM())
 	notifications := service.NewNotificationService(store, deployment, auth)
-	panel := api.New(sparks, embers, servers).WithDeployment(deployment).WithNotifications(notifications)
+	panel := api.New(sparks, embers, servers).WithLifecycle(deployment).WithNotifications(notifications)
 	admin := authenticatedTestAPI(t, db, panel)
 	f := &accessFixture{t: t, auth: auth, admin: admin, panel: panel.Handler(), runtime: dispatch}
 	user, member := f.user("recipient", database.UserRole)

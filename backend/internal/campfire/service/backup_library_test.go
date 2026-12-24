@@ -30,7 +30,7 @@ func TestIndependentArchivePurgeCheckpointsOfflineCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.Deployment.Delete(t.Context(), f.server.ID); err != nil {
+	if err := s.Lifecycle.Delete(t.Context(), f.server.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -81,17 +81,17 @@ func TestServerDeletionInventoriesUnknownLocalBackupsAndFailsClosedOffline(t *te
 
 	router.offline = true
 
-	if err := s.Deployment.Delete(t.Context(), f.server.ID); err == nil {
+	if err := s.Lifecycle.Delete(t.Context(), f.server.ID); err == nil {
 		t.Fatal("offline deletion succeeded")
 	}
 
-	if _, err := s.Deployment.Servers.Get(t.Context(), f.server.ID); err != nil {
+	if _, err := s.Lifecycle.Servers.Get(t.Context(), f.server.ID); err != nil {
 		t.Fatal("failed deletion forgot server", err)
 	}
 
 	router.offline = false
 
-	if err := s.Deployment.Delete(t.Context(), f.server.ID); err != nil {
+	if err := s.Lifecycle.Delete(t.Context(), f.server.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,7 +116,7 @@ func TestDeletingServerLeavesExistingIndependentArchivesUntouched(t *testing.T) 
 
 	remote.objects[orphan.Key] = []byte("kept")
 
-	if err := s.Deployment.Delete(t.Context(), f.server.ID); err != nil {
+	if err := s.Lifecycle.Delete(t.Context(), f.server.ID); err != nil {
 		t.Fatal(err)
 	}
 

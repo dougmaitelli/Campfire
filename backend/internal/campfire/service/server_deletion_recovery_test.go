@@ -26,6 +26,26 @@ func (r lostDeleteResponse) Action(ctx context.Context, spark string, request mo
 	return status, err
 }
 
+func TestDeleteClearsRuntimeAndDeliveryCaches(t *testing.T) {
+	f := newTransferFixture(t)
+	d := f.service.Lifecycle
+	id := f.server.ID
+	if _, ok := d.statuses[id]; !ok || d.delivered[id] == "" {
+		t.Fatal("installed server missing from caches")
+	}
+
+	if err := d.Delete(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := d.statuses[id]; ok {
+		t.Error("deleted server retained runtime status")
+	}
+	if _, ok := d.delivered[id]; ok {
+		t.Error("deleted server retained delivery revision")
+	}
+}
+
 func TestDeleteWithoutSavedConfigurationPreservesOrphanedData(t *testing.T) {
 	f, backups, _, router := backupFixture(t)
 	// Simulate a Spark that lost its saved configuration after acknowledging it.
@@ -33,7 +53,7 @@ func TestDeleteWithoutSavedConfigurationPreservesOrphanedData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := backups.Deployment.Delete(t.Context(), f.server.ID); err == nil {
+	if err := backups.Lifecycle.Delete(t.Context(), f.server.ID); err == nil {
 		t.Fatal("expected orphaned data to prevent deletion")
 	}
 
@@ -77,10 +97,10 @@ func TestPendingServerDeletionFencesRetentionAcrossFailureAndRestart(t *testing.
 					t.Fatal(err)
 				}
 			} else {
-				backups.Deployment.Remote = lostDeleteResponse{router}
+				backups.Lifecycle.Remote = lostDeleteResponse{router}
 			}
 
-			if err := backups.Deployment.Delete(t.Context(), f.server.ID); err == nil {
+			if err := backups.Lifecycle.Delete(t.Context(), f.server.ID); err == nil {
 				t.Fatal("expected deletion failure")
 			}
 
@@ -89,11 +109,12 @@ func TestPendingServerDeletionFencesRetentionAcrossFailureAndRestart(t *testing.
 				t.Fatal("deletion intent was not durable", server, err)
 			}
 			// Fresh service instances have no old lifecycle/backup locks or caches.
-			original := backups.Deployment
-			restarted := &DeploymentService{Servers: NewServerService(repository.NewServerRepository(f.db.ORM()), original.Embers), Sparks: original.Sparks, Embers: original.Embers, Remote: router}
+			original := backups.Lifecycle
+			restarted := &ServerLifecycleService{DeploymentService: DeploymentService{Servers: NewServerService(repository.NewServerRepository(f.db.ORM()), original.Embers), Sparks: original.Sparks, Embers: original.Embers, Remote: router}}
 
-			restarted.Backups = NewBackupService(repository.NewBackupRepository(f.db.ORM()), restarted, remote)
-			if err := restarted.Backups.reconcile(t.Context(), f.server.ID); !errors.Is(err, repository.ErrServerDeleting) {
+			backups = NewBackupService(repository.NewBackupRepository(f.db.ORM()), restarted, remote)
+			restarted.Backups = backups
+			if err := backups.reconcile(t.Context(), f.server.ID); !errors.Is(err, repository.ErrServerDeleting) {
 				t.Fatal("retention did not honor pending deletion", err)
 			}
 
@@ -135,7 +156,7 @@ func TestPendingServerDeletionFencesRetentionAcrossFailureAndRestart(t *testing.
 				t.Fatal("deletion retry failed", err)
 			}
 
-			catalog, err := restarted.Backups.Catalog(t.Context(), Principal{Admin: true})
+			catalog, err := backups.Catalog(t.Context(), Principal{Admin: true})
 			if err != nil || len(catalog) != 2 || len(remote.objects) != 2 {
 				t.Fatal(catalog, err)
 			}

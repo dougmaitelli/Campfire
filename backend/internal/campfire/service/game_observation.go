@@ -31,7 +31,7 @@ func (o gameStateObservation) current(now int64) (*model.GameState, int64) {
 	return o.View.State, expires
 }
 
-func (s *DeploymentService) observeGame(id, sparkID string, usage model.ResourceUsage, now int64) gameStateObservation {
+func (s *ServerLifecycleService) observeGame(id, sparkID string, usage model.ResourceUsage, now int64) gameStateObservation {
 	interval := int64(s.History.Interval.Seconds())
 
 	view := s.monitoredGame(id, sparkID, usage, interval, now)
@@ -51,7 +51,7 @@ func (s *DeploymentService) observeGame(id, sparkID string, usage model.Resource
 // connectivity and freshness rules as monitoring. Callers also gate publication
 // on current runtime availability and whether game integration is enabled.
 // No Spark or integration requests are issued by this read path.
-func (s *DeploymentService) cachedGameStates(ctx context.Context, targets []model.ResourceTarget) ([]gameStateObservation, error) {
+func (s *ServerLifecycleService) cachedGameStates(ctx context.Context, targets []model.ResourceTarget) ([]gameStateObservation, error) {
 	result := make([]gameStateObservation, len(targets))
 	if len(targets) == 0 || s.History == nil || s.gameState == nil {
 		return result, nil

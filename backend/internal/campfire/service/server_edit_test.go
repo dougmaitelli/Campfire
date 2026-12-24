@@ -9,21 +9,21 @@ import (
 )
 
 type waitingEditGuard struct {
-	*DeploymentService
+	*ServerLifecycleService
 	entered chan struct{}
 }
 
 func (g *waitingEditGuard) beforeEdit(ctx context.Context, id string, input model.ServerConfiguration, revision bool) (*serverEditLock, error) {
 	close(g.entered)
 
-	return g.DeploymentService.beforeEdit(ctx, id, input, revision)
+	return g.ServerLifecycleService.beforeEdit(ctx, id, input, revision)
 }
 
-func hiddenEditFixture(t *testing.T) (*DeploymentService, model.Server) {
+func hiddenEditFixture(t *testing.T) (*ServerLifecycleService, model.Server) {
 	t.Helper()
 
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	ember, err := d.Embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {
@@ -59,7 +59,7 @@ func TestWaitingEditPreservesLatestHiddenValues(t *testing.T) {
 		}
 	}()
 
-	guard := &waitingEditGuard{DeploymentService: d, entered: make(chan struct{})}
+	guard := &waitingEditGuard{ServerLifecycleService: d, entered: make(chan struct{})}
 	d.Servers.WithRuntimeGuard(guard)
 
 	input := server.ServerConfiguration

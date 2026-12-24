@@ -31,7 +31,7 @@ func (s *CopyService) step(ctx context.Context, job model.CopyWork) (bool, error
 				return false, err
 			}
 
-			if err := s.Deployment.checkJobCapabilities(deployment, model.JobCopy); err != nil {
+			if err := s.Lifecycle.checkJobCapabilities(deployment, model.JobCopy); err != nil {
 				return false, err
 			}
 
@@ -39,7 +39,7 @@ func (s *CopyService) step(ctx context.Context, job model.CopyWork) (bool, error
 		}
 
 		for _, deployment := range deployments {
-			if err := s.Deployment.deployJobServer(ctx, deployment); err != nil {
+			if err := s.Lifecycle.deployJobServer(ctx, deployment); err != nil {
 				return false, err
 			}
 		}
@@ -144,8 +144,8 @@ func (s *CopyService) archiveDigest(ctx context.Context, job model.CopyWork, siz
 }
 
 func (s *CopyService) upload(ctx context.Context, job model.CopyWork) (bool, error) {
-	remote, ok := s.Deployment.Remote.(JobDispatcher)
-	if !ok {
+	remote := s.dispatch.jobs
+	if remote == nil {
 		return false, ErrDeploymentUnavailable
 	}
 
@@ -208,8 +208,8 @@ func (s *CopyService) cleanup(ctx context.Context, job model.CopyWork) (bool, er
 	targetAbsent := false
 
 	if job.Phase == model.CopyCleanup {
-		remote, ok := s.Deployment.Remote.(JobDispatcher)
-		if !ok {
+		remote := s.dispatch.jobs
+		if remote == nil {
 			return false, ErrDeploymentUnavailable
 		}
 
@@ -219,8 +219,8 @@ func (s *CopyService) cleanup(ctx context.Context, job model.CopyWork) (bool, er
 	}
 
 	if job.Phase == model.CopyCancelling {
-		remote, ok := s.Deployment.Remote.(JobDispatcher)
-		if !ok {
+		remote := s.dispatch.jobs
+		if remote == nil {
 			return false, ErrDeploymentUnavailable
 		}
 

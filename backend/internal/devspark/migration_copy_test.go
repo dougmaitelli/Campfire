@@ -264,7 +264,7 @@ func TestMigrationResumesHistoricalCopy(t *testing.T) {
 				}
 			}
 
-			handler := service.NewCopyService(repository.NewCopyRepository(db.ORM()), &service.DeploymentService{Remote: r}).JobHandler()
+			handler := service.NewCopyService(repository.NewCopyRepository(db.ORM()), &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Remote: r}}).JobHandler()
 			deadline := time.Now().Add(5 * time.Second)
 
 			for job.Active() {

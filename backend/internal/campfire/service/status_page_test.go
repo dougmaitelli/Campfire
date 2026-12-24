@@ -19,7 +19,7 @@ import (
 func TestStatusPageCardEditsSameDiscordMessageAsObservationsChangeAndExpire(t *testing.T) {
 	ctx := t.Context()
 	activity, db, _, _ := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	remote := fixture.DiscordHandler()
 
 	type message struct {
@@ -61,7 +61,7 @@ func TestStatusPageCardEditsSameDiscordMessageAsObservationsChangeAndExpire(t *t
 		t.Fatal(err)
 	}
 
-	pages := &StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Deployment: deployment, Discord: bot}
+	pages := &StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Lifecycle: deployment, Discord: bot}
 	if _, err := pages.Save(ctx, admin, "", statuspage.Input{Title: "Community", Slug: "community", DiscordChannelID: new("400"), Entries: []statuspage.Selection{{ServerID: "game", Name: "Public realm"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestPublicAvailabilityDoesNotInventOnlineOrOffline(t *testing.T) {
 }
 
 func TestCachedRuntimeSnapshotsOwnLockingAndKeepTargetOrder(t *testing.T) {
-	d := &DeploymentService{}
+	d := &ServerLifecycleService{}
 	d.cacheStatus("node", model.RuntimeStatus{ServerID: "game", State: model.RuntimeStateRunning, Ready: true})
 	d.cacheStatus("node", model.RuntimeStatus{ServerID: "stale", State: model.RuntimeStateRunning, Ready: true})
 	d.mu.Lock()
@@ -166,7 +166,7 @@ func TestCachedRuntimeSnapshotsOwnLockingAndKeepTargetOrder(t *testing.T) {
 }
 
 func TestCachedStatusFencesPlacementAndExpiresObservations(t *testing.T) {
-	d := &DeploymentService{}
+	d := &ServerLifecycleService{}
 	d.cacheStatus("first-node", model.RuntimeStatus{ServerID: "game", State: model.RuntimeStateRunning, Ready: true})
 	d.mu.Lock()
 	defer d.mu.Unlock()

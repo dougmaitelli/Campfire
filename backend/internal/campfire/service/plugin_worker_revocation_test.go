@@ -20,7 +20,7 @@ func queuePluginStorageWrite(t *testing.T) (*PluginService, *database.Database, 
 
 	ctx := t.Context()
 	activity, db, _, _ := activityFixture(t)
-	s := NewPluginService(db.ORM(), t.TempDir(), activity.deployment)
+	s := NewPluginService(db.ORM(), t.TempDir(), activity.lifecycle)
 	m := plugins.Manifest{
 		ID: "example.write", Schema: 1, APIVersion: 1, Name: "Write", Version: "1.0.0",
 		Permissions: []string{plugins.PermissionStorage},

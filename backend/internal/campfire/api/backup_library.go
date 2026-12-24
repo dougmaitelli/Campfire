@@ -13,11 +13,11 @@ import (
 )
 
 func (a *API) archivePermissions(ctx context.Context, principal service.Principal, id string) (database.Backup, []model.PermissionID, error) {
-	if a.deployment == nil || a.deployment.Backups == nil {
+	if a.lifecycle == nil || a.backups == nil {
 		return database.Backup{}, nil, service.ErrDeploymentUnavailable
 	}
 
-	row, err := a.deployment.Backups.Store.ByID(ctx, id)
+	row, err := a.backups.Store.ByID(ctx, id)
 	if err != nil {
 		return row, nil, err
 	}
@@ -85,7 +85,7 @@ func (a *API) updateArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := a.deployment.Backups.UpdateArchive(r.Context(), archive, input)
+	item, err := a.backups.UpdateArchive(r.Context(), archive, input)
 	if err != nil {
 		writeFileError(w, err)
 		return
@@ -103,7 +103,7 @@ func (a *API) deleteArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.deployment.Backups.DeleteArchive(r.Context(), archive); err != nil {
+	if err := a.backups.DeleteArchive(r.Context(), archive); err != nil {
 		writeFileError(w, err)
 		return
 	}

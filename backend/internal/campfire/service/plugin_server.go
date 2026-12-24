@@ -22,7 +22,7 @@ func (s *PluginService) serverInfo(ctx context.Context, id string, m plugins.Man
 		return pluginruntime.ServerInfo{}, nil
 	}
 
-	d := s.deployment
+	d := s.lifecycle
 
 	server, err := s.store.Server(ctx, id)
 	if err != nil {
@@ -77,7 +77,7 @@ func (s *PluginService) serverInfo(ctx context.Context, id string, m plugins.Man
 	return info, nil
 }
 
-func (s *DeploymentService) pluginGameState(id, sparkID string, usage model.ResourceUsage, now int64) *pluginruntime.ServerGameState {
+func (s *ServerLifecycleService) pluginGameState(id, sparkID string, usage model.ResourceUsage, now int64) *pluginruntime.ServerGameState {
 	state, _ := s.observeGame(id, sparkID, usage, now).current(now)
 	if state == nil || (state.Players == nil && state.Capacity == nil && len(state.Fields) == 0) {
 		return nil

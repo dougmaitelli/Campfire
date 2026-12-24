@@ -58,7 +58,7 @@ func TestMigrationReconcilesLibraryCreationSize(t *testing.T) {
 	}
 	defer r.Close()
 
-	backups := service.NewBackupService(repository.NewBackupRepository(db.ORM()), &service.DeploymentService{Sparks: service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil), Remote: r}, nil)
+	backups := service.NewBackupService(repository.NewBackupRepository(db.ORM()), &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Sparks: service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil), Remote: r}}, nil)
 
 	row, err := backups.Store.ByID(ctx, catalog.ID)
 	if err != nil {

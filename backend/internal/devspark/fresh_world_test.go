@@ -183,7 +183,7 @@ func TestInteractiveExampleRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	panel := app.New(db, auth, app.Options{Runtime: r, StateDir: dir}).Deployment
+	panel := app.New(db, auth, app.Options{Runtime: r, StateDir: dir}).Lifecycle
 
 	t.Run("EmberUpdateReady", func(t *testing.T) {
 		var server database.Server

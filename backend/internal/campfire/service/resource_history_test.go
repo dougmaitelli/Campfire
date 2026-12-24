@@ -46,7 +46,7 @@ func (r *historyRuntime) Action(ctx context.Context, _ string, q model.RuntimeRe
 
 func TestResourceCollectionSharedAcrossReadersAndPersistsFailures(t *testing.T) {
 	activity, _, _, owner := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	online := &activityConnectivity{}
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online
@@ -97,7 +97,7 @@ func TestResourceCollectionSharedAcrossReadersAndPersistsFailures(t *testing.T) 
 
 func TestMonitoringExposesStoredSparkTotalsWithoutServerAccess(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
-	deployment := activity.deployment
+	deployment := activity.lifecycle
 	online := &activityConnectivity{}
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online
@@ -164,11 +164,11 @@ func TestResourceJobsCancelInFlightCollection(t *testing.T) {
 	activity, _, _, _ := activityFixture(t)
 	online := &activityConnectivity{}
 	online.online.Store(true)
-	activity.deployment.Sparks.connectivity = online
+	activity.lifecycle.Sparks.connectivity = online
 	runtime := &historyRuntime{block: true, started: make(chan struct{}, 1)}
-	activity.deployment.Remote = runtime
+	activity.lifecycle.Remote = runtime
 
-	history := activity.deployment.History
+	history := activity.lifecycle.History
 	if err := history.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestResourceJobsCancelInFlightCollection(t *testing.T) {
 
 func TestResourceHistoryCompletedBuckets(t *testing.T) {
 	activity, _, _, _ := activityFixture(t)
-	history := activity.deployment.History
+	history := activity.lifecycle.History
 	ctx := t.Context()
 	base := time.Now().Truncate(5 * time.Minute).Add(-time.Hour).Unix()
 
@@ -245,7 +245,7 @@ func TestResourceHistoryCompletedBuckets(t *testing.T) {
 
 func TestResourceHistoryToleratedFutureEnd(t *testing.T) {
 	activity, _, _, _ := activityFixture(t)
-	history := activity.deployment.History
+	history := activity.lifecycle.History
 
 	for {
 		open := time.Now().Truncate(5 * time.Minute).Unix()
@@ -283,7 +283,7 @@ func TestResourceHistoryToleratedFutureEnd(t *testing.T) {
 func TestResourceHistoryValidationAndAge(t *testing.T) {
 	activity, _, _, _ := activityFixture(t)
 
-	history := activity.deployment.History
+	history := activity.lifecycle.History
 	for _, request := range []struct {
 		from, to int64
 		limit    int

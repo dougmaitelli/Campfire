@@ -38,7 +38,7 @@ func (r *jobCapabilityRouter) Deploy(ctx context.Context, spark string, deployme
 func enableJobFeature(t *testing.T, f *transferFixture, capability string) {
 	t.Helper()
 
-	servers := f.service.Deployment.Servers
+	servers := f.service.Lifecycle.Servers
 	if capability == protocol.CapabilityGameIntegration {
 		input := f.server.ServerConfiguration
 		input.GameIntegration = true
@@ -50,7 +50,7 @@ func enableJobFeature(t *testing.T, f *transferFixture, capability string) {
 		return
 	}
 
-	embers := f.service.Deployment.Embers
+	embers := f.service.Lifecycle.Embers
 
 	ember, err := embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {
@@ -70,7 +70,7 @@ func TestJobPreflightRejectsUnsupportedDeploymentsWithoutReservations(t *testing
 				f, copies, _ := newCopyFixture(t)
 				enableJobFeature(t, f, capability)
 				router := &jobCapabilityRouter{transferRouter: f.router, missing: capability}
-				copies.Deployment.Remote = router
+				copies.setTestRemote(router)
 
 				var err error
 				if workflow == model.JobCopy {
@@ -84,7 +84,7 @@ func TestJobPreflightRejectsUnsupportedDeploymentsWithoutReservations(t *testing
 					t.Fatal("incompatible deployment was not rejected before delivery", err, router.deliveries)
 				}
 
-				servers, err := copies.Deployment.Servers.List(t.Context())
+				servers, err := copies.Lifecycle.Servers.List(t.Context())
 				if err != nil || len(servers) != 1 {
 					t.Fatal("preflight left a destination server", servers, err)
 				}
@@ -108,7 +108,7 @@ func TestCopyCanCancelAfterDestinationLosesDeploymentCapability(t *testing.T) {
 			f, copies, _ := newCopyFixture(t)
 			enableJobFeature(t, f, protocol.CapabilityGameIntegration)
 			router := &jobCapabilityRouter{transferRouter: f.router}
-			copies.Deployment.Remote = router
+			copies.setTestRemote(router)
 
 			target, err := copies.Create(t.Context(), f.server.ID, model.ServerConfiguration{SparkID: "target"}, 1, true, true, nil)
 			if err != nil {
@@ -146,7 +146,7 @@ func TestCopyCanCancelAfterDestinationLosesDeploymentCapability(t *testing.T) {
 				t.Fatal("cancellation attempted to deliver an unsupported definition")
 			}
 
-			if _, err := copies.Deployment.Servers.Get(t.Context(), target.ID); !errors.Is(err, ErrServerNotFound) {
+			if _, err := copies.Lifecycle.Servers.Get(t.Context(), target.ID); !errors.Is(err, ErrServerNotFound) {
 				t.Fatal("cancelled destination was retained", err)
 			}
 

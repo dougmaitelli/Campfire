@@ -67,11 +67,11 @@ func TestSavedataSchedulesValidateDeclarationsAndKeepModeOnRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.deployment.backupOptions(ctx, "game", model.BackupModeSavedata); err == nil {
+	if _, err := s.lifecycle.backupOptions(ctx, "game", model.BackupModeSavedata); err == nil {
 		t.Fatal("removed declarations silently allowed a scheduled save-data backup")
 	}
 
-	options, err := s.deployment.backupOptions(ctx, "game", model.BackupModeFull)
+	options, err := s.lifecycle.backupOptions(ctx, "game", model.BackupModeFull)
 	if err != nil || options.Mode != model.BackupModeFull || len(options.Paths) != 0 {
 		t.Fatal("full mode must remain available without save-data declarations", options, err)
 	}
@@ -95,7 +95,7 @@ func (r *backupPolicyRuntime) Deploy(ctx context.Context, id string, d model.Dep
 
 func TestStopForBackupDeliversSavedPolicyBeforeDispatch(t *testing.T) {
 	s, _, remote, _ := activityFixture(t)
-	d := s.deployment
+	d := s.lifecycle
 	r := &backupPolicyRuntime{activityRuntime: remote, reject: true}
 	d.Remote = r
 	ctx := t.Context()

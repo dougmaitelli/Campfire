@@ -35,21 +35,21 @@ const activityWorkers = 4
 
 // ActivityService coordinates recurring work, retained execution history and audits.
 type ActivityService struct {
-	Store      *repository.ActivityRepository
-	Retention  HistoryRetention
-	deployment *DeploymentService
-	auth       *AuthService
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	mu         sync.Mutex
-	active     map[string]bool
-	checking   map[string]bool
+	Store     *repository.ActivityRepository
+	Retention HistoryRetention
+	lifecycle *ServerLifecycleService
+	auth      *AuthService
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	mu        sync.Mutex
+	active    map[string]bool
+	checking  map[string]bool
 }
 
 // NewActivityService constructs the single-panel scheduler without starting background work.
-func NewActivityService(store *repository.ActivityRepository, deployment *DeploymentService, auth *AuthService) *ActivityService {
+func NewActivityService(store *repository.ActivityRepository, lifecycle *ServerLifecycleService, auth *AuthService) *ActivityService {
 	return &ActivityService{
-		Store: store, deployment: deployment, auth: auth,
+		Store: store, lifecycle: lifecycle, auth: auth,
 		active: make(map[string]bool), checking: make(map[string]bool),
 	}
 }
@@ -149,14 +149,14 @@ func (s *ActivityService) dispatchDue(ctx context.Context, item database.Schedul
 
 // available leaves definitions pending while the assigned Spark cannot accept work.
 func (s *ActivityService) available(ctx context.Context, serverID string) bool {
-	server, err := s.deployment.Servers.Get(ctx, serverID)
+	server, err := s.lifecycle.Servers.Get(ctx, serverID)
 	if err != nil {
 		return false
 	}
 
-	node, err := s.deployment.Sparks.Get(ctx, server.SparkID)
+	node, err := s.lifecycle.Sparks.Get(ctx, server.SparkID)
 
-	return err == nil && !node.Disabled && (s.deployment.Sparks.connectivity == nil || node.Connected)
+	return err == nil && !node.Disabled && (s.lifecycle.Sparks.connectivity == nil || node.Connected)
 }
 
 // Queued plugin work checks authorization, expiry and connectivity in a
@@ -364,7 +364,7 @@ func (s *ActivityService) validateSparkSchedule(ctx context.Context, principal P
 		return repository.ErrAccessInput
 	}
 
-	server, err := s.deployment.Servers.Get(ctx, item.ServerID)
+	server, err := s.lifecycle.Servers.Get(ctx, item.ServerID)
 	if err != nil {
 		return err
 	}
@@ -383,7 +383,7 @@ func (s *ActivityService) validateSparkSchedule(ctx context.Context, principal P
 
 	if item.Action == model.ServerActionBackup {
 		item.BackupMode = item.BackupMode.Normalized()
-		if _, err := s.deployment.backupOptions(ctx, item.ServerID, item.BackupMode); err != nil {
+		if _, err := s.lifecycle.backupOptions(ctx, item.ServerID, item.BackupMode); err != nil {
 			return err
 		}
 	}
@@ -426,7 +426,7 @@ func (s *ActivityService) SetEnabled(ctx context.Context, principal Principal, i
 	}
 
 	if enabled && item.Action == model.ServerActionCommand {
-		server, err := s.deployment.Servers.Get(ctx, item.ServerID)
+		server, err := s.lifecycle.Servers.Get(ctx, item.ServerID)
 		if err != nil {
 			return database.Schedule{}, err
 		}
@@ -478,7 +478,7 @@ func (s *ActivityService) RunNow(ctx context.Context, principal Principal, id st
 
 // attempt records and dispatches an explicitly requested retry.
 func (s *ActivityService) attempt(ctx context.Context, principal Principal, old database.ScheduleRun) (database.ScheduleRun, error) {
-	server, err := s.deployment.Servers.Get(ctx, old.ServerID)
+	server, err := s.lifecycle.Servers.Get(ctx, old.ServerID)
 	if err != nil {
 		return database.ScheduleRun{}, err
 	}
@@ -579,7 +579,7 @@ func (s *ActivityService) checkExecution(ctx context.Context, run database.Sched
 		}
 	}
 
-	server, err := s.deployment.Servers.Get(ctx, run.ServerID)
+	server, err := s.lifecycle.Servers.Get(ctx, run.ServerID)
 	if err != nil {
 		return principal, err
 	}
@@ -588,7 +588,7 @@ func (s *ActivityService) checkExecution(ctx context.Context, run database.Sched
 		return principal, errConsoleCommandsUnsupported
 	}
 
-	node, err := s.deployment.Sparks.Get(ctx, server.SparkID)
+	node, err := s.lifecycle.Sparks.Get(ctx, server.SparkID)
 	if err != nil {
 		return principal, err
 	}
@@ -597,7 +597,7 @@ func (s *ActivityService) checkExecution(ctx context.Context, run database.Sched
 		return principal, errSparkDisabled
 	}
 
-	if s.deployment.Sparks.connectivity != nil && !node.Connected {
+	if s.lifecycle.Sparks.connectivity != nil && !node.Connected {
 		return principal, agents.ErrDisconnectedBeforeSend
 	}
 
@@ -692,7 +692,7 @@ func (s *ActivityService) process(ctx context.Context, run database.ScheduleRun)
 		return preflight
 	}
 
-	status, err := s.deployment.executeTracked(WithActor(ctx, principal), run)
+	status, err := s.lifecycle.executeTracked(WithActor(ctx, principal), run)
 	if err != nil {
 		if queued && errors.Is(err, agents.ErrDisconnectedBeforeSend) {
 			return s.Store.RequeuePluginOperation(ctx, run.ID)
@@ -719,7 +719,7 @@ func (s *ActivityService) pollExecution(ctx context.Context, run database.Schedu
 		return err
 	}
 
-	status, err := s.deployment.Action(ctx, run.ServerID, model.ServerActionStatus)
+	status, err := s.lifecycle.Action(ctx, run.ServerID, model.ServerActionStatus)
 	if err != nil {
 		if time.Since(time.Unix(run.StartedAt, 0)) > 46*time.Minute {
 			return s.finish(ctx, run, execution.Interrupted, "Could not confirm the result; verify server state before retrying.")
@@ -789,7 +789,7 @@ func (s *ActivityService) BeginManual(ctx context.Context, serverID string, acti
 		return database.ScheduleRun{}, errors.New("execution requires an authenticated actor")
 	}
 
-	server, err := s.deployment.Servers.Get(ctx, serverID)
+	server, err := s.lifecycle.Servers.Get(ctx, serverID)
 	if err != nil {
 		return database.ScheduleRun{}, err
 	}

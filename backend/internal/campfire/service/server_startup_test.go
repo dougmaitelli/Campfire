@@ -10,7 +10,7 @@ import (
 
 func TestServerStartupSelectionSurvivesUpdatesAndRejectsRemovedKeys(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	ember, err := d.Embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {
@@ -76,7 +76,7 @@ func TestServerStartupSelectionSurvivesUpdatesAndRejectsRemovedKeys(t *testing.T
 
 func TestCreateServerWithoutPortsOrSparkAllocations(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	ember, err := d.Embers.Import(t.Context(), model.Ember{Schema: 1, Name: "Tunnel game", Images: map[string]string{"Game": "alpine:3.22"}, Startup: "sleep 3600", WorkDir: "/data", User: "1000", RequiredPorts: []model.RequiredPort{{Container: 25565, Protocol: "tcp"}}})
 	if err != nil {
@@ -102,7 +102,7 @@ func TestEmberNormalizesScriptLineEndings(t *testing.T) {
 		want   = "echo first\n\n  echo second\n"
 	)
 
-	embers := newTransferFixture(t).service.Deployment.Embers
+	embers := newTransferFixture(t).service.Lifecycle.Embers
 
 	ember, err := embers.Import(t.Context(), model.Ember{
 		Schema: 1, Name: "Game", Images: map[string]string{"Game": "alpine:3.22"},
@@ -128,7 +128,7 @@ func TestEmberNormalizesScriptLineEndings(t *testing.T) {
 
 func TestCreateServerWithCustomStartupAndReset(t *testing.T) {
 	f := newTransferFixture(t)
-	servers := f.service.Deployment.Servers
+	servers := f.service.Lifecycle.Servers
 	input := f.server.ServerConfiguration
 	input.Name, input.SparkID = "Custom startup", "target"
 	input.StartupOverride = "echo custom\r\nsleep 42\n"
@@ -161,7 +161,7 @@ func TestCreateServerWithCustomStartupAndReset(t *testing.T) {
 
 func TestCreateServerNormalizesSingleNamedStartup(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	ember := model.Ember{Schema: 1, Name: "Named game", Images: map[string]string{"Game": "alpine:3.22"}, StartupCommands: map[string]string{"Normal": "sleep 3600"}, WorkDir: "/data", User: "1000"}
 
 	ember, err := d.Embers.Import(t.Context(), ember)
@@ -180,7 +180,7 @@ func TestCreateServerNormalizesSingleNamedStartup(t *testing.T) {
 
 func TestServersChooseDifferentCommandsFromSameEmber(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	ember, err := d.Embers.Import(t.Context(), model.Ember{Schema: 1, Name: "Named game", Images: map[string]string{"Game": "alpine:3.22"}, StartupCommands: map[string]string{"Normal": "sleep 3600", "Debug": "echo debug; sleep 3600"}, WorkDir: "/data", User: "1000"})
 	if err != nil {

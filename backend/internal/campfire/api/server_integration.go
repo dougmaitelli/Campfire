@@ -22,12 +22,12 @@ func (a *API) serverDiscordCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeMessage(w, http.StatusServiceUnavailable, cardUnavailable, nil)
 		return
 	}
 
-	card, err := a.deployment.IntegrationCard(r.Context(), r.PathValue("id"), settings)
+	card, err := a.lifecycle.IntegrationCard(r.Context(), r.PathValue("id"), settings)
 	if err != nil {
 		writeError(w, err)
 		return

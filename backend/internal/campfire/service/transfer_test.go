@@ -102,7 +102,7 @@ func TestEditorPortRangesIncludePendingTransferReservations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	target, err := d.Sparks.Get(t.Context(), "target")
 	if err != nil {
@@ -118,7 +118,7 @@ func TestEditorPortRangesIncludePendingTransferReservations(t *testing.T) {
 func TestTransferCanQueueBeforeTheFirstConfigurationAcknowledgement(t *testing.T) {
 	f := newTransferFixture(t)
 
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	if err := f.db.ORM().Model(&database.Spark{}).Where("id = ?", "source").Update("memory_mb", 256).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestTransferChecksumFailureRecopiesWithoutChangingPlacement(t *testing.T) {
 		t.Fatal("corruption did not request a new copy", failed)
 	}
 
-	server, err := f.service.Deployment.Servers.Get(ctx, f.server.ID)
+	server, err := f.service.Lifecycle.Servers.Get(ctx, f.server.ID)
 	if err != nil || server.SparkID != "source" {
 		t.Fatal("corrupt archive changed placement", err)
 	}
@@ -246,7 +246,7 @@ func TestTransferRetriesMissingRuntimeImageBeforeChangingPlacement(t *testing.T)
 		t.Fatal("missing image did not leave a retryable import failure", failed)
 	}
 
-	server, err := f.service.Deployment.Servers.Get(ctx, f.server.ID)
+	server, err := f.service.Lifecycle.Servers.Get(ctx, f.server.ID)
 	if err != nil || server.SparkID != "source" {
 		t.Fatal("failed import changed placement", server.SparkID, err)
 	}
@@ -265,11 +265,11 @@ func TestTransferRetriesMissingRuntimeImageBeforeChangingPlacement(t *testing.T)
 
 	waitTransfer(t, f.service, job.ID, model.TransferPhaseComplete)
 
-	if _, err := f.service.Deployment.Action(ctx, server.ID, model.ServerActionStart); err != nil {
+	if _, err := f.service.Lifecycle.Action(ctx, server.ID, model.ServerActionStart); err != nil {
 		t.Fatal(err)
 	}
 
-	if status := waitIdleReservationStatus(t, f.service.Deployment, server.ID); status.State != model.RuntimeStateRunning {
+	if status := waitIdleReservationStatus(t, f.service.Lifecycle, server.ID); status.State != model.RuntimeStateRunning {
 		t.Fatal("destination could not start with its transferred files and runtime image", status)
 	}
 }
@@ -334,7 +334,7 @@ func TestQueuedTransferCanCancelWithUnavailableDestination(t *testing.T) {
 
 	waitTransfer(t, f.service, item.ID, "cancelled")
 
-	if _, err := f.service.Deployment.Action(ctx, f.server.ID, "start"); err != nil {
+	if _, err := f.service.Lifecycle.Action(ctx, f.server.ID, "start"); err != nil {
 		t.Fatal("unused offline destination prevented source recovery", err)
 	}
 }
@@ -427,9 +427,8 @@ func newTransferFixture(t *testing.T) *transferFixture {
 		"target": {Directory: filepath.Join(directory, "target-config"), Runtime: target},
 	}}
 	sparks.connectivity = router
-	deployment := &DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: router}
+	deployment := &ServerLifecycleService{DeploymentService: DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: router}}
 	service := NewTransferService(repository.NewTransferRepository(db.ORM()), deployment)
-	deployment.Transfers = service
 	servers.WithRuntimeGuard(deployment)
 
 	if _, err := deployment.Action(ctx, server.ID, "install"); err != nil {
@@ -524,46 +523,46 @@ func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 	}
 
 	for _, action := range []model.ServerAction{model.ServerActionStart, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionUpdateRuntime} {
-		if _, err := f.service.Deployment.Action(ctx, f.server.ID, action); !errors.Is(err, repository.ErrJobActive) {
+		if _, err := f.service.Lifecycle.Action(ctx, f.server.ID, action); !errors.Is(err, repository.ErrJobActive) {
 			t.Fatal("transfer did not fence server actions", action, err)
 		}
 	}
 
-	if _, err := f.service.Deployment.Servers.ApplyEmber(ctx, f.server.ID, f.server.EmberID, f.server.ServerConfiguration); !errors.Is(err, repository.ErrJobActive) {
+	if _, err := f.service.Lifecycle.Servers.ApplyEmber(ctx, f.server.ID, f.server.EmberID, f.server.ServerConfiguration); !errors.Is(err, repository.ErrJobActive) {
 		t.Fatal("transfer did not fence Ember changes", err)
 	}
 
 	edited := f.server.ServerConfiguration
 
 	edited.Description, edited.GameAddress = "Edited during transfer", "https://Play.Example.test:32100/Join"
-	if saved, err := f.service.Deployment.Servers.Update(ctx, f.server.ID, edited); err != nil || saved.Description != edited.Description || saved.GameAddress != edited.GameAddress {
+	if saved, err := f.service.Lifecycle.Servers.Update(ctx, f.server.ID, edited); err != nil || saved.Description != edited.Description || saved.GameAddress != edited.GameAddress {
 		t.Fatal("transfer blocked metadata edit", err)
 	}
 
 	edited.MemoryMB++
-	if _, err := f.service.Deployment.Servers.Update(ctx, f.server.ID, edited); !errors.Is(err, repository.ErrJobActive) {
+	if _, err := f.service.Lifecycle.Servers.Update(ctx, f.server.ID, edited); !errors.Is(err, repository.ErrJobActive) {
 		t.Fatal("transfer did not fence runtime edits", err)
 	}
 
-	if err := f.service.Deployment.Sparks.Delete(ctx, "source"); !errors.Is(err, repository.ErrSparkInUse) {
+	if err := f.service.Lifecycle.Sparks.Delete(ctx, "source"); !errors.Is(err, repository.ErrSparkInUse) {
 		t.Fatal("removed a source Spark with a server", err)
 	}
 
-	if err := f.service.Deployment.Sparks.Delete(ctx, "target"); !errors.Is(err, repository.ErrSparkInUse) {
+	if err := f.service.Lifecycle.Sparks.Delete(ctx, "target"); !errors.Is(err, repository.ErrSparkInUse) {
 		t.Fatal("removed a reserved destination Spark", err)
 	}
 
 	probe := f.server.ServerConfiguration
 
 	probe.Name, probe.SparkID, probe.Ports = "Reservation probe", "target", []model.ServerPort{{BindIP: "0.0.0.0", HostPort: 25567, ContainerPort: 25565, Protocol: "tcp"}}
-	if _, err := f.service.Deployment.Servers.Create(ctx, probe); !errors.Is(err, ErrServerConflict) {
+	if _, err := f.service.Lifecycle.Servers.Create(ctx, probe); !errors.Is(err, ErrServerConflict) {
 		t.Fatal("destination capacity was not reserved", err)
 	}
 
 	startTestRunner(t, transferRunner(f.service))
 	waitTransfer(t, f.service, item.ID, "complete")
 
-	server, err := f.service.Deployment.Servers.Get(ctx, f.server.ID)
+	server, err := f.service.Lifecycle.Servers.Get(ctx, f.server.ID)
 	if err != nil || server.SparkID != "target" || server.Ports[0].HostPort != 25566 || server.OwnerUserID != 1 {
 		t.Fatalf("placement or ownership changed incorrectly: %+v %v", server, err)
 	}
@@ -579,7 +578,7 @@ func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 	inherited := server.ServerConfiguration
 	inherited.GameAddress = ""
 
-	saved, err := f.service.Deployment.Servers.Update(ctx, server.ID, inherited)
+	saved, err := f.service.Lifecycle.Servers.Update(ctx, server.ID, inherited)
 	if err != nil || gameaddress.Resolve(saved.GameAddress, saved.GameAddressDefault, saved.GameAddressPort) != "target.example.test:25566" {
 		t.Fatal("clearing the override did not follow destination placement", saved, err)
 	}
@@ -607,11 +606,11 @@ func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 		t.Fatal("committed transfer was cancellable", err)
 	}
 
-	if err := f.service.Deployment.Sparks.Delete(ctx, "source"); err != nil {
+	if err := f.service.Lifecycle.Sparks.Delete(ctx, "source"); err != nil {
 		t.Fatal("empty source could not be removed", err)
 	}
 
-	if _, err := f.service.Deployment.Action(ctx, server.ID, "start"); err != nil {
+	if _, err := f.service.Lifecycle.Action(ctx, server.ID, "start"); err != nil {
 		t.Fatal("destination cannot start after transfer", err)
 	}
 }
@@ -622,7 +621,7 @@ func TestUnlimitedTransferWithoutQuotaSupport(t *testing.T) {
 	configuration := f.server.ServerConfiguration
 
 	configuration.DiskMB = 0
-	if _, err := f.service.Deployment.Servers.Update(t.Context(), f.server.ID, configuration); err != nil {
+	if _, err := f.service.Lifecycle.Servers.Update(t.Context(), f.server.ID, configuration); err != nil {
 		t.Fatal(err)
 	}
 
@@ -639,7 +638,7 @@ func TestUnlimitedTransferWithoutQuotaSupport(t *testing.T) {
 		t.Fatal("unlimited transfer did not preserve world", err)
 	}
 
-	server, err := f.service.Deployment.Servers.Get(t.Context(), f.server.ID)
+	server, err := f.service.Lifecycle.Servers.Get(t.Context(), f.server.ID)
 	if err != nil || server.SparkID != "target" || server.DiskMB != 0 {
 		t.Fatal("unlimited transfer changed allocation or placement", server, err)
 	}
@@ -659,7 +658,7 @@ func TestTransferResumesAfterLostAcknowledgementAndSparkRestart(t *testing.T) {
 	waitTransfer(t, f.service, item.ID, "failed")
 	runner.Close()
 
-	server, err := f.service.Deployment.Servers.Get(ctx, f.server.ID)
+	server, err := f.service.Lifecycle.Servers.Get(ctx, f.server.ID)
 	if err != nil || server.SparkID != "source" {
 		t.Fatal("lost acknowledgement changed placement", err)
 	}
@@ -667,9 +666,8 @@ func TestTransferResumesAfterLostAcknowledgementAndSparkRestart(t *testing.T) {
 	f.target.Close()
 	f.target = transferManager(t, f.target.Directory)
 	f.router.stores["target"].Runtime = f.target
-	restarted := NewTransferService(f.service.Store, f.service.Deployment)
+	restarted := NewTransferService(f.service.Store, f.service.Lifecycle)
 
-	f.service.Deployment.Transfers = restarted
 	if err := restarted.Store.Retry(ctx, item.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -731,7 +729,7 @@ func TestTransferCancellationPreservesSourceAndRejectsLateCommands(t *testing.T)
 		t.Fatal("cancellation damaged original world", err)
 	}
 
-	if _, err := f.service.Deployment.Action(ctx, f.server.ID, "start"); err != nil {
+	if _, err := f.service.Lifecycle.Action(ctx, f.server.ID, "start"); err != nil {
 		t.Fatal("source did not unlock", err)
 	}
 }

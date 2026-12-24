@@ -212,7 +212,7 @@ func TestPluginModuleIntegrityAcrossApprovalExecutionAndRollback(t *testing.T) {
 	ctx := t.Context()
 	activity, db, _, _ := activityFixture(t)
 	state := t.TempDir()
-	s := NewPluginService(db.ORM(), state, activity.deployment)
+	s := NewPluginService(db.ORM(), state, activity.lifecycle)
 	m := plugins.Manifest{ID: "example.notify", Schema: 1, APIVersion: 1, Name: "Notify", Version: "1.0.0", Permissions: []string{"events.power"}}
 
 	first, err := s.Install(ctx, pluginBundle(t, m, 0))
@@ -264,7 +264,7 @@ func TestPluginModuleIntegrityAcrossApprovalExecutionAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s = NewPluginService(db.ORM(), state, activity.deployment)
+	s = NewPluginService(db.ORM(), state, activity.lifecycle)
 	fact := events.OperationFinished{OperationID: "run", ServerID: "game", Action: model.ServerActionStart, State: execution.Succeeded}
 
 	if _, err := repository.NewEventPublisher(db.ORM(), false).Publish(ctx, fact, time.Now()); err != nil {

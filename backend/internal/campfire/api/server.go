@@ -21,12 +21,12 @@ func (a *API) syncServerConfiguration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
-	receipt, err := a.deployment.Sync(r.Context(), r.PathValue("id"))
+	receipt, err := a.lifecycle.Sync(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -153,9 +153,9 @@ func (a *API) listServers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.deployment != nil {
+	if a.lifecycle != nil {
 		for i := range servers {
-			servers[i].Status = a.deployment.CachedState(servers[i].ID)
+			servers[i].Status = a.lifecycle.CachedState(servers[i].ID, servers[i].SparkID)
 		}
 	}
 
@@ -187,10 +187,10 @@ func (a *API) serverSummaryPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for i := range page.Items {
-		if a.deployment == nil {
+		if a.lifecycle == nil {
 			page.Items[i].Status = model.RuntimeStateNotInstalled
 		} else {
-			page.Items[i].Status = a.deployment.CachedState(page.Items[i].ID)
+			page.Items[i].Status = a.lifecycle.CachedState(page.Items[i].ID, page.Items[i].SparkID)
 		}
 	}
 
@@ -204,8 +204,8 @@ func (a *API) getServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.deployment != nil {
-		server.Status = a.deployment.CachedState(server.ID)
+	if a.lifecycle != nil {
+		server.Status = a.lifecycle.CachedState(server.ID, server.SparkID)
 	}
 
 	server.Permissions, err = a.access.ServerPermissions(r.Context(), currentUser(r), server.ID)
@@ -218,8 +218,8 @@ func (a *API) getServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) deleteServer(w http.ResponseWriter, r *http.Request) {
-	if a.deployment != nil {
-		if err := a.deployment.Delete(r.Context(), r.PathValue("id")); err != nil {
+	if a.lifecycle != nil {
+		if err := a.lifecycle.Delete(r.Context(), r.PathValue("id")); err != nil {
 			writeFileError(w, err)
 			return
 		}
@@ -266,7 +266,7 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -282,13 +282,13 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 
 	switch input.Action {
 	case model.ServerActionBackup:
-		status, err = a.deployment.Backup(r.Context(), r.PathValue("id"), input.BackupMode)
+		status, err = a.lifecycle.Backup(r.Context(), r.PathValue("id"), input.BackupMode)
 	case model.ServerActionRestore:
-		status, err = a.deployment.Restore(r.Context(), r.PathValue("id"), input.Backup)
+		status, err = a.lifecycle.Restore(r.Context(), r.PathValue("id"), input.Backup)
 	case model.ServerActionReinstall:
-		status, err = a.deployment.Reinstall(r.Context(), r.PathValue("id"), input.Mode)
+		status, err = a.lifecycle.Reinstall(r.Context(), r.PathValue("id"), input.Mode)
 	default:
-		status, err = a.deployment.Action(r.Context(), r.PathValue("id"), input.Action)
+		status, err = a.lifecycle.Action(r.Context(), r.PathValue("id"), input.Action)
 	}
 
 	if err != nil {
@@ -300,7 +300,7 @@ func (a *API) serverAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) serverConsole(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
@@ -312,7 +312,7 @@ func (a *API) serverConsole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.deployment.Console(r.Context(), r.PathValue("id"), input.Command, r.Method == http.MethodGet)
+	status, err := a.lifecycle.Console(r.Context(), r.PathValue("id"), input.Command, r.Method == http.MethodGet)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -334,12 +334,12 @@ func (a *API) serverConsole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) serverStatus(w http.ResponseWriter, r *http.Request) {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return
 	}
 
-	status, err := a.deployment.Action(r.Context(), r.PathValue("id"), model.ServerActionStatus)
+	status, err := a.lifecycle.Action(r.Context(), r.PathValue("id"), model.ServerActionStatus)
 	if err != nil {
 		writeError(w, err)
 		return

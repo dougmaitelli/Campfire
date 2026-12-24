@@ -99,7 +99,7 @@ func (a *API) prepareArchive(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) authorizeBackupUpload(r *http.Request, target string) error {
-	if a.deployment == nil {
+	if a.lifecycle == nil {
 		return service.ErrDeploymentUnavailable
 	}
 
@@ -133,7 +133,7 @@ func (a *API) beginBackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := a.backupImports.Sessions.Begin(currentUser(r).UserID, input.ServerID, input.Size, a.deployment.UploadLimit())
+	token, err := a.backupImports.Sessions.Begin(currentUser(r).UserID, input.ServerID, input.Size, a.lifecycle.UploadLimit())
 	if err != nil {
 		writeFileError(w, err)
 		return
@@ -238,7 +238,7 @@ func (a *API) publishBackupImport(w http.ResponseWriter, r *http.Request) {
 
 			return repository.ErrAccessDenied
 		}
-		if err := upload.Publish(ctx, a.deployment, id, authorize); err != nil {
+		if err := upload.Publish(ctx, a.lifecycle, a.backups, id, authorize); err != nil {
 			return err
 		}
 

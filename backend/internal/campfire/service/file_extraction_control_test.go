@@ -26,7 +26,7 @@ func (r *extractionTransferRouter) Files(ctx context.Context, node string, q mod
 func TestTransferFenceAllowsExistingExtractionStatusAndCancel(t *testing.T) {
 	f := newTransferFixture(t)
 
-	ember, err := f.service.Deployment.Embers.Get(t.Context(), f.server.EmberID)
+	ember, err := f.service.Lifecycle.Embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,14 +83,14 @@ func TestTransferFenceAllowsExistingExtractionStatusAndCancel(t *testing.T) {
 		t.Fatal("extraction did not reach conflict wait")
 	}
 
-	f.service.Deployment.Remote = &extractionTransferRouter{transferRouter: f.router, fileCall: func(ctx context.Context, _ string, q model.FileRequest) (model.FileResult, error) {
+	f.service.Lifecycle.Remote = &extractionTransferRouter{transferRouter: f.router, fileCall: func(ctx context.Context, _ string, q model.FileRequest) (model.FileResult, error) {
 		return f.source.Files(ctx, d, q)
 	}}
 	if _, err := f.service.Begin(t.Context(), f.server.ID, "target", f.ports); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := f.service.Deployment.Files(t.Context(), f.server.ID, q); err != nil {
+	if _, err := f.service.Lifecycle.Files(t.Context(), f.server.ID, q); err != nil {
 		t.Fatal("transfer blocked extraction observation", err)
 	}
 
@@ -99,7 +99,7 @@ func TestTransferFenceAllowsExistingExtractionStatusAndCancel(t *testing.T) {
 		blocked.Operation = operation
 
 		blocked.Extraction = &model.ExtractionRequest{ID: waiting.ID, ConflictID: waiting.Conflict.ID, Action: "overwrite"}
-		if _, err := f.service.Deployment.Files(t.Context(), f.server.ID, blocked); !errors.Is(err, repository.ErrJobActive) {
+		if _, err := f.service.Lifecycle.Files(t.Context(), f.server.ID, blocked); !errors.Is(err, repository.ErrJobActive) {
 			t.Fatal("transfer did not fence extraction writes", operation, err)
 		}
 	}
@@ -109,21 +109,21 @@ func TestTransferFenceAllowsExistingExtractionStatusAndCancel(t *testing.T) {
 		wrongOwner.Operation, wrongOwner.ExtractionOwner = operation, "another-owner"
 
 		var failure *model.FileError
-		if _, err := f.service.Deployment.Files(t.Context(), f.server.ID, wrongOwner); !errors.As(err, &failure) || failure.Code != model.FileNotFound {
+		if _, err := f.service.Lifecycle.Files(t.Context(), f.server.ID, wrongOwner); !errors.As(err, &failure) || failure.Code != model.FileNotFound {
 			t.Fatal("control request bypassed owner binding", operation, err)
 		}
 	}
 
 	q.Operation = model.FileOperationExtractCancel
 
-	result, err := f.service.Deployment.Files(t.Context(), f.server.ID, q)
+	result, err := f.service.Lifecycle.Files(t.Context(), f.server.ID, q)
 	if err != nil || result.Extraction.State != "cancelled" {
 		t.Fatal("transfer blocked extraction cancellation", result, err)
 	}
 
 	q.Operation = model.FileOperationExtractStatus
 
-	result, err = f.service.Deployment.Files(t.Context(), f.server.ID, q)
+	result, err = f.service.Lifecycle.Files(t.Context(), f.server.ID, q)
 	if err != nil || result.Extraction.State != "cancelled" {
 		t.Fatal("cancelled results unavailable during transfer", result, err)
 	}

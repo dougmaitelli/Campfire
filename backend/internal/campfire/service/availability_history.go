@@ -47,7 +47,7 @@ func (s *RuntimeStatusService) recordAvailability(ctx context.Context, targets [
 		next[target.ID] = current
 	}
 
-	if err := s.deployment.History.Store.RecordAvailability(ctx, spans); err != nil {
+	if err := s.lifecycle.History.Store.RecordAvailability(ctx, spans); err != nil {
 		// The transaction rolled back; retaining the previous cursor permits retry
 		// without duplicating coverage or extending it beyond its original freshness.
 		return err

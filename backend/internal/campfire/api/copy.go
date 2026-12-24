@@ -12,12 +12,12 @@ import (
 )
 
 func (a *API) copies(w http.ResponseWriter) *service.CopyService {
-	if a.deployment == nil || a.deployment.Copies == nil {
+	if a.lifecycle == nil || a.copyService == nil {
 		writeError(w, service.ErrDeploymentUnavailable)
 		return nil
 	}
 
-	return a.deployment.Copies
+	return a.copyService
 }
 
 func (a *API) copyTemplate(w http.ResponseWriter, r *http.Request) {

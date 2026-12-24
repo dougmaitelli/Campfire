@@ -14,7 +14,7 @@ import (
 func TestPluginWebhookSigningKeyLifecycle(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
 	ctx := t.Context()
-	s := NewPluginService(db.ORM(), t.TempDir(), activity.deployment)
+	s := NewPluginService(db.ORM(), t.TempDir(), activity.lifecycle)
 	m := plugins.Manifest{Schema: 1, APIVersion: 1, ID: "example.hook", Name: "Hook", Version: "1.0.0",
 		Permissions: []string{}, Actions: []plugins.Action{{ID: "accept", Name: "Accept", Triggers: []plugins.ActionMode{plugins.ActionWebhook}}}}
 

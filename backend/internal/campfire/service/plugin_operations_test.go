@@ -17,11 +17,20 @@ import (
 	"campfire/internal/shared/model"
 )
 
+func fixtureActivity(t *testing.T, s *PluginService) *ActivityService {
+	t.Helper()
+	activity, ok := s.lifecycle.Activity.(*ActivityService)
+	if !ok || activity == nil {
+		t.Fatal("plugin fixture requires the activity service")
+	}
+	return activity
+}
+
 func pluginOperationFixture(t *testing.T, action model.ServerAction) (*PluginService, *database.Database, *activityRuntime, plugins.View, Principal) {
 	t.Helper()
 
 	activity, db, runtime, owner := activityFixture(t)
-	s := NewPluginService(db.ORM(), t.TempDir(), activity.deployment)
+	s := NewPluginService(db.ORM(), t.TempDir(), activity.lifecycle)
 	ctx := t.Context()
 	m := plugins.Manifest{Schema: 1, APIVersion: 1, ID: "example.operations", Name: "Operations", Version: "1.0.0",
 		Permissions: []string{plugins.ServerActionPermission(action)}, Actions: []plugins.Action{{ID: "run", Name: "Run", Triggers: []plugins.ActionMode{plugins.ActionManual}}}}
@@ -74,7 +83,7 @@ func invokePluginOperation(t *testing.T, s *PluginService, actor Principal, item
 		t.Fatal("plugin delivery", ok, err)
 	}
 
-	pending, err := s.deployment.Activity.Store.Pending(ctx)
+	pending, err := fixtureActivity(t, s).Store.Pending(ctx)
 	if err != nil || len(pending) != 1 || pending[0].State != execution.Queued || pending[0].PluginID != item.Manifest.ID || pending[0].UserID != actor.UserID {
 		t.Fatal("expected one attributed operation", pending, err)
 	}
@@ -105,7 +114,7 @@ func (gate blockedOfflineSpark) Connected(id string) bool {
 
 func TestOfflinePluginOperationsLeaveRoomForDueSchedules(t *testing.T) {
 	s, db, runtime, item, admin := pluginOperationFixture(t, model.ServerActionRestart)
-	ctx, activity := t.Context(), s.deployment.Activity
+	ctx, activity := t.Context(), fixtureActivity(t, s)
 	due := savedSchedule(t, activity, admin, model.ServerActionCommand)
 
 	if err := db.ORM().Create(&database.Spark{ID: "offline", Name: "Offline", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}).Error; err != nil {
@@ -150,7 +159,7 @@ func TestOfflinePluginOperationsLeaveRoomForDueSchedules(t *testing.T) {
 	// Hold all connectivity checks until the same scheduler pass has
 	// considered the online schedule. No timer or goroutine ordering needed.
 	gate := make(blockedOfflineSpark)
-	s.deployment.Sparks.connectivity = gate
+	s.lifecycle.Sparks.connectivity = gate
 
 	for _, run := range queued {
 		activity.dispatchPending(ctx, run)
@@ -179,7 +188,7 @@ func TestOfflinePluginOperationsLeaveRoomForDueSchedules(t *testing.T) {
 
 func TestPluginOperationWaitsForDispatchCapacity(t *testing.T) {
 	s, _, runtime, item, admin := pluginOperationFixture(t, model.ServerActionRestart)
-	ctx, activity := t.Context(), s.deployment.Activity
+	ctx, activity := t.Context(), fixtureActivity(t, s)
 	run := invokePluginOperation(t, s, admin, item)
 
 	for i := range activityWorkers {
@@ -210,7 +219,7 @@ func TestPluginOperationDispatchAndAudit(t *testing.T) {
 	} {
 		t.Run(string(action), func(t *testing.T) {
 			s, db, runtime, item, admin := pluginOperationFixture(t, action)
-			ctx, activity := t.Context(), s.deployment.Activity
+			ctx, activity := t.Context(), fixtureActivity(t, s)
 			run := invokePluginOperation(t, s, admin, item)
 
 			if again := invokePluginOperation(t, s, admin, item); again.ID != run.ID || runtime.calls != 0 {
@@ -278,7 +287,7 @@ func TestDelegatedPluginOperationPermissions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, db, runtime, item, admin := pluginOperationFixture(t, tc.action)
-			ctx, activity := t.Context(), s.deployment.Activity
+			ctx, activity := t.Context(), fixtureActivity(t, s)
 			access := activity.auth.Access()
 
 			caller, err := activity.principal(ctx, 4)
@@ -350,7 +359,7 @@ func TestDelegatedPluginOperationRechecksBothGrants(t *testing.T) {
 	for _, revoke := range []model.PermissionID{accessperm.ServerPluginsRun, accessperm.ServerOperate} {
 		t.Run(string(revoke), func(t *testing.T) {
 			s, _, runtime, item, admin := pluginOperationFixture(t, model.ServerActionRestart)
-			ctx, activity := t.Context(), s.deployment.Activity
+			ctx, activity := t.Context(), fixtureActivity(t, s)
 			access := activity.auth.Access()
 
 			caller, err := activity.principal(ctx, 4)
@@ -369,7 +378,7 @@ func TestDelegatedPluginOperationRechecksBothGrants(t *testing.T) {
 
 			run := invokePluginOperation(t, s, caller, item)
 
-			s.deployment.Remote = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
+			s.lifecycle.Remote = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
 				keep := accessperm.ServerOperate
 				if revoke == accessperm.ServerOperate {
 					keep = accessperm.ServerPluginsRun
@@ -406,7 +415,7 @@ func TestPluginOperationRevokedDuringStatus(t *testing.T) {
 			run := invokePluginOperation(t, s, admin, item)
 			checked := false
 
-			s.deployment.Remote = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
+			s.lifecycle.Remote = &afterStatusRuntime{activityRuntime: runtime, afterStatus: func() {
 				checked = true
 
 				var err error
@@ -425,11 +434,11 @@ func TestPluginOperationRevokedDuringStatus(t *testing.T) {
 				}
 			}}
 
-			if err := processQueued(ctx, s.deployment.Activity, run); err != nil {
+			if err := processQueued(ctx, fixtureActivity(t, s), run); err != nil {
 				t.Fatal(err)
 			}
 
-			saved, err := s.deployment.Activity.Store.Run(ctx, run.ID)
+			saved, err := fixtureActivity(t, s).Store.Run(ctx, run.ID)
 			if err != nil || !checked || runtime.calls != 0 || saved.State != execution.Failed {
 				t.Fatal("revocation during status was ignored", checked, runtime.calls, saved, err)
 			}
@@ -441,10 +450,10 @@ func TestPluginOperationWaitsForSpark(t *testing.T) {
 	for _, outcome := range []string{"reconnect", "expire"} {
 		t.Run(outcome, func(t *testing.T) {
 			s, db, runtime, item, admin := pluginOperationFixture(t, model.ServerActionRestart)
-			ctx, activity := t.Context(), s.deployment.Activity
+			ctx, activity := t.Context(), fixtureActivity(t, s)
 			run := invokePluginOperation(t, s, admin, item)
 			connection := &activityConnectivity{}
-			s.deployment.Sparks.connectivity = connection
+			s.lifecycle.Sparks.connectivity = connection
 
 			if err := activity.Store.Recover(ctx, time.Now()); err != nil {
 				t.Fatal(err)
@@ -524,18 +533,18 @@ func TestPluginOperationDisconnectBoundary(t *testing.T) {
 	for _, phase := range []string{"during status", "after status", "before send", "after send"} {
 		t.Run(phase, func(t *testing.T) {
 			s, _, runtime, item, admin := pluginOperationFixture(t, model.ServerActionRestart)
-			ctx, activity := t.Context(), s.deployment.Activity
+			ctx, activity := t.Context(), fixtureActivity(t, s)
 			run := invokePluginOperation(t, s, admin, item)
 			connection := &activityConnectivity{}
 			connection.online.Store(true)
-			s.deployment.Sparks.connectivity = connection
-			s.deployment.Remote = &disconnectRuntime{activityRuntime: runtime, connection: connection, phase: phase}
+			s.lifecycle.Sparks.connectivity = connection
+			s.lifecycle.Remote = &disconnectRuntime{activityRuntime: runtime, connection: connection, phase: phase}
 
 			if err := processQueued(ctx, activity, run); err != nil {
 				t.Fatal(err)
 			}
 
-			s.deployment.Remote = runtime
+			s.lifecycle.Remote = runtime
 
 			connection.online.Store(true)
 
@@ -592,11 +601,11 @@ func TestPluginOperationRechecksApprovalBeforeDispatch(t *testing.T) {
 				run.CreatedAt = 1
 			}
 
-			if err := processQueued(ctx, s.deployment.Activity, run); err != nil {
+			if err := processQueued(ctx, fixtureActivity(t, s), run); err != nil {
 				t.Fatal(err)
 			}
 
-			saved, err := s.deployment.Activity.Store.Run(ctx, run.ID)
+			saved, err := fixtureActivity(t, s).Store.Run(ctx, run.ID)
 			if err != nil || runtime.calls != 0 || saved.State != execution.Failed {
 				t.Fatal("invalidated request reached Spark", runtime.calls, saved, err)
 			}

@@ -26,7 +26,7 @@ func (r *stagedConfigurationRouter) Deploy(ctx context.Context, id string, input
 
 func TestRunningEmberUpdatesApplyBackupPathsWithoutRestart(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 	ctx := t.Context()
 	wait := func(pending bool) model.RuntimeStatus {
 		t.Helper()
@@ -132,7 +132,7 @@ func TestRunningMemoryDecreaseRetainsCapacityUntilStopOrRestart(t *testing.T) {
 	for _, action := range []model.ServerAction{model.ServerActionStop, model.ServerActionRestart} {
 		t.Run(string(action), func(t *testing.T) {
 			f := newTransferFixture(t)
-			d, ctx := f.service.Deployment, t.Context()
+			d, ctx := f.service.Lifecycle, t.Context()
 			wait := func(state model.RuntimeState, pending bool) model.RuntimeStatus {
 				t.Helper()
 
@@ -216,7 +216,7 @@ func TestRunningMemoryDecreaseRetainsCapacityUntilStopOrRestart(t *testing.T) {
 
 func TestEmberReviewRetainsBusyAndReservationGuards(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	ember, err := d.Embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {
@@ -249,7 +249,7 @@ func TestEmberReviewRetainsBusyAndReservationGuards(t *testing.T) {
 
 func TestPendingEmberReviewUsesAcknowledgedDeployment(t *testing.T) {
 	f := newTransferFixture(t)
-	d, ctx := f.service.Deployment, t.Context()
+	d, ctx := f.service.Lifecycle, t.Context()
 	router := &stagedConfigurationRouter{transferRouter: f.router, fail: true}
 	d.Remote = router
 
@@ -320,7 +320,7 @@ func TestPendingEmberReviewUsesAcknowledgedDeployment(t *testing.T) {
 func TestPendingReviewCannotReuseReleasedPorts(t *testing.T) {
 	for _, synced := range []bool{false, true} {
 		f := newTransferFixture(t)
-		d, ctx := f.service.Deployment, t.Context()
+		d, ctx := f.service.Lifecycle, t.Context()
 		next := f.server.ServerConfiguration
 
 		next.Ports[0].HostPort++
@@ -365,7 +365,7 @@ func TestPendingReviewCannotReuseReleasedPorts(t *testing.T) {
 
 func TestPendingCompatibleServerValuesDoNotBlockLatestBackupMetadata(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	ember, err := d.Embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {
@@ -411,7 +411,7 @@ func TestPendingCompatibleServerValuesDoNotBlockLatestBackupMetadata(t *testing.
 
 func TestServerReviewRejectsAnEmberChangedSinceOpeningTheWizard(t *testing.T) {
 	f := newTransferFixture(t)
-	d := f.service.Deployment
+	d := f.service.Lifecycle
 
 	ember, err := d.Embers.Get(t.Context(), f.server.EmberID)
 	if err != nil {

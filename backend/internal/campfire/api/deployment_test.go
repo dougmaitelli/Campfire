@@ -32,8 +32,8 @@ func TestConfigurationDeliveryPlacementAndSnapshot(t *testing.T) {
 			sparks := service.NewSparkService(repository.NewSparkRepository(db.ORM()), nil)
 			embers := service.NewEmberService(repository.NewEmberRepository(db.ORM()))
 			servers := service.NewServerService(repository.NewServerRepository(db.ORM()), embers)
-			deployment := &service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: &agent.ConfigurationStore{Directory: filepath.Join(dir, "remote")}}
-			handler := authenticatedTestAPI(t, db, api.New(sparks, embers, servers).WithDeployment(deployment))
+			deployment := &service.ServerLifecycleService{DeploymentService: service.DeploymentService{Servers: servers, Sparks: sparks, Embers: embers, Remote: &agent.ConfigurationStore{Directory: filepath.Join(dir, "remote")}}}
+			handler := authenticatedTestAPI(t, db, api.New(sparks, embers, servers).WithLifecycle(deployment))
 			node, ember, input := serverFixtureKind(t, handler, kind)
 
 			response := request(handler, "POST", "/api/v1/servers", configJSON(t, input))
