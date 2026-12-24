@@ -391,12 +391,17 @@ func (r *AccessRepository) Members(ctx context.Context, serverID string) ([]data
 	return items, err
 }
 
+// withMemberGrants joins role_permissions to the active user's direct and account-role grants.
+func withMemberGrants(tx *gorm.DB, userID int64) *gorm.DB {
+	return tx.
+		Joins("JOIN server_access_grants ON server_access_grants.access_role_id = role_permissions.role_id").
+		Joins("JOIN users ON users.id = ? AND users.deleted_at IS NULL AND users.disabled = false AND (server_access_grants.user_id = users.id OR server_access_grants.role_id = users.role_id)", userID)
+}
+
 // MemberRole combines direct user grants and grants to the user's current account role.
 func (r *AccessRepository) MemberRole(ctx context.Context, serverID string, userID int64) (database.Role, error) {
 	permissions := []database.RolePermission{}
-	err := r.db.WithContext(ctx).Model(&database.RolePermission{}).
-		Joins("JOIN server_access_grants ON server_access_grants.access_role_id = role_permissions.role_id").
-		Joins("JOIN users ON users.id = ? AND users.deleted_at IS NULL AND users.disabled = false AND (server_access_grants.user_id = users.id OR server_access_grants.role_id = users.role_id)", userID).
+	err := withMemberGrants(r.db.WithContext(ctx).Model(&database.RolePermission{}), userID).
 		Where("server_access_grants.server_id = ?", serverID).Distinct("role_permissions.permission").Find(&permissions).Error
 
 	return database.Role{Permissions: permissions}, err
@@ -413,9 +418,7 @@ func (r *AccessRepository) MemberPermissions(ctx context.Context, userID int64, 
 			Permission model.PermissionID
 		}
 
-		err := r.db.WithContext(ctx).Table("role_permissions").
-			Joins("JOIN server_access_grants ON server_access_grants.access_role_id = role_permissions.role_id").
-			Joins("JOIN users ON users.id = ? AND users.deleted_at IS NULL AND users.disabled = false AND (server_access_grants.user_id = users.id OR server_access_grants.role_id = users.role_id)", userID).
+		err := withMemberGrants(r.db.WithContext(ctx).Table("role_permissions"), userID).
 			Where("server_access_grants.server_id IN ?", ids[start:min(start+batchSize, len(ids))]).
 			Distinct("server_access_grants.server_id", "role_permissions.permission").Scan(&rows).Error
 		if err != nil {
