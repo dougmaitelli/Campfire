@@ -7,13 +7,12 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schedule, ScheduleInput } from "../../src/api/activity";
-import type { Server } from "../../src/api/servers";
-import { ScheduleAction } from "../../src/contracts/domains";
+import { RuntimeState, ScheduleAction } from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
 import { ScheduleDrawer } from "../../src/drawers/ScheduleDrawer";
-import { authenticatedSession } from "../fixtures";
+import { authenticatedSession, serverFixture } from "../fixtures";
 
-const server = {
+const server = serverFixture({
   id: "world",
   name: "World",
   permissions: [
@@ -21,7 +20,8 @@ const server = {
     Permission.ServerSchedulesManage,
     Permission.ServerOperate,
   ],
-} as Server;
+  status: RuntimeState.Stopped,
+});
 const session = { ...authenticatedSession, admin: true };
 const schedule: Schedule = {
   id: "notice",

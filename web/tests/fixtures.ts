@@ -1,6 +1,33 @@
 import { RuntimeState } from "../src/contracts/domains";
 import type { AuthenticatedSession } from "../src/contracts/auth";
 import type { RuntimeStatus } from "../src/api/runtime";
+import type { Server } from "../src/api/servers";
+
+export function serverFixture(
+  overrides: Pick<Server, "permissions" | "status"> & Partial<Server>,
+): Server {
+  return {
+    id: "game",
+    name: "Survival",
+    description: "",
+    spark_id: "node",
+    ember_id: "ember",
+    image: "game:latest",
+    variables: {},
+    cpu_limit: 1,
+    memory_mb: 1024,
+    disk_mb: 1024,
+    ports: [],
+    ember_hash: "hash",
+    ember_update_available: false,
+    owner_user_id: 1,
+    spark_name: "Node",
+    ember_name: "Game",
+    game_address: "",
+    created_at: "2026-10-25",
+    ...overrides,
+  };
+}
 
 export function runtimeStatus(
   overrides: Partial<RuntimeStatus> = {},

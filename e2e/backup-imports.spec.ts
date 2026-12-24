@@ -1,4 +1,10 @@
-import { test, expect, runtimeStatus, screenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  runtimeStatus,
+  screenshot,
+  seedServerIDs,
+} from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import type { Server } from "../web/src/api/servers";
@@ -11,27 +17,30 @@ async function portableBackup(page: Page, mode: "full" | "savedata") {
   const session = await readAuthenticatedSession(
     await page.request.get("/api/v1/auth/session"),
   );
-  const created = await page.request.post("/api/v1/servers/survival/actions", {
-    data: { action: "backup", backup_mode: mode },
-    headers: {
-      "X-CSRF-Token": session.csrf_token,
-      Origin: "http://127.0.0.1:8099",
+  const created = await page.request.post(
+    `/api/v1/servers/${seedServerIDs.survival}/actions`,
+    {
+      data: { action: "backup", backup_mode: mode },
+      headers: {
+        "X-CSRF-Token": session.csrf_token,
+        Origin: "http://127.0.0.1:8099",
+      },
     },
-  });
+  );
   expect(created.ok(), await created.text()).toBeTruthy();
   const status = (await created.json()) as RuntimeStatus;
   if (!status.operation_id)
     throw new Error("Backup did not return an operation ID");
   const name = `${mode}-${status.operation_id}.tar.gz`;
   await expect
-    .poll(() => runtimeStatus(page, "survival"))
+    .poll(() => runtimeStatus(page, seedServerIDs.survival))
     .toMatchObject({
       operation_id: status.operation_id,
       operation_state: "succeeded",
       busy: false,
     });
   const response = await page.request.get(
-    `/api/v1/servers/survival/backups/${name}`,
+    `/api/v1/servers/${seedServerIDs.survival}/backups/${name}`,
   );
   expect(response.ok(), await response.text()).toBeTruthy();
   return {
@@ -124,14 +133,15 @@ test("portable backups upload into an existing catalog before a separate restore
   expect(catalog.every((item) => Boolean(item.server_id))).toBe(true);
   const imported = catalog.filter(
     (item) =>
-      item.server_id === "creative" &&
+      item.server_id === seedServerIDs.creative &&
       item.portable &&
       item.mode === "savedata",
   );
   expect(imported).toHaveLength(1);
   expect(imported[0]?.id).toBeTruthy();
-  const status = await page.request.get("/api/v1/servers/creative/status");
-  expect(await status.json()).toMatchObject({ state: "stopped" });
+  expect(await runtimeStatus(page, seedServerIDs.creative)).toMatchObject({
+    state: "stopped",
+  });
 });
 
 test("restore a portable backup into an existing server before its first install", async ({
@@ -144,7 +154,7 @@ test("restore a portable backup into an existing server before its first install
     await page.request.get("/api/v1/auth/session"),
   );
   const source: Server = await (
-    await page.request.get("/api/v1/servers/survival")
+    await page.request.get(`/api/v1/servers/${seedServerIDs.survival}`)
   ).json();
   const created = await page.request.post("/api/v1/servers", {
     headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },
@@ -185,11 +195,9 @@ test("restore a portable backup into an existing server before its first install
   await expect(
     page.getByText("Backup restored. The server is stopped.", { exact: true }),
   ).toBeVisible();
-  expect(
-    await (
-      await page.request.get(`/api/v1/servers/${server.id}/status`)
-    ).json(),
-  ).toMatchObject({ state: "stopped" });
+  expect(await runtimeStatus(page, server.id)).toMatchObject({
+    state: "stopped",
+  });
 });
 
 for (const mode of ["full", "savedata"] as const) {

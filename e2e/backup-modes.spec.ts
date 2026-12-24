@@ -1,5 +1,10 @@
-import { test, expect, screenshot } from "./fixtures";
-import type { RuntimeStatus } from "../web/src/api/runtime";
+import {
+  test,
+  expect,
+  screenshot,
+  runtimeStatus,
+  seedServerIDs,
+} from "./fixtures";
 import { login, openServerTab, openScreen, openServerEditor } from "./screens";
 
 test("manual backups send the selected type and save-data restore describes its scope", async ({
@@ -89,9 +94,7 @@ test("manual backups send the selected type and save-data restore describes its 
   await expect(
     page.getByRole("button", { name: "Create backup", exact: true }),
   ).toBeEnabled();
-  const status = (await (
-    await page.request.get("/api/v1/servers/survival/status")
-  ).json()) as RuntimeStatus;
+  const status = await runtimeStatus(page, seedServerIDs.survival);
   expect(status.state).toBe("running");
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(
@@ -281,7 +284,7 @@ test("full and save-data retention settings persist independently", async ({
     .click();
   await expect(drawer).toHaveCount(0);
   const response = await page.request.get(
-    "/api/v1/servers/creative/backup-policy",
+    `/api/v1/servers/${seedServerIDs.creative}/backup-policy`,
   );
   expect(response.ok()).toBeTruthy();
   expect(await response.json()).toMatchObject({

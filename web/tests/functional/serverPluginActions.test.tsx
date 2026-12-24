@@ -6,11 +6,11 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Server } from "../../src/api/servers";
 import { ServerLifecycleControls } from "../../src/components/servers/ServerLifecycleControls";
 import { Permission } from "../../src/contracts/permissions";
 import { useServerManagement } from "../../src/hooks/useServerManagement";
-import { authenticatedSession } from "../fixtures";
+import { RuntimeState } from "../../src/contracts/domains";
+import { authenticatedSession, serverFixture } from "../fixtures";
 
 let session = authenticatedSession;
 vi.mock("../../src/hooks/useAuthentication", () => ({
@@ -48,7 +48,12 @@ afterEach(() => {
 });
 
 function Controls({ permissions = grants }: { permissions?: Permission[] }) {
-  const server = { id: "world", name: "Survival", permissions } as Server;
+  const server = serverFixture({
+    id: "world",
+    name: "Survival",
+    permissions,
+    status: RuntimeState.Stopped,
+  });
   const { actions, dialogs } = useServerManagement(server, undefined, vi.fn());
   return (
     <>

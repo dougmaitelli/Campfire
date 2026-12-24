@@ -1,5 +1,12 @@
 import type { Page } from "@playwright/test";
-import { test, expect, runtimeStatus, screenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  runtimeStatus,
+  screenshot,
+  seedServerIDs,
+  seedSparkIDs,
+} from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import type { MonitoringSnapshot } from "../web/src/api/monitoring";
 import type { RuntimeStatus } from "../web/src/api/runtime";
@@ -46,7 +53,7 @@ async function freshServer(page: Page, origin: string) {
   const configuration = {
     name: "Fresh installation",
     description: "",
-    spark_id: "mock-europe",
+    spark_id: seedSparkIDs.europe,
     ember_id: (await imported.json()).id,
     image: "alpine:3.22",
     variables: {},
@@ -226,15 +233,15 @@ test("a fresh server transfers to another Spark after its installer is killed", 
 
   const transfer = await page.request.post(`${endpoint}/transfers`, {
     headers,
-    data: { target_spark_id: "mock-america", ports: [] },
+    data: { target_spark_id: seedSparkIDs.america, ports: [] },
   });
   expect(transfer.status(), await transfer.text()).toBe(202);
   const job = (await transfer.json()) as ServerJob;
   expect(job).toMatchObject({
     type: JobType.Transfer,
     source_server_id: id,
-    source_spark_id: "mock-europe",
-    target_spark_id: "mock-america",
+    source_spark_id: seedSparkIDs.europe,
+    target_spark_id: seedSparkIDs.america,
   });
   const activity = await openServerJob(page, id, job.id);
   await expect(activity.getByText("Complete", { exact: true })).toBeVisible({
@@ -242,7 +249,7 @@ test("a fresh server transfers to another Spark after its installer is killed", 
   });
   expect(await (await page.request.get(endpoint)).json()).toMatchObject({
     id,
-    spark_id: "mock-america",
+    spark_id: seedSparkIDs.america,
   });
   expect((await runtimeStatus(page, id)).state).toBe(RuntimeState.NotInstalled);
 });
@@ -252,7 +259,7 @@ test("first installation starts from an empty state and keeps failed installer o
 }) => {
   await login(page);
   const initial = {
-    server_id: "survival",
+    server_id: seedServerIDs.survival,
     state: RuntimeState.NotInstalled,
     ready: false,
     busy: false,
@@ -260,7 +267,7 @@ test("first installation starts from an empty state and keeps failed installer o
     disk_quota_enforced: false,
   };
   let status: Record<string, unknown> = initial;
-  await mockServerStatus(page, "survival", () => status);
+  await mockServerStatus(page, seedServerIDs.survival, () => status);
   let release = () => {};
   const pending = new Promise<void>((resolve) => {
     release = resolve;
@@ -490,8 +497,8 @@ test("combined server updates keep distinct confirmations and respect server gra
       },
     });
   });
-  await mockServerStatus(page, "survival", () => ({
-    server_id: "survival",
+  await mockServerStatus(page, seedServerIDs.survival, () => ({
+    server_id: seedServerIDs.survival,
     state: RuntimeState.Running,
     ready: true,
     busy: false,
@@ -628,8 +635,8 @@ test("Ember review leaves deployed game updates available during confirmation", 
       json: { ...(await response.json()), ember_review_required: review },
     });
   });
-  await mockServerStatus(page, "survival", () => ({
-    server_id: "survival",
+  await mockServerStatus(page, seedServerIDs.survival, () => ({
+    server_id: seedServerIDs.survival,
     state: RuntimeState.Running,
     ready: true,
     busy: false,
@@ -679,7 +686,7 @@ test("a rejected retry only hides the failure it supersedes", async ({
   await page.clock.install();
   await login(page);
   let status: RuntimeStatus = {
-    server_id: "survival",
+    server_id: seedServerIDs.survival,
     state: RuntimeState.Running,
     ready: true,
     busy: false,
@@ -690,7 +697,7 @@ test("a rejected retry only hides the failure it supersedes", async ({
     operation_state: OperationState.Failed,
     error: "Previous restart failed",
   };
-  await mockServerStatus(page, "survival", () => ({ ...status }));
+  await mockServerStatus(page, seedServerIDs.survival, () => ({ ...status }));
   await page.route("**/api/v1/servers/survival/actions", (route) =>
     route.fulfill({ status: 409, json: { error: "Retry rejected" } }),
   );
@@ -728,7 +735,7 @@ test("panel actions report rejected restarts and asynchronous game failures acro
   await page.clock.install();
   await login(page);
   let status: RuntimeStatus = {
-    server_id: "survival",
+    server_id: seedServerIDs.survival,
     state: RuntimeState.Running,
     ready: true,
     busy: false,
@@ -738,7 +745,7 @@ test("panel actions report rejected restarts and asynchronous game failures acro
     game_update_available: true,
     restart_required: true,
   };
-  await mockServerStatus(page, "survival", () => ({ ...status }));
+  await mockServerStatus(page, seedServerIDs.survival, () => ({ ...status }));
   await page.route("**/api/v1/servers/survival/status", (route) =>
     route.fulfill({ json: status }),
   );
@@ -832,8 +839,8 @@ test("runtime confirmation warns about pending changes and rechecks eligibility"
   await login(page);
   let eligible = true;
   let ready = false;
-  await mockServerStatus(page, "survival", () => ({
-    server_id: "survival",
+  await mockServerStatus(page, seedServerIDs.survival, () => ({
+    server_id: seedServerIDs.survival,
     state: RuntimeState.Running,
     ready,
     busy: false,
@@ -878,8 +885,8 @@ test("pending runtime recovery allows manual stops and keeps instructions across
   page,
 }) => {
   await login(page);
-  await mockServerStatus(page, "survival", () => ({
-    server_id: "survival",
+  await mockServerStatus(page, seedServerIDs.survival, () => ({
+    server_id: seedServerIDs.survival,
     state: RuntimeState.Paused,
     ready: false,
     busy: false,
@@ -923,7 +930,7 @@ test("SteamCMD updates require confirmation and can retry a failed download", as
 }) => {
   await login(page);
   let status = {
-    server_id: "survival",
+    server_id: seedServerIDs.survival,
     steamcmd: true,
     state: RuntimeState.Running,
     ready: true,
@@ -933,7 +940,7 @@ test("SteamCMD updates require confirmation and can retry a failed download", as
     operation: ServerAction.Start,
     operation_state: OperationState.Succeeded,
   };
-  await mockServerStatus(page, "survival", () => status);
+  await mockServerStatus(page, seedServerIDs.survival, () => status);
   let attempts = 0;
   await page.route("**/api/v1/servers/survival/actions", async (route) => {
     expect(route.request().postDataJSON()).toEqual({ action: "update" });
@@ -973,8 +980,8 @@ test("view-only users can read Activity before installation without an install a
   page,
 }) => {
   await login(page);
-  await mockServerStatus(page, "survival", () => ({
-    server_id: "survival",
+  await mockServerStatus(page, seedServerIDs.survival, () => ({
+    server_id: seedServerIDs.survival,
     state: RuntimeState.NotInstalled,
     ready: false,
     busy: false,

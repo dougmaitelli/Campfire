@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import type { Spark } from "../../src/api/sparks";
-import type { Server } from "../../src/api/servers";
-import { NetworkProtocol } from "../../src/contracts/domains";
+import { NetworkProtocol, RuntimeState } from "../../src/contracts/domains";
 import { emptyEmber } from "../../src/components/embers/emberDraft";
 import {
   blankPort,
@@ -13,6 +12,7 @@ import {
   serverPorts,
   portMappingError,
 } from "../../src/utils/serverDefaults";
+import { serverFixture } from "../fixtures";
 
 const protocol = NetworkProtocol.UDP;
 const spark: Spark = {
@@ -44,11 +44,13 @@ const exact = {
   protocol,
 };
 test("creation shows every declaration but publishes only free exact matches", () => {
-  const used = {
+  const used = serverFixture({
     id: "other",
     spark_id: spark.id,
     ports: [{ ...exact, bind_ip: "127.0.0.1", host_port: 2457 }],
-  } as Server;
+    permissions: [],
+    status: RuntimeState.Stopped,
+  });
   const rows = defaultPorts(spark, ember, [used]);
   expect(rows.map((p) => [p.container_port, p.host_port])).toEqual([
     [2456, 2456],
@@ -159,7 +161,13 @@ test("all declarations remain visible when the published mapping limit is exceed
 });
 
 test("copy retains the source targets and can use a different free host port", () => {
-  const used = { id: "source", spark_id: spark.id, ports: [exact] } as Server;
+  const used = serverFixture({
+    id: "source",
+    spark_id: spark.id,
+    ports: [exact],
+    permissions: [],
+    status: RuntimeState.Stopped,
+  });
   expect(copyPorts(spark, [exact], [used])).toEqual([
     { ...exact, host_port: 2457 },
   ]);

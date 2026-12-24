@@ -28,6 +28,7 @@ import {
   type ServerIntegrationSettings,
 } from "../../src/api/integrations";
 import { useServerIntegrations } from "../../src/hooks/useServerIntegrations";
+import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/api/integrations", () => ({
   listServerDiscord: vi.fn(),
@@ -59,10 +60,11 @@ vi.mock("../../src/components/servers/ServerLogAlerts", () => ({
   },
 }));
 
-const server = {
+const server = serverFixture({
   id: "server",
   permissions: [Permission.ServerView, Permission.ServerConfigure],
-} as Server;
+  status: RuntimeState.Running,
+});
 const original: ServerIntegrationSettings = {
   id: "existing",
   integration_id: "discord",

@@ -12,6 +12,7 @@ import { ServerLogAlerts } from "../../src/components/servers/ServerLogAlerts";
 import { listLogAlerts, dismissLogAlert } from "../../src/api/logAlerts";
 import type { Server } from "../../src/api/servers";
 import type { DetectedLogAlert } from "../../src/contracts/logAlerts";
+import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/api/logAlerts", () => ({
   listLogAlerts: vi.fn(),
@@ -38,28 +39,14 @@ const alert: DetectedLogAlert = {
 };
 
 function server(permissions: Server["permissions"]): Server {
-  return {
+  return serverFixture({
     id: "game",
     name: "Game",
-    description: "",
-    spark_id: "node",
-    ember_id: "ember",
-    image: "game:latest",
-    variables: {},
-    cpu_limit: 1,
-    memory_mb: 1024,
     disk_mb: 0,
-    ports: [],
-    ember_hash: "hash",
-    ember_update_available: false,
-    owner_user_id: 1,
     permissions,
-    spark_name: "Node",
-    ember_name: "Game",
-    game_address: "",
     status: RuntimeState.Running,
     created_at: "2026-10-22",
-  };
+  });
 }
 
 beforeEach(() => {

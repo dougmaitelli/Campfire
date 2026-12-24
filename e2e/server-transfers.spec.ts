@@ -1,6 +1,12 @@
 import { JobStatus, JobStep, JobType } from "../web/src/contracts/domains";
 import { jobFixture, mockJobActivity } from "./jobFixtures";
-import { test, expect, screenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  screenshot,
+  seedServerIDs,
+  seedSparkIDs,
+} from "./fixtures";
 import {
   login,
   openServerActions,
@@ -14,8 +20,8 @@ function transferFixture(status: JobStatus = JobStatus.Running) {
     type: JobType.Transfer,
     status,
     step: JobStep.Copying,
-    source_server_id: "creative",
-    target_server_id: "creative",
+    source_server_id: seedServerIDs.creative,
+    target_server_id: seedServerIDs.creative,
     source_name: "Creative",
     target_name: "Creative",
     can_retry: status === JobStatus.Failed,
@@ -31,15 +37,18 @@ test("transfer history shows copy progress and cancellation on desktop and mobil
   const completed = {
     ...transfer,
     id: "completed-transfer",
-    source_spark_id: "mock-america",
-    target_spark_id: "mock-europe",
+    source_spark_id: seedSparkIDs.america,
+    target_spark_id: seedSparkIDs.europe,
     source_spark_name: "America",
     target_spark_name: "Europe",
     status: JobStatus.Completed,
     can_cancel: false,
     transferred_bytes: transfer.total_bytes,
   };
-  await mockJobActivity(page, "creative", () => [current, completed]);
+  await mockJobActivity(page, seedServerIDs.creative, () => [
+    current,
+    completed,
+  ]);
   await page.route("**/api/v1/jobs/current-transfer/cancel", async (route) => {
     expect(route.request().method()).toBe("POST");
     current = {
@@ -56,7 +65,7 @@ test("transfer history shows copy progress and cancellation on desktop and mobil
       exact: true,
     }),
   ).toContainText("Complete");
-  const drawer = await openServerJob(page, "creative", current.id);
+  const drawer = await openServerJob(page, seedServerIDs.creative, current.id);
   const active = drawer.getByRole("row", {
     name: "Transfer current-transfer",
     exact: true,
@@ -92,7 +101,7 @@ test("failed transfer history allows retry without losing its copy progress", as
     ...transferFixture(JobStatus.Failed),
     error: "Destination Spark disconnected. Retry to continue copying.",
   };
-  await mockJobActivity(page, "creative", () => [current]);
+  await mockJobActivity(page, seedServerIDs.creative, () => [current]);
   await page.route("**/api/v1/jobs/current-transfer/retry", async (route) => {
     expect(route.request().method()).toBe("POST");
     current = {
@@ -103,7 +112,7 @@ test("failed transfer history allows retry without losing its copy progress", as
     };
     await route.fulfill({ status: 202, json: current });
   });
-  const drawer = await openServerJob(page, "creative", current.id);
+  const drawer = await openServerJob(page, seedServerIDs.creative, current.id);
   const active = drawer.getByRole("row", {
     name: "Transfer current-transfer",
     exact: true,
@@ -132,7 +141,7 @@ test("starting a transfer opens the server Operations history", async ({
   await page.route("**/api/v1/servers/creative/transfers", async (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toMatchObject({
-      target_spark_id: "mock-america",
+      target_spark_id: seedSparkIDs.america,
     });
     started = true;
     await route.fulfill({
@@ -140,7 +149,7 @@ test("starting a transfer opens the server Operations history", async ({
       json: transferFixture(JobStatus.Pending),
     });
   });
-  await mockJobActivity(page, "creative", () =>
+  await mockJobActivity(page, seedServerIDs.creative, () =>
     started ? [transferFixture(JobStatus.Pending)] : [],
   );
   const menu = await openServerActions(page, "Creative");
@@ -175,7 +184,11 @@ test("starting a transfer opens the server Operations history", async ({
   await expect(
     page.getByRole("region", { name: "Activity", exact: true }),
   ).toContainText("Pending");
-  const details = await openServerJob(page, "creative", "current-transfer");
+  const details = await openServerJob(
+    page,
+    seedServerIDs.creative,
+    "current-transfer",
+  );
   await expect(
     details.getByRole("row", {
       name: "Transfer current-transfer",

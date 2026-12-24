@@ -4,6 +4,7 @@ import {
   screenshot,
   prepareScreenshot,
   runtimeStatus,
+  seedServerIDs,
 } from "./fixtures";
 import { loginWithApi } from "./auth";
 import { Capability } from "../web/src/contracts/capabilities";
@@ -120,7 +121,7 @@ for (const screen of ["overview", "server"] as const) {
     if (screen === "server") await page.goto("/#servers/creative/console");
     let state = "stopped";
     const status = () => ({
-      server_id: "creative",
+      server_id: seedServerIDs.creative,
       state,
       ready: state === "running",
       busy: state === "starting",
@@ -130,7 +131,7 @@ for (const screen of ["overview", "server"] as const) {
       operation: "start",
       operation_state: state === "starting" ? "running" : "succeeded",
     });
-    await mockServerStatus(page, "creative", status);
+    await mockServerStatus(page, seedServerIDs.creative, status);
     await page.route("**/api/v1/servers/creative/actions", (route) => {
       expect(route.request().postDataJSON().action).toBe("start");
       state = "starting";
@@ -1076,7 +1077,9 @@ test("Spark updates to the panel build and can force update that same build", as
     latest_agent_version: "v1.1.0",
     agent_update_available: false,
   });
-  expect((await runtimeStatus(page, "survival")).state).toBe("running");
+  expect((await runtimeStatus(page, seedServerIDs.survival)).state).toBe(
+    "running",
+  );
   expect(enrollments).toBe(0);
 });
 

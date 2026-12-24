@@ -5,10 +5,11 @@ import {
   listServerDiscord,
   serverDiscordChannels,
 } from "../../src/api/integrations";
-import type { Server } from "../../src/api/servers";
 import { ServerIntegrationsStep } from "../../src/components/servers/ServerIntegrationsStep";
 import { Wizard } from "../../src/components/wizard/Wizard";
 import { useServerIntegrations } from "../../src/hooks/useServerIntegrations";
+import { RuntimeState } from "../../src/contracts/domains";
+import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/api/integrations", () => ({
   listServerDiscord: vi.fn(),
@@ -16,11 +17,12 @@ vi.mock("../../src/api/integrations", () => ({
   saveServerIntegrationChanges: vi.fn(),
 }));
 
-const server = {
+const server = serverFixture({
   id: "server",
   permissions: [],
   game_integration: false,
-} as unknown as Server;
+  status: RuntimeState.Stopped,
+});
 
 function IntegrationWizard() {
   const state = useServerIntegrations(server, true);

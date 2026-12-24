@@ -7,6 +7,19 @@ import {
 import { displaySessionVersion } from "./scripts/session-version";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 
+// IDs provisioned by backend/internal/devfixture/seed.go on each reset.
+export const seedServerIDs = {
+  survival: "survival",
+  creative: "creative",
+  modded: "modded",
+} as const;
+
+export const seedSparkIDs = {
+  europe: "mock-europe",
+  america: "mock-america",
+  offline: "mock-offline",
+} as const;
+
 export async function runtimeStatus(
   page: Page,
   id: string,

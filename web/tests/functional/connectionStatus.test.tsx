@@ -19,32 +19,15 @@ import { InlineMessage } from "../../src/components/status/InlineMessage";
 import { useMonitoring } from "../../src/hooks/useMonitoring";
 import { useCollection } from "../../src/hooks/useCollection";
 import { apiFetch, readJSON } from "../../src/api/client";
-import type { Server } from "../../src/api/servers";
 import type { DetectedLogAlert } from "../../src/contracts/logAlerts";
+import { serverFixture } from "../fixtures";
 
 const notice = "Connection to Campfire interrupted. Retrying…";
-const server: Server = {
+const server = serverFixture({
   id: "game",
-  name: "Survival",
-  description: "",
-  spark_id: "node",
-  ember_id: "ember",
-  image: "game:latest",
-  variables: {},
-  cpu_limit: 1,
-  memory_mb: 1024,
-  disk_mb: 1024,
-  ports: [],
-  ember_hash: "hash",
-  ember_update_available: false,
-  owner_user_id: 1,
   permissions: [Permission.ServerView, Permission.ServerOperate],
-  spark_name: "Node",
-  ember_name: "Game",
-  game_address: "",
   status: RuntimeState.Running,
-  created_at: "2026-10-25",
-};
+});
 const entry = {
   key: "game_event:3",
   kind: "game",

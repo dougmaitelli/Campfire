@@ -1,4 +1,10 @@
-import { test, expect, screenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  screenshot,
+  runtimeStatus,
+  seedServerIDs,
+} from "./fixtures";
 import { loginWithApi } from "./auth";
 import type { Role } from "../web/src/api/access";
 import { login, openServerTab } from "./screens";
@@ -28,10 +34,13 @@ for (const access of ["read", "create", "restore"] as const) {
     const role = (await roleResponse.json()) as Role;
     expect(
       (
-        await request.post("/api/v1/servers/survival/members", {
-          headers,
-          data: { username: "viewer", role_id: role.id },
-        })
+        await request.post(
+          `/api/v1/servers/${seedServerIDs.survival}/members`,
+          {
+            headers,
+            data: { username: "viewer", role_id: role.id },
+          },
+        )
       ).ok(),
     ).toBeTruthy();
     await loginWithApi(page.request, "viewer");
@@ -239,9 +248,9 @@ test("a failed restore leaves the stopped server off and reports the error", asy
   await expect(page.locator(".page-header .server-state")).toContainText(
     "Stopped",
   );
-  expect(
-    await (await page.request.get("/api/v1/servers/survival/status")).json(),
-  ).toMatchObject({ state: "stopped" });
+  expect(await runtimeStatus(page, seedServerIDs.survival)).toMatchObject({
+    state: "stopped",
+  });
   await page.getByRole("link", { name: "Files", exact: true }).click();
   await expect(failure).toBeVisible();
   await failure

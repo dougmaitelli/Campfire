@@ -21,7 +21,7 @@ import {
   type BackupImport,
 } from "../../src/api/backupImports";
 import { BackupMode, getBackupPolicy } from "../../src/api/backups";
-import { listServers, saveServer, type Server } from "../../src/api/servers";
+import { listServers, saveServer } from "../../src/api/servers";
 import { serverOptions } from "../../src/api/access";
 import * as copies from "../../src/api/copies";
 import { Permission } from "../../src/contracts/permissions";
@@ -29,7 +29,7 @@ import { useServerManagement } from "../../src/hooks/useServerManagement";
 import { useServerWizardSave } from "../../src/hooks/useServerWizardSave";
 import { APIError } from "../../src/api/client";
 import { ActionMenu } from "../../src/components/forms/ActionMenu";
-import { runtimeStatus } from "../fixtures";
+import { runtimeStatus, serverFixture } from "../fixtures";
 import { previewSchedule, saveSchedule } from "../../src/api/activity";
 import { serverAction } from "../../src/api/runtime";
 import { BackupStorage, RuntimeState } from "../../src/contracts/domains";
@@ -138,20 +138,17 @@ const backup: BackupImport = {
   },
 };
 
-const original: Server = {
+const original = serverFixture({
   ...backup.configuration,
   id: "existing",
   spark_id: "spark",
   ember_name: backup.ember.name,
-  ember_hash: "hash",
-  ember_update_available: false,
-  owner_user_id: 1,
   permissions: [],
   spark_name: "Spark",
   game_address: "localhost",
   status: RuntimeState.Running,
   created_at: "2026-11-01T00:00:00Z",
-};
+});
 const spark = {
   id: "spark",
   name: "Spark",
@@ -400,21 +397,18 @@ test("a failed cancellation preserves the staged archive when replacing a file",
 test("retrying backup recovery saves edited settings on the already-created server", async () => {
   const user = userEvent.setup();
   const close = vi.fn();
-  const created: Server = {
+  const created = serverFixture({
     ...backup.configuration,
     id: "recovered",
     spark_id: "spark",
     ember_id: "imported-ember",
     ember_name: backup.ember.name,
-    ember_hash: "hash",
-    ember_update_available: false,
-    owner_user_id: 1,
     permissions: [],
     spark_name: "Spark",
     game_address: "localhost",
     status: RuntimeState.NotInstalled,
     created_at: "2026-11-01T00:00:00Z",
-  };
+  });
   vi.mocked(saveServer).mockResolvedValue(created);
   let failPublication: (error: Error) => void = () => {};
   const publication = new Promise<string>((_, reject) => {

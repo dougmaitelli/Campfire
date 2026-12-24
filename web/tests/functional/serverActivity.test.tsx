@@ -34,10 +34,9 @@ import {
   serverActivityURL,
   type ActivityFilter,
 } from "../../src/api/serverActivity";
-import type { Server } from "../../src/api/servers";
 import type { AuthState } from "../../src/api/auth";
 import { replaceCurrentRoute } from "../../src/routing/useCurrentPage";
-import { authenticatedSession } from "../fixtures";
+import { authenticatedSession, serverFixture } from "../fixtures";
 
 const authentication = vi.hoisted(() => ({
   session: null as AuthState | null,
@@ -88,28 +87,12 @@ afterAll(() => {
   }
 });
 afterEach(() => vi.useRealTimers());
-const server: Server = {
+const server = serverFixture({
   id: "game",
   name: "Test server",
-  description: "",
-  spark_id: "node",
-  ember_id: "ember",
-  image: "game:latest",
-  variables: {},
-  cpu_limit: 1,
-  memory_mb: 1024,
-  disk_mb: 1024,
-  ports: [],
-  ember_hash: "hash",
-  ember_update_available: false,
-  owner_user_id: 1,
   permissions: [Permission.ServerView],
-  spark_name: "Node",
-  ember_name: "Game",
-  game_address: "",
   status: RuntimeState.Running,
-  created_at: "2026-10-25",
-};
+});
 const choices = {
   game: {
     types: ["game.announcement", "player.joined"],

@@ -1,4 +1,10 @@
-import { test, expect, prepareScreenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  prepareScreenshot,
+  runtimeStatus,
+  seedSparkIDs,
+} from "./fixtures";
 import { loginWithApi } from "./auth";
 import type { Server } from "../web/src/api/servers";
 import type { Page as Paginated } from "../web/src/api/pagination";
@@ -139,7 +145,7 @@ test("actionable errors can be authored, detected without an open console, acted
     data: {
       name: "Actionable-error server",
       description: "",
-      spark_id: "mock-europe",
+      spark_id: seedSparkIDs.europe,
       ember_id: ember.id,
       image: "alpine:3.22",
       variables: {},
@@ -153,8 +159,7 @@ test("actionable errors can be authored, detected without an open console, acted
   expect(created.ok(), await created.text()).toBeTruthy();
   const server = (await created.json()) as Server;
   const endpoint = `/api/v1/servers/${server.id}`;
-  const status = async () =>
-    (await (await page.request.get(`${endpoint}/status`)).json()).state;
+  const status = async () => (await runtimeStatus(page, server.id)).state;
   const action = (action: string) =>
     page.request.post(`${endpoint}/actions`, { headers, data: { action } });
   const installing = await action("install");

@@ -7,12 +7,15 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schedule, ScheduleInput } from "../../src/api/activity";
-import type { Server } from "../../src/api/servers";
-import { BackupMode, ScheduleAction } from "../../src/contracts/domains";
+import {
+  BackupMode,
+  RuntimeState,
+  ScheduleAction,
+} from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
 import { ScheduleDetailsDrawer } from "../../src/drawers/ScheduleDetailsDrawer";
 import { ScheduleDrawer } from "../../src/drawers/ScheduleDrawer";
-import { authenticatedSession } from "../fixtures";
+import { authenticatedSession, serverFixture } from "../fixtures";
 
 vi.mock("../../src/drawers/ResourceDetailsDrawer", () => ({
   ResourceDetailsDrawer: ({ children }: { children: React.ReactNode }) =>
@@ -74,7 +77,7 @@ test.each([
   },
 );
 
-const server = {
+const server = serverFixture({
   id: "survival",
   name: "Survival",
   savedata_available: true,
@@ -85,7 +88,8 @@ const server = {
     Permission.ServerConsoleWrite,
     Permission.ServerOperate,
   ],
-} as Server;
+  status: RuntimeState.Stopped,
+});
 const dialog = HTMLDialogElement.prototype;
 const showModal = dialog.showModal;
 const close = dialog.close;

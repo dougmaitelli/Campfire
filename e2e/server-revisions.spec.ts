@@ -1,11 +1,18 @@
 import type { Locator } from "@playwright/test";
-import { test, expect, screenshot } from "./fixtures";
+import {
+  test,
+  expect,
+  screenshot,
+  runtimeStatus,
+  seedServerIDs,
+} from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
 import { expandServerUpdates, login, openServerTab } from "./screens";
 import type { Ember } from "../web/src/contracts/ember";
 
 import type { Server } from "../web/src/api/servers";
-import type { RuntimeStatus } from "../web/src/api/runtime";
+
+const serverURL = `/api/v1/servers/${seedServerIDs.survival}`;
 
 test("save-path-only Ember updates apply immediately without a restart notice", async ({
   page,
@@ -19,9 +26,7 @@ test("save-path-only Ember updates apply immediately without a restart notice", 
     "X-CSRF-Token": csrf_token,
     Origin: "http://127.0.0.1:8099",
   };
-  const server = (await (
-    await page.request.get("/api/v1/servers/survival")
-  ).json()) as Server;
+  const server = (await (await page.request.get(serverURL)).json()) as Server;
   const ember = (await (
     await page.request.get(`/api/v1/embers/${server.ember_id}`)
   ).json()) as Ember;
@@ -33,7 +38,7 @@ test("save-path-only Ember updates apply immediately without a restart notice", 
     },
   });
   expect(update.ok(), await update.text()).toBeTruthy();
-  const current = await page.request.get("/api/v1/servers/survival");
+  const current = await page.request.get(serverURL);
   expect(current.ok(), await current.text()).toBeTruthy();
   expect(await current.json()).toMatchObject({
     savedata_available: true,
@@ -45,9 +50,7 @@ test("save-path-only Ember updates apply immediately without a restart notice", 
   await expect(
     page.getByRole("region", { name: "Console output", exact: true }),
   ).toBeVisible();
-  const status = (await (
-    await page.request.get("/api/v1/servers/survival/status")
-  ).json()) as RuntimeStatus;
+  const status = await runtimeStatus(page, seedServerIDs.survival);
   expect(status.state).toBe("running");
   expect(status.restart_required).toBe(false);
   await expect(page.getByText("Restart required", { exact: true })).toHaveCount(
@@ -67,7 +70,6 @@ test("reviewing an Ember can publish one or both newly declared UDP ports", asyn
   await expect(
     page.getByRole("button", { name: "Start", exact: true }),
   ).toBeEnabled();
-  const serverURL = "/api/v1/servers/survival";
   const server = (await (await page.request.get(serverURL)).json()) as Server;
   const url = `/api/v1/embers/${server.ember_id}`;
   const ember = (await (await page.request.get(url)).json()) as Ember;
@@ -317,9 +319,7 @@ test("running Ember updates and pending restarts", async ({ page }) => {
     "X-CSRF-Token": session.csrf_token,
     Origin: "http://127.0.0.1:8099",
   };
-  const server = (await (
-    await page.request.get("/api/v1/servers/survival")
-  ).json()) as Server;
+  const server = (await (await page.request.get(serverURL)).json()) as Server;
   const ember = (await (
     await page.request.get(`/api/v1/embers/${server.ember_id}`)
   ).json()) as Ember;
@@ -480,9 +480,7 @@ test("running Ember updates and pending restarts", async ({ page }) => {
   await expect(pending).toBeVisible();
   await captureBoth("server-restart-required", pending);
   expect(actions).toEqual([]);
-  const running = (await (
-    await page.request.get("/api/v1/servers/survival/status")
-  ).json()) as RuntimeStatus;
+  const running = await runtimeStatus(page, seedServerIDs.survival);
   expect(running.state).toBe("running");
   await page.setViewportSize(mobile);
   await page.reload();
@@ -492,12 +490,8 @@ test("running Ember updates and pending restarts", async ({ page }) => {
     .getByRole("button", { name: "Restart server", exact: true })
     .click();
   await expect(pending).toHaveCount(0, { timeout: 20_000 });
-  const saved = (await (
-    await page.request.get("/api/v1/servers/survival")
-  ).json()) as Server;
-  const applied = (await (
-    await page.request.get("/api/v1/servers/survival/status")
-  ).json()) as RuntimeStatus;
+  const saved = (await (await page.request.get(serverURL)).json()) as Server;
+  const applied = await runtimeStatus(page, seedServerIDs.survival);
   expect(applied.restart_required).toBe(false);
   expect(saved.ember_update_available).toBe(false);
 });
@@ -507,9 +501,7 @@ test("renaming a legacy server sends both unchanged target aliases", async ({
 }) => {
   await login(page);
   await openServerTab(page, "console", "Console");
-  const original = (await (
-    await page.request.get("/api/v1/servers/survival")
-  ).json()) as Server;
+  const original = (await (await page.request.get(serverURL)).json()) as Server;
   const ports = [
     ...original.ports,
     { ...original.ports[0]!, host_port: 25599 },

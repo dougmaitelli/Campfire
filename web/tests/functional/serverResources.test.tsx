@@ -2,11 +2,12 @@ import type { ComponentProps } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { saveServer, type Server } from "../../src/api/servers";
+import { saveServer } from "../../src/api/servers";
 import { NetworkProtocol, RuntimeState } from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
 import { ServerResourcesStep } from "../../src/components/servers/ServerResourcesStep";
 import { ServerDrawer } from "../../src/drawers/ServerDrawer";
+import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/hooks/useAuthentication", () => ({
   useAuthentication: () => ({
@@ -64,18 +65,15 @@ const ember = {
     { container: port.container_port, protocol: port.protocol, primary: true },
   ],
 };
-const server: Server = {
+const server = serverFixture({
   id: "existing",
   name: "Existing",
-  description: "",
   spark_id: "spark",
   spark_name: "Spark",
   game_address: "localhost",
   ember_id: ember.id,
   ember_name: ember.name,
-  ember_hash: "hash",
   ember_update_available: true,
-  owner_user_id: 1,
   permissions: [],
   image: ember.images.Default,
   variables: {},
@@ -85,7 +83,7 @@ const server: Server = {
   ports: [port],
   status: RuntimeState.Running,
   created_at: "2026-11-01T00:00:00Z",
-};
+});
 const props = {
   sparks: [
     {

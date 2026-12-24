@@ -12,7 +12,7 @@ import type * as ActivityAPI from "../../src/api/activity";
 import type * as ServersAPI from "../../src/api/servers";
 import { listAllBackups, type CatalogBackup } from "../../src/api/backups";
 import { listSchedules, type Schedule } from "../../src/api/activity";
-import { listServers, type Server } from "../../src/api/servers";
+import { listServers } from "../../src/api/servers";
 import { APIError } from "../../src/api/client";
 import {
   BackupMode,
@@ -21,6 +21,7 @@ import {
   ScheduleAction,
 } from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
+import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/hooks/useAuthentication", () => ({
   useAuthentication: () => ({ session: null }),
@@ -49,28 +50,12 @@ vi.mock("../../src/api/servers", async (original) => ({
   listServers: vi.fn(),
 }));
 
-const server: Server = {
+const server = serverFixture({
   id: "game",
   name: "Survival",
-  description: "",
-  spark_id: "node",
-  ember_id: "ember",
-  image: "game:latest",
-  variables: {},
-  cpu_limit: 1,
-  memory_mb: 1024,
-  disk_mb: 1024,
-  ports: [],
-  ember_hash: "hash",
-  ember_update_available: false,
-  owner_user_id: 1,
   permissions: [],
-  spark_name: "Node",
-  ember_name: "Game",
-  game_address: "",
   status: RuntimeState.Running,
-  created_at: "2026-10-25",
-};
+});
 const backup: CatalogBackup = {
   id: "archive",
   display_name: "Nightly archive",

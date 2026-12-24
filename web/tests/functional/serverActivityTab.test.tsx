@@ -7,6 +7,7 @@ import * as logAlerts from "../../src/api/logAlerts";
 import { ServerRoute } from "../../src/routing/ServerRoute";
 import { replaceCurrentRoute } from "../../src/routing/useCurrentPage";
 import { ServerOperationsPage } from "../../src/pages/ServerOperationsPage";
+import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/hooks/useAuthentication", () => ({
   useAuthentication: () => ({ session: null }),
@@ -38,32 +39,16 @@ vi.mock("../../src/components/servers/ServerActivity", () => ({
   ServerActivity: () => <div>Activity content</div>,
 }));
 
-const server: servers.Server = {
+const server = serverFixture({
   id: "game",
   name: "Test server",
-  description: "",
-  spark_id: "node",
-  ember_id: "ember",
-  image: "game:latest",
-  variables: {},
-  cpu_limit: 1,
-  memory_mb: 1024,
-  disk_mb: 1024,
-  ports: [],
-  ember_hash: "hash",
-  ember_update_available: false,
-  owner_user_id: 1,
   permissions: [
     Permission.ServerView,
     Permission.ServerOperate,
     Permission.ServerConsoleRead,
   ],
-  spark_name: "Node",
-  ember_name: "Game",
-  game_address: "",
   status: RuntimeState.Running,
-  created_at: "2026-10-25",
-};
+});
 
 function mockServer(overrides: Partial<servers.Server>) {
   vi.spyOn(servers, "getServer").mockResolvedValue({ ...server, ...overrides });

@@ -5,6 +5,9 @@ import {
   screenshot,
   prepareScreenshot,
   pageFixture,
+  runtimeStatus,
+  seedServerIDs,
+  seedSparkIDs,
 } from "./fixtures";
 import {
   login,
@@ -47,13 +50,13 @@ test("transfer preserves game files and downloadable backups on the new Spark", 
   baseURL,
 }) => {
   await login(page);
-  const endpoint = "/api/v1/servers/creative";
+  const endpoint = `/api/v1/servers/${seedServerIDs.creative}`;
   const { csrf_token } = await readAuthenticatedSession(
     await page.request.get("/api/v1/auth/session"),
   );
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const source = (await (await page.request.get(endpoint)).json()) as Server;
-  expect(source.spark_id).toBe("mock-europe");
+  expect(source.spark_id).toBe(seedSparkIDs.europe);
   const world = Buffer.from([0xff, 0x00, 0xfe, 0x42]);
   const write = await page.request.post(`${endpoint}/files`, {
     headers,
@@ -78,7 +81,7 @@ test("transfer preserves game files and downloadable backups on the new Spark", 
 
   const started = await page.request.post(`${endpoint}/transfers`, {
     headers,
-    data: { target_spark_id: "mock-america", ports: source.ports },
+    data: { target_spark_id: seedSparkIDs.america, ports: source.ports },
   });
   expect(started.status(), await started.text()).toBe(202);
   const job = (await started.json()) as ServerJob;
@@ -88,7 +91,7 @@ test("transfer preserves game files and downloadable backups on the new Spark", 
   });
   expect(await (await page.request.get(endpoint)).json()).toMatchObject({
     id: source.id,
-    spark_id: "mock-america",
+    spark_id: seedSparkIDs.america,
   });
   expect(await download(file)).toEqual(world);
   expect(await download(backup)).toEqual(archive);
@@ -126,19 +129,17 @@ test("Copy prefills the creation wizard and creates an independent settings-only
   expect(saved.ok()).toBeTruthy();
   expect(saved.request().postDataJSON()).toMatchObject({ copy_files: false });
   const server = (await saved.json()) as Server;
-  expect(server.id).not.toBe("survival");
+  expect(server.id).not.toBe(seedServerIDs.survival);
   await expect(drawer).toHaveCount(0);
   await expect(page).toHaveURL(
     /#servers\/survival\/activity\?kind=operations$/,
   );
-  expect(
-    await (
-      await page.request.get(`/api/v1/servers/${server.id}/status`)
-    ).json(),
-  ).toMatchObject({ state: "not_installed" });
-  expect(
-    await (await page.request.get("/api/v1/servers/survival/status")).json(),
-  ).toMatchObject({ state: "running" });
+  expect(await runtimeStatus(page, server.id)).toMatchObject({
+    state: "not_installed",
+  });
+  expect(await runtimeStatus(page, seedServerIDs.survival)).toMatchObject({
+    state: "running",
+  });
 });
 
 test("copying without file-read access hides Quick copy and the file-copy option", async ({
@@ -223,14 +224,13 @@ test("Quick copy asks only for a Spark and copies a running server's files", asy
   ).toBeVisible({
     timeout: 20_000,
   });
-  expect(
-    await (
-      await page.request.get(`/api/v1/servers/${server.id}/status`)
-    ).json(),
-  ).toMatchObject({ state: "stopped", busy: false });
-  expect(
-    await (await page.request.get("/api/v1/servers/survival/status")).json(),
-  ).toMatchObject({ state: "running" });
+  expect(await runtimeStatus(page, server.id)).toMatchObject({
+    state: "stopped",
+    busy: false,
+  });
+  expect(await runtimeStatus(page, seedServerIDs.survival)).toMatchObject({
+    state: "running",
+  });
   const files = await page.request.get(
     `/api/v1/servers/${server.id}/files?path=/world/`,
   );
@@ -321,13 +321,15 @@ for (const action of ["Copy", "Quick copy", "Transfer"] as const) {
       .click();
     expect((await response).ok()).toBeTruthy();
     await expect(page).toHaveURL(/\/activity\?kind=operations$/);
-    const history = await page.request.get("/api/v1/servers/creative/jobs");
+    const history = await page.request.get(
+      `/api/v1/servers/${seedServerIDs.creative}/jobs`,
+    );
     expect(history.ok()).toBeTruthy();
     const queued = ((await history.json()) as Paginated<ServerJob>).items.find(
       (job) => job.status === JobStatus.Pending,
     );
     expect(queued).toBeDefined();
-    const jobs = await openServerJob(page, "creative", queued!.id);
+    const jobs = await openServerJob(page, seedServerIDs.creative, queued!.id);
     await expect(jobs.getByText("Waiting", { exact: true })).toBeVisible();
     await expect(
       jobs.getByText("Waiting for Offline to connect.", { exact: true }),
@@ -355,20 +357,20 @@ test("Operations links copy and transfer progress with retry and cancellation", 
   const completed = jobFixture({
     id: "completed-transfer",
     type: JobType.Transfer,
-    source_server_id: "survival",
-    target_server_id: "survival",
+    source_server_id: seedServerIDs.survival,
+    target_server_id: seedServerIDs.survival,
     source_name: "Survival",
     target_name: "Survival",
     status: JobStatus.Completed,
     step: JobStep.Cleanup,
-    source_spark_id: "mock-america",
-    target_spark_id: "mock-europe",
+    source_spark_id: seedSparkIDs.america,
+    target_spark_id: seedSparkIDs.europe,
     source_spark_name: "America",
     target_spark_name: "Europe",
     transferred_bytes: 1024 ** 3,
     can_cancel: false,
   });
-  await mockJobActivity(page, "survival", () => [job, completed]);
+  await mockJobActivity(page, seedServerIDs.survival, () => [job, completed]);
   const activity = await openServerOperations(page);
   await expect(
     activity.getByRole("row", {
@@ -381,7 +383,7 @@ test("Operations links copy and transfer progress with retry and cancellation", 
   const tableViewport = activity.locator(".table-container");
   await tableViewport.scrollIntoViewIfNeeded();
   await screenshot(page, "server-jobs-mobile.png", tableViewport);
-  const drawer = await openServerJob(page, "survival", job.id);
+  const drawer = await openServerJob(page, seedServerIDs.survival, job.id);
   const history = drawer.getByRole("row", {
     name: "Copy current-copy",
     exact: true,
@@ -431,7 +433,7 @@ test("scoped copy history identifies the other server and the copy direction", a
 }) => {
   await login(page);
   const running = jobFixture({
-    target_server_id: "modded",
+    target_server_id: seedServerIDs.modded,
     target_name: "Modded",
   });
   const cancelled = jobFixture({
@@ -441,25 +443,29 @@ test("scoped copy history identifies the other server and the copy direction", a
     can_cancel: false,
     finished_at: 1792670400,
   });
-  for (const id of ["survival", "modded"])
-    await mockJobActivity(page, id, () => [running, cancelled]);
-  for (const scope of [
-    { name: "Survival", peer: "Modded", peerID: "modded", direction: "→" },
+  const scopes = [
     {
+      id: seedServerIDs.survival,
+      name: "Survival",
+      peer: "Modded",
+      peerID: "modded",
+      direction: "→",
+    },
+    {
+      id: seedServerIDs.modded,
       name: "Modded",
       peer: "Survival",
       peerID: "survival",
       direction: "←",
     },
-  ]) {
+  ];
+  for (const { id } of scopes)
+    await mockJobActivity(page, id, () => [running, cancelled]);
+  for (const scope of scopes) {
     for (const width of [1400, 390]) {
       await page.setViewportSize({ width, height: 900 });
       for (const job of [running, cancelled]) {
-        const drawer = await openServerJob(
-          page,
-          scope.name.toLowerCase(),
-          job.id,
-        );
+        const drawer = await openServerJob(page, scope.id, job.id);
         const row = drawer.getByRole("row", {
           name: `Copy ${job.id}`,
           exact: true,
@@ -672,7 +678,7 @@ test("configuration access can read copy history without platform transfer or Sp
   const role = (await roleResponse.json()) as Role;
   expect(
     (
-      await request.post("/api/v1/servers/survival/members", {
+      await request.post(`/api/v1/servers/${seedServerIDs.survival}/members`, {
         headers,
         data: { username: "viewer", role_id: role.id },
       })
@@ -680,10 +686,13 @@ test("configuration access can read copy history without platform transfer or Sp
   ).toBeTruthy();
   expect(
     (
-      await request.post("/api/v1/servers/survival/quick-copy", {
-        headers,
-        data: { spark_id: "mock-america" },
-      })
+      await request.post(
+        `/api/v1/servers/${seedServerIDs.survival}/quick-copy`,
+        {
+          headers,
+          data: { spark_id: seedSparkIDs.america },
+        },
+      )
     ).ok(),
   ).toBeTruthy();
   const protectedRequests: string[] = [];

@@ -1,8 +1,9 @@
 import { expect, test, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { ServerConsole } from "../../src/components/servers/ServerConsole";
-import type { Server } from "../../src/api/servers";
 import { Permission } from "../../src/contracts/permissions";
+import { RuntimeState } from "../../src/contracts/domains";
+import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/hooks/useNavigationGuard", () => ({
   useNavigationGuard: vi.fn(),
@@ -26,7 +27,7 @@ test.each([
 ])(
   "console capability %s and write permission %s yield command input %s",
   async (enabled, write, visible) => {
-    const server = {
+    const server = serverFixture({
       id: "game",
       permissions: [
         Permission.ServerView,
@@ -34,7 +35,8 @@ test.each([
         ...(write ? [Permission.ServerConsoleWrite] : []),
       ],
       ...(enabled === undefined ? {} : { console_commands: enabled }),
-    } as Server;
+      status: RuntimeState.Running,
+    });
     render(<ServerConsole server={server} />);
     await screen.findByText("Console output");
     expect(screen.queryByRole("textbox", { name: "Command" }) !== null).toBe(

@@ -1,7 +1,7 @@
 import type { ServerJob } from "../web/src/contracts/jobs";
 import { JobType, JobStatus, JobStep } from "../web/src/contracts/domains";
 import type { Page } from "@playwright/test";
-import { pageFixture } from "./fixtures";
+import { pageFixture, seedServerIDs, seedSparkIDs } from "./fixtures";
 
 export async function mockJobActivity(
   page: Page,
@@ -59,10 +59,10 @@ export function jobFixture(overrides: Partial<ServerJob> = {}): ServerJob {
     type: JobType.Copy,
     status: JobStatus.Running,
     step: JobStep.Copying,
-    source_server_id: "survival",
+    source_server_id: seedServerIDs.survival,
     target_server_id: "copy-target",
-    source_spark_id: "mock-europe",
-    target_spark_id: "mock-america",
+    source_spark_id: seedSparkIDs.europe,
+    target_spark_id: seedSparkIDs.america,
     source_name: "Survival",
     target_name: "Survival (copy)",
     source_spark_name: "Europe",

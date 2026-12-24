@@ -14,7 +14,7 @@ import {
 } from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
 import { ServerOperationsPage } from "../../src/pages/ServerOperationsPage";
-import { runtimeStatus } from "../fixtures";
+import { runtimeStatus, serverFixture } from "../fixtures";
 
 vi.mock("../../src/hooks/useAuthentication", () => ({
   useAuthentication: () => ({ session: null }),
@@ -36,35 +36,20 @@ async function openBackups(status = running, canOperate = true) {
   HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  vi.spyOn(servers, "getServer").mockResolvedValue({
-    id: "game",
-    name: "Survival",
-    description: "",
-    spark_id: "node",
-    ember_id: "ember",
-    image: "game:latest",
-    variables: {},
-    cpu_limit: 1,
-    memory_mb: 1024,
-    disk_mb: 1024,
-    ports: [],
-    ember_hash: "hash",
-    ember_update_available: false,
-    owner_user_id: 1,
-    permissions: [
-      Permission.ServerView,
-      ...(canOperate ? [Permission.ServerOperate] : []),
-      Permission.ServerBackupsRead,
-      Permission.ServerBackupsCreate,
-      Permission.ServerBackupsDownload,
-      Permission.ServerBackupsRestore,
-    ],
-    spark_name: "Node",
-    ember_name: "Game",
-    game_address: "",
-    status: status.state,
-    created_at: "2026-10-25",
-  });
+  vi.spyOn(servers, "getServer").mockResolvedValue(
+    serverFixture({
+      id: "game",
+      permissions: [
+        Permission.ServerView,
+        ...(canOperate ? [Permission.ServerOperate] : []),
+        Permission.ServerBackupsRead,
+        Permission.ServerBackupsCreate,
+        Permission.ServerBackupsDownload,
+        Permission.ServerBackupsRestore,
+      ],
+      status: status.state,
+    }),
+  );
   vi.spyOn(logAlerts, "listLogAlerts").mockResolvedValue([]);
   vi.spyOn(backups, "listBackups").mockResolvedValue({
     entries: [

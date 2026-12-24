@@ -1,11 +1,11 @@
-import { NetworkProtocol } from "../../src/contracts/domains";
+import { NetworkProtocol, RuntimeState } from "../../src/contracts/domains";
 import { expect, test } from "vitest";
 import {
   serverNeedsEmberReview,
-  type Server,
   type ServerConfiguration,
 } from "../../src/api/servers";
 import { serverConfigurationChanges } from "../../src/utils/serverConfigurationChanges";
+import { serverFixture } from "../fixtures";
 
 const saved: ServerConfiguration = {
   name: "Survival",
@@ -43,11 +43,13 @@ test("public addresses are configuration strings and participate in review chang
 });
 
 test("deployment sync does not open an unchanged Ember review", () => {
-  const server = {
+  const server = serverFixture({
     ember_update_available: true,
     deployment_sync_required: true,
     ember_review_required: false,
-  } as Server;
+    permissions: [],
+    status: RuntimeState.Stopped,
+  });
   expect(serverNeedsEmberReview(server)).toBe(false);
   expect(
     serverNeedsEmberReview({ ...server, ember_review_required: true }),

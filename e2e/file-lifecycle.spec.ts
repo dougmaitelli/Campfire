@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { test, expect } from "./fixtures";
+import { test, expect, seedServerIDs } from "./fixtures";
 import { loginWithApi } from "./auth";
 import { mockServerStatus } from "./screens";
 import { RuntimeState, ServerAction } from "../web/src/contracts/domains";
@@ -22,8 +22,8 @@ test("files can be edited and saved while a server starts", async ({
   page,
 }) => {
   await loginWithApi(page.request);
-  await mockServerStatus(page, "survival", () => ({
-    server_id: "survival",
+  await mockServerStatus(page, seedServerIDs.survival, () => ({
+    server_id: seedServerIDs.survival,
     state: RuntimeState.Starting,
     ready: false,
     busy: true,
@@ -56,8 +56,8 @@ for (const [state, locked] of [
     page,
   }) => {
     await loginWithApi(page.request);
-    await mockServerStatus(page, "survival", () => ({
-      server_id: "survival",
+    await mockServerStatus(page, seedServerIDs.survival, () => ({
+      server_id: seedServerIDs.survival,
       state,
       ready: state === RuntimeState.Running,
       busy: locked,

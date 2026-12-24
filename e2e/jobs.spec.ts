@@ -1,4 +1,11 @@
-import { test, expect, screenshot, pageFixture } from "./fixtures";
+import {
+  test,
+  expect,
+  screenshot,
+  pageFixture,
+  seedServerIDs,
+  seedSparkIDs,
+} from "./fixtures";
 import { login, openScreen } from "./screens";
 import { jobFixture } from "./jobFixtures";
 import { JobStatus, JobStep, JobType } from "../web/src/contracts/domains";
@@ -11,9 +18,9 @@ test("admins can manage global jobs and open server Activity from resource detai
     status: JobStatus.Failed,
     error: "Destination storage is full.",
     can_retry: true,
-    source_server_id: "creative",
+    source_server_id: seedServerIDs.creative,
     source_name: "Creative",
-    target_server_id: "modded",
+    target_server_id: seedServerIDs.modded,
     target_name: "Modded",
   });
   const waiting = jobFixture({
@@ -22,15 +29,15 @@ test("admins can manage global jobs and open server Activity from resource detai
     step: JobStep.Preparing,
     transferred_bytes: 0,
     total_bytes: 0,
-    target_spark_id: "mock-offline",
+    target_spark_id: seedSparkIDs.offline,
     target_spark_name: "Offline",
-    waiting_for_sparks: ["mock-offline"],
+    waiting_for_sparks: [seedSparkIDs.offline],
   });
   const running = jobFixture({
     id: "running-transfer",
     type: JobType.Transfer,
-    source_server_id: "creative",
-    target_server_id: "creative",
+    source_server_id: seedServerIDs.creative,
+    target_server_id: seedServerIDs.creative,
     source_name: "Creative",
     target_name: "Creative",
   });
@@ -39,7 +46,7 @@ test("admins can manage global jobs and open server Activity from resource detai
     transferred_bytes: 1024 ** 3,
     status: JobStatus.Completed,
     step: JobStep.Cleanup,
-    target_server_id: "modded",
+    target_server_id: seedServerIDs.modded,
     target_name: "Modded",
     can_cancel: false,
     finished_at: 1792670400,

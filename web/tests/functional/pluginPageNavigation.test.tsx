@@ -21,7 +21,11 @@ import { useServerPluginPages } from "../../src/hooks/usePluginPages";
 import { replaceCurrentRoute } from "../../src/routing/useCurrentPage";
 import { ServerRoute } from "../../src/routing/ServerRoute";
 import { RuntimeState } from "../../src/contracts/domains";
-import { authenticatedSession, runtimeStatus } from "../fixtures";
+import {
+  authenticatedSession,
+  runtimeStatus,
+  serverFixture,
+} from "../fixtures";
 
 let session = authenticatedSession;
 let statuses: Record<string, ReturnType<typeof runtimeStatus>>;
@@ -70,11 +74,12 @@ const sidebar: pages.PluginPage = {
   revision: "rev1",
 };
 const tab: pages.PluginPage = { ...sidebar, location: "server" };
-const viewer = {
+const viewer = serverFixture({
   id: "world/1",
   name: "Survival",
   permissions: [Permission.ServerView],
-} as servers.Server;
+  status: RuntimeState.Stopped,
+});
 const preview = {
   ...authenticatedSession,
   view_as: { admin_user_id: 1, admin_name: "Admin", admin_username: "admin" },

@@ -26,12 +26,12 @@ import {
   type ExtractionStatus,
   type ExtractionConflict,
 } from "../../src/api/files";
-import type { Server } from "../../src/api/servers";
 import { FileKind, FileOperation } from "../../src/contracts/domains";
 import { availableFileName } from "../../src/components/files/fileNames";
 import { FileConflictDialog } from "../../src/components/files/FileConflictDialog";
 import { useFileConflicts } from "../../src/components/files/useFileConflicts";
 import type { ResolveFileConflict } from "../../src/components/files/fileConflicts";
+import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/api/files", async () => ({
   ...(await vi.importActual("../../src/api/files")),
@@ -63,21 +63,10 @@ afterAll(() => {
   }
 });
 
-const server: Server = {
+const server = serverFixture({
   id: "game",
   name: "Game",
-  description: "",
   spark_id: "spark",
-  ember_id: "ember",
-  image: "game:latest",
-  variables: {},
-  cpu_limit: 1,
-  memory_mb: 1024,
-  disk_mb: 1024,
-  ports: [],
-  ember_hash: "hash",
-  ember_update_available: false,
-  owner_user_id: 1,
   permissions: [
     Permission.ServerView,
     Permission.ServerConsoleRead,
@@ -86,11 +75,9 @@ const server: Server = {
     Permission.ServerFilesWrite,
   ],
   spark_name: "Spark",
-  ember_name: "Game",
-  game_address: "",
   status: RuntimeState.Running,
   created_at: "2026-11-01",
-};
+});
 const entry = (
   name: string,
   kind: FileEntry["kind"] = FileKind.File,

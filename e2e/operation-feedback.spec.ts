@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { test, expect } from "./fixtures";
+import { test, expect, runtimeStatus, seedServerIDs } from "./fixtures";
 import { login, mockServerStatus } from "./screens";
 import {
   BackupMode,
@@ -19,27 +19,28 @@ async function completeAction(
   const session = await readAuthenticatedSession(
     await page.request.get("/api/v1/auth/session"),
   );
-  const response = await page.request.post("/api/v1/servers/survival/actions", {
-    data: {
-      action,
-      backup,
-      backup_mode: action === ServerAction.Backup ? BackupMode.Full : undefined,
+  const response = await page.request.post(
+    `/api/v1/servers/${seedServerIDs.survival}/actions`,
+    {
+      data: {
+        action,
+        backup,
+        backup_mode:
+          action === ServerAction.Backup ? BackupMode.Full : undefined,
+      },
+      headers: {
+        "X-CSRF-Token": session.csrf_token,
+        Origin: "http://127.0.0.1:8099",
+      },
     },
-    headers: {
-      "X-CSRF-Token": session.csrf_token,
-      Origin: "http://127.0.0.1:8099",
-    },
-  });
+  );
   expect(response.ok(), await response.text()).toBeTruthy();
   const result = (await response.json()) as RuntimeStatus;
   if (!result.operation_id)
     throw new Error("Action did not return an operation ID");
   await expect
     .poll(async () => {
-      const response = await page.request.get(
-        "/api/v1/servers/survival/status",
-      );
-      const status = (await response.json()) as RuntimeStatus;
+      const status = await runtimeStatus(page, seedServerIDs.survival);
       return { id: status.operation_id, state: status.operation_state };
     })
     .toEqual({ id: result.operation_id, state: OperationState.Succeeded });
@@ -126,14 +127,14 @@ test("progress survives tab changes and success expires despite polling", async 
   await login(page);
   await page.clock.install();
   let status: RuntimeStatus = {
-    server_id: "survival",
+    server_id: seedServerIDs.survival,
     state: RuntimeState.Running,
     ready: true,
     busy: false,
     file_system_busy: false,
     disk_quota_enforced: false,
   };
-  await mockServerStatus(page, "survival", () => ({ ...status }));
+  await mockServerStatus(page, seedServerIDs.survival, () => ({ ...status }));
   await page.route("**/api/v1/servers/survival/actions", (route) => {
     expect(route.request().postDataJSON().action).toBe(ServerAction.Restart);
     status = {

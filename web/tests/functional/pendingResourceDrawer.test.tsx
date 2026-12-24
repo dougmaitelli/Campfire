@@ -1,6 +1,8 @@
 import { act, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { ServerDetailsDrawer } from "../../src/drawers/ServerDetailsDrawer";
+import { RuntimeState } from "../../src/contracts/domains";
+import { serverFixture } from "../fixtures";
 vi.mock("../../src/drawers/ResourceDetailsDrawer", () => ({
   ResourceDetailsDrawer: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
@@ -12,28 +14,18 @@ vi.mock("../../src/routing/useResourceLinks", () => ({
 
 test("details keep polling unknown and different readings until all limits are confirmed", async () => {
   vi.useFakeTimers();
-  const server = {
+  const server = serverFixture({
     id: "game",
     name: "Game",
-    description: "",
-    spark_id: "node",
-    spark_name: "Node",
-    ember_id: "ember",
     ember_name: "Ember",
-    image: "game:latest",
     ports: [],
-    variables: {},
     cpu_limit: 1,
     memory_mb: 4096,
     disk_mb: 0,
-    ember_hash: "hash",
-    ember_update_available: false,
-    owner_user_id: 1,
     permissions: [],
-    game_address: "",
-    status: "running",
+    status: RuntimeState.Running,
     created_at: "2026-01-01",
-  };
+  });
   let reads = 0;
   vi.stubGlobal(
     "fetch",
