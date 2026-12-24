@@ -19,6 +19,26 @@ import (
 
 const pluginRevision = "X-Plugin-Revision"
 
+// Panel errors are matched in order, including for joined causes. The module
+// error wraps ErrUnavailable and must win. Public webhooks use bare statuses
+// with a different conflict and queue policy.
+var pluginErrors = []struct {
+	target  error
+	status  int
+	message errorText
+}{
+	{plugins.ErrInvalid, http.StatusBadRequest, localizedError("plugin.invalid")},
+	{plugins.ErrScope, http.StatusBadRequest, localizedError("plugin.scope_unavailable")},
+	{plugins.ErrQueueFull, http.StatusConflict, localizedError("plugin.queue_full")},
+	{plugins.ErrManualLimit, http.StatusTooManyRequests, localizedError("plugin.manual_limit")},
+	{plugins.ErrConflict, http.StatusConflict, localizedError("plugin.conflict")},
+	{plugins.ErrNotFound, http.StatusNotFound, localizedError("plugin.not_found")},
+	{plugins.ErrModuleUnavailable, http.StatusServiceUnavailable, localizedError("plugin.module_unavailable")},
+	{plugins.ErrUnavailable, http.StatusServiceUnavailable, localizedError("plugin.unavailable")},
+	{plugins.ErrUpdateBusy, http.StatusServiceUnavailable, localizedError("plugin.update_busy")},
+	{plugins.ErrUpdateTimeout, http.StatusGatewayTimeout, localizedError("plugin.update_timeout")},
+}
+
 // WithPlugins enables management of panel-local plugins.
 func (a *API) WithPlugins(s *service.PluginService) *API {
 	a.plugins = s
@@ -176,9 +196,13 @@ func (a *API) pluginUpload(next func(http.ResponseWriter, *http.Request, []byte)
 	}
 }
 
+func writePluginTooLarge(w http.ResponseWriter) {
+	writeMessage(w, http.StatusRequestEntityTooLarge, localizedError("plugin.too_large"), nil)
+}
+
 func readPluginPackage(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	if r.ContentLength > plugins.MaxPackageBytes {
-		writeMessage(w, http.StatusRequestEntityTooLarge, localizedError("plugin.too_large"), nil)
+		writePluginTooLarge(w)
 		return nil, false
 	}
 
@@ -203,7 +227,7 @@ func readPluginPackage(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 
 		switch {
 		case errors.As(err, &tooLarge):
-			writeMessage(w, http.StatusRequestEntityTooLarge, localizedError("plugin.too_large"), nil)
+			writePluginTooLarge(w)
 		case errors.As(err, &transport) && transport.Timeout():
 			writeMessage(w, http.StatusRequestTimeout, localizedError("plugin.upload_timeout"), nil)
 		default:

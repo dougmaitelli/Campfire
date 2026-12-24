@@ -12,7 +12,6 @@ import (
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/locale"
-	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/service"
 )
 
@@ -89,19 +88,9 @@ var jsonRequired = localizedError("request.content_type")
 var adminRequired = localizedError("access.admin_required")
 var previewReadOnly = localizedError("access.view_as_read_only")
 var localLoginDisabled = localizedError("auth.local_disabled")
-var knownErrors = map[error]errorText{
+var knownErrors = withPluginErrors(map[error]errorText{
 	service.ErrAuthInput:                         localizedError("auth.input"),
 	service.ErrAdminExists:                       localizedError("auth.admin_exists"),
-	plugins.ErrInvalid:                           localizedError("plugin.invalid"),
-	plugins.ErrScope:                             localizedError("plugin.scope_unavailable"),
-	plugins.ErrConflict:                          localizedError("plugin.conflict"),
-	plugins.ErrQueueFull:                         localizedError("plugin.queue_full"),
-	plugins.ErrManualLimit:                       localizedError("plugin.manual_limit"),
-	plugins.ErrNotFound:                          localizedError("plugin.not_found"),
-	plugins.ErrUnavailable:                       localizedError("plugin.unavailable"),
-	plugins.ErrUpdateBusy:                        localizedError("plugin.update_busy"),
-	plugins.ErrUpdateTimeout:                     localizedError("plugin.update_timeout"),
-	plugins.ErrModuleUnavailable:                 localizedError("plugin.module_unavailable"),
 	statuspage.ErrInput:                          localizedError("status.input"),
 	statuspage.ErrNotFound:                       localizedError("status.not_found"),
 	statuspage.ErrConflict:                       localizedError("status.conflict"),
@@ -151,6 +140,14 @@ var knownErrors = map[error]errorText{
 	repository.ErrServerConflict:                 localizedError("server.conflict"),
 	repository.ErrResourceHistoryPending:         localizedError("history.pending"),
 	service.ErrResourceHistoryInput:              localizedError("history.invalid"),
+})
+
+func withPluginErrors(catalog map[error]errorText) map[error]errorText {
+	for _, category := range pluginErrors {
+		catalog[category.target] = category.message
+	}
+
+	return catalog
 }
 
 // exactCatalogError recognizes a domain error by identity, never by its wording.

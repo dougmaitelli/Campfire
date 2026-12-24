@@ -676,6 +676,7 @@ func TestPluginRequestBoundaries(t *testing.T) {
 		{strings.NewReader("private-upload-data"), -1, http.StatusBadRequest, "plugin.invalid"},
 		{iotest.ErrReader(io.ErrUnexpectedEOF), -1, http.StatusBadRequest, "plugin.invalid"},
 		{iotest.ErrReader(os.ErrDeadlineExceeded), plugins.MaxPackageBytes + 1, http.StatusRequestEntityTooLarge, "plugin.too_large"},
+		{iotest.ErrReader(&http.MaxBytesError{Limit: plugins.MaxPackageBytes}), -1, http.StatusRequestEntityTooLarge, "plugin.too_large"},
 	} {
 		req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/v1/plugins/preview", tc.reader)
 		req.Header.Set("Accept-Language", "pt-BR")

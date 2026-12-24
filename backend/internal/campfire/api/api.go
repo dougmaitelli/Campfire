@@ -12,7 +12,6 @@ import (
 	"campfire/internal/campfire/agents"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/panelorigin"
-	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/service"
 	integrationservice "campfire/internal/campfire/service/integrations"
 	"campfire/internal/campfire/service/integrations/discord"
@@ -168,33 +167,20 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func writeError(w http.ResponseWriter, err error) {
+	// Plugin failures can wrap untrusted package or configuration details.
+	// Render only the category, before any handler can expose the wrapper.
+	for _, category := range pluginErrors {
+		if errors.Is(err, category.target) {
+			writeMessage(w, category.status, category.message, nil)
+			return
+		}
+	}
+
 	status, message := http.StatusInternalServerError, "internal server error"
 
 	var commandError *protocol.CommandError
 
 	switch {
-	// Plugin failures may wrap untrusted package content or configuration.
-	// Only expose the localized category, never the underlying detail.
-	case errors.Is(err, plugins.ErrInvalid):
-		status, err = http.StatusBadRequest, plugins.ErrInvalid
-	case errors.Is(err, plugins.ErrScope):
-		status, err = http.StatusBadRequest, plugins.ErrScope
-	case errors.Is(err, plugins.ErrQueueFull):
-		status, err = http.StatusConflict, plugins.ErrQueueFull
-	case errors.Is(err, plugins.ErrManualLimit):
-		status, err = http.StatusTooManyRequests, plugins.ErrManualLimit
-	case errors.Is(err, plugins.ErrConflict):
-		status, err = http.StatusConflict, plugins.ErrConflict
-	case errors.Is(err, plugins.ErrNotFound):
-		status, err = http.StatusNotFound, plugins.ErrNotFound
-	case errors.Is(err, plugins.ErrModuleUnavailable):
-		status, err = http.StatusServiceUnavailable, plugins.ErrModuleUnavailable
-	case errors.Is(err, plugins.ErrUnavailable):
-		status, err = http.StatusServiceUnavailable, plugins.ErrUnavailable
-	case errors.Is(err, plugins.ErrUpdateBusy):
-		status, err = http.StatusServiceUnavailable, plugins.ErrUpdateBusy
-	case errors.Is(err, plugins.ErrUpdateTimeout):
-		status, err = http.StatusGatewayTimeout, plugins.ErrUpdateTimeout
 	case errors.Is(err, statuspage.ErrInput):
 		status, message = http.StatusBadRequest, err.Error()
 	case errors.Is(err, statuspage.ErrNotFound):
