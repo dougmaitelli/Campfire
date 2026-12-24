@@ -141,6 +141,7 @@ func newAccessFixtureWithServices(t *testing.T, audit bool, configure func(*serv
 	panel := api.New(sparks, embers, servers).WithStatusPages(&service.StatusPageService{Store: repository.NewStatusPageRepository(db.ORM()), Lifecycle: deployment}).WithBackupImports(recovery).WithServerActivity(repository.NewServerActivityRepository(db.ORM())).WithLifecycle(deployment)
 	panel.WithGameData(games.Events.Store, games.Media.Store, games.StateLabels)
 	panel.WithLogAlerts(repository.NewLogAlertRepository(db.ORM()))
+
 	deployment.ActiveCopies = copies.Store
 	backups.ActiveCopies = copies.Store
 	panel.WithBackups(backups).WithWorkflows(copies, nil).WithJobs(repository.NewJobRepository(db.ORM()))

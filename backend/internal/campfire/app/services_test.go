@@ -13,27 +13,34 @@ import (
 
 func TestPanelSharesLifecycleAndCopyState(t *testing.T) {
 	state := t.TempDir()
+
 	db, err := database.Open(t.Context(), filepath.Join(state, "panel.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = db.Close() })
 
 	auth := service.NewAuthService(repository.NewAuthRepository(db.ORM()))
 	panel := app.New(db, auth, app.Options{StateDir: state})
+
 	lifecycle := panel.Lifecycle
 	if panel.Deployment != &lifecycle.DeploymentService || panel.Locks != &panel.Deployment.ServerLockManager {
 		t.Fatal("delivery and lifecycle must share server locks")
 	}
+
 	if panel.Copies.Lifecycle != lifecycle || panel.Transfers.Lifecycle != lifecycle || panel.Backups.Lifecycle != lifecycle {
 		t.Fatal("workflows must coordinate through the same lifecycle")
 	}
+
 	if lifecycle.Backups != panel.Backups || panel.Copies.Backups != panel.Backups || lifecycle.Activity != panel.Activity {
 		t.Fatal("workflows must use the panel's backup and activity services")
 	}
+
 	if panel.Observer != &lifecycle.RuntimeObserver || panel.Observer.History != panel.History {
 		t.Fatal("runtime status must use the panel's observation history")
 	}
+
 	if panel.Observer.ActiveCopies != panel.Copies.Store || panel.Backups.ActiveCopies != panel.Copies.Store {
 		t.Fatal("backup discovery and status must agree on active copies")
 	}

@@ -405,6 +405,7 @@ func (s *ServerLifecycleService) dispatchRequest(ctx context.Context, request mo
 	}
 
 	s.beforeRuntimeAction(request)
+
 	status, err := runtime.Action(ctx, node.ID, request)
 	if err != nil {
 		s.invalidateStatus(id)

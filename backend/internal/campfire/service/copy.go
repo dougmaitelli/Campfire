@@ -36,6 +36,7 @@ func resolveCopyDispatchers(remote ConfigurationDispatcher) copyDispatchers {
 	runtime, _ := remote.(RuntimeDispatcher)
 	files, _ := remote.(FileDispatcher)
 	jobs, _ := remote.(JobDispatcher)
+
 	return copyDispatchers{runtime: runtime, files: files, jobs: jobs}
 }
 

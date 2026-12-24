@@ -43,6 +43,7 @@ func (r *Runtime) Action(ctx context.Context, spark string, q model.RuntimeReque
 	defer done()
 
 	response, err := n.command(ctx, protocol.Command{Name: protocol.ServerAction, Runtime: &q})
+
 	status, err := rpc.Status(response, err, q.ServerID)
 	if err != nil {
 		return model.RuntimeStatus{}, err
@@ -70,6 +71,7 @@ func (r *Runtime) Action(ctx context.Context, spark string, q model.RuntimeReque
 		if d.Configuration.GameIntegration {
 			// Metrics reports the container state, not application readiness.
 			current, loadErr := n.command(ctx, protocol.Command{Name: protocol.ServerAction, Runtime: &model.RuntimeRequest{ServerID: q.ServerID, Action: model.ServerActionStatus}})
+
 			sample, loadErr := rpc.Status(current, loadErr, q.ServerID)
 			if loadErr != nil {
 				return status, loadErr
