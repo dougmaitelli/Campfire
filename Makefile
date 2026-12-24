@@ -78,16 +78,12 @@ test-plugin-sdk:
 	mkdir -p .cache; \
 	out=$$(mktemp -d "$$PWD/.cache/plugin-sdk.XXXXXX"); \
 	trap 'rm -rf "$$out"' EXIT; \
-	export CAMPFIRE_TELEGRAM_PACKAGE="$$out/telegram.campfire-plugin"; \
-	export CAMPFIRE_BACKUP_PACKAGE="$$out/backup.campfire-plugin"; \
-	export CAMPFIRE_DIGEST_PACKAGE="$$out/digest.campfire-plugin"; \
-	export CAMPFIRE_CLUB_PACKAGE="$$out/club.campfire-plugin"; \
-	plugins/build.sh plugins/examples/telegram "$$CAMPFIRE_TELEGRAM_PACKAGE"; \
-	plugins/build.sh plugins/examples/backup "$$CAMPFIRE_BACKUP_PACKAGE"; \
-	plugins/build.sh plugins/examples/digest "$$CAMPFIRE_DIGEST_PACKAGE"; \
-	plugins/build.sh plugins/examples/club "$$CAMPFIRE_CLUB_PACKAGE"; \
-	node --test plugins/examples/telegram/telegram.test.mjs; \
-	go -C backend test -tags=pluginsdk -count=1 -run '^Test(Telegram|Backup|Digest|Club)Package$$' ./internal/campfire/plugins/runtime
+	for example in plugins/examples/*; do \
+		[ -d "$$example" ] || continue; \
+		plugins/build.sh "$$example" "$$out/$${example##*/}.campfire-plugin"; \
+	done; \
+	CAMPFIRE_TELEGRAM_PACKAGE="$$out/telegram.campfire-plugin" node --test plugins/examples/telegram/telegram.test.mjs; \
+	CAMPFIRE_EXAMPLE_DIR="$$out" go -C backend test -tags=pluginsdk -count=1 -run '^Test.+Package$$' ./internal/campfire/plugins/runtime
 
 # Requires an existing disposable PostgreSQL database with CREATE SCHEMA access.
 test-postgres:

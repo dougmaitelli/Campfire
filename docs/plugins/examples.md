@@ -15,7 +15,7 @@ To test all four examples without sending real messages, install Make, Node.js 2
 make test-plugin-sdk
 ```
 
-This builds fresh packages and runs all four in Campfire's sandbox. It also checks Telegram's requests in Node.js. The tests capture requests locally and need no credentials.
+This builds each directory under `plugins/examples/` and runs the `Test<Name>Package` tests in Campfire's sandbox. Use the directory name in `examplePackage(t, "backup")` to select a fresh build. The separate Telegram check runs in Node.js. The tests capture requests locally and need no credentials.
 
 ## Last backup
 

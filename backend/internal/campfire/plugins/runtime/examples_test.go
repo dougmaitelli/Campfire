@@ -7,18 +7,28 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/serverevents"
 )
 
-// make test-plugin-sdk builds the examples independently of the panel.
-func examplePackage(t *testing.T, variable string) *handlerFixture {
+// make test-plugin-sdk runs Test<Name>Package against fresh builds. Direct
+// go test invocations can instead supply a single CAMPFIRE_<NAME>_PACKAGE.
+func examplePackage(t *testing.T, name string) *handlerFixture {
 	t.Helper()
 
-	archive, err := os.ReadFile(os.Getenv(variable))
+	var path string
+	if dir := os.Getenv("CAMPFIRE_EXAMPLE_DIR"); dir != "" {
+		path = filepath.Join(dir, name+".campfire-plugin")
+	} else {
+		path = os.Getenv("CAMPFIRE_" + strings.ToUpper(name) + "_PACKAGE")
+	}
+
+	archive, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +42,7 @@ func examplePackage(t *testing.T, variable string) *handlerFixture {
 }
 
 func TestBackupPackage(t *testing.T) {
-	f := examplePackage(t, "CAMPFIRE_BACKUP_PACKAGE")
+	f := examplePackage(t, "backup")
 	f.allowPut = true
 	trigger := &plugins.EventTrigger{Event: serverevents.Event{
 		ID: "operation:42", ServerID: "oak", Category: serverevents.BackupEvents, Type: "backup.succeeded",
@@ -53,7 +63,7 @@ func TestBackupPackage(t *testing.T) {
 }
 
 func TestClubPackage(t *testing.T) {
-	f := examplePackage(t, "CAMPFIRE_CLUB_PACKAGE")
+	f := examplePackage(t, "club")
 	f.allowNotify = true
 	f.server = ServerInfo{ID: "oak", Name: "Oak Grove"}
 	trigger := &plugins.ActionTrigger{ActionID: "invite", Server: f.server.ID, Mode: plugins.ActionManual, RunID: "abc"}
@@ -65,7 +75,7 @@ func TestClubPackage(t *testing.T) {
 }
 
 func TestDigestPackage(t *testing.T) {
-	f := examplePackage(t, "CAMPFIRE_DIGEST_PACKAGE")
+	f := examplePackage(t, "digest")
 	f.allowGet, f.allowPut = true, true
 	f.settings = map[string]string{"topic": "private", "token": "offline"}
 	event := &plugins.EventTrigger{Event: serverevents.Event{
@@ -104,7 +114,7 @@ func TestDigestPackage(t *testing.T) {
 }
 
 func TestTelegramPackage(t *testing.T) {
-	f := examplePackage(t, "CAMPFIRE_TELEGRAM_PACKAGE")
+	f := examplePackage(t, "telegram")
 
 	manifest := f.pkg.Manifest
 	if !slices.Equal(manifest.Network.Hosts, []string{"api.telegram.org"}) {

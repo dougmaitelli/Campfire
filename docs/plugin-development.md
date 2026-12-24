@@ -79,7 +79,7 @@ To test a change, append this function to [backend/internal/campfire/plugins/run
 
 ```go
 func TestMyPlugin(t *testing.T) {
-	f := examplePackage(t, "CAMPFIRE_BACKUP_PACKAGE")
+	f := examplePackage(t, "backup")
 	f.allowPut = true
 	trigger := &plugins.EventTrigger{Event: serverevents.Event{
 		ID: "operation:42", ServerID: "oak", Category: serverevents.BackupEvents, Type: "backup.succeeded",
