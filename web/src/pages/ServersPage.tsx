@@ -1,4 +1,3 @@
-import { RuntimeState } from "../contracts/domains";
 import { canPerformPlatform, canPerformServer } from "../permissions";
 import i18n from "../i18n";
 import { useTranslation, Trans } from "react-i18next";
@@ -28,6 +27,7 @@ import { useMonitoring } from "../hooks/useMonitoring";
 import { ResourceReadings } from "../components/metrics/ResourceReadings";
 import { GameStateReadings } from "../components/servers/GameStateReadings";
 import { ServerState } from "../components/servers/ServerState";
+import { serverStateProps } from "../components/servers/serverStateProps";
 import { ServerConfigurationNotices } from "../components/servers/ServerConfigurationNotices";
 import { GameArt } from "../components/media/GameArt";
 import { ServerTableRow } from "../components/servers/ServerTableRow";
@@ -318,28 +318,12 @@ export function ServersPage() {
                 >
                   <td className="table-state">
                     <ServerState
-                      now={
-                        (monitoring.snapshot?.collected_at ?? 0) +
-                        monitoring.elapsed
-                      }
-                      state={
-                        runtime.statuses[server.id]?.state ??
-                        RuntimeState.Unknown
-                      }
-                      ready={runtime.statuses[server.id]?.ready ?? true}
-                      startedAt={
-                        usage?.state === RuntimeState.Running
-                          ? usage.started_at
-                          : undefined
-                      }
-                      stoppedAt={
-                        usage &&
-                        [RuntimeState.Stopped, RuntimeState.Exited].some(
-                          (value) => value === usage.state,
-                        )
-                          ? usage.stopped_at
-                          : undefined
-                      }
+                      {...serverStateProps(
+                        "runtime-only",
+                        runtime.statuses[server.id],
+                        usage,
+                        monitoring,
+                      )}
                     />
                     {runtime.statuses[server.id]?.busy &&
                       runtime.statuses[server.id]?.progress &&

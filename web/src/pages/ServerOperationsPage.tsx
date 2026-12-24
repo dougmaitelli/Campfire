@@ -1,9 +1,4 @@
-import {
-  ReinstallMode,
-  ServerAction,
-  ServerTab,
-  RuntimeState,
-} from "../contracts/domains";
+import { ReinstallMode, ServerAction, ServerTab } from "../contracts/domains";
 import i18n from "../i18n";
 import { useTranslation } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
@@ -28,6 +23,7 @@ import { useMonitoring } from "../hooks/useMonitoring";
 import { EditorMonitoring } from "../hooks/useEditorMonitoring";
 import { useRequestError } from "../hooks/useRequestError";
 import { ServerState } from "../components/servers/ServerState";
+import { serverStateProps } from "../components/servers/serverStateProps";
 import {
   ServerLifecycleControls,
   type ServerControlAction,
@@ -331,24 +327,7 @@ export function ServerOperationsPage({
         badge={
           server && (
             <ServerState
-              state={status?.state ?? RuntimeState.Unknown}
-              ready={status?.ready ?? true}
-              now={
-                (monitoring.snapshot?.collected_at ?? 0) + monitoring.elapsed
-              }
-              startedAt={
-                usage?.state === RuntimeState.Running
-                  ? usage.started_at
-                  : undefined
-              }
-              stoppedAt={
-                usage &&
-                [RuntimeState.Stopped, RuntimeState.Exited].some(
-                  (value) => value === usage.state,
-                )
-                  ? usage.stopped_at
-                  : undefined
-              }
+              {...serverStateProps("runtime-only", status, usage, monitoring)}
             />
           )
         }

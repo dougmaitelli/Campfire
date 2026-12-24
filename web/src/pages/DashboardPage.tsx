@@ -32,6 +32,7 @@ import { ResourceReadings } from "../components/metrics/ResourceReadings";
 import { GameStateReadings } from "../components/servers/GameStateReadings";
 import { ServerConfigurationNotices } from "../components/servers/ServerConfigurationNotices";
 import { ServerState } from "../components/servers/ServerState";
+import { serverStateProps } from "../components/servers/serverStateProps";
 import { GameArt } from "../components/media/GameArt";
 import { ServerTableRow } from "../components/servers/ServerTableRow";
 import { ServerQuickControls } from "../components/servers/ServerQuickControls";
@@ -440,26 +441,12 @@ export function DashboardPage() {
                   >
                     <td className="table-state">
                       <ServerState
-                        now={
-                          (monitor.snapshot?.collected_at ?? 0) +
-                          monitor.elapsed
-                        }
-                        state={
-                          runtime.statuses[server.id]?.state ??
-                          server.usage.state
-                        }
-                        startedAt={
-                          server.usage.state === RuntimeState.Running
-                            ? server.usage.started_at
-                            : undefined
-                        }
-                        stoppedAt={
-                          [RuntimeState.Stopped, RuntimeState.Exited].some(
-                            (value) => value === server.usage.state,
-                          )
-                            ? server.usage.stopped_at
-                            : undefined
-                        }
+                        {...serverStateProps(
+                          "dashboard",
+                          runtime.statuses[server.id],
+                          server.usage,
+                          monitor,
+                        )}
                       />
                     </td>
                     <ResourceReadings
