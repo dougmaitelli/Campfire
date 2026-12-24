@@ -166,7 +166,7 @@ func (r *AccessRepository) CreateUser(ctx context.Context, user *database.User) 
 	}))
 }
 
-func (r *AccessRepository) keepAdmin(tx *gorm.DB, user database.User, roleID int64, disabled bool) error {
+func (r *AccessRepository) guardAdminRemoval(tx *gorm.DB, user database.User, roleID int64, disabled bool) error {
 	if user.RoleID != database.AdminRole || user.Disabled || roleID == database.AdminRole && !disabled {
 		return nil
 	}
@@ -202,7 +202,7 @@ func (r *AccessRepository) keepAdmin(tx *gorm.DB, user database.User, roleID int
 		return ErrLastAdmin
 	}
 
-	return nil
+	return revokeApprovedLogins(tx, user.ID)
 }
 
 // UserUpdate contains validated admin edits and the acting session's restriction.
@@ -249,7 +249,7 @@ func (r *AccessRepository) UpdateUser(ctx context.Context, id int64, input UserU
 			return ErrRecentAuthenticationRequired
 		}
 
-		if err := r.keepAdmin(tx, user, nextRole, nextDisabled); err != nil {
+		if err := r.guardAdminRemoval(tx, user, nextRole, nextDisabled); err != nil {
 			return err
 		}
 
@@ -306,7 +306,7 @@ func (r *AccessRepository) DeleteUser(ctx context.Context, id int64) error {
 			return err
 		}
 
-		if err := r.keepAdmin(tx, user, 0, true); err != nil {
+		if err := r.guardAdminRemoval(tx, user, 0, true); err != nil {
 			return err
 		}
 

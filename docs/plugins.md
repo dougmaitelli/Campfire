@@ -5,7 +5,7 @@ description: Install, approve, schedule, and troubleshoot panel plugins.
 
 A panel plugin can receive selected server events, run on a schedule or respond
 to a manual request or signed webhook. A plugin can also add sidebar pages
-and server console tabs. It runs in Campfire, not on Spark or inside a game.
+and server console tabs or offer [sign-in](#sign-in-providers). It runs in Campfire, not on Spark or inside a game.
 You don't need to restart the panel. Discord and Apprise
 continue to work independently.
 
@@ -51,6 +51,49 @@ This cancels queued work and pauses schedules but keeps inputs for eligible retr
 Settings and credentials are shared across all assigned servers. Queued runs
 use the settings in effect when execution starts, so changing a destination can
 redirect pending messages. Disable the plugin first to discard queued work.
+
+## Sign-in providers
+
+Approving `auth.provider` lets the named OpenID Connect issuer sign in users
+who [explicitly link their accounts](/Campfire/authentication/oidc/#plugin-sign-in),
+including administrators. Verify the issuer and tenant independently. The plugin
+name alone is not proof of ownership. This permission applies to the whole panel,
+even with no servers assigned.
+
+1. Set `CAMPFIRE_PUBLIC_URL` to the panel's HTTPS origin. For local development,
+   HTTP on loopback is also supported. No built-in OIDC configuration is required.
+2. Register a client at the declared issuer. Use the exact callback shown in
+   **Settings**, for example `https://panel.example.com/api/v1/auth/plugins/example.login/callback`.
+   Campfire uses the configured origin, not the address in your browser. For
+   example, `https://Panel.example.com:443/` produces the callback above.
+   Enable the authorization code flow with PKCE (S256) and the `openid` scope.
+3. Save the client ID and, for a confidential client, its secret. Review the
+   issuer and permissions and enable the plugin. Campfire discovers the provider
+   on first use, not at startup. Only Campfire handles the login and credentials.
+
+If the callback is missing, check `CAMPFIRE_PUBLIC_URL` and restart Campfire
+with the corrected value. If the URL is unset or uses HTTP on a private LAN,
+users cannot sign in or link accounts through the plugin. You can still configure
+and enable its other features. If the callback changes, update the registered
+redirect URI at the issuer before users sign in.
+
+**Saving any configuration change on an enabled provider signs out everyone
+using that provider and revokes their push subscriptions**, even if you only
+change a server assignment. This can include your own session. Disabling the
+plugin has the same effect. Local logins are unaffected. Re-enabling the same
+plugin, issuer and client restores the links.
+Changing the issuer or client ID requires fresh links for that new combination.
+Uninstalling removes the plugin's links.
+
+If the administrator who approved the plugin is disabled, demoted or deleted,
+Campfire hides the provider and revokes its browser sessions and push
+subscriptions. Another administrator can disable the plugin, review its access
+and enable it again to take over approval. Restoring the original administrator
+can make the provider available again, but it never restores revoked sessions
+or pending sign-ins.
+
+A provider that redirects discovery
+or uses another domain for its endpoints is [not supported](/Campfire/plugins/manifest/#sign-in-provider).
 
 ## Plugin pages
 
@@ -150,6 +193,7 @@ personal data. Check **Activity** for the result.
 | `servers.backup`     | Request a full backup without stopping the triggering server                   |
 | `notifications.send` | Send inbox messages to everyone with view access to the current server         |
 | `storage`            | Private persistent key/value data for this installation                        |
+| `auth.provider`      | Offer sign-in for explicitly linked accounts through the reviewed OIDC issuer  |
 | `ui.pages`           | Run bundled browser code in isolated sidebar pages or server tabs              |
 | `http`               | Up to five HTTPS requests (GET, POST or PUT) per run to approved hosts         |
 
@@ -277,7 +321,9 @@ You can still upload a newer version with the same ID manually, even without
 an update URL. Compare permissions and destinations,
 then recheck the settings and approve it before use. Campfire retains one previous
 version for rollback. Both updates and rollbacks preserve private storage and
-settings with matching keys and types. Neither restores old settings or approval.
+settings with matching keys and types, **except that changing or removing the
+sign-in issuer discards the client ID and secret**. Neither operation restores
+old settings or approval.
 Review the list of settings that will be lost before confirming. If another
 administrator changes the plugin while you are editing, copy any unsaved values
 you need before reloading. Review the new configuration before approving it.

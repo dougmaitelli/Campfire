@@ -38,12 +38,13 @@ This complete manifest subscribes to successful backups and allows the handler t
 | `description`   | string  | Optional; at most 1,024 bytes                                                                 |
 | `permissions`   | array   | Unique permission names; defaults to no grants                                                |
 | `network`       | object  | Allowed HTTPS hosts; required with `http`                                                     |
+| `auth_provider` | object  | One OpenID Connect issuer; required with `auth.provider`                                      |
 | `subscriptions` | array   | Event filters; defaults to all permitted events                                               |
 | `actions`       | array   | Up to 32 named actions; none by default                                                       |
 | `settings`      | array   | Up to 32 configuration fields; none by default                                                |
 | `pages`         | array   | Up to eight bundled pages; none by default                                                    |
 
-Declare at least one event permission, action or page. Server assignments, actual setting values, credentials and schedules belong to the installation, not the package. The remaining examples are **top-level fragments**. Merge the relevant fields into one manifest, combining permissions into a single array.
+Declare at least one event permission, action, page or sign-in provider. Server assignments, actual setting values, credentials and schedules belong to the installation, not the package. The remaining examples are **top-level fragments**. Merge the relevant fields into one manifest, combining permissions into a single array.
 
 ## Identity and versions
 
@@ -77,9 +78,32 @@ Use only these [permission names](/Campfire/plugins/#what-approval-grants), with
 | Events      | `events.power`, `events.backups`, `events.game`, `events.alerts`            |
 | Server data | `servers.read`, `servers.metrics`, `servers.game_state`, `servers.settings` |
 | Operations  | `servers.power`, `servers.backup`                                           |
-| Other       | `storage`, `notifications.send`, `http`, `ui.pages`                         |
+| Other       | `storage`, `notifications.send`, `http`, `ui.pages`, `auth.provider`        |
 
 An action that needs no capabilities can omit `permissions` or use `[]`. With `http`, supply 1–16 distinct lowercase DNS names in `network.hosts`. Each must contain a dot. Do not include a scheme, wildcard, IP address, port, path, trailing dot or `.localhost` suffix. Without `http`, omit `network`. Host approval does not bypass [request restrictions](/Campfire/plugins/api/#send-requests-and-report-the-outcome).
+
+## Sign-in provider
+
+```json
+{
+  "permissions": ["auth.provider"],
+  "auth_provider": { "issuer": "https://accounts.example.org/realms/club" }
+}
+```
+
+Declare both fields together. The plugin name labels the provider. Use an HTTPS
+issuer (up to 2,015 bytes) with a lowercase public DNS name and optionally path
+segments made of letters, digits, `.`, `_`, `~` or `-`. DNS labels beginning
+with `xn--` are not supported. Omit credentials, ports,
+empty segments, `.` or `..` segments, trailing slashes, queries and fragments.
+Discovery, authorization, token and signing key URLs must use the issuer's HTTPS
+origin without query parameters. Campfire rejects non-public addresses and does
+not follow back-channel redirects.
+
+The [administrator supplies the client credentials](/Campfire/plugins/#sign-in-providers).
+Do not declare `_auth_client_id` or `_auth_client_secret` as settings. The
+normal package and module requirements still apply, but the panel handles
+sign-in without calling the guest or granting it `http` access.
 
 ## Subscriptions
 

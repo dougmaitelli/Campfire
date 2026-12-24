@@ -48,14 +48,14 @@ type AuthService struct {
 	global        authAttempts
 	now           func() time.Time
 	hashSlots     chan struct{}
-	providers     loginProviders
+	registry      loginRegistry
 	disableLocal  bool
 }
 
 // NewAuthService constructs authentication without enabling unprotected setup.
 func NewAuthService(store *repository.AuthRepository) *AuthService {
 	return &AuthService{
-		store: store, attempts: make(map[string]authAttempts), now: time.Now,
+		store: store, registry: loginRegistry{store: store}, attempts: make(map[string]authAttempts), now: time.Now,
 		hashSlots: make(chan struct{}, 4),
 	}
 }
@@ -332,19 +332,36 @@ func (s *AuthService) Login(ctx context.Context, username, password, previous st
 		return database.UserSession{}, "", ErrAuthentication
 	}
 
+	identity, err := s.verifyPasswordLogin(ctx, username, password, choice.Code)
+	if err != nil {
+		return database.UserSession{}, "", err
+	}
+
+	return s.issueSession(ctx, choice.StaySignedIn, func(session database.UserSession, now time.Time) (database.UserSession, error) {
+		session.UserID, session.CredentialVersion = identity.id, identity.version
+		return session, s.store.CreateSession(ctx, session, tokenHash(previous), now, identity.proof)
+	})
+}
+
+type passwordIdentity struct {
+	id, version int64
+	proof       repository.MFAProof
+}
+
+func (s *AuthService) verifyPasswordLogin(ctx context.Context, username, password, code string) (passwordIdentity, error) {
 	if len(username) > limits.UsernameMax || len(password) > limits.PasswordMax {
-		return database.UserSession{}, "", ErrAuthentication
+		return passwordIdentity{}, ErrAuthentication
 	}
 
 	release, err := s.passwordWork(ctx)
 	if err != nil {
-		return database.UserSession{}, "", err
+		return passwordIdentity{}, err
 	}
 	defer release()
 
 	admin, err := s.store.FindCredential(ctx, strings.ToLower(strings.TrimSpace(username)))
 	if err != nil {
-		return database.UserSession{}, "", err
+		return passwordIdentity{}, err
 	}
 
 	encoded := ""
@@ -354,28 +371,35 @@ func (s *AuthService) Login(ctx context.Context, username, password, previous st
 
 	matched := verifyPassword(encoded, password)
 	if !matched || admin == nil || admin.Disabled {
-		return database.UserSession{}, "", ErrAuthentication
+		return passwordIdentity{}, ErrAuthentication
 	}
 
 	factor, err := s.store.MFA(ctx, admin.ID)
 	if err != nil {
-		return database.UserSession{}, "", err
+		return passwordIdentity{}, err
 	}
 
 	if factor.SecretRef != "" && !s.AllowAttempt(fmt.Sprintf("mfa:%d", admin.ID)) {
-		return database.UserSession{}, "", ErrAuthRate
+		return passwordIdentity{}, ErrAuthRate
 	}
 
-	proof, err := s.factorProof(factor, choice.Code)
+	proof, err := s.factorProof(factor, code)
 	if err != nil {
-		return database.UserSession{}, "", err
+		return passwordIdentity{}, err
 	}
 
-	now := s.now()
-	session, raw := newUserSession(admin.ID, admin.CredentialVersion, now, choice.StaySignedIn)
+	return passwordIdentity{id: admin.ID, version: admin.CredentialVersion, proof: proof}, nil
+}
 
+// issueSession owns token generation and only releases the token after the
+// account checks and browser rotation have committed together.
+func (s *AuthService) issueSession(ctx context.Context, remember bool, save func(database.UserSession, time.Time) (database.UserSession, error)) (database.UserSession, string, error) {
+	now := s.now()
+	session, raw := newUserSession(0, 0, now, remember)
 	session.UserAgent = sessionUserAgent(ctx)
-	if err := s.store.CreateSession(ctx, session, tokenHash(previous), now, proof); err != nil {
+
+	session, err := save(session, now)
+	if err != nil {
 		return database.UserSession{}, "", err
 	}
 
@@ -393,15 +417,12 @@ func (s *AuthService) Session(ctx context.Context, token string) (database.UserS
 		return session, username, err
 	}
 
-	var local bool
-	if session.Provider == "" {
-		local, err = s.LocalLoginEnabled(ctx)
-		if err != nil {
-			return database.UserSession{}, "", err
-		}
+	active, err := s.providerActive(ctx, session.Provider)
+	if err != nil {
+		return database.UserSession{}, "", err
 	}
 
-	if !s.providers.allows(session.Provider, local) {
+	if !active {
 		return database.UserSession{}, "", ErrAuthentication
 	}
 

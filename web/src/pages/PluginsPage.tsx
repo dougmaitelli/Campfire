@@ -23,6 +23,7 @@ import { InlineMessage } from "../components/status/InlineMessage";
 import { Table, TableRow } from "../components/table/Table";
 import { PluginDrawer } from "../drawers/PluginDrawer";
 import { PluginPackageDrawer } from "../drawers/PluginPackageDrawer";
+import { useAuthentication } from "../hooks/useAuthentication";
 import { useCollection } from "../hooks/useCollection";
 import { useResourceDetails } from "../hooks/useResourceDetails";
 import "./plugins.css";
@@ -58,9 +59,9 @@ function PluginDetails({
   current: PluginSummary | undefined;
   updates: PluginUpdateControls;
   onConflict: () => Promise<void>;
-  onSaved: (plugin: Plugin) => void;
+  onSaved: (plugin: Plugin, previous: Plugin) => void;
   onClose: () => void;
-  onRemoved: () => void;
+  onRemoved: (plugin: Plugin) => void;
 }) {
   const { t } = useTranslation();
   // A successful write already returns the reviewed view. Polls only update
@@ -114,15 +115,16 @@ function PluginDetails({
       }
       canReload={!!current}
       onConflict={onConflict}
-      onSaved={onSaved}
+      onSaved={(result) => onSaved(result, plugin)}
       onClose={onClose}
-      onRemoved={onRemoved}
+      onRemoved={() => onRemoved(plugin)}
     />
   );
 }
 
 export function PluginsPage() {
   const { t } = useTranslation();
+  const auth = useAuthentication();
   const plugins = useCollection(listPlugins, 10000);
   const updates = useCollection(listPluginUpdates, 10000);
   const statuses = useMemo(
@@ -173,12 +175,18 @@ export function PluginsPage() {
     }
   }
 
-  function saved(plugin: Plugin) {
+  function saved(plugin: Plugin, previous?: Plugin) {
     const item = summary(plugin);
     plugins.upsert(item);
-    void updates.refresh();
     setSelected({ ...item, view: plugin });
     setInstalling(false);
+    // A provider change can revoke this very session. Check before making
+    // another privileged request, including when a replacement drops sign-in.
+    if (plugin.manifest.auth_provider || previous?.manifest.auth_provider) {
+      void auth.reload().then((authenticated) => {
+        if (authenticated) void updates.refresh();
+      });
+    } else void updates.refresh();
   }
 
   return (
@@ -303,7 +311,8 @@ export function PluginsPage() {
           onConflict={refresh}
           onSaved={saved}
           onClose={() => setSelected(null)}
-          onRemoved={() => {
+          onRemoved={(plugin) => {
+            if (plugin.manifest.auth_provider) void auth.reload();
             plugins.remove(selected.id);
             updates.remove(selected.id);
             setSelected(null);

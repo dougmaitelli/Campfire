@@ -27,6 +27,11 @@ var pluginErrors = []struct {
 	status  int
 	message errorText
 }{
+	// Preserve existing wire codes for the versioned login endpoints.
+	{service.ErrLoginSelection, http.StatusBadRequest, localizedError("plugin.invalid")},
+	{service.ErrLoginChanged, http.StatusConflict, localizedError("plugin.conflict")},
+	{service.ErrLoginNotFound, http.StatusNotFound, localizedError("plugin.not_found")},
+	{service.ErrLoginUnavailable, http.StatusServiceUnavailable, localizedError("plugin.unavailable")},
 	{plugins.ErrInvalid, http.StatusBadRequest, localizedError("plugin.invalid")},
 	{plugins.ErrScope, http.StatusBadRequest, localizedError("plugin.scope_unavailable")},
 	{plugins.ErrQueueFull, http.StatusConflict, localizedError("plugin.queue_full")},
@@ -165,6 +170,15 @@ func (a *API) queuePluginAction(w http.ResponseWriter, r *http.Request, id, serv
 	w.WriteHeader(http.StatusAccepted)
 }
 
+func (a *API) writePluginView(w http.ResponseWriter, status int, item plugins.View) {
+	if item.Manifest.AuthProvider != nil {
+		item.AuthCallbackURL = service.PluginLoginCallbackURL(a.origin.URL, item.Manifest.ID)
+	}
+
+	item.Error = pluginDiagnostic(w, item.Error)
+	writeJSON(w, status, item)
+}
+
 func (a *API) getPlugin(w http.ResponseWriter, r *http.Request) {
 	item, err := a.plugins.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -172,8 +186,7 @@ func (a *API) getPlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item.Error = pluginDiagnostic(w, item.Error)
-	writeJSON(w, http.StatusOK, item)
+	a.writePluginView(w, http.StatusOK, item)
 }
 
 const pluginTransferTimeout = 2 * time.Minute
@@ -258,7 +271,7 @@ func (a *API) installPlugin(w http.ResponseWriter, r *http.Request, data []byte)
 	}
 
 	auditTarget(r, "plugin:"+item.Manifest.ID)
-	writeJSON(w, http.StatusCreated, item)
+	a.writePluginView(w, http.StatusCreated, item)
 }
 
 func (a *API) updatePlugin(w http.ResponseWriter, r *http.Request, data []byte) {
@@ -268,7 +281,7 @@ func (a *API) updatePlugin(w http.ResponseWriter, r *http.Request, data []byte) 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, item)
+	a.writePluginView(w, http.StatusOK, item)
 }
 
 type pluginConfiguration struct {
@@ -352,8 +365,7 @@ func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item.Error = pluginDiagnostic(w, item.Error)
-	writeJSON(w, http.StatusOK, item)
+	a.writePluginView(w, http.StatusOK, item)
 }
 
 func (a *API) enablePlugin(w http.ResponseWriter, r *http.Request) {
@@ -373,7 +385,7 @@ func (a *API) enablePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, item)
+	a.writePluginView(w, http.StatusOK, item)
 }
 
 func pluginActionRequest(w http.ResponseWriter, r *http.Request) bool {
@@ -401,7 +413,7 @@ func (a *API) rollbackPlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, item)
+	a.writePluginView(w, http.StatusOK, item)
 }
 
 func (a *API) disablePlugin(w http.ResponseWriter, r *http.Request) {
@@ -415,7 +427,7 @@ func (a *API) disablePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, item)
+	a.writePluginView(w, http.StatusOK, item)
 }
 
 func (a *API) removePlugin(w http.ResponseWriter, r *http.Request) {

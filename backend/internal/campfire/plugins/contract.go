@@ -45,7 +45,20 @@ type Manifest struct {
 	Subscriptions []serverevents.Subscription `json:"subscriptions,omitempty"`
 	Actions       []Action                    `json:"actions,omitempty"`
 	Pages         []Page                      `json:"pages,omitempty"`
+	AuthProvider  *AuthProvider               `json:"auth_provider,omitempty"`
 }
+
+// AuthProvider declares an OIDC issuer. The plugin name is the login label;
+// the operator supplies client credentials separately at installation time.
+type AuthProvider struct {
+	Issuer string `json:"issuer"`
+}
+
+// Reserved host settings are never part of the guest's manifest or input.
+const (
+	AuthClientIDKey     = "_auth_client_id"
+	AuthClientSecretKey = "_auth_client_secret"
+)
 
 // Network lists exact HTTPS hostnames, not URL prefixes or wildcard domains.
 type Network struct {
@@ -78,6 +91,7 @@ const (
 	PermissionHTTP              = "http"
 	PermissionNotificationsSend = "notifications.send"
 	PermissionPages             = "ui.pages"
+	PermissionAuthProvider      = "auth.provider"
 )
 
 // Installation is private persistence data, including credential references.
@@ -116,6 +130,7 @@ type View struct {
 	Digest            string            `json:"digest"`
 	State             InstallationState `json:"state"`
 	PreviousManifest  *Manifest         `json:"previous_manifest,omitempty"`
+	AuthCallbackURL   string            `json:"auth_callback_url,omitempty"`
 	Error             string            `json:"error,omitempty"`
 	Settings          map[string]string `json:"settings"`
 	ConfiguredSecrets []string          `json:"configured_secrets"`

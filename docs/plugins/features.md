@@ -12,6 +12,7 @@ Use the [Plugin API](/Campfire/plugins/api/) to implement the features you decla
 Declare only the permissions your plugin needs. An administrator [reviews the grants](/Campfire/plugins/#what-approval-grants) before enabling the plugin. Subscribing to a server event does not grant permission to control the server.
 
 - **Read server data.** Request `servers.read` for basic information. Metrics, settings and game state each have their own [read permission](/Campfire/plugins/api/#read-server-information).
+- **Offer sign-in.** Use `auth.provider` with a [fixed OIDC issuer](/Campfire/plugins/manifest/#sign-in-provider). Only explicitly linked accounts can sign in.
 - **Keep state.** Use `storage` to [save private data](/Campfire/plugins/api/#store-state) between invocations. All assigned servers share the same storage.
 - **Send messages.** Use `notifications.send` for [inbox notifications](/Campfire/plugins/api/#notify-server-viewers). To [call an external service](/Campfire/plugins/api/#send-requests-and-report-the-outcome), request `http` and list its hosts in `network.hosts`.
 - **Operate a server.** Request `servers.power` for power controls or `servers.backup` for full backups. The panel checks [server operation requests](/Campfire/plugins/api/#request-a-server-operation) before acting on them.

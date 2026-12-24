@@ -1,10 +1,15 @@
 import i18n from "../../i18n";
-import { useTranslation, Trans } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuthentication } from "../../hooks/useAuthentication";
 import { canPerformPlatform } from "../../permissions";
-import { linkOIDC, stopViewAs } from "../../api/auth";
+import {
+  providerCallbackError,
+  signInProviders,
+  stopViewAs,
+} from "../../api/auth";
+import { ProviderLabel } from "./ProviderLabel";
 import { NavigationIcon } from "./NavigationIcon";
 import { Button } from "../forms/Button";
 import "./account-menu.css";
@@ -50,9 +55,7 @@ export function AccountMenu() {
     .toUpperCase();
   const [failedPicture, setFailedPicture] = useState<string | null>(null);
   const picture = auth.session?.picture;
-  const oidcError = new URLSearchParams(window.location.search).get(
-    "oidc_error",
-  );
+  const accountError = error ?? providerCallbackError("link");
 
   useEffect(() => {
     if (!open) return;
@@ -160,22 +163,19 @@ export function AccountMenu() {
                 <NavigationIcon name="profile" />
                 {t("profile.title")}
               </button>
-              {auth.session?.oidc_enabled && !auth.session.oidc_linked && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void perform(linkOIDC);
-                  }}
-                >
-                  <Trans
-                    i18nKey="accountMenu.linkOpenIDConnect"
-                    t={t}
-                    components={{
-                      navigationIcon: <NavigationIcon name="link" />,
-                    }}
-                  />
-                </button>
-              )}
+              {signInProviders(auth.session)
+                .filter((provider) => !provider.linked)
+                .map((provider) => (
+                  <button
+                    type="button"
+                    key={provider.key}
+                    onClick={() =>
+                      void perform(() => auth.runProviderAction(provider.link))
+                    }
+                  >
+                    <ProviderLabel provider={provider} action="link" />
+                  </button>
+                ))}
             </>
           )}
         </div>
@@ -224,18 +224,9 @@ export function AccountMenu() {
           <NavigationIcon name="logout" />
         </Button>
       </div>
-      {error && (
+      {accountError && (
         <p className="account-error" role="alert">
-          {error}
-        </p>
-      )}
-      {oidcError && (
-        <p className="account-error" role="alert">
-          {t(
-            oidcError === "recent_authentication_required"
-              ? "accountMenu.linkRequiresRecentSignIn"
-              : "accountMenu.openidConnectFailedTheIdentityMayAlreadyBelongToAnother",
-          )}
+          {accountError}
         </p>
       )}
       {profileOpen &&

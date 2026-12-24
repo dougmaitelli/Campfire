@@ -47,8 +47,6 @@ export const authenticatedSession: AuthenticatedSession = {
   authenticated: true,
   setup_required: false,
   local_login: true,
-  oidc_enabled: false,
-  oidc_linked: false,
   user_id: 2,
   username: "friend",
   name: "Friend",

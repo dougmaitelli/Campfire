@@ -8,11 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
-	"time"
 
-	"campfire/internal/campfire/database"
-	"campfire/internal/campfire/database/repository"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/utils"
 
@@ -30,35 +26,22 @@ type OIDCConfig struct {
 	AutoLinkEmail bool
 }
 
-const oidcFlowLifetime = 5 * time.Minute
-
-// ErrOIDCRememberedAuthentication indicates that the provider did not prove a new sign-in.
-var ErrOIDCRememberedAuthentication = errors.New("try signing in without Stay signed in on this device")
-
-// OIDCStartOptions are bound to this single-use flow, never read from the callback.
-type OIDCStartOptions struct {
-	StaySignedIn bool `json:"stay_signed_in"`
-	Inbox        bool `json:"inbox"`
+// oidcSettings is supplied by the trusted registration, not the issuer.
+type oidcSettings struct {
+	callback      string
+	client        *http.Client
+	allowEndpoint func(string) bool
+	loadSecret    func() (string, error)
+	profile       bool
+	publicClient  bool
 }
 
-type oidcAttempt struct {
-	state, nonce, verifier string
-	sessionHash            string
-	expires                time.Time
-	userID, version        int64
-	options                OIDCStartOptions
-}
-
-// OIDCService owns provider validation and short-lived, single-use browser flows.
-type OIDCService struct {
-	auth     *AuthService
+type oidcProvider struct {
 	oauth    oauth2.Config
 	verifier *oidc.IDTokenVerifier
 	provider *oidc.Provider
 	userInfo bool
-	client   *http.Client
-	mu       sync.Mutex
-	attempts map[string]oidcAttempt
+	settings oidcSettings
 }
 
 // Validate checks local settings without contacting the identity provider.
@@ -76,21 +59,24 @@ func (config OIDCConfig) Validate() error {
 		return errors.New("OIDC requires a valid HTTPS issuer and client ID (HTTP is allowed on loopback)")
 	}
 
-	public, err := url.Parse(config.PublicURL)
-	if err != nil || !oidcURL(public) || public.RawQuery != "" || public.Fragment != "" || public.Path != "" && public.Path != "/" {
+	if !validLoginOrigin(config.PublicURL) {
 		return errors.New("OIDC requires an explicit public URL using HTTPS (HTTP is allowed on loopback)")
 	}
 
 	return nil
 }
 
-func discoverOIDC(ctx context.Context, auth *AuthService, config OIDCConfig) (*OIDCService, error) {
+func validLoginOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && oidcURL(u) && !strings.ContainsAny(raw, "?#") && (u.EscapedPath() == "" || u.EscapedPath() == "/")
+}
+
+func discoverOIDC(ctx context.Context, config OIDCConfig, settings oidcSettings) (beginLogin, error) {
 	if err := config.Validate(); err != nil || config.Issuer == "" {
 		return nil, err
 	}
 
-	client := &http.Client{Timeout: 15 * time.Second}
-	providerContext := oidc.ClientContext(ctx, client)
+	providerContext := oidc.ClientContext(ctx, settings.client)
 
 	provider, err := oidc.NewProvider(providerContext, config.Issuer)
 	if err != nil {
@@ -109,163 +95,126 @@ func discoverOIDC(ctx context.Context, auth *AuthService, config OIDCConfig) (*O
 
 	for _, value := range []string{endpoint.AuthURL, endpoint.TokenURL, metadata.KeysURL} {
 		parsed, err := url.Parse(value)
+		if settings.allowEndpoint != nil && !settings.allowEndpoint(value) {
+			return nil, ErrAuthentication
+		}
+
 		if err != nil || !oidcURL(parsed) {
 			return nil, errors.New("OIDC provider endpoints must use HTTPS (HTTP is allowed on loopback)")
 		}
 	}
 
-	if metadata.UserInfoURL != "" {
+	if settings.profile && metadata.UserInfoURL != "" {
 		parsed, err := url.Parse(metadata.UserInfoURL)
 		if err != nil || !oidcURL(parsed) {
 			return nil, errors.New("OIDC UserInfo endpoint must use HTTPS (HTTP is allowed on loopback)")
 		}
 	}
 
-	return &OIDCService{auth: auth, client: client, provider: provider, userInfo: metadata.UserInfoURL != "", attempts: make(map[string]oidcAttempt), verifier: provider.Verifier(&oidc.Config{ClientID: config.ClientID}), oauth: oauth2.Config{
-		ClientID: config.ClientID, ClientSecret: config.ClientSecret, Endpoint: endpoint,
-		RedirectURL: strings.TrimRight(config.PublicURL, "/") + "/api/v1/auth/oidc/callback",
-		Scopes:      []string{oidc.ScopeOpenID, "profile", "email"},
-	}}, nil
+	scopes := []string{oidc.ScopeOpenID}
+	if settings.profile {
+		scopes = append(scopes, "profile", "email")
+	}
+
+	if settings.publicClient {
+		endpoint.AuthStyle = oauth2.AuthStyleInParams
+	}
+
+	p := &oidcProvider{
+		settings: settings, provider: provider, userInfo: settings.profile && metadata.UserInfoURL != "",
+		verifier: provider.Verifier(&oidc.Config{ClientID: config.ClientID}),
+		oauth:    oauth2.Config{ClientID: config.ClientID, ClientSecret: config.ClientSecret, Endpoint: endpoint, RedirectURL: strings.TrimRight(config.PublicURL, "/") + settings.callback, Scopes: scopes},
+	}
+
+	return p.begin, nil
 }
 
 func oidcURL(value *url.URL) bool {
 	return value != nil && value.Host != "" && value.User == nil && (value.Scheme == "https" || value.Scheme == "http" && (value.Hostname() == "localhost" || value.Hostname() == "127.0.0.1" || value.Hostname() == "::1"))
 }
 
-// Start creates a flow bound to a private browser cookie, with PKCE and nonce.
-func (s *OIDCService) Start(ctx context.Context, linkToken string, options OIDCStartOptions) (string, string, error) {
-	var session database.UserSession
+func (s *oidcProvider) begin(state string, remember bool) (string, verifyLogin) {
+	nonce, verifier := authToken(), oauth2.GenerateVerifier()
 
-	if linkToken != "" {
-		var err error
-
-		options = OIDCStartOptions{}
-
-		session, err = s.auth.recentSession(ctx, linkToken)
-		if err != nil {
-			return "", "", err
-		}
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	now := s.auth.now()
-	for key, attempt := range s.attempts {
-		if !attempt.expires.After(now) {
-			delete(s.attempts, key)
-		}
-	}
-
-	if len(s.attempts) >= 1000 {
-		return "", "", ErrAuthRate
-	}
-
-	cookie := authToken()
-	attempt := oidcAttempt{state: authToken(), nonce: authToken(), verifier: oauth2.GenerateVerifier(), expires: now.Add(oidcFlowLifetime), userID: session.UserID, version: session.CredentialVersion, sessionHash: session.Hash, options: options}
-	s.attempts[tokenHash(cookie)] = attempt
-
-	params := []oauth2.AuthCodeOption{oidc.Nonce(attempt.nonce), oauth2.S256ChallengeOption(attempt.verifier)}
-	if options.StaySignedIn {
+	params := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if remember {
 		params = append(params, oauth2.SetAuthURLParam("max_age", "0"))
 	}
 
-	return s.oauth.AuthCodeURL(attempt.state, params...), cookie, nil
-}
-
-// OIDCAutoLinkEnabled allows administrators to provision users without a local password.
-func (s *AuthService) OIDCAutoLinkEnabled() bool { return s.autoLinkEmail }
-
-// Linked reports whether an account is linked to this provider.
-func (s *OIDCService) Linked(ctx context.Context, userID int64) (bool, error) {
-	return s.auth.store.HasIdentity(ctx, userID, database.OIDCProvider)
-}
-
-// OIDCLogin contains the rotated login and the browser's original destination.
-type OIDCLogin struct {
-	database.UserSession
-	Token string `json:"-"`
-	Inbox bool
-}
-
-// Complete consumes a flow before exchanging its code and validating the signed ID token.
-func (s *OIDCService) Complete(ctx context.Context, cookie, state, code string) (OIDCLogin, error) {
-	key := tokenHash(cookie)
-
-	s.mu.Lock()
-	attempt, ok := s.attempts[key]
-	delete(s.attempts, key)
-	s.mu.Unlock()
-
-	if !ok || !attempt.expires.After(s.auth.now()) || subtle.ConstantTimeCompare([]byte(attempt.state), []byte(state)) != 1 {
-		return OIDCLogin{}, ErrAuthentication
+	return s.oauth.AuthCodeURL(state, params...), func(ctx context.Context, code string) (verifiedIdentity, error) {
+		return s.exchange(ctx, code, nonce, verifier, remember)
 	}
+}
 
-	// Only the bound browser and validated state may select a return route,
-	// including when the user needs to retry with a standard login.
-	login := OIDCLogin{Inbox: attempt.options.Inbox}
-	if code == "" {
-		if attempt.options.StaySignedIn {
-			return login, ErrOIDCRememberedAuthentication
+func (s *oidcProvider) exchange(ctx context.Context, code, nonce, verifier string, remember bool) (verifiedIdentity, error) {
+	ctx = oidc.ClientContext(ctx, s.settings.client)
+	client := &s.oauth
+	// Resolve protected secrets only after the one-use browser flow is consumed.
+	if s.settings.loadSecret != nil {
+		secret, err := s.settings.loadSecret()
+		if err != nil || secret == "" {
+			return verifiedIdentity{}, ErrAuthentication
 		}
 
-		return login, ErrAuthentication
+		client = &oauth2.Config{ClientID: s.oauth.ClientID, ClientSecret: secret, RedirectURL: s.oauth.RedirectURL, Endpoint: s.oauth.Endpoint, Scopes: s.oauth.Scopes}
 	}
 
-	var err error
-
-	login.UserSession, login.Token, err = s.exchange(ctx, attempt, code)
-
-	return login, err
-}
-
-func (s *OIDCService) exchange(ctx context.Context, attempt oidcAttempt, code string) (database.UserSession, string, error) {
-	ctx = oidc.ClientContext(ctx, s.client)
-
-	token, err := s.oauth.Exchange(ctx, code, oauth2.VerifierOption(attempt.verifier))
+	token, err := client.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 	if err != nil {
-		return database.UserSession{}, "", ErrAuthentication
+		return verifiedIdentity{}, ErrAuthentication
 	}
 
 	raw, ok := token.Extra("id_token").(string)
 	if !ok {
-		return database.UserSession{}, "", ErrAuthentication
+		return verifiedIdentity{}, ErrAuthentication
 	}
 
 	id, err := s.verifier.Verify(ctx, raw)
-	if err != nil || id.Subject == "" || len(id.Subject) > 255 || subtle.ConstantTimeCompare([]byte(id.Nonce), []byte(attempt.nonce)) != 1 {
-		return database.UserSession{}, "", ErrAuthentication
+	if err != nil || id.Subject == "" || len(id.Subject) > 255 || subtle.ConstantTimeCompare([]byte(id.Nonce), []byte(nonce)) != 1 {
+		return verifiedIdentity{}, ErrAuthentication
 	}
 
-	if attempt.options.StaySignedIn {
-		// max_age=0 requires active reauthentication and a signed auth_time.
-		// Token issuance time alone can come from a much older SSO login.
+	identity := verifiedIdentity{subject: id.Subject}
+
+	if remember {
 		var proof struct {
 			AuthTime int64 `json:"auth_time"`
 		}
+		if err := id.Claims(&proof); err != nil {
+			return verifiedIdentity{}, ErrRememberedAuthentication
+		}
 
-		const skew = time.Minute
-		if err := id.Claims(&proof); err != nil || proof.AuthTime < attempt.expires.Add(-oidcFlowLifetime-skew).Unix() || proof.AuthTime > s.auth.now().Add(skew).Unix() {
-			return database.UserSession{}, "", ErrOIDCRememberedAuthentication
+		identity.authenticatedAt = proof.AuthTime
+	}
+
+	var claims oidcClaims
+	if err := id.Claims(&claims); err != nil || claims.AuthorizedParty != "" && claims.AuthorizedParty != s.oauth.ClientID || len(id.Audience) > 1 && claims.AuthorizedParty != s.oauth.ClientID {
+		return verifiedIdentity{}, ErrAuthentication
+	}
+
+	if s.settings.profile {
+		identity.profile = func() (loginProfile, error) {
+			return s.profile(ctx, token, id.Subject, claims)
 		}
 	}
 
-	var claims struct {
-		AuthorizedParty string `json:"azp"`
-		Username        string `json:"preferred_username"`
-		Name            string `json:"name"`
-		Email           string `json:"email"`
-		EmailVerified   bool   `json:"email_verified"`
-		Picture         string `json:"picture"`
-	}
-	if err := id.Claims(&claims); err != nil || claims.AuthorizedParty != "" && claims.AuthorizedParty != s.oauth.ClientID || len(id.Audience) > 1 && claims.AuthorizedParty != s.oauth.ClientID {
-		return database.UserSession{}, "", ErrAuthentication
-	}
+	return identity, nil
+}
 
+type oidcClaims struct {
+	AuthorizedParty string `json:"azp"`
+	Username        string `json:"preferred_username"`
+	Name            string `json:"name"`
+	Email           string `json:"email"`
+	EmailVerified   bool   `json:"email_verified"`
+	Picture         string `json:"picture"`
+}
+
+func (s *oidcProvider) profile(ctx context.Context, token *oauth2.Token, subject string, claims oidcClaims) (loginProfile, error) {
 	if s.userInfo {
 		info, err := s.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
-		if err != nil || info.Subject != id.Subject {
-			return database.UserSession{}, "", ErrAuthentication
+		if err != nil || info.Subject != subject {
+			return loginProfile{}, ErrAuthentication
 		}
 
 		var profile struct {
@@ -275,7 +224,7 @@ func (s *OIDCService) exchange(ctx context.Context, attempt oidcAttempt, code st
 			Picture       string `json:"picture"`
 		}
 		if err := info.Claims(&profile); err != nil {
-			return database.UserSession{}, "", ErrAuthentication
+			return loginProfile{}, ErrAuthentication
 		}
 
 		if profile.Name != "" {
@@ -333,19 +282,5 @@ func (s *OIDCService) exchange(ctx context.Context, attempt oidcAttempt, code st
 		picture = claims.Picture
 	}
 
-	input := repository.OIDCAccountInput{
-		Subject: id.Subject, Username: name,
-		LinkUserID: attempt.userID, CredentialVersion: attempt.version, LinkSessionHash: attempt.sessionHash,
-		Name: displayName, Email: email, Picture: picture,
-		Options: repository.OIDCAccountOptions{AutoLinkEmail: s.auth.autoLinkEmail, EmailVerified: claims.EmailVerified, DisableLocal: s.auth.disableLocal},
-	}
-	session, rawSession := newUserSession(0, 0, s.auth.now(), attempt.options.StaySignedIn)
-	session.UserAgent = sessionUserAgent(ctx)
-
-	session, err = s.auth.store.CreateOIDCSession(ctx, input, session, s.auth.now)
-	if err != nil {
-		return database.UserSession{}, "", err
-	}
-
-	return session, rawSession, nil
+	return loginProfile{username: name, name: displayName, email: email, picture: picture, emailVerified: claims.EmailVerified}, nil
 }

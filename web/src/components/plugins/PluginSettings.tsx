@@ -9,12 +9,17 @@ import { Textarea } from "../forms/Textarea";
 import { TextInput } from "../forms/TextInput";
 import { ToggleSwitch } from "../forms/ToggleSwitch";
 import { InlineMessage } from "../status/InlineMessage";
-import { PluginDelegationWarning, PluginPageWarning } from "./PluginAccess";
 import {
+  PluginDelegationWarning,
+  PluginPageWarning,
+  PluginProvider,
+} from "./PluginAccess";
+import {
+  authClientIDKey,
+  campfireFields,
   hasServerTriggers,
   pluginFields,
   usesServerScope,
-  webhookField,
   webhookKey,
 } from "./pluginFields";
 
@@ -72,6 +77,15 @@ function SettingField({
             defaultChecked={value === "true"}
             disabled={conflict}
             aria-label={label}
+          />
+        ) : key === authClientIDKey ? (
+          <TextInput
+            type="text"
+            name={name}
+            defaultValue={value}
+            required
+            readOnly={conflict}
+            autoComplete="off"
           />
         ) : type === "string" ? (
           <Textarea
@@ -161,7 +175,7 @@ export function PluginSettings({
   onSave: (settings: Record<string, string>, ids: string[]) => void;
 }) {
   const { t } = useTranslation();
-  const webhook = webhookField(plugin.manifest);
+  const managed = campfireFields(plugin.manifest);
   const scoped = usesServerScope(plugin);
   const { actions, pages } = plugin.manifest;
   const packageFields = plugin.manifest.settings?.map((setting) => (
@@ -170,7 +184,7 @@ export function PluginSettings({
       setting={setting}
       plugin={plugin}
       conflict={conflict}
-      markShared={!!webhook}
+      markShared={managed.length > 0}
     />
   ));
   const edited = useRef(new Set<string>());
@@ -220,6 +234,12 @@ export function PluginSettings({
         if (!busy && !conflict) save(event.currentTarget);
       }}
     >
+      <PluginProvider manifest={plugin.manifest} installation={plugin} />
+      {plugin.state === "enabled" && plugin.manifest.auth_provider && (
+        <InlineMessage tone="warning" role="alert">
+          {t("plugins.liveAuthSettings")}
+        </InlineMessage>
+      )}
       <PluginPageWarning manifest={plugin.manifest} />
       {plugin.state === "enabled" && hasServerTriggers(plugin.manifest) && (
         <InlineMessage tone="info">
@@ -231,19 +251,22 @@ export function PluginSettings({
         </InlineMessage>
       )}
       <Fieldset className="form-stack" disabled={busy}>
-        {webhook && (
+        {managed.length > 0 && (
           <Fieldset className="form-stack form-stack-compact">
             <legend>
               <strong>{t("plugins.campfireOnly")}</strong>
             </legend>
-            <SettingField
-              setting={webhook}
-              plugin={plugin}
-              conflict={conflict}
-            />
+            {managed.map((setting) => (
+              <SettingField
+                key={setting.key}
+                setting={setting}
+                plugin={plugin}
+                conflict={conflict}
+              />
+            ))}
           </Fieldset>
         )}
-        {webhook && packageFields?.length ? (
+        {managed.length > 0 && packageFields?.length ? (
           <Fieldset
             className="form-stack"
             aria-describedby={`${formID}-package-help`}

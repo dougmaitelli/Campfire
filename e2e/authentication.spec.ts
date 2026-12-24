@@ -107,8 +107,14 @@ for (const localLogin of [false, true]) {
           authenticated: false,
           setup_required: false,
           local_login: localLogin,
-          oidc_enabled: true,
-          oidc_linked: false,
+          login_providers: [
+            {
+              id: "oidc",
+              name: "OpenID Connect",
+              linked: false,
+              auto_link_email: false,
+            },
+          ],
         },
       }),
     );
@@ -196,6 +202,63 @@ for (const localLogin of [false, true]) {
   });
 }
 
+test("a changed plugin issuer requires a fresh sign-in choice before redirecting", async ({
+  page,
+}) => {
+  const provider = {
+    id: "example.login",
+    name: "Team ID",
+    issuer: "https://login.example.org/tenant-a",
+    revision: "original",
+    linked: false,
+    auto_link_email: false,
+  };
+  const changed = {
+    ...provider,
+    issuer: "https://login.example.org/tenant-b",
+    revision: "replacement",
+  };
+  const starts: string[] = [];
+  const url = `${changed.issuer}/authorize`;
+  await page.route("**/api/v1/auth/session", (route) =>
+    route.fulfill({
+      json: {
+        authenticated: false,
+        setup_required: false,
+        local_login: true,
+        login_providers: [starts.length ? changed : provider],
+      },
+    }),
+  );
+  await page.route("**/api/v1/auth/plugins/example.login/start", (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("POST");
+    const { inbox, revision } = request.postDataJSON();
+    expect(inbox).toBe(true);
+    starts.push(revision);
+    return starts.length === 1
+      ? route.fulfill({ status: 409, json: { code: "plugin.conflict" } })
+      : route.fulfill({ json: { url } });
+  });
+  await page.route(url, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Team ID</h1>" }),
+  );
+
+  await page.goto("/#notifications");
+  const choice = (issuer: string) =>
+    page.getByRole("button", { name: `Sign in with Team ID ${issuer}` });
+  await choice(provider.issuer).click();
+  await expect(page.getByRole("alert")).toContainText("choose again");
+  await expect(choice(provider.issuer)).toHaveCount(0);
+  await expect(choice(changed.issuer)).toBeVisible();
+  await expect(page).toHaveURL("/#notifications");
+  expect(starts).toEqual([provider.revision]);
+
+  await choice(changed.issuer).click();
+  await expect(page).toHaveURL(url);
+  expect(starts).toEqual([provider.revision, changed.revision]);
+});
+
 test("administrator setup keeps all fields accessible on desktop and mobile", async ({
   page,
 }) => {
@@ -205,8 +268,14 @@ test("administrator setup keeps all fields accessible on desktop and mobile", as
         authenticated: false,
         setup_required: true,
         local_login: true,
-        oidc_enabled: true,
-        oidc_linked: false,
+        login_providers: [
+          {
+            id: "oidc",
+            name: "OpenID Connect",
+            linked: false,
+            auto_link_email: false,
+          },
+        ],
       },
     }),
   );

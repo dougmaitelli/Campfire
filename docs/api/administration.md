@@ -175,6 +175,8 @@ Uploads time out after two minutes (`408`, `plugin.upload_timeout`). Oversized p
 
 `GET /plugins/{id}` returns `manifest`, `digest`, `revision`, `state` (`installed`, `enabled`, `disabled` or `faulted`), non-secret `settings`, `configured_secrets` (key names only), `server_ids`, `failures`, `updated_at` and an optional `error`. If present, `previous_manifest` describes the rollback package, not old configuration values.
 
+For a manifest with `auth_provider`, plugin views (including write responses) include `auth_callback_url` when the configured panel origin supports sign-in. Register this exact URL with the issuer. It uses the normalized `CAMPFIRE_PUBLIC_URL`, not the request host. The field is omitted if no public URL is set or the origin uses HTTP outside loopback. In that case the provider is unavailable for sign-in and linking, even if the plugin is enabled. A callback URL alone does not indicate approval: use `GET /auth/session` for available providers. Package previews return only the manifest.
+
 Disable an enabled plugin before [replacement, rollback or removal](/Campfire/plugins/#update-disable-or-remove). Replacement and rollback preserve settings with matching keys and types and discard the rest. Disabling pauses schedules; re-enabling does not resume them. Removal deletes schedule definitions but preserves schedule execution and audit history.
 
 ### Plugin update checks
@@ -192,6 +194,8 @@ Checks and downloads can return `503` (`plugin.update_busy`) if another check is
 `PUT /plugins/{id}/configuration` requires the current `digest`, a `settings` object and a `server_ids` array of up to 256 distinct IDs. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
 
 Use strings for all values, including booleans and integers. For secrets only, omit the key to keep its value, send a new string to replace it, or send `""` to delete it.
+
+For a plugin declaring `auth_provider`, set `settings._auth_client_id` and optionally the write-only `settings._auth_client_secret`. Both are reserved for Campfire. See [sign-in providers](/Campfire/plugins/#sign-in-providers).
 
 For a plugin declaring a `webhook` trigger, set `settings._webhook_secret` to a random signing key (32–4,096 UTF-8 bytes). It is required to enable the plugin. Its name appears in `configured_secrets` when set, but it is not a manifest setting and the plugin cannot read it. The key applies to every webhook action and assigned server in this installation.
 
@@ -348,6 +352,10 @@ When starting OIDC from a notification, use `?inbox=true` on GET or `"inbox": tr
 
 On `403` (`auth.recent_authentication_required`), sign in again and use the new session's CSRF token. If the window closes during OIDC linking, the callback redirects with `oidc_error=recent_authentication_required`. Restart the link after signing in.
 
+**Sign-in options:** `GET /auth/session` reports `local_login` separately from `login_providers`. Each listed provider has an `id`, `name`, `linked` and `auto_link_email`. Both flags are false when signed out. The built-in OpenID Connect provider uses `id: "oidc"` and the `/auth/oidc/*` routes. When `auto_link_email` is true, administrators can pre-provision accounts by email without a local password. The list is omitted when no providers are available.
+
+**Plugin sign-in:** Plugin entries also include `issuer` and an opaque `revision`. They require explicit linking and never support automatic email linking. Use the plugin ID in the routes below and send the revision shown with the selected issuer. If the provider changes, reload the session and ask the user to review the new provider before retrying. Linking requires a recent browser session and CSRF token. A failed callback redirects with `provider_error=1`, `recent_authentication_required` or `remembered_authentication_unavailable`. See [plugin sign-in](/Campfire/authentication/oidc/#plugin-sign-in).
+
 **MFA enrollment:** Send the new authenticator's six-digit `code` to `POST /auth/mfa/confirm` within ten minutes, in the same session that started enrollment. The first device returns ten single-use `recovery_codes`. Store them securely now; they are shown only once. Additional devices return `{"recovery_codes":[]}` and leave existing codes valid.
 
 | Method and path                         | Purpose                                                                                                                                                                                                              |
@@ -360,6 +368,9 @@ On `403` (`auth.recent_authentication_required`), sign in again and use the new 
 | `POST /auth/oidc/start`                 | Send `{ "stay_signed_in": true }` as JSON from the panel origin to request a longer session. Returns `{ "url": "…" }` for browser navigation.                                                                        |
 | `GET /auth/oidc/callback`               | Complete the provider's redirect.                                                                                                                                                                                    |
 | `POST /auth/oidc/link`                  | Begin linking the signed-in account. Returns a provider URL.                                                                                                                                                         |
+| `POST /auth/plugins/{id}/start`         | Send `{ "revision": "…" }` as JSON from the panel origin with optional booleans `stay_signed_in` and `inbox`. Returns `{ "url": "…" }` for browser navigation.                                                       |
+| `POST /auth/plugins/{id}/link`          | Send `{ "revision": "…" }` as JSON to start linking this provider to the signed-in account. Returns a provider URL.                                                                                                  |
+| `GET /auth/plugins/{id}/callback`       | Complete a single-use sign-in or link for this provider in the initiating browser.                                                                                                                                   |
 | `GET /auth/profile/history`             | Browser session only; unavailable in View as. Returns `items` (up to 50 newest retained audit records attributed to this user ID) and `retention_days` (0 means no age limit). No actor selector.                    |
 | `GET /auth/profile/ssh-keys`            | List the signed-in account’s SFTP keys (`id`, `name`, `fingerprint`). These routes require an interactive session and are unavailable in View as.                                                                    |
 | `POST /auth/profile/ssh-keys`           | Send `name` and one OpenSSH `public_key`. Returns `201` with key metadata. Up to 32 keys per profile.                                                                                                                |

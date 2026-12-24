@@ -1,9 +1,23 @@
 import { Permission } from "./permissions";
 
+interface ProviderOption {
+  id: string;
+  name: string;
+  linked: boolean;
+  auto_link_email: boolean;
+}
+
+export interface PluginLoginProvider extends ProviderOption {
+  issuer: string;
+  revision: string;
+}
+
+export type LoginProvider =
+  (ProviderOption & { id: "oidc" }) | PluginLoginProvider;
+
 interface LoginOptions {
+  login_providers?: LoginProvider[];
   local_login: boolean;
-  oidc_enabled: boolean;
-  oidc_linked: boolean;
 }
 
 interface SessionIdentity {
@@ -19,7 +33,6 @@ interface SessionIdentity {
   expires_at: number;
   language?: string;
   version?: string;
-  oidc_auto_link_email?: boolean;
   view_as?: {
     admin_user_id: number;
     admin_username: string;
@@ -36,25 +49,75 @@ export interface AuthenticatedSession extends LoginOptions, SessionIdentity {
 type SignedOutSession = LoginOptions & {
   authenticated: false;
   setup_required: boolean;
-  oidc_linked: false;
 } & { [K in keyof SessionIdentity]?: never };
 
 export type AuthState = AuthenticatedSession | SignedOutSession;
 
 const permissions = new Set<string>(Object.values(Permission));
 
+function isProviderIssuer(issuer: string) {
+  try {
+    const url = new URL(issuer);
+    // Browser URL parsers disagree on malformed IDNA labels. Plugin issuers
+    // exclude all such labels, even when a parser accepts them.
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      !/(^|\.)xn--/.test(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseLoginProvider(
+  value: unknown,
+  authenticated: boolean,
+): LoginProvider | null {
+  if (!value || typeof value !== "object") return null;
+  const { id, name, linked, auto_link_email, issuer, revision } =
+    value as Record<string, unknown>;
+  if (
+    typeof id !== "string" ||
+    typeof name !== "string" ||
+    !name.trim() ||
+    typeof linked !== "boolean" ||
+    typeof auto_link_email !== "boolean"
+  )
+    return null;
+  const option = {
+    name,
+    linked: authenticated && linked,
+    auto_link_email: authenticated && auto_link_email,
+  };
+  if (id === "oidc") {
+    return issuer === undefined && revision === undefined
+      ? { id, ...option }
+      : null;
+  }
+  // Only a complete, revision-bound plugin choice can start an external redirect.
+  if (
+    !/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$/.test(id) ||
+    typeof issuer !== "string" ||
+    !isProviderIssuer(issuer) ||
+    typeof revision !== "string" ||
+    !revision ||
+    auto_link_email
+  )
+    return null;
+  return { id, ...option, issuer, revision };
+}
+
 function hasLoginOptions(
   value: unknown,
-): value is LoginOptions & Record<string, unknown> {
+): value is Omit<LoginOptions, "login_providers"> & Record<string, unknown> {
   return (
     typeof value === "object" &&
     value !== null &&
     "local_login" in value &&
-    typeof value.local_login === "boolean" &&
-    "oidc_enabled" in value &&
-    typeof value.oidc_enabled === "boolean" &&
-    "oidc_linked" in value &&
-    typeof value.oidc_linked === "boolean"
+    typeof value.local_login === "boolean"
   );
 }
 
@@ -82,8 +145,6 @@ function isAuthenticatedSession(
     typeof value.csrf_token === "string" &&
     value.csrf_token.trim().length > 0 &&
     positiveInteger(value.expires_at) &&
-    (value.oidc_auto_link_email === undefined ||
-      typeof value.oidc_auto_link_email === "boolean") &&
     (preview === undefined ||
       (typeof preview === "object" &&
         preview !== null &&
@@ -98,18 +159,26 @@ function isAuthenticatedSession(
 // variant explicitly: no stale identity, grant or token may survive sign-out.
 export function parseAuthState(value: unknown): AuthState | null {
   if (!hasLoginOptions(value)) return null;
-  if (isAuthenticatedSession(value)) return value;
+  // Discard malformed optional choices without blocking local recovery.
+  const { login_providers, ...session } = value;
+  const providers = Array.isArray(login_providers)
+    ? login_providers
+        .map((entry: unknown) =>
+          parseLoginProvider(entry, session.authenticated === true),
+        )
+        .filter((entry) => entry !== null)
+    : [];
+  const choices = providers.length ? { login_providers: providers } : {};
+  if (isAuthenticatedSession(session)) return { ...session, ...choices };
   if (
-    value.authenticated !== false ||
-    typeof value.setup_required !== "boolean" ||
-    value.oidc_linked !== false
+    session.authenticated !== false ||
+    typeof session.setup_required !== "boolean"
   )
     return null;
   return {
     authenticated: false,
-    setup_required: value.setup_required,
-    local_login: value.local_login,
-    oidc_enabled: value.oidc_enabled,
-    oidc_linked: false,
+    setup_required: session.setup_required,
+    local_login: session.local_login,
+    ...choices,
   };
 }

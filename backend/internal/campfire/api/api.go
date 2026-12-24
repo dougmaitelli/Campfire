@@ -41,7 +41,6 @@ type API struct {
 	auth            *service.AuthService
 	access          *service.AccessService
 	origin          panelorigin.Origin
-	oidc            *service.OIDCService
 	activity        *service.ActivityService
 	serverActivity  *repository.ServerActivityRepository
 	notifications   *service.NotificationService
@@ -90,9 +89,6 @@ func (a *API) WithServerActivity(store *repository.ServerActivityRepository) *AP
 	a.serverActivity = store
 	return a
 }
-
-// WithOIDC enables the optional provider login routes.
-func (a *API) WithOIDC(provider *service.OIDCService) *API { a.oidc = provider; return a }
 
 // WithAuthentication enables the mandatory administrator boundary for all panel routes.
 func (a *API) WithAuthentication(auth *service.AuthService, origin panelorigin.Origin) *API {

@@ -34,6 +34,8 @@ export function PluginActionDialog({
       description += ` ${t("plugins.webhookApproval")}`;
   } else if (action === "disable") {
     description = t("plugins.disableHelp", { id });
+    if (manifest.auth_provider)
+      description += ` ${t("plugins.disableProvider")}`;
     if (pages?.length) description += ` ${t("plugins.disablePages")}`;
     if (hasServerTriggers(manifest)) {
       description += ` ${t("plugins.disableRuns")}`;

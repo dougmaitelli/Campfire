@@ -8,17 +8,36 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/plugins"
 	"campfire/internal/campfire/webpush"
+
+	"gorm.io/gorm"
 )
+
+func approveLoginPlugin(t *testing.T, db *database.Database, id string) string {
+	t.Helper()
+
+	m := plugins.Manifest{Schema: 1, APIVersion: 1, ID: id, Name: "Club", Version: "1.0.0", Permissions: []string{plugins.PermissionAuthProvider}, AuthProvider: &plugins.AuthProvider{Issuer: "https://login.example.org"}}
+
+	row := database.Plugin{ID: id, Manifest: m, State: plugins.Enabled, ApprovedBy: 1, Generation: "active", Settings: map[string]string{plugins.AuthClientIDKey: "campfire"}, SecretRefs: map[string]string{}}
+	if err := db.ORM().Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	return (plugins.Installation{Manifest: m, Settings: row.Settings}).LoginProviderID()
+}
 
 func TestLoginProvidersFilterSessionsAndPreserveIndependentLogins(t *testing.T) {
 	ctx := t.Context()
 	auth, db, issuer, config := oidcFixture(t)
 	config.DisableLocal = true
 
-	const first, second = "plugin:example.first", "plugin:example.second"
+	first := approveLoginPlugin(t, db, "example.first")
+	second := approveLoginPlugin(t, db, "example.second")
 
-	provider, err := auth.ConfigureLoginProviders(ctx, config, first, second)
+	auth.WithLoginSource(PluginLogins(config.PublicURL, nil))
+
+	provider, err := auth.configureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +59,7 @@ func TestLoginProvidersFilterSessionsAndPreserveIndependentLogins(t *testing.T) 
 		session.Provider = id
 		tokens[id] = raw
 
-		if err := auth.store.CreateSession(ctx, session, "", time.Now()); err != nil {
+		if err := db.ORM().Omit("User").Create(&session).Error; err != nil {
 			t.Fatal(err)
 		}
 
@@ -60,7 +79,12 @@ func TestLoginProvidersFilterSessionsAndPreserveIndependentLogins(t *testing.T) 
 	checkSessions := func(current string, want ...string) {
 		t.Helper()
 
-		listed, err := auth.Sessions(ctx, tokens[current])
+		owner, _, err := auth.Session(ctx, tokens[current])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		listed, err := auth.Sessions(ctx, owner)
 		if err != nil || len(listed) != len(want) {
 			t.Fatalf("sessions for %q: got %v, want providers %v: %v", current, listed, want, err)
 		}
@@ -111,16 +135,27 @@ func TestLoginProvidersFilterSessionsAndPreserveIndependentLogins(t *testing.T) 
 		t.Fatal("linking the first OIDC administrator retained a local session", err)
 	}
 
-	auth = NewAuthService(auth.store)
-	if _, err := auth.ConfigureLoginProviders(ctx, config, second); err != nil {
+	setFirst := func(state plugins.InstallationState) {
+		t.Helper()
+
+		if err := db.ORM().Model(&database.Plugin{}).Where("id = ?", "example.first").Update("state", state).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setFirst(plugins.Disabled)
+
+	auth = NewAuthService(auth.store).WithLoginSource(PluginLogins(config.PublicURL, nil))
+	if err := auth.ConfigureLoginProviders(ctx, config); err != nil {
 		t.Fatal(err)
 	}
 
 	checkSessions(second, database.OIDCProvider, second)
 	checkDevices(second)
 
-	auth = NewAuthService(auth.store)
-	if _, err := auth.ConfigureLoginProviders(ctx, OIDCConfig{}, first, second); err != nil {
+	setFirst(plugins.Enabled)
+
+	auth = NewAuthService(auth.store).WithLoginSource(PluginLogins(config.PublicURL, nil))
+	if err := auth.ConfigureLoginProviders(ctx, OIDCConfig{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -133,12 +168,76 @@ func TestLoginProvidersFilterSessionsAndPreserveIndependentLogins(t *testing.T) 
 	}
 }
 
-func TestLoginProvidersRejectReservedAndDuplicateIDs(t *testing.T) {
-	auth, _, _, _ := oidcFixture(t)
+func TestLoginProvidersRejectDuplicateRegistrations(t *testing.T) {
+	auth, db, _, config := oidcFixture(t)
+	approveLoginPlugin(t, db, "example.first")
 
-	for _, ids := range [][]string{{""}, {database.OIDCProvider}, {"plugin:example.one", "plugin:example.one"}} {
-		if _, err := auth.ConfigureLoginProviders(t.Context(), OIDCConfig{}, ids...); err == nil {
-			t.Fatalf("registered invalid providers %q", ids)
+	source := PluginLogins(config.PublicURL, nil)
+	auth.WithLoginSource(source).WithLoginSource(source)
+
+	if err := auth.ConfigureLoginProviders(t.Context(), OIDCConfig{}); err == nil {
+		t.Fatal("registered duplicate providers")
+	}
+}
+
+func TestLoginProviderSessionReads(t *testing.T) {
+	ctx := t.Context()
+	auth, db, _, config := oidcFixture(t)
+	first := approveLoginPlugin(t, db, "example.first")
+	approveLoginPlugin(t, db, "example.second")
+	auth.WithLoginSource(PluginLogins(config.PublicURL, nil))
+
+	if err := auth.ConfigureLoginProviders(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+
+	session, raw := newUserSession(1, 1, time.Now(), false)
+
+	session.Provider = first
+	if err := db.ORM().Omit("User").Create(&session).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var pluginRows, identityReads int64
+
+	if err := db.ORM().Callback().Query().After("gorm:query").Register("test:provider-reads", func(tx *gorm.DB) {
+		switch tx.Statement.Table {
+		case "plugins":
+			pluginRows += tx.RowsAffected
+		case "user_identities":
+			identityReads++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := auth.Session(ctx, raw); err != nil || pluginRows != 1 {
+		t.Errorf("session read %d provider rows, want one: %v", pluginRows, err)
+	}
+
+	choices, err := auth.LoginChoices(ctx, 1, true)
+	if err != nil || len(choices) != 3 || identityReads != 1 {
+		t.Errorf("%d choices, %d identity queries, want 3 and 1: %v", len(choices), identityReads, err)
+	}
+
+	if err := db.ORM().Model(&database.Plugin{}).Where("id = ?", "example.first").Update("settings", `{"_auth_client_id":"changed"}`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := auth.Session(ctx, raw); !errors.Is(err, ErrAuthentication) {
+		t.Fatal("accepted an old provider binding", err)
+	}
+}
+func TestLoginProviderCannotBeSelectedByPasswordSession(t *testing.T) {
+	auth, db, _, _ := oidcFixture(t)
+	provider := approveLoginPlugin(t, db, "example.first")
+
+	for _, id := range []string{provider, database.OIDCProvider} {
+		session, _ := newUserSession(1, 1, time.Now(), false)
+		session.Provider = id
+
+		if err := auth.store.CreateSession(t.Context(), session, "", time.Now()); !errors.Is(err, ErrAuthentication) {
+			t.Error("accepted a password session with an external authority", err)
 		}
 	}
 }

@@ -23,17 +23,27 @@ type authState struct {
 	Authenticated bool   `json:"authenticated"`
 	SetupRequired bool   `json:"setup_required"`
 	*service.Principal
-	CSRFToken    string       `json:"csrf_token,omitempty"`
-	ExpiresAt    int64        `json:"expires_at,omitempty"`
-	LocalLogin   bool         `json:"local_login"`
-	OIDCAutoLink bool         `json:"oidc_auto_link_email,omitempty"`
-	OIDCEnabled  bool         `json:"oidc_enabled"`
-	OIDCLinked   bool         `json:"oidc_linked"`
-	ViewAs       *viewAsState `json:"view_as,omitempty"`
-	ViewAsEnded  bool         `json:"view_as_ended,omitempty"`
+	CSRFToken      string                `json:"csrf_token,omitempty"`
+	ExpiresAt      int64                 `json:"expires_at,omitempty"`
+	LocalLogin     bool                  `json:"local_login"`
+	LoginProviders []service.LoginOption `json:"login_providers,omitempty"`
+	ViewAs         *viewAsState          `json:"view_as,omitempty"`
+	ViewAsEnded    bool                  `json:"view_as_ended,omitempty"`
 }
 
 type principalKey struct{}
+type ownerSessionKey struct{}
+
+// ownerSession is for immediate browser-only account reads. Mutations and
+// long-running responses must recheck the session at the point of use.
+func ownerSession(r *http.Request) (database.UserSession, error) {
+	session, ok := r.Context().Value(ownerSessionKey{}).(database.UserSession)
+	if !ok || session.UserID != currentUser(r).UserID {
+		return database.UserSession{}, service.ErrAuthentication
+	}
+
+	return session, nil
+}
 
 func currentUser(r *http.Request) service.Principal {
 	principal, _ := r.Context().Value(principalKey{}).(service.Principal)
@@ -124,6 +134,19 @@ func restrictTokenRoutes(next http.Handler) http.Handler {
 	})
 }
 
+// Only these two operations with one unescaped ID segment are public. Linking
+// always goes through the browser session, CSRF and preview checks below.
+func publicPluginLogin(r *http.Request) bool {
+	path, ok := strings.CutPrefix(r.URL.Path, "/api/v1/auth/plugins/")
+	if !ok || r.URL.EscapedPath() != r.URL.Path {
+		return false
+	}
+
+	id, operation, ok := strings.Cut(path, "/")
+
+	return ok && id != "" && (r.Method == http.MethodPost && operation == "start" || r.Method == http.MethodGet && operation == "callback")
+}
+
 func (a *API) authenticate(policy authPolicy, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -176,7 +199,7 @@ func (a *API) authenticate(policy authPolicy, next http.Handler) http.Handler {
 		public := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 			(r.URL.Path == "/api/v1/auth/session" || r.URL.Path == "/api/v1/auth/oidc/start" || r.URL.Path == "/api/v1/auth/oidc/callback") ||
 			r.Method == http.MethodPost && (r.URL.Path == "/api/v1/auth/login" || r.URL.Path == "/api/v1/auth/setup" || r.URL.Path == "/api/v1/auth/oidc/start")
-		if public {
+		if public || publicPluginLogin(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -216,6 +239,10 @@ func (a *API) authenticate(policy authPolicy, next http.Handler) http.Handler {
 		if err != nil {
 			writeError(w, err)
 			return
+		}
+
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/api/v1/auth/") && principal.UserID == session.UserID {
+			r = r.WithContext(context.WithValue(r.Context(), ownerSessionKey{}, session))
 		}
 
 		next.ServeHTTP(w, withPrincipal(r, principal))
@@ -270,7 +297,7 @@ func (a *API) authSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, authState{SetupRequired: setup, LocalLogin: localLogin, OIDCEnabled: a.oidc != nil})
+	a.writeAuthState(w, r, authState{SetupRequired: setup, LocalLogin: localLogin})
 }
 
 func (a *API) writeLoginState(w http.ResponseWriter, r *http.Request, session database.UserSession) {
@@ -292,23 +319,30 @@ func (a *API) writeLoginState(w http.ResponseWriter, r *http.Request, session da
 	state.Principal = &principal
 	state.ViewAs = preview
 
-	state.OIDCAutoLink = a.auth.OIDCAutoLinkEnabled()
-
 	state.LocalLogin, err = a.auth.LocalLoginEnabled(r.Context())
 	if err != nil {
 		writeAuthError(w, err)
 		return
 	}
 
-	state.OIDCEnabled = a.oidc != nil
-	if a.oidc != nil {
-		state.OIDCLinked, err = a.oidc.Linked(r.Context(), principal.UserID)
-		if err != nil {
-			writeAuthError(w, err)
-			return
-		}
+	a.writeAuthState(w, r, state)
+}
+
+func (a *API) writeAuthState(w http.ResponseWriter, r *http.Request, state authState) {
+	var userID int64
+	if state.Principal != nil {
+		userID = state.UserID
 	}
 
+	includeAdditional := !state.SetupRequired && state.ViewAs == nil && r.URL.Path != "/api/v1/auth/setup"
+
+	options, err := a.auth.LoginChoices(r.Context(), userID, includeAdditional)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+
+	state.LoginProviders = options
 	writeJSON(w, http.StatusOK, state)
 }
 

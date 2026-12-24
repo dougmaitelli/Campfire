@@ -431,6 +431,70 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(page.getByText("No plugins installed")).toBeVisible();
 });
 
+test("a failed session check after saving an enabled sign-in provider hides management until Retry", async ({
+  page,
+}) => {
+  await openInventory(page);
+  const file = packageFile(
+    {
+      schema: 1,
+      id: "example.login",
+      name: "Team ID",
+      version: "1.0.0",
+      api_version: 1,
+      permissions: ["auth.provider"],
+      auth_provider: { issuer: "https://login.example.org/tenant" },
+    },
+    true,
+  );
+  await page.getByRole("button", { name: "Install plugin" }).click();
+  const install = page.getByRole("dialog", { name: "Install plugin" });
+  await install.getByLabel("Plugin package").setInputFiles(file);
+  await install.getByRole("button", { name: "Install plugin" }).click();
+  const drawer = page.getByRole("dialog", { name: "Team ID" });
+  const settings = drawer.getByRole("tab", { name: "Settings" });
+  const client = drawer.getByLabel("Client ID", { exact: true });
+  const save = drawer.getByRole("button", { name: "Save changes" });
+  await settings.click();
+  await client.fill("campfire");
+  await save.click();
+  await drawer.getByRole("button", { name: "Enable plugin" }).click();
+
+  const callback =
+    "https://panel.example.test/api/v1/auth/plugins/example.login/callback";
+  await page.route("**/api/v1/plugins/example.login/enable", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), auth_callback_url: callback },
+    });
+  });
+  await page.getByRole("button", { name: "Approve and enable" }).click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await settings.click();
+  await expect(drawer.getByText(callback, { exact: true })).toBeVisible();
+  await client.fill("campfire-replacement");
+  await page.route("**/api/v1/auth/session", (route) => route.abort(), {
+    times: 1,
+  });
+  const saved = page.waitForResponse(
+    "**/api/v1/plugins/example.login/configuration",
+  );
+  await save.click();
+  const plugin: Plugin = await (await saved).json();
+  expect(plugin.settings?._auth_client_id).toBe("campfire-replacement");
+
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(drawer).toHaveCount(0);
+  const navigation = page.getByRole("navigation", { name: "Main navigation" });
+  await expect(navigation).toHaveCount(0);
+  await page.context().clearCookies();
+  await retry.click();
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  await expect(navigation).toHaveCount(0);
+});
+
 test("review a publisher update before disabling, replacing and reapproving", async ({
   page,
 }) => {

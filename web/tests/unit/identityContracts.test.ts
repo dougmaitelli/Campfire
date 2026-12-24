@@ -9,13 +9,31 @@ const signedOut = {
   authenticated: false,
   setup_required: false,
   local_login: false,
-  oidc_enabled: true,
-  oidc_linked: false,
+  login_providers: [
+    {
+      id: "oidc",
+      name: "OpenID Connect",
+      linked: false,
+      auto_link_email: false,
+    },
+  ],
 };
 
 test("session discovery drops stale identity and grants on sign-out; login cannot accept a signed-out response", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-    Response.json({ ...authenticatedSession, admin: true, ...signedOut }),
+    Response.json({
+      ...authenticatedSession,
+      admin: true,
+      ...signedOut,
+      login_providers: [
+        {
+          ...signedOut.login_providers[0],
+          linked: true,
+          auto_link_email: true,
+          csrf_token: "stale",
+        },
+      ],
+    }),
   );
   expect(await readSession(new AbortController().signal)).toEqual(signedOut);
   await expect(authenticate(credentials, false)).rejects.toThrow(

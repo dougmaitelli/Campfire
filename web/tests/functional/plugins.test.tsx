@@ -16,14 +16,21 @@ import type {
   PluginSummary,
   PluginUpdate,
 } from "../../src/api/plugins";
+import { AccountMenu } from "../../src/components/navigation/AccountMenu";
 import { ConnectionStatusProvider } from "../../src/components/status/ConnectionStatus";
 import {
   NotificationCategory,
   ServerAction,
 } from "../../src/contracts/domains";
+import {
+  AuthenticationProvider,
+  useAuthentication,
+} from "../../src/hooks/useAuthentication";
 import i18n from "../../src/i18n";
+import { AuthenticationPage } from "../../src/pages/AuthenticationPage";
 import { PluginsPage } from "../../src/pages/PluginsPage";
 import { useCurrentRoute } from "../../src/routing/useCurrentPage";
+import { authenticatedSession } from "../fixtures";
 import { pageFixture } from "../pageFixture";
 
 const installed: Plugin = {
@@ -121,10 +128,32 @@ async function stalledRead(signal: AbortSignal): Promise<Response> {
   throw signal.reason;
 }
 
-async function open(plugin = installed, updates: PluginUpdate[] = []) {
+function PluginManagement() {
+  const { session } = useAuthentication();
+  return session?.authenticated ? (
+    <ConnectionStatusProvider>
+      <AccountMenu />
+      <PluginsPage />
+    </ConnectionStatusProvider>
+  ) : (
+    <AuthenticationPage />
+  );
+}
+
+const admin = { ...authenticatedSession, admin: true };
+
+async function open(
+  plugin = installed,
+  updates: PluginUpdate[] = [],
+  session = admin,
+) {
   const api = {
+    session: vi.fn<() => Response | Promise<Response>>(() =>
+      Response.json(admin),
+    ),
     inventory: [plugin],
     updates,
+    listUpdates: vi.fn((): Response => Response.json(api.updates)),
     list: vi.fn<(signal: AbortSignal) => Promise<Response>>(),
     detail: vi.fn<(signal: AbortSignal) => Response | Promise<Response>>(),
     runs: [] as PluginRun[],
@@ -137,11 +166,14 @@ async function open(plugin = installed, updates: PluginUpdate[] = []) {
     write:
       vi.fn<(url: string, init: RequestInit) => Response | Promise<Response>>(),
   };
+  api.session.mockReturnValueOnce(Response.json(session));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (init.method) return api.write(url, init);
+    if (url === "/api/v1/auth/session") return api.session();
     if (url === "/api/v1/plugins") return api.list(init.signal!);
-    if (url === "/api/v1/plugins/updates") return Response.json(api.updates);
-    if (url === "/api/v1/plugins/relay") return api.detail(init.signal!);
+    if (url === "/api/v1/plugins/updates") return api.listUpdates();
+    if (url === `/api/v1/plugins/${plugin.manifest.id}`)
+      return api.detail(init.signal!);
     if (url === "/api/v1/servers") return api.servers(init.signal!);
     if (url.startsWith("/api/v1/plugins/relay/activity?"))
       return Response.json(pageFixture(api.runs));
@@ -166,9 +198,9 @@ async function open(plugin = installed, updates: PluginUpdate[] = []) {
   api.detail.mockImplementation(() => Response.json(api.inventory[0]));
   await act(async () => {
     render(
-      <ConnectionStatusProvider>
-        <PluginsPage />
-      </ConnectionStatusProvider>,
+      <AuthenticationProvider>
+        <PluginManagement />
+      </AuthenticationProvider>,
     );
   });
   await click(button(plugin.manifest.name));
@@ -690,6 +722,400 @@ test("removal preserves a dirty drawer and one confirmed browser navigation disc
   } finally {
     history.replaceState(null, "", previous);
   }
+});
+
+const issuer = "https://login.example.org/tenant/campfire";
+const callbackURL =
+  "https://panel.example.test/api/v1/auth/plugins/example.login/callback";
+const loginPlugin: Plugin = {
+  ...installed,
+  auth_callback_url: callbackURL,
+  manifest: {
+    ...installed.manifest,
+    id: "example.login",
+    name: "Team ID",
+    permissions: ["auth.provider"],
+    auth_provider: { issuer },
+    settings: [],
+    subscriptions: [],
+  },
+  server_ids: [],
+  settings: { _auth_client_id: "campfire-panel" },
+  configured_secrets: [],
+};
+
+const provider = {
+  id: loginPlugin.manifest.id,
+  name: loginPlugin.manifest.name,
+  issuer,
+  revision: "approved",
+  linked: false,
+  auto_link_email: false,
+};
+
+test("enabling and disabling a provider updates account links without signing in again", async () => {
+  const api = await open(loginPlugin);
+  await click(button("Review access"));
+  await click(button("Enable plugin"));
+  api.write.mockReturnValueOnce(
+    Response.json({ ...loginPlugin, state: "enabled", revision: "approved" }),
+  );
+  api.session.mockReturnValueOnce(
+    Response.json({ ...admin, login_providers: [provider] }),
+  );
+  await click(button("Approve and enable"));
+  await click(screen.getByText("Close"));
+  await click(button("Account options for Friend"));
+  button(`Link Team ID ${issuer}`);
+  await click(button("Account options for Friend"));
+
+  api.inventory = [{ ...loginPlugin, state: "enabled", revision: "approved" }];
+  await click(button("Team ID"));
+  await click(button("Disable plugin"));
+  api.write.mockReturnValueOnce(
+    Response.json({ ...loginPlugin, revision: "disabled" }),
+  );
+  const confirm = within(
+    screen.getByRole("dialog", { name: "Disable plugin?" }),
+  );
+  confirm.getByText(/signs out.*push subscriptions/i);
+  await click(confirm.getByRole("button", { name: "Disable plugin" }));
+  await click(screen.getByText("Close"));
+  await click(button("Account options for Friend"));
+  expect(screen.queryByRole("button", { name: /Link Team ID/ })).toBeNull();
+});
+
+test("a pending configuration refresh cannot hide a subsequently enabled provider", async () => {
+  const api = await open(loginPlugin);
+  const replies = new EventTarget();
+  api.session
+    .mockImplementationOnce(async () => {
+      await once(replies, "configured");
+      return Response.json(admin);
+    })
+    .mockImplementationOnce(async () => {
+      await once(replies, "enabled");
+      return Response.json({ ...admin, login_providers: [provider] });
+    });
+  tab("Settings");
+  api.write.mockReturnValueOnce(
+    Response.json({ ...loginPlugin, revision: "configured" }),
+  );
+  await click(button("Save changes"));
+  await click(button("Enable plugin"));
+  api.write.mockReturnValueOnce(
+    Response.json({ ...loginPlugin, state: "enabled", revision: "approved" }),
+  );
+  await click(button("Approve and enable"));
+  await act(async () => {
+    replies.dispatchEvent(new Event("configured"));
+  });
+  await act(async () => {
+    replies.dispatchEvent(new Event("enabled"));
+  });
+  await click(screen.getByText("Close"));
+  await click(button("Account options for Friend"));
+  expect(
+    screen.queryByRole("button", { name: `Link Team ID ${issuer}` }),
+  ).not.toBeNull();
+});
+
+test("deletion warns about account links even when neither retained version offers sign-in", async () => {
+  await open({
+    ...installed,
+    previous_manifest: { ...installed.manifest, version: "0.9.0" },
+  });
+  await click(button("Delete"));
+  const dialog = screen.getByRole("dialog", { name: "Delete plugin?" });
+  expect(dialog.textContent).toMatch(/permanently removes.*account links/i);
+});
+
+test.each(["Delete", "Roll back"])(
+  "%s removes stale account links when the provider disappears",
+  async (action) => {
+    const previous = {
+      ...installed.manifest,
+      id: loginPlugin.manifest.id,
+      version: "0.9.0",
+    };
+    const api = await open(
+      { ...loginPlugin, previous_manifest: previous },
+      [],
+      { ...admin, login_providers: [provider] },
+    );
+    await click(button(action));
+    if (action === "Delete") {
+      api.write.mockReturnValueOnce(new Response(null, { status: 204 }));
+      const dialog = screen.getByRole("dialog", { name: "Delete plugin?" });
+      expect(dialog.textContent).toMatch(/permanently removes.*account links/i);
+      await click(within(dialog).getByRole("button", { name: action }));
+    } else {
+      api.write.mockReturnValueOnce(
+        Response.json({
+          ...installed,
+          manifest: previous,
+          revision: "rolled-back",
+        }),
+      );
+      await click(button(action));
+      await click(screen.getByText("Close"));
+    }
+    await click(button("Account options for Friend"));
+    expect(screen.queryByRole("button", { name: /Link Team ID/ })).toBeNull();
+  },
+);
+
+test("a failed provider recheck hides management until Retry verifies the session", async () => {
+  const plugin: Plugin = { ...loginPlugin, state: "enabled" };
+  const api = await open(plugin);
+  tab("Settings");
+  api.write.mockReturnValueOnce(
+    Response.json({ ...plugin, revision: "saved" }),
+  );
+  api.session.mockRejectedValueOnce(new TypeError("offline"));
+  await click(button("Save changes"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Account options/ })).toBeNull();
+  expect(api.listUpdates).toHaveBeenCalledTimes(1);
+  api.session.mockReturnValueOnce(
+    Response.json({
+      authenticated: false,
+      setup_required: false,
+      local_login: true,
+      login_providers: [{ ...provider, revision: "saved" }],
+    }),
+  );
+  await click(button("Retry"));
+  button(`Sign in with Team ID ${issuer}`);
+  expect(api.write).toHaveBeenCalledTimes(1);
+});
+
+test("saving a provider that revokes this session returns to sign-in without another privileged read", async () => {
+  const plugin: Plugin = { ...loginPlugin, state: "enabled" };
+  const api = await open(plugin);
+  tab("Settings");
+  expect(screen.queryByRole("alert")?.textContent).toMatch(
+    /every time you save.*browser sessions.*push subscriptions.*including your own/i,
+  );
+  api.write.mockReturnValueOnce(
+    Response.json({ ...plugin, revision: "saved" }),
+  );
+  api.session.mockReturnValueOnce(
+    Response.json({
+      authenticated: false,
+      setup_required: false,
+      local_login: true,
+      login_providers: [{ ...provider, revision: "saved" }],
+    }),
+  );
+  await click(button("Save changes"));
+  button(`Sign in with Team ID ${issuer}`);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api.write).toHaveBeenCalledTimes(1);
+  expect(api.listUpdates).toHaveBeenCalledTimes(1);
+});
+
+test.each(["Update plugin", "Roll back"])(
+  "%s warns about saved credentials only when the issuer changes",
+  async (action) => {
+    const target = {
+      ...loginPlugin.manifest,
+      version: action === "Roll back" ? "0.9.0" : "2.0.0",
+      auth_provider: { issuer: "https://login.example.org/other" },
+    };
+    const api = await open({
+      ...loginPlugin,
+      configured_secrets: ["_auth_client_secret"],
+      previous_manifest: target,
+    });
+    await click(button(action));
+    if (action === "Update plugin") {
+      async function preview(nextIssuer: string) {
+        api.write.mockReturnValueOnce(
+          Response.json({ ...target, auth_provider: { issuer: nextIssuer } }),
+        );
+        await act(async () => {
+          fireEvent.change(screen.getByLabelText("Plugin package"), {
+            target: {
+              files: [new File(["package"], "example.login.campfire-plugin")],
+            },
+          });
+        });
+      }
+      await preview(issuer);
+      expect(button(action).disabled).toBe(false);
+      expect(screen.queryByRole("alert")).toBeNull();
+      await preview(target.auth_provider.issuer);
+    }
+    const warning = screen.queryByRole("alert")?.textContent;
+    expect(warning).toMatch(
+      /issuer.*permanently delete.*Client ID.*Client secret/i,
+    );
+    expect(warning).not.toContain("campfire-panel");
+    expect(
+      screen.queryByRole("region", { name: "Settings changes" }),
+    ).toBeNull();
+  },
+);
+
+test("provider approval shows the full issuer and panel-wide trust without a server scope", async () => {
+  const previous = "https://login.example.org/old";
+  const api = await open({
+    ...loginPlugin,
+    previous_manifest: {
+      ...loginPlugin.manifest,
+      version: "0.9.0",
+      auth_provider: { issuer: previous },
+    },
+  });
+  screen.getByText(callbackURL);
+  await click(button("Roll back"));
+  expect(screen.queryByText(/\/api\/v1\/auth\/plugins\//)).toBeNull();
+  const warning = screen.getByRole("alert").textContent;
+  expect(warning).toContain("Client ID");
+  expect(warning).not.toContain("Client secret");
+  expect(screen.getByText(issuer).closest("div")?.textContent).toContain(
+    "Removed",
+  );
+  expect(screen.getByText(previous).closest("div")?.textContent).toContain(
+    "Added",
+  );
+  screen.getByText(/trust this issuer/i);
+  await click(button("Cancel"));
+  await click(button("Review access"));
+  screen.getByText(issuer);
+  screen.getByText(/trust this issuer/i);
+  await click(button("Enable plugin"));
+  const dialog = screen.getByRole("dialog", { name: "Enable plugin?" });
+  expect(dialog.textContent).toContain(issuer);
+  expect(dialog.textContent).toContain(callbackURL);
+  expect(dialog.textContent).toMatch(/linked accounts.*server selection/i);
+  expect(dialog.textContent).not.toContain("Select servers");
+  expect(api.servers).not.toHaveBeenCalled();
+  api.write.mockReturnValueOnce(
+    Response.json({ ...loginPlugin, state: "enabled", revision: "approved" }),
+  );
+  await click(button("Approve and enable"));
+  expect(
+    JSON.parse(String(api.write.mock.calls[0]![1].body)).permissions,
+  ).toEqual(["auth.provider"]);
+});
+
+test("provider configuration requires a client ID for approval and never echoes the optional secret", async () => {
+  const api = await open({ ...loginPlugin, settings: {} });
+  tab("Permissions");
+  expect(button("Enable plugin").disabled).toBe(true);
+  await click(button("Configure"));
+  expect(screen.queryByText(/push subscriptions/i)).toBeNull();
+  screen.getByText(callbackURL);
+  button("Copy URL for Team ID");
+  screen.getByText(issuer);
+  const client = screen.getByLabelText<HTMLInputElement>("Client ID");
+  expect(client.type).toBe("text");
+  fireEvent.change(client, { target: { value: "campfire-panel" } });
+  const secret = screen.getByLabelText<HTMLInputElement>("Client secret");
+  expect(secret.type).toBe("password");
+  expect(secret.required).toBe(false);
+  fireEvent.change(secret, { target: { value: "secret-for-issuer" } });
+  const saved = {
+    ...loginPlugin,
+    revision: "saved",
+    configured_secrets: ["_auth_client_secret"],
+  };
+  api.write.mockReturnValueOnce(Response.json(saved));
+  await click(button("Save changes"));
+  expect(JSON.parse(String(api.write.mock.calls[0]![1].body)).settings).toEqual(
+    {
+      _auth_client_id: "campfire-panel",
+      _auth_client_secret: "secret-for-issuer",
+    },
+  );
+  expect(button("Enable plugin").disabled).toBe(false);
+  tab("Settings");
+  expect(screen.getByLabelText<HTMLInputElement>("Client secret").value).toBe(
+    "",
+  );
+  api.write.mockReturnValueOnce(
+    Response.json({ ...saved, revision: "preserved" }),
+  );
+  await click(button("Save changes"));
+  expect(JSON.parse(String(api.write.mock.calls[1]![1].body)).settings).toEqual(
+    loginPlugin.settings,
+  );
+  tab("Settings");
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "Remove saved secret: Client secret",
+    }),
+  );
+  api.write.mockReturnValueOnce(
+    Response.json({ ...loginPlugin, revision: "cleared" }),
+  );
+  await click(button("Save changes"));
+  expect(JSON.parse(String(api.write.mock.calls[2]![1].body)).settings).toEqual(
+    { ...loginPlugin.settings, _auth_client_secret: "" },
+  );
+  expect(button("Enable plugin").disabled).toBe(false);
+});
+
+test("missing public origin explains unavailable sign-in without blocking other plugin access", async () => {
+  await open({
+    ...installed,
+    manifest: {
+      ...installed.manifest,
+      id: "example.login",
+      permissions: ["auth.provider", "events.power"],
+      auth_provider: { issuer },
+    },
+    settings: { ...installed.settings, ...loginPlugin.settings },
+  });
+  const warning =
+    /sign-in is unavailable.*CAMPFIRE_PUBLIC_URL.*HTTPS.*loopback/i;
+  screen.getByText(warning);
+  expect(screen.queryByText(/\/api\/v1\/auth\/plugins\//)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Copy URL/ })).toBeNull();
+  tab("Settings");
+  screen.getByText(warning);
+  expect(screen.queryByText(/register the callback URL/i)).toBeNull();
+  expect(
+    screen.getByRole<HTMLInputElement>("checkbox", { name: /Creative/ })
+      .disabled,
+  ).toBe(false);
+  tab("Permissions");
+  screen.getByText(warning);
+  expect(button("Enable plugin").disabled).toBe(false);
+  await click(button("Enable plugin"));
+  const dialog = screen.getByRole("dialog", { name: "Enable plugin?" });
+  within(dialog).getByText(warning);
+  expect(button("Approve and enable").disabled).toBe(false);
+  await act(() => i18n.changeLanguage("pt-BR"));
+  within(dialog).getByText(
+    /login pelo plugin.*indisponível.*CAMPFIRE_PUBLIC_URL/i,
+  );
+});
+
+test("package fields cannot impersonate Campfire’s provider credentials", async () => {
+  await open({
+    ...installed,
+    manifest: {
+      ...installed.manifest,
+      id: "example.login",
+      permissions: ["auth.provider", "events.power"],
+      auth_provider: { issuer },
+      settings: [{ key: "credential", type: "secret", label: "Client secret" }],
+    },
+  });
+  tab("Settings");
+  within(screen.getByRole("group", { name: "Campfire only" })).getByLabelText(
+    "Client secret",
+  );
+  within(
+    screen.getByRole("group", {
+      name: "Plugin settings",
+      description: /never enter.*client secret/i,
+    }),
+  ).getByLabelText("Shared with plugin: Client secret");
+  screen.getByRole("checkbox", { name: /Creative/ });
 });
 
 test("webhook keys gate approval, preserve UTF-8 bytes and stay out of later scope changes", async () => {

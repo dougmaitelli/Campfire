@@ -7,10 +7,32 @@ import (
 	"campfire/internal/campfire/database/repository"
 )
 
+func TestOIDCRememberedLoginRequiresProofBeforeProfile(t *testing.T) {
+	auth, _, p, config := oidcFixture(t)
+
+	ctx := t.Context()
+	if _, err := auth.configureLoginProviders(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+
+	// A failing UserInfo endpoint must not mask a missing fresh-login proof.
+	p.profile = map[string]any{"sub": "other"}
+
+	target, cookie, err := auth.StartLogin(ctx, "", "", "", LoginStartOptions{StaySignedIn: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state := p.authorize(t, target, "profile-user", nil)
+	if login, err := auth.CompleteLogin(ctx, "", cookie, state, "valid"); !errors.Is(err, ErrRememberedAuthentication) || login.Token != "" {
+		t.Fatal("missing proof should offer standard sign-in", err)
+	}
+}
+
 func TestOIDCUserInfoProfileManagement(t *testing.T) {
 	auth, db, p, config := oidcFixture(t)
 
-	provider, err := auth.ConfigureLoginProviders(t.Context(), config)
+	provider, err := auth.configureLoginProviders(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +129,7 @@ func TestLinkProtectsExistingLocalSessions(t *testing.T) {
 	}
 
 	next, _ := newUserSession(0, 0, auth.now(), false)
-	if _, err := auth.store.CreateOIDCSession(t.Context(), repository.OIDCAccountInput{
+	if _, err := auth.store.CreateIdentitySession(t.Context(), repository.NativeOIDCAuthority(repository.OIDCAccountOptions{}), repository.IdentityInput{
 		Subject: "linked", LinkUserID: session.UserID, LinkSessionHash: browser.Hash,
 		CredentialVersion: session.CredentialVersion, Email: session.User.Email,
 	}, next, auth.now); err != nil {

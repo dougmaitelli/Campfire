@@ -3,6 +3,7 @@ package service_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -15,15 +16,110 @@ import (
 	"campfire/internal/shared/limits"
 )
 
+func TestPluginLoginCookieIsolation(t *testing.T) {
+	origin, err := panelorigin.Parse("127.0.0.1:8080", "https://Panel.example:443/")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	auth, original, authorize := service.PluginBrowserFixture(t, origin.URL)
+	handler := api.New(nil, nil, nil).WithAuthentication(auth, origin).Handler()
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	panel, _ := url.Parse(origin.URL)
+	jar.SetCookies(panel, []*http.Cookie{{Name: "campfire_session", Value: original, Path: "/api"}})
+
+	request := func(method, path, body, csrf string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), method, origin.URL+path, strings.NewReader(body))
+		if method == "POST" {
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", origin.URL)
+			r.Header.Set("X-CSRF-Token", csrf)
+		}
+
+		for _, c := range jar.Cookies(r.URL) {
+			r.AddCookie(c)
+		}
+
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		jar.SetCookies(r.URL, w.Result().Cookies())
+
+		return w
+	}
+
+	checkSession := func(linked bool) (string, []service.LoginOption) {
+		t.Helper()
+
+		var state struct {
+			CSRF    string                `json:"csrf_token"`
+			Options []service.LoginOption `json:"login_providers"`
+		}
+
+		w := request("GET", "/api/v1/auth/session", "", "")
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &state) != nil || state.CSRF == "" || len(state.Options) != 2 || state.Options[0].Linked != linked || state.Options[1].Linked {
+			t.Fatal("unexpected session or provider links", w.Code)
+		}
+
+		return state.CSRF, state.Options
+	}
+
+	var first string
+
+	csrf, providers := checkSession(false)
+	for _, provider := range providers {
+		path := "/api/v1/auth/plugins/" + provider.ID
+		w := request("POST", path+"/link", `{"revision":"`+provider.Revision+`"}`, csrf)
+
+		var result struct {
+			URL string `json:"url"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatal("link did not start", w.Code)
+		}
+
+		u, err := url.Parse(result.URL)
+		if err != nil || u.Query().Get("redirect_uri") != "https://panel.example"+path+"/callback" {
+			t.Fatal("wrong callback URL")
+		}
+
+		if provider.ID == "example.first" {
+			first = path + "/callback?code=valid&state=" + url.QueryEscape(authorize(result.URL))
+		}
+	}
+
+	// Cancelling the second tab must not consume the first tab's binding.
+	request("GET", "/api/v1/auth/plugins/example.second/callback?error=access_denied", "", "")
+
+	w := request("GET", first, "", "")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+		t.Fatal("first link lost after second provider callback", w.Code)
+	}
+
+	if _, _, err := auth.Session(t.Context(), original); err == nil {
+		t.Fatal("link did not rotate the browser session")
+	}
+
+	checkSession(true)
+
+	if replay := request("GET", first, "", ""); replay.Header().Get("Location") != "/?provider_error=1" {
+		t.Fatal("callback replay accepted")
+	}
+}
+
 func TestOIDCBrowserBindsSessionPolicyAndInboxToStart(t *testing.T) {
-	auth, oidc, authorize := service.OIDCBrowserFixture(t)
+	auth, authorize := service.OIDCBrowserFixture(t)
 
 	origin, err := panelorigin.Parse("127.0.0.1:8080", "https://panel.example")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	handler := api.New(nil, nil, nil).WithAuthentication(auth, origin).WithOIDC(oidc).Handler()
+	handler := api.New(nil, nil, nil).WithAuthentication(auth, origin).Handler()
 
 	const (
 		unavailable = "/?oidc_error=remembered_authentication_unavailable"

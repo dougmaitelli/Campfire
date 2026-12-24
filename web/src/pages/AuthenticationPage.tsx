@@ -1,4 +1,8 @@
-import { MFAChallengeError, startRememberedOIDC } from "../api/auth";
+import {
+  MFAChallengeError,
+  providerCallbackError,
+  signInProviders,
+} from "../api/auth";
 import { AccountLimits } from "../config/policies";
 import i18n from "../i18n";
 import { useTranslation } from "react-i18next";
@@ -12,25 +16,13 @@ import {
   PasswordInput,
   passwordPolicy,
 } from "../components/forms/PasswordInput";
-import { useRef, useState, type ComponentProps } from "react";
+import { Fragment, useRef, useState, type ComponentProps } from "react";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { ProviderLabel } from "../components/navigation/ProviderLabel";
 import { CampfireMark } from "../components/navigation/CampfireMark";
 import { useAuthentication } from "../hooks/useAuthentication";
 import { useCurrentRoute } from "../routing/useCurrentPage";
 import "./authentication.css";
-
-function oidcErrorKey(code: string | null) {
-  switch (code) {
-    case "remembered_authentication_unavailable":
-      return "authenticationPage.rememberedAuthenticationUnavailable";
-    case "recent_authentication_required":
-      return "accountMenu.linkRequiresRecentSignIn";
-    case "email_required":
-      return "email.providerAddressRequired";
-    default:
-      return "authenticationPage.openidConnectSignInFailedPleaseTryAgainOrContact";
-  }
-}
 
 function AuthenticationPasswordInput(props: ComponentProps<"input">) {
   const { t } = useTranslation();
@@ -76,13 +68,9 @@ export function AuthenticationPage() {
   const setup = auth.session?.setup_required === true;
   const PasswordControl = setup ? PasswordInput : AuthenticationPasswordInput;
   const localLogin = auth.session?.local_login !== false;
-  const showOIDC = !setup && !recoverMFA && auth.session?.oidc_enabled;
-  const oidcLabel = showOIDC && (
-    <>
-      {t("authenticationPage.signInWithOpenIDConnect")}
-      <ArrowRight size={18} aria-hidden="true" />
-    </>
-  );
+  const providers = setup || recoverMFA ? [] : signInProviders(auth.session);
+  const showExternal = providers.length > 0;
+  const firstLinkRequired = providers.find((provider) => provider.requiresLink);
   const sessionChoice = !setup && (
     <CheckboxField
       name="stay_signed_in"
@@ -94,10 +82,9 @@ export function AuthenticationPage() {
       {t("authenticationPage.staySignedIn")}
     </CheckboxField>
   );
-  const oidcError = new URLSearchParams(window.location.search).get(
-    "oidc_error",
-  );
-  async function submit(method: "local" | "oidc") {
+  const signInError = error ?? providerCallbackError("start");
+
+  async function submit(startProvider?: () => Promise<void>) {
     if (pending.current) return;
     if (setup && !Object.values(passwordPolicy(password)).every(Boolean)) {
       setError(t("passwordInput.invalid"));
@@ -111,8 +98,8 @@ export function AuthenticationPage() {
     setBusy(true);
     setError(null);
     try {
-      if (method === "oidc") {
-        await startRememberedOIDC(route === "notifications");
+      if (startProvider) {
+        await auth.runProviderAction(startProvider);
         return;
       }
       await auth.signIn(
@@ -191,7 +178,7 @@ export function AuthenticationPage() {
               className="authentication-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                void submit("local");
+                void submit();
               }}
             >
               <p className="authentication-description">
@@ -201,42 +188,50 @@ export function AuthenticationPage() {
                     )
                   : recoverMFA
                     ? t("authenticationPage.recoverMFADescription")
-                    : !localLogin && auth.session.oidc_enabled
+                    : !localLogin && showExternal
                       ? t("authenticationPage.useYourOrganizationAccount")
                       : t("authenticationPage.signInToAccessYourGameServers")}
               </p>
-              {(error !== null || oidcError) && (
-                <InlineMessage role="alert">
-                  {error ?? t(oidcErrorKey(oidcError))}
-                </InlineMessage>
+              {signInError && (
+                <InlineMessage role="alert">{signInError}</InlineMessage>
               )}
-              {showOIDC && (
-                <>
-                  {sessionChoice}
-                  {staySignedIn ? (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      disabled={busy}
-                      onClick={() => void submit("oidc")}
-                    >
-                      {oidcLabel}
-                    </Button>
-                  ) : (
-                    <ButtonLink
-                      variant="primary"
-                      href={
-                        route === "notifications"
-                          ? "/api/v1/auth/oidc/start?inbox=true"
-                          : "/api/v1/auth/oidc/start"
-                      }
-                    >
-                      {oidcLabel}
-                    </ButtonLink>
-                  )}
-                </>
-              )}
-              {showOIDC &&
+              {showExternal && sessionChoice}
+              {providers.map((provider) => {
+                const start = provider.startAction({
+                  stay_signed_in: staySignedIn,
+                  inbox: route === "notifications",
+                });
+                const label = (
+                  <>
+                    <ProviderLabel provider={provider} action="start" />
+                    <ArrowRight size={18} aria-hidden="true" />
+                  </>
+                );
+                return (
+                  <Fragment key={provider.key}>
+                    {provider === firstLinkRequired && (
+                      <p className="authentication-hint">
+                        {t("authenticationPage.linkProviderFirst")}
+                      </p>
+                    )}
+                    {typeof start === "string" ? (
+                      <ButtonLink variant="primary" href={start}>
+                        {label}
+                      </ButtonLink>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        disabled={busy}
+                        onClick={() => void submit(start)}
+                      >
+                        {label}
+                      </Button>
+                    )}
+                  </Fragment>
+                );
+              })}
+              {showExternal &&
                 (localLogin ? (
                   <div className="authentication-divider">
                     {t("authenticationPage.orUseYourUsername")}
@@ -356,7 +351,7 @@ export function AuthenticationPage() {
                       />
                     </FormField>
                   )}
-                  {!showOIDC && sessionChoice}
+                  {!showExternal && sessionChoice}
                   <Button
                     variant="primary"
                     disabled={busy}

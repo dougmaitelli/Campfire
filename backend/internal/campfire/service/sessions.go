@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"slices"
 	"strings"
+
+	"campfire/internal/campfire/database"
 )
 
 type sessionUserAgentKey struct{}
@@ -34,13 +37,8 @@ type LoginSession struct {
 	Current    bool   `json:"current"`
 }
 
-// Sessions lists the authenticated browser owner's usable sessions.
-func (s *AuthService) Sessions(ctx context.Context, token string) ([]LoginSession, error) {
-	current, _, err := s.Session(ctx, token)
-	if err != nil {
-		return nil, err
-	}
-
+// Sessions lists usable logins for the browser owner authenticated by the caller.
+func (s *AuthService) Sessions(ctx context.Context, current database.UserSession) ([]LoginSession, error) {
 	sessions, err := s.store.Sessions(ctx, current, s.now())
 	if err != nil {
 		return nil, err
@@ -51,9 +49,31 @@ func (s *AuthService) Sessions(ctx context.Context, token string) ([]LoginSessio
 		return nil, err
 	}
 
+	var providers []string
+	if slices.ContainsFunc(sessions, func(session database.UserSession) bool {
+		return session.Provider != "" && session.Provider != database.OIDCProvider && session.Provider != current.Provider
+	}) {
+		providers, err = s.registry.liveIDs(ctx, s.NativeLoginEnabled())
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if current.Provider != "" && current.Provider != database.OIDCProvider {
+			providers = append(providers, current.Provider)
+		}
+
+		if s.NativeLoginEnabled() {
+			providers = append(providers, database.OIDCProvider)
+		}
+	}
+
+	if local {
+		providers = append(providers, "")
+	}
+
 	result := make([]LoginSession, 0, len(sessions))
 	for _, session := range sessions {
-		if !s.providers.allows(session.Provider, local) {
+		if !slices.Contains(providers, session.Provider) {
 			continue
 		}
 

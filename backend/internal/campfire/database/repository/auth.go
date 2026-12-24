@@ -147,8 +147,13 @@ func (r *AuthRepository) AcknowledgeChangelog(ctx context.Context, userID int64,
 		Updates(map[string]any{"version": version, "viewer": "", "lease_until": 0}).Error
 }
 
-// CreateSession checks the credential version again to reject logins racing a reset.
+// CreateSession is for password logins. External sessions require the authority
+// and identity checks in CreateIdentitySession.
 func (r *AuthRepository) CreateSession(ctx context.Context, session database.UserSession, previous string, now time.Time, proof ...MFAProof) error {
+	if session.Provider != "" {
+		return ErrAuthentication
+	}
+
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		var admin database.User
 		if err := tx.Take(&admin, session.UserID).Error; err != nil {

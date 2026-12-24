@@ -191,8 +191,14 @@ test.each([false, true])(
       return Response.json({
         ...authenticatedSession,
         local_login: localLogin,
-        oidc_enabled: true,
-        oidc_linked: true,
+        login_providers: [
+          {
+            id: "oidc",
+            name: "OpenID Connect",
+            linked: true,
+            auto_link_email: false,
+          },
+        ],
       });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -297,8 +303,6 @@ test("login preserves the password and session choice for the authenticator chal
       authenticated: false,
       setup_required: false,
       local_login: true,
-      oidc_enabled: false,
-      oidc_linked: false,
     });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -352,8 +356,6 @@ test("lost authenticator link signs in with a recovery code without resetting MF
       authenticated: false,
       setup_required: false,
       local_login: true,
-      oidc_enabled: false,
-      oidc_linked: false,
     });
   });
   vi.stubGlobal("fetch", fetchMock);

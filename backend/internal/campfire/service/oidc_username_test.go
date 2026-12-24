@@ -23,7 +23,7 @@ func TestOIDCPreferredUsername(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			auth, _, p, config := oidcFixture(t)
 
-			provider, err := auth.ConfigureLoginProviders(t.Context(), config)
+			provider, err := auth.configureLoginProviders(t.Context(), config)
 			if err != nil {
 				t.Fatal(err)
 			}

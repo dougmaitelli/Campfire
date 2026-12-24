@@ -4,7 +4,12 @@ import type { Plugin, PluginManifest, PluginSetting } from "../../api/plugins";
 import type { ConfigurationChange } from "../../utils/serverConfigurationChanges";
 import { DetailItem, DetailsList } from "../layout/DetailsList";
 import { InlineMessage } from "../status/InlineMessage";
-import { pluginFields, webhookKey } from "./pluginFields";
+import {
+  authClientIDKey,
+  authClientSecretKey,
+  pluginFields,
+  webhookKey,
+} from "./pluginFields";
 
 export function PluginSettingChanges({
   plugin,
@@ -17,6 +22,9 @@ export function PluginSettingChanges({
   const next = new Map(pluginFields(target).map((field) => [field.key, field]));
   const changes: ReactNode[] = [];
   const lost: string[] = [];
+  const issuerChanged =
+    plugin.manifest.auth_provider?.issuer !== target.auth_provider?.issuer;
+  const lostCredentials: string[] = [];
 
   function definition(field: PluginSetting) {
     return (
@@ -58,6 +66,20 @@ export function PluginSettingChanges({
     const { key } = before;
     const after = next.get(key);
     next.delete(key);
+    const saved =
+      before.type === "secret"
+        ? plugin.configured_secrets?.includes(key)
+        : plugin.settings && Object.hasOwn(plugin.settings, key);
+    // Credentials belong to the issuer even when both field definitions match.
+    if (
+      saved &&
+      issuerChanged &&
+      (key === authClientIDKey || key === authClientSecretKey)
+    )
+      lostCredentials.push(before.label ?? key);
+    else if (saved && before.type !== after?.type)
+      lost.push(key === webhookKey ? t("plugins.webhookKey") : key);
+
     if (
       after &&
       before.type === after.type &&
@@ -67,31 +89,29 @@ export function PluginSettingChanges({
     )
       continue;
 
-    if (
-      before.type !== after?.type &&
-      (before.type === "secret"
-        ? plugin.configured_secrets?.includes(key)
-        : plugin.settings && Object.hasOwn(plugin.settings, key))
-    )
-      lost.push(key === webhookKey ? t("plugins.webhookKey") : key);
-
     if (after) add(after, "changed", before);
     else add(before, "removed");
   }
   for (const field of next.values()) add(field, "added");
-  if (!changes.length) return null;
 
   return (
     <>
+      {!!lostCredentials.length && (
+        <InlineMessage tone="warning" role="alert">
+          {t("plugins.lostAuthSettings", { keys: lostCredentials.join(", ") })}
+        </InlineMessage>
+      )}
       {!!lost.length && (
         <InlineMessage tone="warning" role="alert">
           {t("plugins.lostSettings", { keys: lost.join(", ") })}
         </InlineMessage>
       )}
-      <section aria-label={t("plugins.settingChanges")}>
-        <h3 className="page-inset">{t("plugins.settingChanges")}</h3>
-        <DetailsList>{changes}</DetailsList>
-      </section>
+      {!!changes.length && (
+        <section aria-label={t("plugins.settingChanges")}>
+          <h3 className="page-inset">{t("plugins.settingChanges")}</h3>
+          <DetailsList>{changes}</DetailsList>
+        </section>
+      )}
     </>
   );
 }

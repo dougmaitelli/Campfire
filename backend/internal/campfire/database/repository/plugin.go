@@ -302,6 +302,8 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			if err != nil {
 				return err
 			}
+		} else if err := revokePluginLogins(tx, row.ID); err != nil {
+			return err
 		}
 
 		return switchPluginSecrets(tx, current.SecretRefs, item.Secrets)
@@ -330,6 +332,16 @@ func (r *PluginRepository) Remove(ctx context.Context, id, generation string) er
 		}
 
 		if err := tx.Where("plugin_id = ?", id).Delete(&database.Schedule{}).Error; err != nil {
+			return err
+		}
+
+		if err := revokePluginLogins(tx, id); err != nil {
+			return err
+		}
+
+		// Include earlier issuer/client bindings, not just the current manifest.
+		prefix := pluginLoginPrefix(id)
+		if err := tx.Where(pluginProviderScope, prefix, prefix).Delete(&database.UserIdentity{}).Error; err != nil {
 			return err
 		}
 

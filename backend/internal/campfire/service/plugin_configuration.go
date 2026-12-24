@@ -15,14 +15,22 @@ import (
 
 const minWebhookSecretBytes = 32
 
-// The reserved key cannot be declared by a package. Include it only when
-// editing credentials, never when resolving settings for a guest.
+// Packages cannot declare underscore-prefixed keys. Include these fields
+// when editing configuration, never when resolving settings for a guest.
 func configurationFields(m plugins.Manifest) []plugins.Setting {
-	if !m.HasWebhooks() {
-		return m.Settings
+	fields := slices.Clip(m.Settings)
+	if m.HasWebhooks() {
+		fields = append(fields, plugins.Setting{Key: plugins.WebhookSecretKey, Type: "secret", Required: true})
 	}
 
-	return append(slices.Clip(m.Settings), plugins.Setting{Key: plugins.WebhookSecretKey, Type: "secret", Required: true})
+	if m.AuthProvider != nil {
+		fields = append(fields,
+			plugins.Setting{Key: plugins.AuthClientIDKey, Type: "string", Required: true},
+			plugins.Setting{Key: plugins.AuthClientSecretKey, Type: "secret"},
+		)
+	}
+
+	return fields
 }
 
 // Configure replaces ordinary settings. Only an explicit empty secret clears
@@ -120,28 +128,41 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 	return s.save(ctx, item)
 }
 
-func (s *PluginService) values(item plugins.Installation) (map[string]string, error) {
-	values := make(map[string]string, len(item.Manifest.Settings))
-	for _, field := range item.Manifest.Settings {
-		value := item.Settings[field.Key]
-		if ref := item.Secrets[field.Key]; ref != "" && field.Type == "secret" {
+func (s *PluginService) settingValue(item plugins.Installation, field plugins.Setting) (string, error) {
+	var value string
+
+	if field.Type == "secret" {
+		if ref := item.Secrets[field.Key]; ref != "" {
 			secret, err := s.secrets.Get(ref)
 			if err != nil {
-				return nil, plugins.ErrUnavailable
+				return "", plugins.ErrUnavailable
 			}
 
 			value = secret
 		}
+	} else {
+		value = item.Settings[field.Key]
+	}
 
-		if value == "" && !field.Required {
-			continue
+	if (field.Required || value != "") && !field.Accepts(value) {
+		return "", plugins.ErrInvalid
+	}
+
+	return value, nil
+}
+
+// Guest input is restricted to declared settings, not installation fields.
+func (s *PluginService) values(item plugins.Installation) (map[string]string, error) {
+	values := make(map[string]string, len(item.Manifest.Settings))
+	for _, field := range item.Manifest.Settings {
+		value, err := s.settingValue(item, field)
+		if err != nil {
+			return nil, err
 		}
 
-		if !field.Accepts(value) {
-			return nil, plugins.ErrInvalid
+		if value != "" {
+			values[field.Key] = value
 		}
-
-		values[field.Key] = value
 	}
 
 	return values, nil

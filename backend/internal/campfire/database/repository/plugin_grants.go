@@ -122,11 +122,13 @@ func revokeServerPlugins(tx *gorm.DB, server string) error {
 
 	now := time.Now().Unix()
 
-	for _, grant := range grants {
-		if err := tx.Model(&database.Plugin{}).Where("id = ?", grant.PluginID).
-			Updates(map[string]any{"generation": rand.Text(), "updated_at": now}).Error; err != nil {
-			return err
-		}
+	ids := make([]string, len(grants))
+	for i, grant := range grants {
+		ids[i] = grant.PluginID
+	}
+
+	if err := rotatePluginGenerations(tx, ids, now); err != nil {
+		return err
 	}
 
 	if err := clearFailedPluginPayloads(tx.Where("server_id = ?", server)); err != nil {
@@ -140,6 +142,22 @@ func revokeServerPlugins(tx *gorm.DB, server string) error {
 	return cancelPluginRuns(tx, revocablePluginRuns(tx).Where("server_id = ?", server), now)
 }
 
+// A change outside the plugin editor must also fence pending login callbacks.
+func rotatePluginGenerations(tx *gorm.DB, ids []string, now int64) error {
+	if err := revokePluginLogins(tx, ids...); err != nil {
+		return err
+	}
+
+	for _, id := range ids {
+		if err := tx.Model(&database.Plugin{}).Where("id = ?", id).
+			Updates(map[string]any{"generation": rand.Text(), "updated_at": now}).Error; err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func revocablePluginRuns(tx *gorm.DB) *gorm.DB {
 	return tx.Model(&database.PluginRun{}).Where("state IN ?", plugins.ActiveStates())
 }
@@ -147,6 +165,10 @@ func revocablePluginRuns(tx *gorm.DB) *gorm.DB {
 // Keep work under uninterrupted grants, even if the server list was reordered.
 // After the first possible write, revocation must not permit replay.
 func revokePlugin(tx *gorm.DB, id string, now int64, keepGranted bool) (string, error) {
+	if err := revokePluginLogins(tx, id); err != nil {
+		return "", err
+	}
+
 	schedules := tx.Where("plugin_id = ?", id)
 
 	runs := revocablePluginRuns(tx).Where("plugin_id = ?", id)

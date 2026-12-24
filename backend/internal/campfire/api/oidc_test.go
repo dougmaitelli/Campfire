@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,42 +19,79 @@ import (
 	"campfire/internal/shared/limits"
 )
 
+func testLoginIssuer(t *testing.T) string {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		issuer := "http://" + r.Host
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
+	}))
+	t.Cleanup(server.Close)
+
+	return server.URL
+}
+
+func checkOIDCChoice(t *testing.T, response *httptest.ResponseRecorder, linked, autoLink bool) {
+	t.Helper()
+
+	var state struct {
+		Providers []map[string]any `json:"login_providers"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &state) != nil || len(state.Providers) != 1 {
+		t.Fatal("expected one login provider", response.Code)
+	}
+
+	want := map[string]any{"id": "oidc", "name": "OpenID Connect", "linked": linked, "auto_link_email": autoLink}
+	if !maps.Equal(state.Providers[0], want) {
+		t.Fatal("incorrect provider metadata")
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(response.Body.Bytes(), &fields); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, key := range []string{"oidc_enabled", "oidc_linked", "oidc_auto_link_email"} {
+		if _, ok := fields[key]; ok {
+			t.Fatalf("obsolete session field %s", key)
+		}
+	}
+}
+
 func TestOIDCDisabledLocalLoginAllowsInitialSetup(t *testing.T) {
 	ctx := context.Background()
 	auth, _, token := authFixture(t, "")
 
-	var issuer string
+	issuer := testLoginIssuer(t)
 
-	providerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
-	}))
-	t.Cleanup(providerServer.Close)
-	issuer = providerServer.URL
-
-	provider, err := auth.ConfigureLoginProviders(ctx, service.OIDCConfig{Issuer: issuer, ClientID: "campfire", PublicURL: "https://panel.example.com", DisableLocal: true, AutoLinkEmail: true})
+	err := auth.ConfigureLoginProviders(ctx, service.OIDCConfig{Issuer: issuer, ClientID: "campfire", PublicURL: "https://panel.example.com", DisableLocal: true, AutoLinkEmail: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	handler := api.New(nil, nil, nil).WithAuthentication(auth, testOrigin(t, "")).WithOIDC(provider).Handler()
+	handler := api.New(nil, nil, nil).WithAuthentication(auth, testOrigin(t, "")).Handler()
 
 	response := request(handler, "GET", "/api/v1/auth/session", "")
 	if !strings.Contains(response.Body.String(), `"setup_required":true`) || !strings.Contains(response.Body.String(), `"local_login":true`) {
 		t.Fatal("initial setup unavailable", response.Code, response.Body)
 	}
 
+	checkOIDCChoice(t, response, false, false)
+
 	response = request(handler, "POST", "/api/v1/auth/setup", setupBody(t, token))
 	if response.Code != http.StatusOK {
 		t.Fatal("initial setup rejected", response.Code, response.Body)
 	}
 
+	checkOIDCChoice(t, response, false, true)
+
 	var state struct {
-		AutoLink bool   `json:"oidc_auto_link_email"`
-		CSRF     string `json:"csrf_token"`
+		CSRF string `json:"csrf_token"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &state); err != nil || !state.AutoLink {
-		t.Fatal("missing provisioning capability", err)
+	if err := json.Unmarshal(response.Body.Bytes(), &state); err != nil || state.CSRF == "" {
+		t.Fatal("missing CSRF token", err)
 	}
 
 	created := authRequest(handler, "POST", "/api/v1/users", `{"username":"future-user","email":"future@example.test","role_id":3}`, response.Result().Cookies()[0], state.CSRF, "")
@@ -89,27 +127,22 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var issuer string
-
-	providerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
-	}))
-	t.Cleanup(providerServer.Close)
-	issuer = providerServer.URL
+	issuer := testLoginIssuer(t)
 
 	config := service.OIDCConfig{Issuer: issuer, ClientID: "campfire", PublicURL: "https://panel.example.com", DisableLocal: false}
 
-	provider, err := auth.ConfigureLoginProviders(ctx, config)
+	err = auth.ConfigureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	panel := api.New(nil, nil, nil).WithAuthentication(auth, testOrigin(t, config.PublicURL)).WithOIDC(provider)
+	panel := api.New(nil, nil, nil).WithAuthentication(auth, testOrigin(t, config.PublicURL))
 	handler := panel.Handler()
 
 	response := request(handler, "GET", "/api/v1/auth/session", "")
-	if !strings.Contains(response.Body.String(), `"oidc_enabled":true`) || !strings.Contains(response.Body.String(), `"local_login":true`) {
+	checkOIDCChoice(t, response, false, false)
+
+	if !strings.Contains(response.Body.String(), `"local_login":true`) {
 		t.Fatal("login choices missing", response.Body)
 	}
 
@@ -150,9 +183,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 	localCookie := &http.Cookie{Name: "campfire_session", Value: raw}
 
 	response = authRequest(handler, "GET", "/api/v1/auth/session", "", localCookie, "", "")
-	if !strings.Contains(response.Body.String(), `"oidc_linked":false`) {
-		t.Fatal("unlinked account advertised as linked", response.Code, response.Body)
-	}
+	checkOIDCChoice(t, response, false, false)
 
 	if response := authRequest(handler, "POST", "/api/v1/auth/oidc/link", "", localCookie, "", ""); response.Code != http.StatusForbidden {
 		t.Fatal("account linking did not require CSRF", response.Code)
@@ -183,9 +214,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 	}
 
 	response = authRequest(handler, "GET", "/api/v1/auth/session", "", localCookie, "", "")
-	if !strings.Contains(response.Body.String(), `"oidc_linked":true`) {
-		t.Fatal("linked account advertised as unlinked", response.Code, response.Body)
-	}
+	checkOIDCChoice(t, response, true, false)
 
 	// An OIDC browser session must be revoked by logout, including in OIDC-only mode.
 	oidcSession, oidcRaw, err := auth.Login(ctx, "admin", testAdminPassword, "")
@@ -200,7 +229,7 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 	oidcSessionCookie := &http.Cookie{Name: "campfire_session", Value: oidcRaw}
 
 	config.DisableLocal = true
-	if _, err := auth.ConfigureLoginProviders(ctx, config); err != nil {
+	if err := auth.ConfigureLoginProviders(ctx, config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -223,7 +252,9 @@ func TestOIDCRoutesAndDisabledLocalLogin(t *testing.T) {
 	}
 
 	response = authRequest(handler, "GET", "/api/v1/auth/session", "", oidcSessionCookie, "", "")
-	if !strings.Contains(response.Body.String(), `"authenticated":true`) || !strings.Contains(response.Body.String(), `"oidc_linked":true`) {
+	checkOIDCChoice(t, response, true, false)
+
+	if !strings.Contains(response.Body.String(), `"authenticated":true`) {
 		t.Fatal("OIDC session unavailable", response.Code, response.Body)
 	}
 

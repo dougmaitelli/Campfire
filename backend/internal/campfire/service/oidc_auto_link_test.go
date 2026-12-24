@@ -24,7 +24,7 @@ func TestOIDCFirstSignInUsesPreassignedServerAccess(t *testing.T) {
 
 	p := newTestOIDCProvider(t)
 
-	provider, err := auth.ConfigureLoginProviders(ctx, OIDCConfig{Issuer: p.server.URL, ClientID: "campfire", ClientSecret: "secret", PublicURL: "http://localhost:8080", AutoLinkEmail: true})
+	provider, err := auth.configureLoginProviders(ctx, OIDCConfig{Issuer: p.server.URL, ClientID: "campfire", ClientSecret: "secret", PublicURL: "http://localhost:8080", AutoLinkEmail: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,11 +66,12 @@ func TestSelfEditedEmailCannotAuthorizeOIDCLink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	input := repository.OIDCAccountInput{Subject: "first", Username: "new-user", Email: address, Options: repository.OIDCAccountOptions{AutoLinkEmail: true, EmailVerified: true}}
+	input := repository.IdentityInput{Subject: "first", Username: "new-user", Email: address, EmailVerified: true}
+	authority := repository.NativeOIDCAuthority(repository.OIDCAccountOptions{AutoLinkEmail: true})
 
 	session, _ := newUserSession(0, 0, auth.now(), false)
 
-	login, err := auth.store.CreateOIDCSession(t.Context(), input, session, auth.now)
+	login, err := auth.store.CreateIdentitySession(t.Context(), authority, input, session, auth.now)
 	if err != nil || login.UserID == local.ID || login.User.RoleID != database.UserRole {
 		t.Fatal("self-edited address granted access to the local account", login.UserID, err)
 	}
@@ -78,7 +79,7 @@ func TestSelfEditedEmailCannotAuthorizeOIDCLink(t *testing.T) {
 	input.Subject, input.Email = "second", "admin@example.test"
 	session, _ = newUserSession(0, 0, auth.now(), false)
 
-	login, err = auth.store.CreateOIDCSession(t.Context(), input, session, auth.now)
+	login, err = auth.store.CreateIdentitySession(t.Context(), authority, input, session, auth.now)
 	if err != nil || login.UserID == local.ID {
 		t.Fatal("old address retained linking authority", login.UserID, err)
 	}
@@ -88,7 +89,7 @@ func TestRememberedAdminProvisioningOIDCAccount(t *testing.T) {
 	auth, _, _, config := oidcFixture(t)
 	config.AutoLinkEmail = true
 
-	if _, err := auth.ConfigureLoginProviders(t.Context(), config); err != nil {
+	if _, err := auth.configureLoginProviders(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,7 +131,7 @@ func TestPendingOIDCAdminCannotReplaceLastAdministrator(t *testing.T) {
 	ctx := t.Context()
 	config.AutoLinkEmail = true
 
-	provider, err := auth.ConfigureLoginProviders(ctx, config)
+	provider, err := auth.configureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +195,7 @@ func TestOIDCAutoLinkEmailClaims(t *testing.T) {
 
 			config.AutoLinkEmail = test.enabled
 
-			provider, err := auth.ConfigureLoginProviders(t.Context(), config)
+			provider, err := auth.configureLoginProviders(t.Context(), config)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -248,7 +249,7 @@ func TestOIDCAutoLinkPreservesSubjectBinding(t *testing.T) {
 	config.AutoLinkEmail = true
 	config.DisableLocal = true
 
-	provider, err := auth.ConfigureLoginProviders(t.Context(), config)
+	provider, err := auth.configureLoginProviders(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -107,7 +107,7 @@ type AccessService struct {
 
 // Access returns authorization and account management for this authentication store.
 func (s *AuthService) Access() *AccessService {
-	store := s.store.Access().WithOIDCPolicy(s.providers.enabled(database.OIDCProvider), s.disableLocal, s.autoLinkEmail)
+	store := s.store.Access().WithOIDCPolicy(s.NativeLoginEnabled(), s.disableLocal, s.autoLinkEmail)
 
 	return &AccessService{store: store, auth: s}
 }

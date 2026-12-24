@@ -80,21 +80,6 @@ func (m Manifest) PageReadPermissions() []string {
 	return reads
 }
 
-// Without an event or action, no WebAssembly handler can use configuration
-// or other capabilities. validPages already requires exactly one ui.pages.
-func (m Manifest) validPageOnlyAccess() bool {
-	if len(m.Pages) == 0 || len(m.Settings) != 0 {
-		return false
-	}
-
-	if len(m.Permissions) == 1 {
-		return true
-	}
-
-	return slices.ContainsFunc(m.Pages, func(p Page) bool { return p.Location == "server" }) &&
-		len(m.Permissions) == 1+len(m.PageReadPermissions())
-}
-
 func (m Manifest) hasPageEntry(entry string) bool {
 	return slices.ContainsFunc(m.Pages, func(p Page) bool { return p.Entry == entry })
 }

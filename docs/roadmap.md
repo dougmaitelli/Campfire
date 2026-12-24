@@ -20,8 +20,6 @@ New features should not grant existing plugins additional access without approva
 
 - [ ] **Form extensions** — Let plugins add fields to existing forms, such as
       server configuration.
-- [ ] **Authentication providers** (longer term) — Allow additional sign-in
-      providers with explicit account linking and a local administrator recovery path.
 
 ## Automation
 

@@ -7,7 +7,7 @@ import (
 )
 
 func (a *API) readProfile(w http.ResponseWriter, r *http.Request) {
-	session, _, err := a.auth.Session(r.Context(), browserToken(r))
+	session, err := ownerSession(r)
 	if err != nil {
 		writeAuthError(w, err)
 		return

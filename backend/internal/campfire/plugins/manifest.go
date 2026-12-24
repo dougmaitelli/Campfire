@@ -18,11 +18,14 @@ import (
 )
 
 var (
-	pluginID    = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$`)
-	manifestKey = regexp.MustCompile(`^[a-z0-9._-]+$`)
-	settingKey  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-	release     = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$`)
+	pluginID      = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$`)
+	manifestKey   = regexp.MustCompile(`^[a-z0-9._-]+$`)
+	settingKey    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	issuerSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+	release       = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$`)
 )
+
+func validPluginID(id string) bool { return len(id) <= 128 && pluginID.MatchString(id) }
 
 // Newer compares validated numeric releases without lexical ordering of digits.
 func (m Manifest) Newer(previous Manifest) bool {
@@ -71,6 +74,40 @@ func ValidUpdateURL(address string) bool {
 	return validNetworkHost(host) && (u.Host == host || u.Host == host+":443")
 }
 
+// Compare the original bytes without URL normalization. Only unreserved path
+// segments are allowed, so discovery cannot change the issuer by decoding it.
+func validAuthIssuer(issuer string) bool {
+	const maxIssuerBytes = 2048 - len("/.well-known/openid-configuration")
+
+	rest, ok := strings.CutPrefix(issuer, "https://")
+	if !ok || len(issuer) > maxIssuerBytes {
+		return false
+	}
+
+	host, path, hasPath := strings.Cut(rest, "/")
+	// A letter-leading final label also rules out abbreviated and hex IPs.
+	if !validNetworkHost(host) || host[strings.LastIndexByte(host, '.')+1] < 'a' {
+		return false
+	}
+
+	// ASCII hostname checks alone cannot validate IDNA labels for browsers.
+	for label := range strings.SplitSeq(host, ".") {
+		if strings.HasPrefix(label, "xn--") {
+			return false
+		}
+	}
+
+	if hasPath {
+		for segment := range strings.SplitSeq(path, "/") {
+			if segment == "." || segment == ".." || !issuerSegment.MatchString(segment) {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
 // Valid checks the complete permission set, not just the imports in use today.
 func (m Manifest) Valid() bool {
 	return m.validate() == nil
@@ -83,7 +120,7 @@ func (m Manifest) validate() error {
 		return errors.New("manifest.json.schema: use schema 1")
 	case m.APIVersion != 1:
 		return errors.New("manifest.json.api_version: use API version 1")
-	case len(m.ID) > 128 || !pluginID.MatchString(m.ID):
+	case !validPluginID(m.ID):
 		return errors.New("manifest.json.id: use a lowercase dotted ID of at most 128 bytes")
 	case !release.MatchString(m.Version):
 		return errors.New("manifest.json.version: use three decimal numbers separated by dots without leading zeros")
@@ -101,6 +138,10 @@ func (m Manifest) validate() error {
 		return errors.New("manifest.json.actions: check action IDs, display text, triggers and suggested schedules")
 	case !m.validPages():
 		return errors.New("manifest.json.pages: check ui.pages permission, page IDs, names, locations and HTML entries")
+	case m.Allows(PermissionAuthProvider) != (m.AuthProvider != nil):
+		return errors.New("manifest.json.auth_provider: declare a provider exactly when requesting auth.provider")
+	case m.AuthProvider != nil && !validAuthIssuer(m.AuthProvider.Issuer):
+		return errors.New("manifest.json.auth_provider.issuer: use canonical HTTPS with a lowercase DNS host and optional unescaped path without a trailing slash")
 	}
 
 	if err := m.validatePermissions(); err != nil {
@@ -162,7 +203,7 @@ func (m Manifest) validatePermissions() error {
 		}
 
 		switch permission {
-		case PermissionPages, PermissionHTTP, PermissionStorage, PermissionNotificationsSend, PermissionServerPower, PermissionServerBackup,
+		case PermissionAuthProvider, PermissionPages, PermissionHTTP, PermissionStorage, PermissionNotificationsSend, PermissionServerPower, PermissionServerBackup,
 			PermissionServerRead, PermissionServerMetrics, PermissionServerGameState, PermissionServerSettings:
 			continue
 		}
@@ -174,8 +215,8 @@ func (m Manifest) validatePermissions() error {
 		hasTrigger = true
 	}
 
-	if !hasTrigger && !m.validPageOnlyAccess() {
-		return errors.New("manifest.json.permissions: declare an event, action or page with only page-compatible capabilities and no settings")
+	if !hasTrigger && !m.validDeclarativeAccess() {
+		return errors.New("manifest.json.permissions: declare an event or action, or use only page or auth provider capabilities without settings")
 	}
 
 	if serverevents.ValidateSubscriptions(m.Subscriptions) != nil {
@@ -203,6 +244,24 @@ func (m Manifest) validatePermissions() error {
 	}
 
 	return nil
+}
+
+// Without an event or action, no WebAssembly handler can use settings or
+// additional capabilities. Each declaration requires its own unique grant.
+func (m Manifest) validDeclarativeAccess() bool {
+	grants := 0
+	if m.AuthProvider != nil {
+		grants++
+	}
+
+	if len(m.Pages) != 0 {
+		grants++
+		if slices.ContainsFunc(m.Pages, func(p Page) bool { return p.Location == "server" }) {
+			grants += len(m.PageReadPermissions())
+		}
+	}
+
+	return grants != 0 && len(m.Permissions) == grants && len(m.Settings) == 0
 }
 
 // Accepts checks one nonempty value. Enabled plugins require complete settings.

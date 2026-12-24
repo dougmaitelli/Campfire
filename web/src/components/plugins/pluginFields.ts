@@ -1,6 +1,8 @@
 import type { Plugin, PluginManifest, PluginSetting } from "../../api/plugins";
 import i18n from "../../i18n";
 
+export const authClientIDKey = "_auth_client_id";
+export const authClientSecretKey = "_auth_client_secret";
 export const webhookKey = "_webhook_secret";
 
 export function hasServerTriggers({ actions, permissions }: PluginManifest) {
@@ -14,29 +16,44 @@ export function usesServerScope({ manifest, server_ids }: Plugin) {
   // Keep grants retained from a previous package visible and editable.
   return (
     !!server_ids?.length ||
-    !manifest.pages?.length ||
-    manifest.pages.some((page) => page.location === "server") ||
+    (!manifest.pages?.length && !manifest.auth_provider) ||
+    !!manifest.pages?.some((page) => page.location === "server") ||
     hasServerTriggers(manifest)
   );
 }
 
-// This setting belongs to Campfire, not to the package or guest.
-export function webhookField(
-  manifest: PluginManifest,
-): PluginSetting | undefined {
-  if (!manifest.actions?.some(({ triggers }) => triggers.includes("webhook")))
-    return;
-  return {
-    key: webhookKey,
-    type: "secret",
-    required: true,
-    label: i18n.t("plugins.webhookKey"),
-    description: i18n.t("plugins.webhookKeyHelp"),
-  };
+// Campfire manages these credentials outside the plugin's own settings.
+export function campfireFields(manifest: PluginManifest): PluginSetting[] {
+  const fields: PluginSetting[] = [];
+  if (manifest.auth_provider) {
+    fields.push(
+      {
+        key: authClientIDKey,
+        type: "string",
+        required: true,
+        label: i18n.t("plugins.authClientID"),
+        description: i18n.t("plugins.authClientIDHelp"),
+      },
+      {
+        key: authClientSecretKey,
+        type: "secret",
+        label: i18n.t("plugins.authClientSecret"),
+        description: i18n.t("plugins.authClientSecretHelp"),
+      },
+    );
+  }
+  if (manifest.actions?.some(({ triggers }) => triggers.includes("webhook"))) {
+    fields.push({
+      key: webhookKey,
+      type: "secret",
+      required: true,
+      label: i18n.t("plugins.webhookKey"),
+      description: i18n.t("plugins.webhookKeyHelp"),
+    });
+  }
+  return fields;
 }
 
 export function pluginFields(manifest: PluginManifest): PluginSetting[] {
-  const settings = manifest.settings ?? [];
-  const webhook = webhookField(manifest);
-  return webhook ? [webhook, ...settings] : settings;
+  return [...campfireFields(manifest), ...(manifest.settings ?? [])];
 }

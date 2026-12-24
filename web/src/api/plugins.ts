@@ -14,6 +14,7 @@ import { pageQuery, readPage } from "./pagination";
 import { listServers } from "./servers";
 
 export type PluginPermission =
+  | "auth.provider"
   | "events.power"
   | "events.backups"
   | "events.game"
@@ -79,6 +80,7 @@ export interface PluginManifest {
   update_url?: string;
   api_version: number;
   permissions: PluginPermission[] | null;
+  auth_provider?: { issuer: string };
   actions?: PluginAction[] | null;
   pages?: PluginManifestPage[] | null;
   network?: { hosts?: string[] | null };
@@ -122,6 +124,7 @@ export interface Plugin extends PluginStatus {
   manifest: PluginManifest;
   digest: string;
   previous_manifest?: PluginManifest;
+  auth_callback_url?: string;
   settings: Record<string, string> | null;
   configured_secrets?: string[] | null;
   server_ids?: string[] | null;

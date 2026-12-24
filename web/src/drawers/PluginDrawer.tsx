@@ -73,7 +73,8 @@ export function PluginDrawer({
   const id = useId();
   const { manifest, state } = plugin;
   const scoped = usesServerScope(plugin);
-  const visibleTabs = scoped ? tabs : noSettings;
+  const configurable = scoped || !!manifest.auth_provider;
+  const visibleTabs = configurable ? tabs : noSettings;
   const servers = useCollection(scoped ? listPluginServers : skipServers);
   const { confirm, dialog } = useConfirmation();
   const { busy, error, perform, clearError } = usePluginAction(onConflict);
@@ -141,7 +142,8 @@ export function PluginDrawer({
       // The new revision can grant access to servers created since we opened.
       const freshScope = usesServerScope(fresh);
       if (scoped && freshScope) void servers.refresh();
-      if (tab === "settings" && !freshScope) setTab("permissions");
+      if (tab === "settings" && !freshScope && !fresh.manifest.auth_provider)
+        setTab("permissions");
       onSaved(fresh);
     });
   }
@@ -273,7 +275,7 @@ export function PluginDrawer({
             )}
             {tab === "permissions" && !enabled && (
               <>
-                {scoped && (
+                {configurable && (
                   <Button disabled={blocked} onClick={() => setTab("settings")}>
                     {t("plugins.configure")}
                   </Button>
@@ -397,13 +399,15 @@ export function PluginDrawer({
                   <>
                     <InlineMessage tone={enabled ? "success" : "info"}>
                       {t(
-                        manifest.pages?.length
-                          ? enabled
+                        enabled
+                          ? manifest.auth_provider || manifest.pages?.length
                             ? "plugins.pagesApproved"
-                            : "plugins.pagesNotApproved"
-                          : enabled
-                            ? "plugins.approved"
-                            : "plugins.notApproved",
+                            : "plugins.approved"
+                          : manifest.auth_provider
+                            ? "plugins.authNotApproved"
+                            : manifest.pages?.length
+                              ? "plugins.pagesNotApproved"
+                              : "plugins.notApproved",
                       )}
                     </InlineMessage>
                     <PluginApproval

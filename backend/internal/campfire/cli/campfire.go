@@ -130,8 +130,9 @@ func startPanel(ctx context.Context, cfg panelConfig, options StartupOptions) er
 		}
 	}
 
-	provider, err := auth.ConfigureLoginProviders(ctx, cfg.oidc)
-	if err != nil {
+	auth.WithLoginSource(service.PluginLogins(cfg.origin.URL, secretstore.Store{Directory: filepath.Join(cfg.stateDir, "plugin-secrets")}))
+
+	if err := auth.ConfigureLoginProviders(ctx, cfg.oidc); err != nil {
 		return err
 	}
 
@@ -240,7 +241,7 @@ func startPanel(ctx context.Context, cfg panelConfig, options StartupOptions) er
 	notifications.Config, notifications.Apprise = cfg.alerts, apprise
 
 	themeCatalog := themes.LoadDirectory(filepath.Join(cfg.stateDir, "themes"))
-	handler := services.API(cfg.origin).WithThemeCatalog(themeCatalog).WithAgentHub(hub).WithOIDC(provider).Handler()
+	handler := services.API(cfg.origin).WithThemeCatalog(themeCatalog).WithAgentHub(hub).Handler()
 
 	handler = webui.Handler(handler)
 	if options.WrapHandler != nil {

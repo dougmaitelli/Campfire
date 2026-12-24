@@ -70,7 +70,7 @@ func TestUserIdentityUpgrade(t *testing.T) {
 
 	store := repository.NewAuthRepository(upgraded.ORM())
 
-	linked, err := oidcLogin(t, store, repository.OIDCAccountInput{Subject: "stable"})
+	linked, err := oidcLogin(t, store, repository.IdentityInput{Subject: "stable"})
 	if err != nil || linked.ID != user.ID {
 		t.Fatal("lost existing account", linked.ID, err)
 	}
@@ -246,7 +246,9 @@ func TestDuplicateLegacyOIDCSubjectsRequireExplicitSelection(t *testing.T) {
 	session := database.UserSession{UserID: user.ID, Provider: "provider", CredentialVersion: user.CredentialVersion, Hash: "old-session", LastSeenAt: now.Unix(), ExpiresAt: now.Add(time.Hour).Unix()}
 
 	token := database.APIToken{UserID: user.ID, CredentialVersion: user.CredentialVersion, Hash: "old-token", ExpiresAt: session.ExpiresAt}
-	if err := store.CreateSession(t.Context(), session, "", now); err != nil {
+
+	// Seed the historical issuer directly; password login cannot mint an external session.
+	if err := db.ORM().Omit("User").Create(&session).Error; err != nil {
 		t.Fatal(err)
 	}
 

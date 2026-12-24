@@ -71,10 +71,12 @@ export function UserDrawer({
   const confirmation = useConfirmation();
   const auth = useAuthentication();
   const { session } = auth;
-  const canPreProvision = !user && !!session?.oidc_auto_link_email;
+  const provisioningProvider =
+    !user &&
+    session?.login_providers?.find((provider) => provider.auto_link_email);
   const showPassword = profile
     ? profile.passwordAllowed
-    : (!user && !canPreProvision) || session?.local_login !== false;
+    : (!user && !provisioningProvider) || session?.local_login !== false;
   const [username, setUsername] = useState(user?.username ?? "");
   const [originalUser] = useState(user);
   const [language, setLanguage] = useState(matchCatalog(user?.language) ?? "");
@@ -148,7 +150,7 @@ export function UserDrawer({
       return;
     }
     if (
-      (!user && !canPreProvision && !passwordToSave) ||
+      (!user && !provisioningProvider && !passwordToSave) ||
       (passwordToSave &&
         !Object.values(passwordPolicy(passwordToSave)).every(Boolean))
     ) {
@@ -370,7 +372,7 @@ export function UserDrawer({
                 {user
                   ? t("userDrawer.newPasswordOptional")
                   : t(
-                      canPreProvision
+                      provisioningProvider
                         ? "userDrawer.optionalPassword"
                         : "userDrawer.password",
                     )}
@@ -383,8 +385,10 @@ export function UserDrawer({
                       ? "profile.passwordEffects"
                       : "userDrawer.atLeast15CharactersPasswordRoleAndAccessChangesRevoke",
                   )
-                : canPreProvision
-                  ? t("userDrawer.oidcPasswordHint")
+                : provisioningProvider
+                  ? t("userDrawer.providerPasswordHint", {
+                      name: provisioningProvider.name,
+                    })
                   : undefined
             }
           >

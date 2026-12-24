@@ -105,6 +105,12 @@
   }
 }
 
+.authentication-provider {
+  display: grid;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
 .authentication-description,
 .authentication-hint {
   margin: 0;

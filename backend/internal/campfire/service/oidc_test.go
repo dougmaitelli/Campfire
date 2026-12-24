@@ -37,6 +37,12 @@ type testOIDCProvider struct {
 func newTestOIDCProvider(t *testing.T) *testOIDCProvider {
 	t.Helper()
 
+	return testOIDCAt(t, "", "http://localhost:8080/api/v1/auth/oidc/callback")
+}
+
+func testOIDCAt(t *testing.T, issuer, callback string) *testOIDCProvider {
+	t.Helper()
+
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +59,12 @@ func newTestOIDCProvider(t *testing.T) *testOIDCProvider {
 
 		switch r.URL.Path {
 		case "/.well-known/openid-configuration":
-			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": p.server.URL, "authorization_endpoint": p.server.URL + "/authorize", "token_endpoint": p.server.URL + "/token", "jwks_uri": p.server.URL + "/keys", "userinfo_endpoint": p.server.URL + "/userinfo", "id_token_signing_alg_values_supported": []string{"RS256"}})
+			origin := issuer
+			if origin == "" {
+				origin = p.server.URL
+			}
+
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": origin, "authorization_endpoint": origin + "/authorize", "token_endpoint": origin + "/token", "jwks_uri": origin + "/keys", "userinfo_endpoint": origin + "/userinfo", "id_token_signing_alg_values_supported": []string{"RS256"}})
 		case "/userinfo":
 			p.mu.Lock()
 			defer p.mu.Unlock()
@@ -81,7 +92,7 @@ func newTestOIDCProvider(t *testing.T) *testOIDCProvider {
 			}
 
 			digest := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
-			if base64.RawURLEncoding.EncodeToString(digest[:]) != p.challenge || r.Form.Get("code") != "valid" || r.Form.Get("redirect_uri") != "http://localhost:8080/api/v1/auth/oidc/callback" {
+			if base64.RawURLEncoding.EncodeToString(digest[:]) != p.challenge || r.Form.Get("code") != "valid" || r.Form.Get("redirect_uri") != callback {
 				http.Error(w, "invalid exchange", http.StatusBadRequest)
 				return
 			}
@@ -138,7 +149,7 @@ func oidcFixture(t *testing.T) (*AuthService, *database.Database, *testOIDCProvi
 	return auth, db, p, OIDCConfig{Issuer: p.server.URL, ClientID: "campfire", ClientSecret: "secret", PublicURL: "http://localhost:8080"}
 }
 
-func (p *testOIDCProvider) flow(t *testing.T, service *OIDCService, userID int64, subject string, changes map[string]any) (string, string) {
+func (p *testOIDCProvider) flow(t *testing.T, service *browserLogin, userID int64, subject string, changes map[string]any) (string, string) {
 	t.Helper()
 
 	var linkToken string
@@ -146,7 +157,6 @@ func (p *testOIDCProvider) flow(t *testing.T, service *OIDCService, userID int64
 	if userID != 0 {
 		session, raw := newUserSession(userID, 1, time.Now(), false)
 
-		session.Provider = database.OIDCProvider
 		if err := service.auth.store.CreateSession(context.Background(), session, "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
@@ -154,7 +164,7 @@ func (p *testOIDCProvider) flow(t *testing.T, service *OIDCService, userID int64
 		linkToken = raw
 	}
 
-	target, cookie, err := service.Start(context.Background(), linkToken, OIDCStartOptions{})
+	target, cookie, err := service.Start(context.Background(), linkToken, LoginStartOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,23 +198,22 @@ func (p *testOIDCProvider) authorize(t *testing.T, target, subject string, chang
 }
 
 // OIDCBrowserFixture exposes the same signed test issuer to the external HTTP flow test.
-func OIDCBrowserFixture(t *testing.T) (*AuthService, *OIDCService, func(*testing.T, string, string, map[string]any) string) {
+func OIDCBrowserFixture(t *testing.T) (*AuthService, func(*testing.T, string, string, map[string]any) string) {
 	t.Helper()
 	auth, _, p, config := oidcFixture(t)
 
-	provider, err := auth.ConfigureLoginProviders(t.Context(), config)
-	if err != nil {
+	if _, err := auth.configureLoginProviders(t.Context(), config); err != nil {
 		t.Fatal(err)
 	}
 
-	return auth, provider, p.authorize
+	return auth, p.authorize
 }
 
 func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 	ctx := context.Background()
 	auth, db, p, config := oidcFixture(t)
 
-	provider, err := auth.ConfigureLoginProviders(ctx, config)
+	provider, err := auth.configureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +251,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 	config.DisableLocal = true
 
 	fallbackAuth := NewAuthService(auth.store)
-	if _, err := fallbackAuth.ConfigureLoginProviders(ctx, config); err != nil {
+	if _, err := fallbackAuth.configureLoginProviders(ctx, config); err != nil {
 		t.Fatal("unlinked admin should retain local login", err)
 	}
 
@@ -304,7 +313,7 @@ func TestOIDCProvisioningLinkingAndLocalPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := auth.ConfigureLoginProviders(ctx, config); err != nil {
+	if _, err := auth.configureLoginProviders(ctx, config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -359,7 +368,7 @@ func TestOIDCIssuerURLChangePreservesLinksAndSessions(t *testing.T) {
 	ctx := t.Context()
 	auth, _, original, config := oidcFixture(t)
 
-	provider, err := auth.ConfigureLoginProviders(ctx, config)
+	provider, err := auth.configureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +385,7 @@ func TestOIDCIssuerURLChangePreservesLinksAndSessions(t *testing.T) {
 
 	restarted := NewAuthService(auth.store)
 
-	provider, err = restarted.ConfigureLoginProviders(ctx, config)
+	provider, err = restarted.configureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +415,7 @@ func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
 	ctx := t.Context()
 	auth, db, issuer, config := oidcFixture(t)
 
-	provider, err := auth.ConfigureLoginProviders(ctx, config)
+	provider, err := auth.configureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +432,7 @@ func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := NewAuthService(auth.store).ConfigureLoginProviders(ctx, OIDCConfig{}); err != nil {
+	if _, err := NewAuthService(auth.store).configureLoginProviders(ctx, OIDCConfig{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -439,7 +448,7 @@ func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
 
 	restarted := NewAuthService(auth.store)
 
-	provider, err = restarted.ConfigureLoginProviders(ctx, config)
+	provider, err = restarted.configureLoginProviders(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +468,7 @@ func TestOIDCDisableRevokesSessionsAndPushButKeepsLinks(t *testing.T) {
 func TestOIDCLinkPreservesOriginalLifetimeAndChoice(t *testing.T) {
 	auth, _, p, config := oidcFixture(t)
 
-	provider, err := auth.ConfigureLoginProviders(t.Context(), config)
+	provider, err := auth.configureLoginProviders(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +482,7 @@ func TestOIDCLinkPreservesOriginalLifetimeAndChoice(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		target, cookie, err := provider.Start(t.Context(), raw, OIDCStartOptions{StaySignedIn: !remembered, Inbox: true})
+		target, cookie, err := provider.Start(t.Context(), raw, LoginStartOptions{StaySignedIn: !remembered, Inbox: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -494,7 +503,7 @@ func TestOIDCLinkPreservesOriginalLifetimeAndChoice(t *testing.T) {
 func TestOIDCRejectsInvalidFlowsAndTokens(t *testing.T) {
 	auth, _, p, config := oidcFixture(t)
 
-	provider, err := auth.ConfigureLoginProviders(context.Background(), config)
+	provider, err := auth.configureLoginProviders(context.Background(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +558,7 @@ func TestOIDCRejectsInvalidFlowsAndTokens(t *testing.T) {
 
 func TestOIDCConfigurationValidation(t *testing.T) {
 	auth, _, _, _ := oidcFixture(t)
-	if provider, err := auth.ConfigureLoginProviders(context.Background(), OIDCConfig{DisableLocal: true}); err != nil || provider != nil {
+	if provider, err := auth.configureLoginProviders(context.Background(), OIDCConfig{DisableLocal: true}); err != nil || provider != nil {
 		t.Fatal("OIDC should be optional", err)
 	}
 
@@ -565,7 +574,7 @@ func TestOIDCConfigurationValidation(t *testing.T) {
 		{Issuer: "https://identity.example.com", PublicURL: "https://panel.example.com"},
 		{Issuer: "https://identity.example.com", ClientID: "campfire", PublicURL: "http://panel.example.com"},
 	} {
-		if _, err := auth.ConfigureLoginProviders(context.Background(), config); err == nil {
+		if _, err := auth.configureLoginProviders(context.Background(), config); err == nil {
 			t.Fatal("invalid OIDC configuration accepted")
 		}
 	}

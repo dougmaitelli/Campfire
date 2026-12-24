@@ -87,7 +87,11 @@ func fetchPluginUpdate(ctx context.Context, address string) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	transport := &http.Transport{
+	return downloadPluginPackage(ctx, address, publicTransport(ctx))
+}
+
+func publicTransport(ctx context.Context) *http.Transport {
+	return &http.Transport{
 		DialContext:            dialPublic(ctx),
 		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:    5 * time.Second,
@@ -96,8 +100,6 @@ func fetchPluginUpdate(ctx context.Context, address string) ([]byte, error) {
 		DisableKeepAlives:      true,
 		DisableCompression:     true,
 	}
-
-	return downloadPluginPackage(ctx, address, transport)
 }
 
 func downloadPluginPackage(ctx context.Context, address string, transport http.RoundTripper) ([]byte, error) {

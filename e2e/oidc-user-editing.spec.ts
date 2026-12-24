@@ -11,8 +11,14 @@ test("admin drawer submits an SSO account without a password", async ({
       response,
       json: {
         ...(await response.json()),
-        oidc_enabled: true,
-        oidc_auto_link_email: true,
+        login_providers: [
+          {
+            id: "oidc",
+            name: "OpenID Connect",
+            linked: false,
+            auto_link_email: true,
+          },
+        ],
       },
     });
   });

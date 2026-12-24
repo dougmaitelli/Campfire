@@ -287,6 +287,12 @@ func replacePlugin(item plugins.Installation, m plugins.Manifest, digest, hash s
 	item.Secrets = make(map[string]string)
 	settings := make(map[string]string)
 
+	// A client registration belongs to one exact issuer, including its path.
+	// Exclude its fields from migration without changing the retained manifest.
+	if old.AuthProvider != nil && m.AuthProvider != nil && old.AuthProvider.Issuer != m.AuthProvider.Issuer {
+		old.AuthProvider = nil
+	}
+
 	oldFields := configurationFields(old)
 	for _, field := range configurationFields(m) {
 		if !slices.ContainsFunc(oldFields, func(f plugins.Setting) bool { return f.Key == field.Key && f.Type == field.Type }) {
@@ -347,32 +353,23 @@ func (s *PluginService) Enable(ctx context.Context, id, revision string, a plugi
 		return plugins.View{}, plugins.ErrInvalid
 	}
 
-	if err := s.verifyPackage(m, item.Digest, item.ModuleDigest); err != nil {
-		return plugins.View{}, err
-	}
-
-	if _, err := s.values(item); err != nil {
-		return plugins.View{}, err
-	}
-
-	if m.HasWebhooks() {
-		ref := item.Secrets[plugins.WebhookSecretKey]
-		if ref == "" {
-			return plugins.View{}, plugins.ErrInvalid
-		}
-
-		if _, err := s.secrets.Get(ref); err != nil {
-			return plugins.View{}, plugins.ErrUnavailable
-		}
-	}
-
-	if m.AllowsServerActions() {
+	if m.AllowsServerActions() || m.AuthProvider != nil {
 		actor, _ := ctx.Value(actorKey{}).(Principal)
 		if !actor.CanManagePlugins() {
 			return plugins.View{}, repository.ErrAccessDenied
 		}
 
 		item.ApprovedBy = actor.UserID
+	}
+
+	if err := s.verifyPackage(m, item.Digest, item.ModuleDigest); err != nil {
+		return plugins.View{}, err
+	}
+
+	for _, field := range configurationFields(m) {
+		if _, err := s.settingValue(item, field); err != nil {
+			return plugins.View{}, err
+		}
 	}
 
 	item.State = plugins.Enabled

@@ -813,7 +813,14 @@ test("user editing hides passwords when local login is disabled and still saves 
       json: {
         ...(await response.json()),
         local_login: false,
-        oidc_enabled: true,
+        login_providers: [
+          {
+            id: "oidc",
+            name: "OpenID Connect",
+            linked: false,
+            auto_link_email: false,
+          },
+        ],
       },
     });
   });

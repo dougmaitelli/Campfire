@@ -76,7 +76,11 @@ export function PluginOverview({
           )}
         </DetailItem>
       </DetailsList>
-      <PluginMetadata manifest={manifest} showUpdateURL={false} />
+      <PluginMetadata
+        manifest={manifest}
+        installation={plugin}
+        showUpdateURL={false}
+      />
       <DetailsList>
         <DetailItem label={t("plugins.digest")}>
           <code>{plugin.digest}</code>

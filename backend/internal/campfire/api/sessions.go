@@ -3,7 +3,13 @@ package api
 import "net/http"
 
 func (a *API) authSessions(w http.ResponseWriter, r *http.Request) {
-	sessions, err := a.auth.Sessions(r.Context(), browserToken(r))
+	current, err := ownerSession(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+
+	sessions, err := a.auth.Sessions(r.Context(), current)
 	if err != nil {
 		writeAuthError(w, err)
 		return

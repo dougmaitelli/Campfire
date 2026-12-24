@@ -9,12 +9,67 @@ import type {
 import type { Server } from "../../api/servers";
 import { NotificationCategory } from "../../contracts/domains";
 import type { ConfigurationChange } from "../../utils/serverConfigurationChanges";
+import { CopyableText } from "../forms/CopyableText";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 import { ChangeIndicator } from "../status/ChangeIndicator";
 import { InlineMessage } from "../status/InlineMessage";
 import { PluginActions } from "./PluginActions";
 import { usesServerScope } from "./pluginFields";
 import "./plugin-access.css";
+
+interface PluginDetails {
+  manifest: PluginManifest;
+  current?: PluginManifest | undefined;
+  installation?: Plugin | undefined;
+}
+
+export function PluginProvider({
+  manifest,
+  current,
+  installation,
+}: PluginDetails) {
+  const { t } = useTranslation();
+  const issuer = manifest.auth_provider?.issuer;
+  const previous = current?.auth_provider?.issuer;
+  if (!issuer && !previous) return null;
+  return (
+    <>
+      {issuer && (
+        <InlineMessage tone="warning">{t("plugins.authWarning")}</InlineMessage>
+      )}
+      {issuer && installation && !installation.auth_callback_url && (
+        <InlineMessage tone="warning">
+          {t("plugins.authUnavailable")}
+        </InlineMessage>
+      )}
+      <DetailsList>
+        {previous && previous !== issuer && (
+          <DetailItem label={t("plugins.authIssuer")} change="removed">
+            <code>{previous}</code>
+          </DetailItem>
+        )}
+        {issuer && (
+          <DetailItem
+            label={t("plugins.authIssuer")}
+            change={current && previous !== issuer ? "added" : undefined}
+          >
+            <code>{issuer}</code>
+          </DetailItem>
+        )}
+        {issuer && installation?.auth_callback_url && (
+          <DetailItem label={t("plugins.authCallback")}>
+            <CopyableText
+              value={installation.auth_callback_url}
+              copyLabel={t("statusPages.copyURL", { title: manifest.name })}
+              copiedLabel={t("statusPages.copied", { title: manifest.name })}
+              failedLabel={t("statusPages.copyFailed")}
+            />
+          </DetailItem>
+        )}
+      </DetailsList>
+    </>
+  );
+}
 
 export function PluginPageWarning({ manifest }: { manifest: PluginManifest }) {
   const { t } = useTranslation();
@@ -78,12 +133,9 @@ function PluginPages({
 export function PluginMetadata({
   manifest,
   current,
+  installation,
   showUpdateURL = true,
-}: {
-  manifest: PluginManifest;
-  current?: PluginManifest | undefined;
-  showUpdateURL?: boolean;
-}) {
+}: PluginDetails & { showUpdateURL?: boolean }) {
   const { t } = useTranslation();
   return (
     <>
@@ -117,6 +169,11 @@ export function PluginMetadata({
         )}
         <PluginActions manifest={manifest} current={current} />
       </DetailsList>
+      <PluginProvider
+        manifest={manifest}
+        current={current}
+        installation={installation}
+      />
       <PluginPages manifest={manifest} current={current} />
     </>
   );
@@ -265,6 +322,7 @@ export function PluginApproval({
   const { manifest } = plugin;
   return (
     <>
+      <PluginProvider manifest={manifest} installation={plugin} />
       <PluginPages manifest={manifest} />
       <PluginAccess manifest={manifest} />
       {!!manifest.actions?.length && (
@@ -294,7 +352,7 @@ function PluginScope({
       <DetailItem label={t("common.servers")}>
         {ids.length === 0
           ? t(
-              plugin.manifest.pages?.length
+              plugin.manifest.pages?.length || plugin.manifest.auth_provider
                 ? "plugins.noPageScope"
                 : "plugins.noScope",
             )

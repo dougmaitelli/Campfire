@@ -3,8 +3,8 @@ title: Authentication and OIDC
 description: Set up OpenID Connect, link accounts, and decide whether to keep local sign-in.
 ---
 
-Campfire supports local passwords and one optional OpenID Connect (OIDC)
-provider. You can keep both sign-in methods. For passwords, two-factor
+Campfire supports local passwords, one built-in OpenID Connect (OIDC) provider
+and additional [plugin providers](#plugin-sign-in). You can use them together. For passwords, two-factor
 authentication and browser sessions, see [My profile and security](/Campfire/authentication/profile/).
 
 ## OpenID Connect
@@ -97,3 +97,20 @@ can use explicit linking from an authenticated session. With automatic linking
 off, or without a matching assignment, a new identity gets an ordinary user
 account. Later sign-ins use the linked subject even if the provider changes
 the user's email. Each user can link one subject per provider.
+
+## Plugin sign-in
+
+Plugin providers are **link-only**. They cannot create accounts, match email
+addresses, edit profiles or turn off local passwords. The automatic linking
+and local sign-in settings above apply only to the built-in provider.
+
+1. An administrator [configures and approves the provider](/Campfire/plugins/#sign-in-providers).
+2. Sign in to your existing Campfire account. In the account menu, check the
+   provider name and issuer before choosing **Link**. If asked, sign in again
+   first. Complete the provider's sign-in in the same browser.
+3. Test the new sign-in option in a separate browser. You should reach the same
+   account with the same permissions. Keep an independent administrator login
+   available for [recovery](/Campfire/operations/administrator-recovery/).
+
+If the provider is unavailable, sign in with another method. **Stay signed in**
+requires the same [recent sign-in proof](#remembered-sign-in) as built-in OIDC.

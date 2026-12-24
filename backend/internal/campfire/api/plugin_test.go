@@ -281,6 +281,78 @@ func TestServerPluginActions(t *testing.T) {
 	}
 }
 
+func TestPluginLoginCallbackOrigin(t *testing.T) {
+	const path = "/api/v1/plugins/example.login"
+
+	data := pluginArchive(t, `{"schema":1,"id":"example.login","name":"Team ID","version":"1.0.0","api_version":1,"permissions":["auth.provider","events.power"],"auth_provider":{"issuer":"https://login.example.org"}}`)
+	for _, tc := range []struct{ publicURL, callback string }{
+		{"https://Panel.example.test:443/", "https://panel.example.test/api/v1/auth/plugins/example.login/callback"},
+		{"http://[0:0:0:0:0:0:0:1]:8080/", "http://[::1]:8080/api/v1/auth/plugins/example.login/callback"},
+		{"http://192.168.1.10:8080", ""},
+		{"", ""},
+	} {
+		t.Run(tc.publicURL, func(t *testing.T) {
+			ctx := t.Context()
+			f := newAccessFixture(t)
+			manager := service.NewPluginService(f.db.ORM(), t.TempDir(), nil)
+			t.Cleanup(manager.Close)
+			origin := testOrigin(t, tc.publicURL)
+			f.auth.WithLoginSource(service.PluginLogins(origin.URL, nil))
+
+			if err := f.auth.ConfigureLoginProviders(ctx, service.OIDCConfig{PublicURL: tc.publicURL}); err != nil {
+				t.Fatal(err)
+			}
+
+			session, token, err := f.auth.Login(ctx, "admin", testAdminPassword, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			f.panel = api.New(nil, nil, nil).WithPlugins(manager).WithAuthentication(f.auth, origin).Handler()
+			admin := f.browser(token, session.CSRF)
+
+			installed, err := manager.Install(ctx, data)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			view := func(response *httptest.ResponseRecorder) string {
+				t.Helper()
+
+				var result struct {
+					Revision string `json:"revision"`
+					Callback string `json:"auth_callback_url"`
+				}
+				if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Callback != tc.callback ||
+					(tc.callback == "" && strings.Contains(response.Body.String(), `"auth_callback_url"`)) {
+					t.Fatalf("want callback %q, got %d %s", tc.callback, response.Code, response.Body)
+				}
+
+				return result.Revision
+			}
+			revision := view(request(admin, "GET", path, ""))
+			config := fmt.Sprintf(`{"digest":%q,"settings":{"_auth_client_id":"campfire"},"server_ids":[]}`, installed.Digest)
+			revision = view(request(withPluginRevision(admin, revision), "PUT", path+"/configuration", config))
+			approval := fmt.Sprintf(`{"digest":%q,"permissions":["auth.provider","events.power"],"hosts":[]}`, installed.Digest)
+			view(request(withPluginRevision(admin, revision), "POST", path+"/enable", approval))
+
+			response := request(f.panel, "GET", "/api/v1/auth/session", "")
+
+			var state struct {
+				Providers []service.LoginOption `json:"login_providers"`
+			}
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &state) != nil {
+				t.Fatal("session unavailable", response.Code)
+			}
+
+			listed := slices.ContainsFunc(state.Providers, func(option service.LoginOption) bool { return option.ID == installed.Manifest.ID })
+			if listed != (tc.callback != "") {
+				t.Fatalf("provider listed: %v, callback: %q", listed, tc.callback)
+			}
+		})
+	}
+}
+
 func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	var (
 		deployment *service.ServerLifecycleService
