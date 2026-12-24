@@ -444,9 +444,15 @@ func TestResetInterruptsStalledBackupDownload(t *testing.T) {
 	old.handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		close(admitted)
 		<-old.retiring.Done()
+		// Bound the stalled download, not the time spent seeding its replacement.
+		watchdog := time.AfterFunc(10*time.Second, func() { _ = peer.Close() })
+
 		// Fetch the first chunk and set the download's 45-minute write
 		// deadline only after reset has stopped admission.
 		handler.ServeHTTP(w, req)
+		if !watchdog.Stop() {
+			t.Error("reset waited for the stalled client to disconnect")
+		}
 
 		ended <- req.Context().Err()
 	})
@@ -456,16 +462,8 @@ func TestResetInterruptsStalledBackupDownload(t *testing.T) {
 
 	<-admitted
 
-	// A regression must fail the test, not hang until the download timeout.
-	watchdog := time.AfterFunc(10*time.Second, func() { _ = peer.Close() })
-	defer watchdog.Stop()
-
 	if err := runner.reset(normalProfile, false); err != nil {
 		t.Fatal(err)
-	}
-
-	if !watchdog.Stop() {
-		t.Fatal("reset waited for the stalled client to disconnect")
 	}
 
 	if err := <-ended; !errors.Is(err, context.Canceled) {
