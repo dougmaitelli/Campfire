@@ -38,6 +38,18 @@ The script runs TinyGo 0.45.0 in a container with networking disabled. Only the 
 
 On a test panel, sign in as an administrator. Open **Plugins → Install plugin** and select `.cache/plugins/my-plugin.campfire-plugin`. Campfire validates the package and shows a preview without installing it or running the handler. Look for **My backup tracker**, your new ID, version `1.0.0`, the `backup.succeeded` filter, private storage and **No network access**.
 
+## Check the archive offline
+
+Run this command from the repository root with a local Campfire binary:
+
+```sh
+campfire check-plugin .cache/plugins/my-plugin.campfire-plugin
+```
+
+The checker uses the panel’s archive, manifest and WebAssembly validation without starting the panel, running the handler or contacting any host. It prints `Valid plugin package` on success. On failure it exits nonzero and identifies the first problem without printing your manifest values.
+
+For `manifest.json.update_url`, use an HTTPS URL without credentials or a fragment. For `manifest.json.network.hosts`, declare at least one exact lowercase hostname when requesting `http`, and omit the hosts otherwise. An update URL alone needs no `http` permission. Fix the source, rebuild the archive and check it again.
+
 ## Test your plugin
 
 ### Try it on a test server

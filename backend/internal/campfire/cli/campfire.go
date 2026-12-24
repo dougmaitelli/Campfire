@@ -67,6 +67,10 @@ type StartupOptions struct {
 
 // RunWithOptions starts the panel with explicitly supplied process-local dependencies.
 func RunWithOptions(ctx context.Context, args []string, options StartupOptions) error {
+	if len(args) > 0 && args[0] == "check-plugin" {
+		return checkPlugin(ctx, args[1:], os.Stdout)
+	}
+
 	if len(args) > 0 && args[0] == "agent-ca" {
 		return printAgentCA(args[1:], os.Stdout)
 	}

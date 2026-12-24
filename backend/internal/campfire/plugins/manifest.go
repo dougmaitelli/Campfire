@@ -1,6 +1,8 @@
 package plugins
 
 import (
+	"errors"
+	"fmt"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -71,34 +73,72 @@ func ValidUpdateURL(address string) bool {
 
 // Valid checks the complete permission set, not just the imports in use today.
 func (m Manifest) Valid() bool {
-	if m.Schema != 1 || m.APIVersion != 1 || len(m.ID) > 128 || !pluginID.MatchString(m.ID) || !release.MatchString(m.Version) ||
-		strings.TrimSpace(m.Name) == "" || !displayText(m.Name, 128) || !displayText(m.Description, 1024) || !displayText(m.Author, 128) || len(m.Settings) > 32 {
-		return false
+	return m.validate() == nil
+}
+
+// Diagnostics use only fixed field names and array indices, never guest data.
+func (m Manifest) validate() error {
+	switch {
+	case m.Schema != 1:
+		return errors.New("manifest.json.schema: use schema 1")
+	case m.APIVersion != 1:
+		return errors.New("manifest.json.api_version: use API version 1")
+	case len(m.ID) > 128 || !pluginID.MatchString(m.ID):
+		return errors.New("manifest.json.id: use a lowercase dotted ID of at most 128 bytes")
+	case !release.MatchString(m.Version):
+		return errors.New("manifest.json.version: use three decimal numbers separated by dots without leading zeros")
+	case strings.TrimSpace(m.Name) == "" || !displayText(m.Name, 128):
+		return errors.New("manifest.json.name: provide nonblank display text of at most 128 bytes")
+	case !displayText(m.Description, 1024):
+		return errors.New("manifest.json.description: use display text of at most 1024 bytes")
+	case !displayText(m.Author, 128):
+		return errors.New("manifest.json.author: use display text of at most 128 bytes")
+	case len(m.Settings) > 32:
+		return errors.New("manifest.json.settings: declare at most 32 settings")
+	case m.UpdateURL != "" && !ValidUpdateURL(m.UpdateURL):
+		return errors.New("manifest.json.update_url: use an HTTPS URL with a lowercase DNS host, no credentials or fragment and only port 443")
+	case !m.validActions():
+		return errors.New("manifest.json.actions: check action IDs, display text, triggers and suggested schedules")
+	case !m.validPages():
+		return errors.New("manifest.json.pages: check ui.pages permission, page IDs, names, locations and HTML entries")
 	}
 
-	if m.UpdateURL != "" && !ValidUpdateURL(m.UpdateURL) {
-		return false
-	}
-
-	if !m.validActions() || !m.validPages() || !m.validPermissions() {
-		return false
+	if err := m.validatePermissions(); err != nil {
+		return err
 	}
 
 	hosts := m.Network.Hosts
-	if len(hosts) > 16 || m.Allows(PermissionHTTP) != (len(hosts) > 0) {
-		return false
+	if len(hosts) > 16 {
+		return errors.New("manifest.json.network.hosts: declare at most 16 hosts")
+	}
+
+	if m.Allows(PermissionHTTP) != (len(hosts) > 0) {
+		if len(hosts) == 0 {
+			return errors.New("manifest.json.network.hosts: list at least one host or remove the http permission")
+		}
+
+		return errors.New("manifest.json.network.hosts: remove hosts or request the http permission")
 	}
 
 	for i, host := range hosts {
-		if !validNetworkHost(host) || slices.Contains(hosts[:i], host) {
-			return false
+		if !validNetworkHost(host) {
+			return fmt.Errorf("manifest.json.network.hosts[%d]: use an exact lowercase DNS host, not an IP, wildcard or localhost", i)
+		}
+
+		if slices.Contains(hosts[:i], host) {
+			return fmt.Errorf("manifest.json.network.hosts[%d]: remove duplicate host", i)
 		}
 	}
 
 	seen := make(map[string]bool, len(m.Settings))
-	for _, field := range m.Settings {
-		if !settingKey.MatchString(field.Key) || seen[field.Key] || !displayText(field.Label, 128) || !displayText(field.Description, 512) {
-			return false
+	for i, field := range m.Settings {
+		switch {
+		case !settingKey.MatchString(field.Key) || seen[field.Key]:
+			return fmt.Errorf("manifest.json.settings[%d].key: use a unique lowercase setting key of at most 64 bytes", i)
+		case !displayText(field.Label, 128):
+			return fmt.Errorf("manifest.json.settings[%d].label: use display text of at most 128 bytes", i)
+		case !displayText(field.Description, 512):
+			return fmt.Errorf("manifest.json.settings[%d].description: use display text of at most 512 bytes", i)
 		}
 
 		seen[field.Key] = true
@@ -106,19 +146,19 @@ func (m Manifest) Valid() bool {
 		switch field.Type {
 		case "string", "secret", "boolean", "integer":
 		default:
-			return false
+			return fmt.Errorf("manifest.json.settings[%d].type: use string, secret, boolean or integer", i)
 		}
 	}
 
-	return true
+	return nil
 }
 
-func (m Manifest) validPermissions() bool {
+func (m Manifest) validatePermissions() error {
 	hasTrigger := len(m.Actions) != 0
 
 	for i, permission := range m.Permissions {
 		if slices.Contains(m.Permissions[:i], permission) {
-			return false
+			return fmt.Errorf("manifest.json.permissions[%d]: remove duplicate permission", i)
 		}
 
 		switch permission {
@@ -128,41 +168,41 @@ func (m Manifest) validPermissions() bool {
 		}
 
 		if !isEventPermission(permission) {
-			return false
+			return fmt.Errorf("manifest.json.permissions[%d]: use a supported permission", i)
 		}
 
 		hasTrigger = true
 	}
 
 	if !hasTrigger && !m.validPageOnlyAccess() {
-		return false
+		return errors.New("manifest.json.permissions: declare an event, action or page with only page-compatible capabilities and no settings")
 	}
 
 	if serverevents.ValidateSubscriptions(m.Subscriptions) != nil {
-		return false
+		return errors.New("manifest.json.subscriptions: check categories, rules and field filters")
 	}
 
-	for _, sub := range m.Subscriptions {
+	for i, sub := range m.Subscriptions {
 		if !m.Allows(eventPermissions[sub.Category]) {
-			return false
+			return fmt.Errorf("manifest.json.subscriptions[%d].category: include the corresponding event permission", i)
 		}
 
 		// Stored integration bindings allow older identifiers. New plugin
 		// filters must be able to match the names accepted by Event.Validate.
-		for _, rule := range sub.Rules {
+		for j, rule := range sub.Rules {
 			if rule.Type != "" && !model.ValidGameEventType(rule.Type) {
-				return false
+				return fmt.Errorf("manifest.json.subscriptions[%d].rules[%d].type: use a valid game event type", i, j)
 			}
 
 			for field := range rule.Fields {
 				if !model.ValidGameEventType(field) {
-					return false
+					return fmt.Errorf("manifest.json.subscriptions[%d].rules[%d].fields: use valid game event field names", i, j)
 				}
 			}
 		}
 	}
 
-	return true
+	return nil
 }
 
 // Accepts checks one nonempty value. Enabled plugins require complete settings.

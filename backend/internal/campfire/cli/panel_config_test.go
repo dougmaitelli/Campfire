@@ -79,7 +79,7 @@ func TestPanelCommandDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, command := range []string{"agent-ca", "reset-2fa", "reset-password"} {
+	for _, command := range []string{"agent-ca", "reset-2fa", "reset-password", "check-plugin"} {
 		if err := runWithoutPanel(t, command, "--help"); err != nil {
 			t.Errorf("%s help: %v", command, err)
 		}
