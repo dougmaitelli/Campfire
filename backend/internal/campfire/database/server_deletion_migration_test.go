@@ -1,23 +1,13 @@
 package database_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"campfire/internal/campfire/database"
 )
 
 func TestServerDeletionMigrationPreservesIndependentArchiveIdentity(t *testing.T) {
-	source := filepath.Join(t.TempDir(), "panel.db")
-	if configured := os.Getenv("CAMPFIRE_TEST_MIGRATION_POSTGRES"); configured != "" {
-		source = configured
-	}
-
-	db, err := database.Open(t.Context(), source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source, db := migrationFixture(t)
 
 	archive := database.Backup{ID: "existing-independent-id", Name: "full-snapshot.tar.gz", Local: true, LocalStore: "panel", LocalKey: "existing-independent-id.tar.gz", Key: "unchanged-object-key", Pinned: true}
 	if err := db.ORM().Create(&archive).Error; err != nil {

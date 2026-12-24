@@ -2,8 +2,6 @@ package database_test
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -39,16 +37,7 @@ func (legacyBackup) TableName() string { return "backups" }
 func TestIndependentBackupMigrationPreservesArchives(t *testing.T) {
 	for _, marker := range []int{1, 2} {
 		t.Run(fmt.Sprint(marker), func(t *testing.T) {
-			source := filepath.Join(t.TempDir(), "panel.db")
-			// The optional database is dedicated to this test run, never production.
-			if configured := os.Getenv("CAMPFIRE_TEST_MIGRATION_POSTGRES"); configured != "" {
-				source = configured
-			}
-
-			db, err := database.Open(t.Context(), source)
-			if err != nil {
-				t.Fatal(err)
-			}
+			source, db := migrationFixture(t)
 
 			spark := database.Spark{ID: "migration-spark", Name: "migration spark", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 			ember := database.Ember{ID: "migration-ember", Name: "migration ember", CreatedAt: spark.CreatedAt}
@@ -94,6 +83,7 @@ func TestIndependentBackupMigrationPreservesArchives(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer func() { _ = reopened.Close() }()
 
 			var migratedServer database.Server
 			if err := reopened.ORM().Where("id = ?", server.ID).Take(&migratedServer).Error; err != nil || migratedServer.DeletionPending {
@@ -132,29 +122,20 @@ func TestIndependentBackupMigrationPreservesArchives(t *testing.T) {
 
 			_ = reopened.Close()
 
-			reopened, err = database.Open(t.Context(), source)
+			again, err := database.Open(t.Context(), source)
 			if err != nil {
 				t.Fatal("migration not idempotent", err)
 			}
-			defer func() { _ = reopened.Close() }()
+			defer func() { _ = again.Close() }()
 
 			var repeated []database.Backup
-			if err := reopened.ORM().Find(&repeated).Error; err != nil || len(repeated) != 3 {
+			if err := again.ORM().Find(&repeated).Error; err != nil || len(repeated) != 3 {
 				t.Fatal(repeated, err)
 			}
 
 			for _, row := range repeated {
 				if row.Key != "new-key" && !ids[row.ID] {
 					t.Fatal("reopen changed archive identity")
-				}
-			}
-
-			if os.Getenv("CAMPFIRE_TEST_MIGRATION_POSTGRES") != "" {
-				// Reset this dedicated database's fixture rows for the second marker case.
-				for _, value := range []any{&database.Backup{}, &database.Server{}, &database.Ember{}, &database.Spark{}} {
-					if err := reopened.ORM().Where("1 = 1").Delete(value).Error; err != nil {
-						t.Fatal(err)
-					}
 				}
 			}
 		})

@@ -75,7 +75,7 @@ test-plugin-sdk:
 # Requires an existing disposable PostgreSQL database with CREATE SCHEMA access.
 test-postgres:
 	@test -n "$$CAMPFIRE_TEST_POSTGRES" || (echo "Set CAMPFIRE_TEST_POSTGRES to a PostgreSQL test URL"; exit 1)
-	go -C backend test -race -count=1 ./internal/campfire/database/repository
+	go -C backend test -race -count=1 -v ./internal/campfire/database ./internal/campfire/database/repository
 
 # Check frontend types, unit tests, and functional behavior.
 test-frontend: typecheck-ui
