@@ -418,10 +418,33 @@ func (r *ActivityRepository) runs(ctx context.Context, userID int64, admin bool,
 	return items, err
 }
 
+// ExecutionRow distinguishes retained history from live server operations.
+type ExecutionRow struct {
+	database.ScheduleRun
+	ServerExists bool `json:"-"`
+}
+
+func executionRows(db *gorm.DB, checkServerExists bool) *gorm.DB {
+	// Project public fields and the trigger discriminator, never the command,
+	// authorization scopes or plugin operation token.
+	const columns = `id, schedule_id, recurring, retry_of, server_id, server_name, user_id, username,
+		action, plugin_id, plugin_action, plugin_digest, backup_stop_server, backup_mode, authorization_permission,
+		state, message, created_at, started_at, finished_at`
+
+	// An allowlist of live servers in the same snapshot needs no lookup.
+	exists := "TRUE"
+
+	if checkServerExists {
+		exists = "EXISTS (SELECT 1 FROM servers WHERE servers.id = schedule_runs.server_id)"
+	}
+
+	return db.Model(&database.ScheduleRun{}).Select(columns + ", " + exists + " AS server_exists")
+}
+
 // ExecutionPage applies execution access before counting or selecting a page.
 // Unrestricted readers can see retained history after its server is deleted.
-func (r *ActivityRepository) ExecutionPage(ctx context.Context, access ScheduleAccess, serverID, scheduleID string, request pagination.Request) (pagination.Page[database.ScheduleRun], error) {
-	query := r.db.WithContext(ctx).Model(&database.ScheduleRun{}).Omit("Content").Where("schedule_id <> ''")
+func (r *ActivityRepository) ExecutionPage(ctx context.Context, access ScheduleAccess, serverID, scheduleID string, request pagination.Request) (pagination.Page[ExecutionRow], error) {
+	query := executionRows(r.db.WithContext(ctx), access.AllServers).Where("schedule_id <> ''")
 	query = access.apply(query)
 
 	if serverID != "" {
@@ -432,7 +455,7 @@ func (r *ActivityRepository) ExecutionPage(ctx context.Context, access ScheduleA
 		query = query.Where("schedule_id = ?", scheduleID)
 	}
 
-	return pagination.Read[database.ScheduleRun](query.Order("created_at DESC, id DESC"), request)
+	return pagination.Read[ExecutionRow](query.Order("created_at DESC, id DESC"), request)
 }
 
 // AuditPage counts and pages filtered administrator audit metadata.

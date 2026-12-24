@@ -198,13 +198,3 @@ export function canRunSchedule(
       : canPerformServerAction(server, action))
   );
 }
-
-export function canRetryExecution(
-  server: ServerSubject | null | undefined,
-  action: ServerAction,
-  scheduled: boolean,
-): boolean {
-  return scheduled
-    ? canRunSchedule(server, action)
-    : canPerformServerAction(server, action);
-}

@@ -16,7 +16,7 @@ import (
 	"campfire/internal/shared/model"
 )
 
-func (a *API) serverActivityAccess(r *http.Request) (repository.ServerActivityAccess, error) {
+func (a *API) serverActivityAccess(r *http.Request) (repository.ServerActivityAccess, []model.PermissionID, error) {
 	grants, err := a.access.ServerPermissions(r.Context(), currentUser(r), r.PathValue("id"))
 
 	access := repository.ServerActivityAccess{
@@ -31,7 +31,7 @@ func (a *API) serverActivityAccess(r *http.Request) (repository.ServerActivityAc
 		}
 	}
 
-	return access, err
+	return access, grants, err
 }
 
 func (a *API) activityStore(w http.ResponseWriter) *repository.ServerActivityRepository {
@@ -48,7 +48,7 @@ func (a *API) serverActivityList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	access, err := a.serverActivityAccess(r)
+	access, _, err := a.serverActivityAccess(r)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -137,7 +137,7 @@ func (a *API) serverActivityDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	access, err := a.serverActivityAccess(r)
+	access, grants, err := a.serverActivityAccess(r)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -172,14 +172,8 @@ func (a *API) serverActivityDetails(w http.ResponseWriter, r *http.Request) {
 
 	canRetry := false
 
-	if run := details.Operation; run != nil && a.activity != nil && service.RetryableExecution(*run) {
-		grants, err := a.access.ServerPermissions(r.Context(), currentUser(r), r.PathValue("id"))
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-
-		canRetry = slices.Contains(grants, accessperm.Action(run.Action)) && (run.ScheduleID == "" || slices.Contains(grants, accessperm.ServerSchedulesRun))
+	if run := details.Operation; run != nil && a.activity != nil {
+		canRetry = service.CanRetryOperation(*run, grants)
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
@@ -196,7 +190,7 @@ func (a *API) serverActivityNotifications(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	access, err := a.serverActivityAccess(r)
+	access, _, err := a.serverActivityAccess(r)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -234,7 +228,7 @@ func (a *API) retryActivityNotification(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	access, err := a.serverActivityAccess(r)
+	access, _, err := a.serverActivityAccess(r)
 	if err != nil {
 		writeError(w, err)
 		return

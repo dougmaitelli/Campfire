@@ -12,6 +12,55 @@ import (
 	"campfire/internal/shared/model"
 )
 
+func TestServerActivityRetryRequiresScheduleRunOnlyForScheduledOperations(t *testing.T) {
+	f := newAccessFixtureWithAudit(t, true)
+	_, _, input := serverFixture(t, f.admin)
+	response := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var server model.Server
+	if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &server) != nil {
+		t.Fatal(response.Code, response.Body)
+	}
+
+	store := repository.NewActivityRepository(f.db.ORM())
+	_, secret := createTestAPIToken(t, f.admin, `["server.view","server.schedules.manage","server.backups.create"]`)
+	creator := bearerAPI(f.panel, secret)
+
+	check := func(handler http.Handler, id string, want bool) {
+		t.Helper()
+
+		response := request(handler, "GET", "/api/v1/servers/"+server.ID+"/activity/operation:"+id, "")
+
+		var details struct {
+			CanRetryOperation *bool `json:"can_retry_operation"`
+		}
+
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &details) != nil || details.CanRetryOperation == nil || *details.CanRetryOperation != want {
+			t.Fatalf("%s: expected can_retry_operation=%t, got %d %s", id, want, response.Code, response.Body)
+		}
+	}
+
+	for _, run := range []database.ScheduleRun{
+		{ID: "manual", Action: "backup"},
+		{ID: "scheduled", ScheduleID: "schedule", Action: "backup"},
+		{ID: "plugin", Action: "backup", PluginID: "example.action"},
+	} {
+		run.ServerID, run.State = server.ID, "failed"
+		if err := store.CreateRun(t.Context(), &run); err != nil {
+			t.Fatal(err)
+		}
+
+		check(creator, run.ID, run.ID == "manual")
+		check(f.admin, run.ID, run.ID != "plugin")
+	}
+
+	if err := repository.NewServerRepository(f.db.ORM()).Delete(t.Context(), server.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	check(f.admin, "scheduled", false)
+}
+
 func TestServerActivityAccessLinksAndEvidenceRespectCurrentScopes(t *testing.T) {
 	f := newAccessFixture(t)
 	_, member := f.user("activity-reader", database.UserRole)

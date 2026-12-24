@@ -7,7 +7,6 @@ import {
   canPerformPlatform,
   canPerformServer,
   canPerformServerAction,
-  canRetryExecution,
   canRunSchedule,
 } from "../../src/permissions";
 
@@ -213,7 +212,6 @@ describe("UI permission policy", () => {
     expect(canRunSchedule(subject, action, admin, true)).toBe(true);
     expect(canRunSchedule(server(), action, admin, true)).toBe(false);
     expect(canPerformServerAction(subject, action)).toBe(false);
-    expect(canRetryExecution(subject, action, true)).toBe(false);
   });
 
   it("requires schedule authority and authority for the actual scheduled action", () => {
@@ -231,8 +229,5 @@ describe("UI permission policy", () => {
     expect(canRunSchedule(runner, ServerAction.Backup)).toBe(true);
     expect(canManageSchedule(runner, ServerAction.Backup)).toBe(false);
     expect(canRunSchedule(runner, ServerAction.Command)).toBe(false);
-    expect(canRetryExecution(creator, ServerAction.Backup, false)).toBe(true);
-    expect(canRetryExecution(creator, ServerAction.Backup, true)).toBe(false);
-    expect(canRetryExecution(runner, ServerAction.Backup, true)).toBe(true);
   });
 });

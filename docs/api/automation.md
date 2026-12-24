@@ -53,7 +53,9 @@ On backup schedule creation, `initial_backup: true` lets the server wizard retry
 
 Use the returned run `id` to identify the attempt in execution history. `trigger` is `manual` for **Run now** and explicit retries, or `schedule` for automatic one-time and recurring runs. Inspect `state`, `message`, `started_at`, and `finished_at`. Terminal states include `succeeded`, `failed`, `interrupted`, `cancelled`, and `skipped`.
 
-**Run now** uses the current schedule. **Retry** creates a new run `id` with `retry_of` set to the original run ID. It reuses the original action, `only_when_running`, `backup_mode` and `backup_stop_server`, even after schedule edits. Only failed or interrupted `install`, `start`, `stop`, `restart`, `kill` and `backup` operations qualify. From server activity, check `can_retry_operation` on the entry details and use `operation.id` as `runID`, not the activity entry key.
+**Run now** uses the current schedule. **Retry** creates a new run `id` with `retry_of` set to the original run ID. It reuses the original action, `only_when_running`, `backup_mode` and `backup_stop_server`, even after schedule edits. Only failed or interrupted `install`, `start`, `stop`, `restart`, `kill` and `backup` operations qualify.
+
+Check `can_retry_operation` on each `GET /schedules/executions` item or on the server activity entry details. It is `true` only for an eligible attempt on an existing server when the caller has the action permission and, for scheduled operations (including **Run now** and retries), `server.schedules.run`. Plugin operations and retained history for deleted servers cannot be retried. Use the history item's `id` or the activity detail's `operation.id` as `runID`, not the activity entry key. Campfire checks permissions again on every retry.
 
 ### Plugin actions
 

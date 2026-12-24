@@ -46,7 +46,7 @@ type ServerActivityDetails struct {
 	Alert           *model.DetectedLogAlert   `json:"alert,omitempty"`
 	Crash           *model.CrashRecord        `json:"crash,omitempty"`
 	MonitoringAlert *database.MonitoringAlert `json:"monitoring_alert,omitempty"`
-	Operation       *database.ScheduleRun     `json:"operation,omitempty"`
+	Operation       *ExecutionRow             `json:"operation,omitempty"`
 	Job             *JobHistory               `json:"-"`
 	Notification    *ActivityNotification     `json:"notification,omitempty"`
 }
@@ -155,8 +155,8 @@ func (r *ServerActivityRepository) Details(ctx context.Context, serverID, key st
 
 		details.Alert = &issue.Detection
 	case "operation":
-		var run database.ScheduleRun
-		if err := db.Omit("Content").Where("server_id = ? AND id = ?", serverID, id).Take(&run).Error; err != nil {
+		var run ExecutionRow
+		if err := executionRows(db, true).Where("server_id = ? AND id = ?", serverID, id).Take(&run).Error; err != nil {
 			return details, err
 		}
 

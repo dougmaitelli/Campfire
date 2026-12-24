@@ -55,7 +55,7 @@ func NewActivityService(store *repository.ActivityRepository, lifecycle *ServerL
 	}
 }
 
-func (s *ActivityService) readSchedules(ctx context.Context, principal Principal, serverID string, read func(*repository.ActivityRepository, repository.ScheduleAccess) error) error {
+func (s *ActivityService) readSchedules(ctx context.Context, principal Principal, serverID string, read func(*repository.ActivityRepository, ScheduleReadScope) error) error {
 	return s.Store.ReadSchedules(ctx, func(grants *repository.AccessRepository, store *repository.ActivityRepository) error {
 		access := AccessService{store: grants}
 
@@ -72,10 +72,10 @@ func (s *ActivityService) readSchedules(ctx context.Context, principal Principal
 func (s *ActivityService) Schedules(ctx context.Context, principal Principal, serverID string) ([]database.Schedule, error) {
 	var items []database.Schedule
 
-	err := s.readSchedules(ctx, principal, serverID, func(store *repository.ActivityRepository, scope repository.ScheduleAccess) error {
+	err := s.readSchedules(ctx, principal, serverID, func(store *repository.ActivityRepository, scope ScheduleReadScope) error {
 		var err error
 
-		items, err = store.Schedules(ctx, scope, serverID)
+		items, err = store.Schedules(ctx, scope.ScheduleAccess, serverID)
 
 		return err
 	})
@@ -83,16 +83,39 @@ func (s *ActivityService) Schedules(ctx context.Context, principal Principal, se
 	return items, err
 }
 
+// ExecutionHistoryItem adds a caller-specific decision to history, not run receipts.
+type ExecutionHistoryItem struct {
+	database.ScheduleRun
+	CanRetryOperation bool `json:"can_retry_operation"`
+}
+
 // ExecutionPage applies the same credential scope before paging retained history.
-func (s *ActivityService) ExecutionPage(ctx context.Context, principal Principal, serverID, scheduleID string, request pagination.Request) (pagination.Page[database.ScheduleRun], error) {
-	var page pagination.Page[database.ScheduleRun]
+func (s *ActivityService) ExecutionPage(ctx context.Context, principal Principal, serverID, scheduleID string, request pagination.Request) (pagination.Page[ExecutionHistoryItem], error) {
+	var page pagination.Page[ExecutionHistoryItem]
 
-	err := s.readSchedules(ctx, principal, serverID, func(store *repository.ActivityRepository, scope repository.ScheduleAccess) error {
-		var err error
+	err := s.readSchedules(ctx, principal, serverID, func(store *repository.ActivityRepository, scope ScheduleReadScope) error {
+		rows, err := store.ExecutionPage(ctx, scope.ScheduleAccess, serverID, scheduleID, request)
+		if err != nil {
+			return err
+		}
 
-		page, err = store.ExecutionPage(ctx, scope, serverID, scheduleID, request)
+		page.Pagination = rows.Pagination
+		page.Items = make([]ExecutionHistoryItem, len(rows.Items))
 
-		return err
+		for i, row := range rows.Items {
+			grants := scope.serverGrants[row.ServerID]
+
+			if scope.AllServers {
+				grants = scope.adminGrants
+			}
+
+			page.Items[i] = ExecutionHistoryItem{
+				ScheduleRun:       row.ScheduleRun,
+				CanRetryOperation: CanRetryOperation(row, grants),
+			}
+		}
+
+		return nil
 	})
 
 	return page, err
@@ -570,12 +593,8 @@ func (s *ActivityService) Retry(ctx context.Context, principal Principal, id str
 		return database.ScheduleRun{}, repository.ErrAccessInput
 	}
 
-	if err := s.authorize(ctx, principal, old.ServerID, accessperm.Action(old.Action)); err != nil {
-		return database.ScheduleRun{}, err
-	}
-
-	if old.ScheduleID != "" {
-		if err := s.authorize(ctx, principal, old.ServerID, accessperm.ServerSchedulesRun); err != nil {
+	for _, required := range retryPermissions(old) {
+		if err := s.authorize(ctx, principal, old.ServerID, required); err != nil {
 			return database.ScheduleRun{}, err
 		}
 	}
@@ -585,6 +604,31 @@ func (s *ActivityService) Retry(ctx context.Context, principal Principal, id str
 	}
 
 	return s.attempt(ctx, principal, old)
+}
+
+func retryPermissions(run database.ScheduleRun) []model.PermissionID {
+	action := accessperm.Action(run.Action)
+
+	if run.ScheduleID != "" {
+		return []model.PermissionID{action, accessperm.ServerSchedulesRun}
+	}
+
+	return []model.PermissionID{action}
+}
+
+// CanRetryOperation projects retry eligibility using effective server grants.
+func CanRetryOperation(row repository.ExecutionRow, grants []model.PermissionID) bool {
+	if !row.ServerExists || !RetryableExecution(row.ScheduleRun) {
+		return false
+	}
+
+	for _, required := range retryPermissions(row.ScheduleRun) {
+		if !slices.Contains(grants, required) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // RetryableExecution shares lifecycle eligibility with history controls. Current

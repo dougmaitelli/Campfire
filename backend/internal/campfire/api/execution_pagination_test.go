@@ -74,6 +74,76 @@ func TestScheduleReadCannotMixOldAccessWithNewData(t *testing.T) {
 	}
 }
 
+type executionHistoryItem struct {
+	database.ScheduleRun
+	CanRetryOperation *bool `json:"can_retry_operation"`
+}
+
+func TestScheduleHistoryReportsRetryEligibility(t *testing.T) {
+	f := newAccessFixtureWithAudit(t, true)
+	spark, ember, _ := serverFixture(t, f.admin)
+	owner, regular := f.user("history-runner", database.UserRole)
+
+	server := database.Server{ID: "world", Name: "World", SparkID: spark.ID, EmberID: ember.ID, OwnerUserID: &owner.ID}
+	if err := f.db.ORM().Omit("Spark", "Ember", "Owner").Create(&server).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	store := repository.NewActivityRepository(f.db.ORM())
+
+	for _, run := range []database.ScheduleRun{
+		{ID: "failed", State: "failed", Action: "restart", RetryOf: "previous"},
+		{ID: "interrupted", State: "interrupted", Action: "backup"},
+		{ID: "succeeded", State: "succeeded", Action: "restart"},
+		{ID: "command", State: "failed", Action: "command"},
+		{ID: "plugin", State: "failed", Action: "restart", PluginID: "example.action"},
+	} {
+		run.ServerID, run.ScheduleID = server.ID, "schedule"
+		if err := store.CreateRun(t.Context(), &run); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	check := func(t *testing.T, handler http.Handler, restart, backup bool) {
+		t.Helper()
+
+		response := request(handler, "GET", "/api/v1/schedules/executions", "")
+
+		var page pagination.Page[executionHistoryItem]
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || len(page.Items) != 5 {
+			t.Fatal(response.Code, response.Body)
+		}
+
+		for _, item := range page.Items {
+			want := item.ID == "failed" && restart || item.ID == "interrupted" && backup
+			if item.CanRetryOperation == nil || *item.CanRetryOperation != want {
+				t.Errorf("%s: expected can_retry_operation=%t", item.ID, want)
+			}
+		}
+	}
+
+	_, reader := createTestAPIToken(t, f.admin, `["server.view","server.schedules.read"]`)
+	_, runner := createTestAPIToken(t, regular, `["server.view","server.schedules.run"]`)
+
+	t.Run("admin", func(t *testing.T) { check(t, f.admin, true, true) })
+	t.Run("owner", func(t *testing.T) { check(t, regular, true, true) })
+	t.Run("read-only admin token", func(t *testing.T) { check(t, bearerAPI(f.panel, reader), false, false) })
+	t.Run("runner without backup creation", func(t *testing.T) { check(t, bearerAPI(f.panel, runner), true, false) })
+
+	// Retry checks live permissions before disclosing an ineligible state.
+	const executions = "/api/v1/schedules/executions/"
+
+	expectAccess(t, bearerAPI(f.panel, reader), "POST", executions+"succeeded/retry", "", http.StatusForbidden)
+	expectAccess(t, f.admin, "POST", executions+"succeeded/retry", "", http.StatusBadRequest)
+	expectAccess(t, bearerAPI(f.panel, runner), "POST", executions+"interrupted/retry", "", http.StatusForbidden)
+
+	if err := repository.NewServerRepository(f.db.ORM()).Delete(t.Context(), server.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("retained after deletion", func(t *testing.T) { check(t, f.admin, false, false) })
+}
+
 func TestScheduleReadsBatchServerPermissions(t *testing.T) {
 	f := newAccessFixture(t)
 	spark, ember, _ := serverFixture(t, f.admin)
@@ -107,7 +177,7 @@ func TestScheduleReadsBatchServerPermissions(t *testing.T) {
 			}
 		}
 
-		if err := store.CreateRun(t.Context(), &database.ScheduleRun{ID: id, ServerID: id, ScheduleID: id + "-a", State: "succeeded", CreatedAt: 1}); err != nil {
+		if err := store.CreateRun(t.Context(), &database.ScheduleRun{ID: id, ServerID: id, ScheduleID: id + "-a", Action: "restart", State: "failed", CreatedAt: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -124,15 +194,21 @@ func TestScheduleReadsBatchServerPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	readPage := func(handler http.Handler, total int64) int64 {
+	readPage := func(handler http.Handler, total int64, wantRetry bool) int64 {
 		t.Helper()
 		reads.Store(0)
 
-		response := request(handler, "GET", "/api/v1/schedules/executions?page_size=1", "")
+		response := request(handler, "GET", "/api/v1/schedules/executions?page_size=25", "")
 
-		var page pagination.Page[database.ScheduleRun]
-		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || len(page.Items) != 1 || page.Pagination.TotalItems != total {
+		var page pagination.Page[executionHistoryItem]
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || int64(len(page.Items)) != total || page.Pagination.TotalItems != total {
 			t.Fatal(response.Code, response.Body)
+		}
+
+		for _, item := range page.Items {
+			if item.CanRetryOperation == nil || *item.CanRetryOperation != wantRetry {
+				t.Fatalf("%s: expected can_retry_operation=%t", item.ID, wantRetry)
+			}
 		}
 
 		return reads.Load()
@@ -152,18 +228,18 @@ func TestScheduleReadsBatchServerPermissions(t *testing.T) {
 	}
 	adminSchedules := readSchedules(f.admin, 2)
 	memberSchedules := readSchedules(regular, 2)
-	adminReads := readPage(f.admin, 1)
-	memberReads := readPage(regular, 1)
+	adminReads := readPage(f.admin, 1, true)
+	memberReads := readPage(regular, 1, false)
 
 	for i := 1; i < 25; i++ {
 		addServer(i)
 	}
 
-	if got := readPage(f.admin, 25); got != adminReads {
+	if got := readPage(f.admin, 25, true); got != adminReads {
 		t.Fatalf("admin history queries grew from %d to %d", adminReads, got)
 	}
 
-	if got := readPage(regular, 25); got != memberReads {
+	if got := readPage(regular, 25, false); got != memberReads {
 		t.Fatalf("member history queries grew from %d to %d", memberReads, got)
 	}
 

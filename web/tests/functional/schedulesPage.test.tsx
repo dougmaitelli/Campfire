@@ -7,7 +7,11 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Execution, Schedule } from "../../src/api/activity";
+import type {
+  Execution,
+  ExecutionHistoryItem,
+  Schedule,
+} from "../../src/api/activity";
 import {
   ExecutionState,
   ScheduleAction,
@@ -71,7 +75,7 @@ afterEach(() => {
 async function renderPage(
   schedules: (url: string, init: RequestInit) => Response | Promise<Response>,
   details = false,
-  runs: Execution[] = [],
+  runs: (Execution | ExecutionHistoryItem)[] = [],
 ) {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (url === "/api/v1/servers") return Response.json([server]);
@@ -85,7 +89,10 @@ async function renderPage(
   });
 }
 
-async function mount(details: boolean, runs: Execution[] = []) {
+async function mount(
+  details: boolean,
+  runs: (Execution | ExecutionHistoryItem)[] = [],
+) {
   const state = { current: schedule, writes: [] as RequestInit[] };
   await renderPage(
     (url, init) => {
@@ -190,24 +197,39 @@ test("a successful toggle preserves another row's in-flight conflict recovery", 
   screen.getByRole("switch", { name: /Other restart/, checked: true });
 });
 
+const run: Execution = {
+  id: "automatic",
+  schedule_id: schedule.id,
+  trigger: "schedule",
+  recurring: true,
+  retry_of: "",
+  server_id: server.id,
+  server_name: server.name,
+  user_id: 1,
+  username: "admin",
+  action: ServerAction.Restart,
+  state: ExecutionState.Succeeded,
+  message: "",
+  created_at: 1,
+  started_at: 1,
+  finished_at: 2,
+};
+test("history uses only the API retry decision, even when inventory is stale", async () => {
+  const failed = { ...run, state: ExecutionState.Failed };
+  await mount(false, [
+    { ...failed, server_id: "not-in-inventory", can_retry_operation: true },
+    { ...failed, id: "blocked", can_retry_operation: false },
+    { ...failed, id: "missing-flag" },
+  ]);
+  const history = screen.getByRole("table", { name: "Execution history" });
+  const rows = within(history).getAllByRole("row").slice(1);
+  within(rows[0]!).getByRole("button", { name: "Retry" });
+  expect(
+    within(history).getAllByRole("button", { name: "Retry" }),
+  ).toHaveLength(1);
+});
+
 test("history separates Run now and retries from automatic one-off and recurring runs", async () => {
-  const run: Execution = {
-    id: "automatic",
-    schedule_id: schedule.id,
-    trigger: "schedule",
-    recurring: true,
-    retry_of: "",
-    server_id: server.id,
-    server_name: server.name,
-    user_id: 1,
-    username: "admin",
-    action: ServerAction.Restart,
-    state: ExecutionState.Succeeded,
-    message: "",
-    created_at: 1,
-    started_at: 1,
-    finished_at: 2,
-  };
   await mount(false, [
     run,
     { ...run, id: "once", recurring: false },

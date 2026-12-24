@@ -78,6 +78,9 @@ export interface Execution extends Partial<PluginTarget> {
   started_at: number;
   finished_at: number;
 }
+export interface ExecutionHistoryItem extends Execution {
+  can_retry_operation: boolean;
+}
 export interface AuditEvent {
   id: string;
   api_token_id?: number;
@@ -107,7 +110,10 @@ export function listExecutions(
   const query = pageQuery(page, pageSize);
   if (serverID) query.set("server_id", serverID);
   if (scheduleID) query.set("schedule_id", scheduleID);
-  return readPage<Execution>(`/api/v1/schedules/executions?${query}`, signal);
+  return readPage<ExecutionHistoryItem>(
+    `/api/v1/schedules/executions?${query}`,
+    signal,
+  );
 }
 export function listAudit(
   signal: AbortSignal,

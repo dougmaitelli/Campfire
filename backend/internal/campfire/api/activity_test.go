@@ -268,9 +268,13 @@ func TestPluginSchedulesRequireOwnAdministratorSession(t *testing.T) {
 
 	response = request(f.admin, "GET", history, "")
 
-	var runs []database.ScheduleRun
+	var runs []executionHistoryItem
 	if response.Code != http.StatusOK || unmarshalPageItems(response.Body.Bytes(), &runs) != nil || len(runs) != 1 || runs[0].ID != run.ID || runs[0].Trigger != "manual" {
 		t.Fatal("administrator lost retained plugin history", response.Code, response.Body)
+	}
+
+	if runs[0].CanRetryOperation == nil || *runs[0].CanRetryOperation {
+		t.Fatal("plugin history must deny retry", response.Body)
 	}
 }
 

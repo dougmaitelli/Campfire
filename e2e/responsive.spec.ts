@@ -1,6 +1,6 @@
 import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
 import type { Page as Paginated } from "../web/src/api/pagination";
-import type { Execution } from "../web/src/api/activity";
+import type { ExecutionHistoryItem } from "../web/src/api/activity";
 import { login, openScreen, selectFileAction, openServerTab } from "./screens";
 import { ExecutionState } from "../web/src/contracts/domains";
 
@@ -52,7 +52,7 @@ test("Overview and Servers collapse into rows while simple lists stay tables", a
     .click();
   await page.route("**/api/v1/schedules/executions?*", async (route) => {
     const response = await route.fetch();
-    const body = (await response.json()) as Paginated<Execution>;
+    const body = (await response.json()) as Paginated<ExecutionHistoryItem>;
     await route.fulfill({
       response,
       json: {
@@ -60,6 +60,7 @@ test("Overview and Servers collapse into rows while simple lists stay tables", a
         items: body.items.map((run) => ({
           ...run,
           state: ExecutionState.Failed,
+          can_retry_operation: true,
           message: "Server restart failed.",
         })),
       },

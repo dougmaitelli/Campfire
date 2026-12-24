@@ -1,6 +1,6 @@
 import { test, expect, prepareScreenshot } from "./fixtures";
 import type { Page } from "../web/src/api/pagination";
-import type { Execution } from "../web/src/api/activity";
+import type { ExecutionHistoryItem } from "../web/src/api/activity";
 import { login, openScreen, openServerTab, openProfileAction } from "./screens";
 import { ExecutionState } from "../web/src/contracts/domains";
 
@@ -48,7 +48,7 @@ test("retrying schedule history requires confirmation before submitting", async 
   await login(page);
   await page.route("**/api/v1/schedules/executions?*", async (route) => {
     const response = await route.fetch();
-    const body = (await response.json()) as Page<Execution>;
+    const body = (await response.json()) as Page<ExecutionHistoryItem>;
     await route.fulfill({
       response,
       json: {
@@ -56,6 +56,7 @@ test("retrying schedule history requires confirmation before submitting", async 
         items: body.items.map((item) => ({
           ...item,
           state: ExecutionState.Failed,
+          can_retry_operation: true,
         })),
       },
     });

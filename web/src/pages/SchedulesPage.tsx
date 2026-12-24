@@ -1,13 +1,8 @@
-import {
-  ServerAction,
-  ExecutionState as ExecutionStatus,
-} from "../contracts/domains";
 import i18n, { formattingLocale } from "../i18n";
 import {
   canPerformServer,
   canManageSchedule,
   canRunSchedule,
-  canRetryExecution,
 } from "../permissions";
 import { useTranslation } from "react-i18next";
 import { NavigationIcon } from "../components/navigation/NavigationIcon";
@@ -32,7 +27,7 @@ import {
   listSchedules,
   retryExecution,
   runSchedule,
-  type Execution,
+  type ExecutionHistoryItem,
 } from "../api/activity";
 import { useCollection } from "../hooks/useCollection";
 import { useAuthentication } from "../hooks/useAuthentication";
@@ -111,7 +106,7 @@ export function SchedulesPage() {
       setBusy(false);
     }
   }
-  async function retry(run: Execution) {
+  async function retry(run: ExecutionHistoryItem) {
     if (
       pending.current ||
       !(await confirmation.confirm({
@@ -379,38 +374,19 @@ export function SchedulesPage() {
                 </td>
                 <td className="table-mobile-hidden">{when(run.finished_at)}</td>
                 <td className="table-actions">
-                  {[ExecutionStatus.Failed, ExecutionStatus.Interrupted].some(
-                    (value) => value === run.state,
-                  ) &&
-                    [
-                      ServerAction.Install,
-                      ServerAction.Start,
-                      ServerAction.Stop,
-                      ServerAction.Restart,
-                      ServerAction.Kill,
-                      ServerAction.Backup,
-                    ].some((value) => value === run.action) &&
-                    servers.items.some(
-                      (server) =>
-                        server.id === run.server_id &&
-                        canRetryExecution(
-                          server,
-                          run.action,
-                          !!run.schedule_id,
-                        ),
-                    ) && (
-                      <Button
-                        iconOnly
-                        aria-label={retryLabel}
-                        title={retryLabel}
-                        disabled={busy}
-                        onClick={() => {
-                          void retry(run);
-                        }}
-                      >
-                        <NavigationIcon name="restart" />
-                      </Button>
-                    )}
+                  {run.can_retry_operation === true && (
+                    <Button
+                      iconOnly
+                      aria-label={retryLabel}
+                      title={retryLabel}
+                      disabled={busy}
+                      onClick={() => {
+                        void retry(run);
+                      }}
+                    >
+                      <NavigationIcon name="restart" />
+                    </Button>
+                  )}
                 </td>
               </tr>
             ))}

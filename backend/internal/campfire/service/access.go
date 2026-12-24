@@ -142,9 +142,19 @@ func (s *AccessService) IndependentBackupPermissions(ctx context.Context, princi
 	return principal.restrictServer(roleActions(role)), err
 }
 
+// ScheduleReadScope retains the effective grants behind the history filter.
+type ScheduleReadScope struct {
+	repository.ScheduleAccess
+	adminGrants  []model.PermissionID
+	serverGrants map[string][]model.PermissionID
+}
+
 // ScheduleAccess resolves schedule and history visibility before filtering or paging.
-func (s *AccessService) ScheduleAccess(ctx context.Context, principal Principal, serverID string) (repository.ScheduleAccess, error) {
-	scope := repository.ScheduleAccess{IncludePlugins: principal.CanManagePlugins()}
+func (s *AccessService) ScheduleAccess(ctx context.Context, principal Principal, serverID string) (ScheduleReadScope, error) {
+	var scope ScheduleReadScope
+
+	scope.IncludePlugins = principal.CanManagePlugins()
+
 	if !principal.tokenAllows(accessperm.ServerSchedulesRead) {
 		return scope, nil
 	}
@@ -156,7 +166,8 @@ func (s *AccessService) ScheduleAccess(ctx context.Context, principal Principal,
 			return scope, err
 		}
 
-		scope.AllServers = slices.Contains(principal.restrictServer(roleActions(role)), accessperm.ServerSchedulesRead)
+		scope.adminGrants = principal.restrictServer(roleActions(role))
+		scope.AllServers = slices.Contains(scope.adminGrants, accessperm.ServerSchedulesRead)
 
 		return scope, nil
 	}
@@ -170,9 +181,12 @@ func (s *AccessService) ScheduleAccess(ctx context.Context, principal Principal,
 		return scope, err
 	}
 
+	scope.serverGrants = make(map[string][]model.PermissionID, len(servers))
+
 	for _, server := range servers {
 		if slices.Contains(server.Permissions, accessperm.ServerSchedulesRead) {
 			scope.ServerIDs = append(scope.ServerIDs, server.ID)
+			scope.serverGrants[server.ID] = server.Permissions
 		}
 	}
 
