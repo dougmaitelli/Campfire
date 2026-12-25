@@ -1,15 +1,15 @@
-import { RuntimeState, type LifecycleAction } from "../../contracts/domains";
+import { RuntimeState } from "../../contracts/domains";
 import { useTranslation } from "react-i18next";
 import { Button } from "../forms/Button";
 import { ActionMenu, type ActionMenuItem } from "../forms/ActionMenu";
 import { NavigationIcon } from "../navigation/NavigationIcon";
 import { type RuntimeStatus, ServerAction } from "../../api/runtime";
 import { lifecycleControlState } from "./lifecycleControlState";
-
-export type ServerControlAction = Exclude<
-  LifecycleAction,
-  ServerAction.Backup | ServerAction.Restore
->;
+import {
+  confirmations,
+  type ConfirmedAction,
+  type ServerControlAction,
+} from "./lifecycleConfirmations";
 
 export function ServerLifecycleControls({
   status,
@@ -32,57 +32,47 @@ export function ServerLifecycleControls({
   const startupPending =
     status?.state === RuntimeState.Starting ||
     status?.state === RuntimeState.Restarting;
-  const {
-    canStop,
-    blocked,
-    running,
-    install,
-    canRestart,
-    canRunReinstall,
-    showGameUpdate,
-    canUpdateGame,
-    showRuntimeUpdate,
-    canUpdateRuntime,
-  } = lifecycleControlState(status, disabled, {
+  const controls = lifecycleControlState(status, disabled, {
     canOperate,
     canReinstall,
   });
+  const { canStop, blocked, running, install, canRestart } = controls;
+  function confirmationProps(
+    action: ConfirmedAction,
+    label = t(confirmations[action].label),
+  ) {
+    const { tone, enabled } = confirmations[action];
+    return {
+      label,
+      tone,
+      disabled: !enabled(controls),
+      onSelect: () => onAction(action),
+    };
+  }
   const items: ActionMenuItem[] = actions.filter(
     (item) => item.tone !== "danger",
   );
   if (canOperate)
     items.push({
-      label: t("common.kill"),
+      ...confirmationProps(ServerAction.Kill, t("common.kill")),
       icon: "kill",
-      tone: "danger",
-      disabled: !canStop,
-      onSelect: () => onAction(ServerAction.Kill),
     });
-  if (showGameUpdate) {
+  if (controls.showGameUpdate) {
     items.push({
-      label: t("serverOperationsPage.updateGameFiles"),
+      ...confirmationProps(ServerAction.Update),
       icon: "download",
-      tone: "warning",
-      disabled: !canUpdateGame,
-      onSelect: () => onAction(ServerAction.Update),
     });
   }
-  if (showRuntimeUpdate) {
+  if (controls.showRuntimeUpdate) {
     items.push({
-      label: t("serverOperationsPage.updateRuntimeImage"),
+      ...confirmationProps(ServerAction.UpdateRuntime),
       icon: "download",
-      tone: "warning",
-      disabled: !canUpdateRuntime,
-      onSelect: () => onAction(ServerAction.UpdateRuntime),
     });
   }
   if (canOperate && canReinstall) {
     items.push({
-      label: t("common.reinstall"),
+      ...confirmationProps(ServerAction.Reinstall, t("common.reinstall")),
       icon: "download",
-      tone: "warning",
-      disabled: !canRunReinstall,
-      onSelect: () => onAction(ServerAction.Reinstall),
     });
   }
   items.push(...actions.filter((item) => item.tone === "danger"));

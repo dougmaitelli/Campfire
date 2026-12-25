@@ -30,10 +30,13 @@ import { EditorMonitoring } from "../hooks/useEditorMonitoring";
 import { useRequestError } from "../hooks/useRequestError";
 import { ServerState } from "../components/servers/ServerState";
 import { serverStateProps } from "../components/servers/serverStateProps";
+import { ServerLifecycleControls } from "../components/servers/ServerLifecycleControls";
 import {
-  ServerLifecycleControls,
+  confirmations,
+  needsConfirmation,
+  type ConfirmedAction,
   type ServerControlAction,
-} from "../components/servers/ServerLifecycleControls";
+} from "../components/servers/lifecycleConfirmations";
 import { ServerInstallationCard } from "../components/servers/ServerInstallationCard";
 import { ServerUpdatesPanel } from "../components/servers/ServerUpdatesPanel";
 import {
@@ -72,44 +75,6 @@ const serverTabs = {
   ServerTab,
   { permission: Parameters<typeof canPerformServer>[1]; label: string }
 >;
-
-const confirmations = {
-  [ServerAction.Update]: {
-    get label() {
-      return i18n.t("serverOperationsPage.updateGameFiles");
-    },
-    get description() {
-      return i18n.t("serverOperationsPage.updateSteamDescription");
-    },
-  },
-  [ServerAction.UpdateRuntime]: {
-    get label() {
-      return i18n.t("serverOperationsPage.updateRuntimeImage");
-    },
-    get description() {
-      return i18n.t("serverOperationsPage.updateRuntimeDescription");
-    },
-  },
-  [ServerAction.Kill]: {
-    get label() {
-      return i18n.t("serverOperationsPage.killServer");
-    },
-    get description() {
-      return i18n.t(
-        "serverOperationsPage.forceTheServerToStopImmediatelyUnsavedGameDataMay",
-      );
-    },
-  },
-  [ServerAction.Reinstall]: {
-    get label() {
-      return i18n.t("serverOperationsPage.reinstallServer");
-    },
-    get description() {
-      return i18n.t("serverOperationsPage.reinstallDescription");
-    },
-  },
-};
-type ConfirmedAction = keyof typeof confirmations;
 
 export function ServerOperationsPage({
   serverID,
@@ -150,6 +115,10 @@ export function ServerOperationsPage({
   const [confirmation, setConfirmation] = useState<ConfirmedAction | null>(
     null,
   );
+  const confirmationDetails = confirmation && confirmations[confirmation];
+  const cleanReinstall =
+    confirmation === ServerAction.Reinstall &&
+    reinstallMode === ReinstallMode.Clean;
   const pendingDeployment =
     server !== null &&
     (serverNeedsEmberReview(server) || server.deployment_sync_required);
@@ -265,8 +234,10 @@ export function ServerOperationsPage({
         : { action };
     pending.current = true;
     beginAction(action);
-    if (action === ServerAction.Install)
-      window.location.hash = `servers/${encodeURIComponent(server.id)}/${ServerTab.Console}`;
+    if (action === ServerAction.Install) {
+      const consoleHref = links.server(server.id, ServerTab.Console);
+      if (consoleHref) window.location.assign(consoleHref);
+    }
     try {
       const result = await serverAction(server.id, request);
       setCurrentOperationID(result.operation_id ?? null);
@@ -292,12 +263,8 @@ export function ServerOperationsPage({
   }
   function requestAction(action: ServerControlAction) {
     if (!server) return;
-    if (
-      action === ServerAction.Kill ||
-      action === ServerAction.Update ||
-      action === ServerAction.UpdateRuntime ||
-      action === ServerAction.Reinstall
-    ) {
+    if (needsConfirmation(action)) {
+      if (!confirmations[action].enabled(controls)) return;
       setError(null);
       setReinstallMode(ReinstallMode.Keep);
       setConfirmation(action);
@@ -305,17 +272,17 @@ export function ServerOperationsPage({
   }
   let installAction: ReactElement | undefined;
   if (controls.install && (maintenanceRetry ? canReinstall : canOperate)) {
-    let disabled = controls.blocked;
+    const disabled = maintenanceRetry
+      ? !confirmations[maintenanceRetry].enabled(controls)
+      : controls.blocked;
     let label = t(
       installAttempted
         ? "serverOperationsPage.retryInstallation"
         : "common.install",
     );
     if (maintenanceRetry === ServerAction.Update) {
-      disabled = !controls.canUpdateGame;
       label = t("serverOperationsPage.retrySteamUpdate");
     } else if (maintenanceRetry === ServerAction.Reinstall) {
-      disabled = !controls.canRunReinstall;
       label = t("serverOperationsPage.retryReinstall");
     }
     installAction = (
@@ -557,38 +524,22 @@ export function ServerOperationsPage({
             )}
           </div>
         ))}
-      {server && confirmation && (
+      {server && confirmationDetails && (
         <ConfirmDialog
           title={t("common.resourceActionTitle", {
-            action: confirmations[confirmation].label,
+            action: t(confirmationDetails.label),
             name: server.name,
           })}
-          description={confirmations[confirmation].description}
+          description={t(confirmationDetails.description)}
           confirmLabel={
-            confirmation === ServerAction.Reinstall &&
-            reinstallMode === ReinstallMode.Clean
+            cleanReinstall
               ? t("serverOperationsPage.deleteGameFilesAndReinstall")
-              : confirmations[confirmation].label
+              : t(confirmationDetails.label)
           }
-          danger={
-            confirmation === ServerAction.Kill ||
-            reinstallMode === ReinstallMode.Clean
-          }
-          warning={
-            confirmation === ServerAction.Reinstall ||
-            confirmation === ServerAction.Update ||
-            confirmation === ServerAction.UpdateRuntime
-          }
+          danger={confirmationDetails.tone === "danger" || cleanReinstall}
+          warning={confirmationDetails.tone === "warning"}
           busy={acting}
-          disabled={
-            confirmation === ServerAction.Kill
-              ? !canOperate || !controls.canStop
-              : confirmation === ServerAction.UpdateRuntime
-                ? !controls.canUpdateRuntime
-                : confirmation === ServerAction.Update
-                  ? !controls.canUpdateGame
-                  : !controls.canRunReinstall
-          }
+          disabled={!confirmationDetails.enabled(controls)}
           error={error?.message ?? null}
           onClose={() => {
             setConfirmation(null);

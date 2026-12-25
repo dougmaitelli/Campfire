@@ -17,7 +17,10 @@ import type { Spark } from "../../api/sparks";
 import { Button } from "../forms/Button";
 import { CollapsiblePanel } from "../layout/CollapsiblePanel";
 import type { LifecycleControlState } from "./lifecycleControlState";
-import type { ServerControlAction } from "./ServerLifecycleControls";
+import {
+  confirmations,
+  type ServerControlAction,
+} from "./lifecycleConfirmations";
 import {
   serverUpdates,
   updateLabels,
@@ -109,20 +112,25 @@ export function ServerUpdatesPanel({
             </Button>
           ),
         };
-      case "game":
+      case "game": {
+        const action = ServerAction.Update;
+        const confirmation = confirmations[action];
         return {
           detail: t("serverOperationsPage.gameUpdateImpact"),
           action: controls.showGameUpdate && (
             <Button
               size="small"
-              disabled={!controls.canUpdateGame}
-              onClick={() => onAction(ServerAction.Update)}
+              disabled={!confirmation.enabled(controls)}
+              onClick={() => onAction(action)}
             >
-              {t("serverOperationsPage.updateGameFiles")}
+              {t(confirmation.label)}
             </Button>
           ),
         };
-      case "runtime":
+      }
+      case "runtime": {
+        const action = ServerAction.UpdateRuntime;
+        const confirmation = confirmations[action];
         return {
           detail: t(
             controls.running || status?.state === RuntimeState.Starting
@@ -132,13 +140,14 @@ export function ServerUpdatesPanel({
           action: controls.showRuntimeUpdate && (
             <Button
               size="small"
-              disabled={!controls.canUpdateRuntime}
-              onClick={() => onAction(ServerAction.UpdateRuntime)}
+              disabled={!confirmation.enabled(controls)}
+              onClick={() => onAction(action)}
             >
-              {t("serverOperationsPage.updateRuntimeImage")}
+              {t(confirmation.label)}
             </Button>
           ),
         };
+      }
       case "restart":
         return {
           detail: t("emberUpdate.pendingChanges"),
