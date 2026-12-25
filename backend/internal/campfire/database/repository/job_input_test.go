@@ -40,30 +40,35 @@ func TestTransferCreationRejectsChangedInputs(t *testing.T) {
 			target.SparkID = "target"
 			work := model.TransferWork{ID: "job", ServerID: source.ID, SourceSparkID: "source", TargetSparkID: "target", SourceConfiguration: source.ServerConfiguration, TargetConfiguration: target, CreatedAt: time.Now().Unix()}
 
-			if change != "configuration" {
-				ember.Startup = "sleep 9876"
+			expectedRevision := ember.Revision
+
+			switch change {
+			case "server-value-review", "definition-only":
 				if change == "server-value-review" {
 					ember.Variables = []model.Variable{{Name: "NEW_VALUE", Default: "compatible", Editable: true}}
+				} else {
+					// A definition can change without changing the resolved deployment.
+					ember.Description = "Updated description"
 				}
 
-				if _, err := embers.Replace(t.Context(), ember.ID, ember); err != nil {
+				updated, err := embers.Replace(t.Context(), ember.ID, ember)
+				if err != nil {
 					t.Fatal(err)
 				}
 
-				if change == "acknowledged-deployment" {
-					deployment, err := model.NewDeployment(source.ID, source.ServerConfiguration, ember)
-					if err != nil {
-						t.Fatal(err)
-					}
-
-					applied := source
-					applied.EmberHash = model.DeploymentHash(deployment)
-
-					if err := repository.NewServerRepository(db.ORM()).Save(t.Context(), applied, false); err != nil {
-						t.Fatal(err)
-					}
+				if change == "server-value-review" {
+					expectedRevision = updated.Revision
 				}
-			} else {
+			case "acknowledged-deployment":
+				deployment, err := model.NewDeployment(source.ID, source.ServerConfiguration, ember)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if err := repository.NewServerRepository(db.ORM()).AcknowledgeConfiguration(t.Context(), source, model.DeploymentHash(deployment)); err != nil {
+					t.Fatal(err)
+				}
+			case "configuration":
 				configuration := source.ServerConfiguration
 				configuration.MemoryMB = 256
 
@@ -74,15 +79,7 @@ func TestTransferCreationRejectsChangedInputs(t *testing.T) {
 
 			transfers := repository.NewTransferRepository(db.ORM())
 
-			err = transfers.Create(t.Context(), work, source.EmberHash)
-			if change == "definition-only" {
-				if err != nil {
-					t.Fatal("compatible definition-only change blocked a pending-sync transfer", err)
-				}
-
-				return
-			}
-
+			err = transfers.Create(t.Context(), work, source.EmberHash, expectedRevision)
 			if !errors.Is(err, repository.ErrJobState) {
 				t.Fatal("transfer reserved stale inputs", err)
 			}

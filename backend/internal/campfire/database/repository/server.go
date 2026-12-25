@@ -229,25 +229,31 @@ func (r *ServerRepository) list(ctx context.Context, query *gorm.DB, visible boo
 
 // Get returns a server and its hosting definition metadata.
 func (r *ServerRepository) Get(ctx context.Context, id string) (model.Server, error) {
+	server, _, err := r.getWithEmber(ctx, id)
+	return server, err
+}
+
+// getWithEmber also returns the normalized definition used to compute server status.
+func (r *ServerRepository) getWithEmber(ctx context.Context, id string) (model.Server, model.Ember, error) {
 	var record database.Server
 	if err := r.db.WithContext(ctx).Preload("Spark").Preload("Ember").Where("id = ?", id).Take(&record).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return model.Server{}, ErrServerNotFound
+			return model.Server{}, model.Ember{}, ErrServerNotFound
 		}
 
-		return model.Server{}, fmt.Errorf("read server: %w", err)
+		return model.Server{}, model.Ember{}, fmt.Errorf("read server: %w", err)
 	}
 
 	server, err := toServer(record)
 	if err != nil {
-		return server, err
+		return server, model.Ember{}, err
 	}
 
 	if record.OwnerUserID != nil {
 		server.OwnerUserID = *record.OwnerUserID
 	}
 
-	return server, nil
+	return server, record.Ember.Definition, nil
 }
 
 // GuardMutation fences pending deletion and unfinished jobs.

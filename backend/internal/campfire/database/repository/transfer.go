@@ -52,18 +52,22 @@ func (r *TransferRepository) Guard(ctx context.Context, serverID string) error {
 
 // Create reserves destination capacity and freezes the validated configuration
 // and definition revision atomically, including against other panel processes.
-func (r *TransferRepository) Create(ctx context.Context, transfer model.TransferWork, expectedEmberHash string) error {
+func (r *TransferRepository) Create(ctx context.Context, transfer model.TransferWork, expectedReceipt, expectedEmberRevision string) error {
 	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		if err := activeTransfer(tx, transfer.ServerID); err != nil {
 			return err
 		}
 
-		server, err := NewServerRepository(tx).Get(ctx, transfer.ServerID)
+		server, ember, err := NewServerRepository(tx).getWithEmber(ctx, transfer.ServerID)
 		if err != nil {
 			return err
 		}
 
-		if server.EmberHash != expectedEmberHash || server.EmberReviewRequired || !model.SameRuntimeConfiguration(server.ServerConfiguration, transfer.SourceConfiguration) {
+		if server.EmberHash != expectedReceipt || server.EmberReviewRequired || !model.SameRuntimeConfiguration(server.ServerConfiguration, transfer.SourceConfiguration) {
+			return ErrJobState
+		}
+
+		if model.EmberHash(ember) != expectedEmberRevision {
 			return ErrJobState
 		}
 

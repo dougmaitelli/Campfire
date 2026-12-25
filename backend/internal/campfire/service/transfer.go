@@ -139,7 +139,7 @@ func (s *TransferService) Begin(ctx context.Context, serverID, targetID string, 
 	now := time.Now().Unix()
 
 	transfer := model.TransferWork{ID: rand.Text(), ServerID: serverID, SourceSparkID: server.SparkID, TargetSparkID: targetID, SourceConfiguration: server.ServerConfiguration, TargetConfiguration: target, Phase: model.TransferPhaseQueued, Active: true, CreatedAt: now, UpdatedAt: now}
-	if err := s.Store.Create(ctx, transfer, server.EmberHash); err != nil {
+	if err := s.Store.Create(ctx, transfer, server.EmberHash, ember.Revision); err != nil {
 		return model.TransferWork{}, err
 	}
 
