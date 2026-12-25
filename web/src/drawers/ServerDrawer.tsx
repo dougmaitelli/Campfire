@@ -9,14 +9,8 @@ import { useScheduleTiming } from "../hooks/useScheduleTiming";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { Button } from "../components/forms/Button";
 import { isEnabledSpark } from "../utils/sparkDestinations";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { APIError } from "../api/client";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { APIError } from "../api/client";
 import { isServerNotFound, serverNeedsEmberReview } from "../api/servers";
 import type { CopyTemplate } from "../api/copies";
 import { canPerformPlatform, canPerformServer } from "../permissions";
@@ -38,14 +32,7 @@ import {
 import { getBackupPolicy, type BackupPolicy } from "../api/backups";
 import { ConfirmDialog } from "../components/layout/ConfirmDialog";
 import { useAuthentication } from "../hooks/useAuthentication";
-import {
-  listUsers,
-  readServerAccess,
-  serverAccessOptions,
-  type ServerAccess,
-  type User,
-} from "../api/access";
-import { useGrantDraft } from "../hooks/useGrantDraft";
+import { useServerAccessDraft } from "../hooks/useServerAccessDraft";
 import type { StagedServerBackup } from "./stagedServerBackup";
 import { IndeterminateProgress } from "../components/status/IndeterminateProgress";
 import { ServerResourcesStep } from "../components/servers/ServerResourcesStep";
@@ -108,26 +95,9 @@ export function ServerDrawer({
   const backup = stagedBackup?.preview;
   const { t } = useTranslation();
   const session = useAuthentication().session;
-  const admin = canPerformPlatform(session, "assignServerOwner");
   const canShare =
     !applyRevision && (!server || canPerformServer(server, "manageAccess"));
-  const [access, setAccess] = useState<
-    (ServerAccess & { signal: AbortSignal }) | null
-  >(null);
-  const [accessError, setAccessError] = useState<string | null>(null);
-  const [accessAttempt, setAccessAttempt] = useState<{
-    id: string | undefined;
-  }>();
-  const [users, setUsers] = useState<User[]>([]);
-  const [ownerID, setOwnerID] = useState(session?.user_id ?? 0);
-  const owner = admin
-    ? users.find((user) => user.id === ownerID)
-    : access?.owner;
-  const { grants, removedGrantIDs, resetGrants, changeGrants, onGrantSaved } =
-    useGrantDraft();
-  const [accessDirty, setAccessDirty] = useState(false);
   const serverID = server?.id;
-  const accessID = serverID ?? accessAttempt?.id;
   const canConfigureIntegrations =
     !!server &&
     !copy &&
@@ -139,55 +109,9 @@ export function ServerDrawer({
     canConfigureIntegrations,
     onAccessDenied,
   );
-  // A new grant must load a new access draft, never revive pending removals.
-  if (!canShare && (access || accessError || accessDirty)) {
-    setAccess(null);
-    setAccessError(null);
-    setAccessDirty(false);
-    resetGrants([]);
-    setUsers([]);
-    setOwnerID(0);
-  }
   const accessDenied = useEffectEvent((cause: APIError) =>
     onAccessDenied?.(cause),
   );
-  useLayoutEffect(() => {
-    if (!canShare) return;
-    const controller = new AbortController();
-    void Promise.all([
-      accessID
-        ? readServerAccess(accessID, controller.signal).catch(
-            (cause: unknown) => {
-              if (
-                !controller.signal.aborted &&
-                cause instanceof APIError &&
-                (cause.status === 403 || isServerNotFound(cause))
-              )
-                accessDenied(cause);
-              throw cause;
-            },
-          )
-        : serverAccessOptions(controller.signal),
-      admin ? listUsers(controller.signal) : Promise.resolve([]),
-    ])
-      .then(([next, accounts]) => {
-        if (controller.signal.aborted) return;
-        setAccess({ ...next, signal: controller.signal });
-        resetGrants(next.grants);
-        setAccessDirty(false);
-        setOwnerID(next.owner?.id ?? (accessID ? 0 : (session?.user_id ?? 0)));
-        setUsers(accounts);
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setAccessError(
-            cause instanceof Error
-              ? cause.message
-              : i18n.t("serverDrawer.unableToLoadServerAccess"),
-          );
-      });
-    return () => controller.abort();
-  }, [canShare, admin, accessID, session?.user_id, accessAttempt, resetGrants]);
   const [value, setValue] = useState<ServerWizardDraft>(() => {
     if (copy) {
       const spark =
@@ -274,6 +198,16 @@ export function ServerDrawer({
     closeDrawer();
   }
   const [error, setError] = useState<string | null>(null);
+  const access = useServerAccessDraft({
+    serverID,
+    createdID: createdServer?.id,
+    canShare,
+    copySignal: copy?.signal,
+    stagedImport: !!stagedBackup,
+    onAccessDenied,
+    clearSaveError: () => setError(null),
+  });
+  const transferring = access.pending?.transferTo !== undefined;
   const [copyFiles, setCopyFiles] = useState(false);
   // After creation, retries only finish settings on the destination.
   const copyDenied =
@@ -302,8 +236,9 @@ export function ServerDrawer({
   const [policyError, setPolicyError] = useState<string | null>(null);
   const [s3Available, setS3Available] = useState(s3Configured);
   const [policyDirty, setPolicyDirty] = useState(false);
-  const [confirmPolicy, setConfirmPolicy] = useState(false);
-  if (confirmPolicy && !policyDirty && !canShare) setConfirmPolicy(false);
+  const [confirmChanges, setConfirmChanges] = useState(false);
+  const needsConfirmation = (!copy && policyDirty) || transferring;
+  if (confirmChanges && !needsConfirmation) setConfirmChanges(false);
   useEffect(() => {
     if (!serverID || applyRevision || accessOnly) return;
     const controller = new AbortController();
@@ -481,8 +416,8 @@ export function ServerDrawer({
       setError(integrationError);
       return;
     }
-    if (canShare && accessDirty && (!access || accessError)) {
-      setError(accessError ?? i18n.t("serverDrawer.waitForServerAccessToLoad"));
+    if (access.saveError) {
+      setError(access.saveError);
       return;
     }
     submitting.current = true;
@@ -496,7 +431,7 @@ export function ServerDrawer({
               signal: copy.signal,
               sourceID: copy.server.id,
               files: copyFiles,
-              ownerID: admin ? ownerID : undefined,
+              ownerID: access.copyOwnerID,
             }
           : !server
             ? { kind: "create", backupToken: backup?.token }
@@ -510,31 +445,7 @@ export function ServerDrawer({
         schedule: createSchedule ? backupTiming.input : null,
         policy: policyDirty ? backupPolicy : null,
         saveIntegrations: integrations.dirty ? integrations.save : null,
-        access:
-          canShare && accessDirty && access
-            ? {
-                // A staged import owns its submission beyond the route lifetime.
-                signal: stagedBackup
-                  ? undefined
-                  : copy
-                    ? AbortSignal.any([access.signal, copy.signal])
-                    : access.signal,
-                grants,
-                removedGrantIDs,
-                onGrantSaved,
-                onReviewRequired: () => {
-                  setAccess(null);
-                  resetGrants([]);
-                  setOwnerID(0);
-                  setUsers([]);
-                  setAccessError(t("accessGrantFields.reviewChanges"));
-                },
-                ownerID,
-                changeOwner:
-                  admin && ownerID !== 0 && ownerID !== access.owner?.id,
-                onSaved: () => setAccessDirty(false),
-              }
-            : null,
+        access: access.pending,
       });
       if (stagedBackup) void stagedBackup.release().catch(() => undefined);
       closeDrawer();
@@ -567,15 +478,7 @@ export function ServerDrawer({
                 : t("serverDrawer.createServer")
       }
       onFinish={async () => {
-        if (
-          !copy &&
-          (policyDirty ||
-            (admin &&
-              accessDirty &&
-              ownerID !==
-                (access?.owner?.id ?? (server ? 0 : session?.user_id))))
-        )
-          setConfirmPolicy(true);
+        if (needsConfirmation) setConfirmChanges(true);
         else await finish();
       }}
       steps={[
@@ -718,35 +621,8 @@ export function ServerDrawer({
               {
                 id: "access",
                 title: t("serverDrawer.access"),
-                validate: () =>
-                  accessError ??
-                  (!access
-                    ? i18n.t("serverDrawer.waitForServerAccessToLoad")
-                    : null),
-                content: (
-                  <ServerAccessStep
-                    access={access}
-                    accessError={accessError}
-                    onRetry={() => {
-                      setAccessError(null);
-                      setError(null);
-                      setAccessAttempt({ id: createdServer?.id });
-                    }}
-                    admin={admin}
-                    existing={!!server}
-                    users={users}
-                    ownerID={ownerID}
-                    onOwnerChange={(id) => {
-                      setOwnerID(id);
-                      setAccessDirty(true);
-                    }}
-                    grants={grants}
-                    onGrantsChange={(next, removedID) => {
-                      changeGrants(next, removedID);
-                      setAccessDirty(true);
-                    }}
-                  />
-                ),
+                validate: access.validate,
+                content: <ServerAccessStep {...access.step} />,
               },
             ]
           : []),
@@ -754,8 +630,7 @@ export function ServerDrawer({
           id: "review",
           title: t("common.review"),
           changed: changed.review,
-          canAdvance:
-            copyIssue === null && (!accessDirty || (!!access && !accessError)),
+          canAdvance: copyIssue === null && !access.saveError,
           validate: () => copyIssue ?? portError ?? integrations.validate(),
           content: (
             <ServerReviewStep
@@ -767,7 +642,7 @@ export function ServerDrawer({
               ember={ember}
               sparkName={spark?.name}
               accessOnly={accessOnly}
-              access={canShare && access ? { owner, grants } : null}
+              access={access.review}
               copyFiles={!!copy && copyFiles}
               fromBackup={!!backup}
               existing={!!server}
@@ -811,7 +686,7 @@ export function ServerDrawer({
           footerRight={
             copy && createdServer ? (
               <Button
-                disabled={busy || !!accessError}
+                disabled={busy || !!access.saveError}
                 onClick={() => void finish()}
               >
                 {t("common.tryAgain")}
@@ -836,7 +711,7 @@ export function ServerDrawer({
             <div className="panel-content page-inset">
               {error && (
                 <InlineMessage role="alert">
-                  {accessError ? t("accessGrantFields.reviewCopy") : error}
+                  {access.saveError ? t("accessGrantFields.reviewCopy") : error}
                 </InlineMessage>
               )}
               <p role="status">
@@ -846,7 +721,7 @@ export function ServerDrawer({
           ) : (
             content
           )}
-          {confirmPolicy && (
+          {confirmChanges && (
             <ConfirmDialog
               title={i18n.t("serverDrawer.saveServerChanges")}
               description={
@@ -861,23 +736,19 @@ export function ServerDrawer({
               confirmLabel={i18n.t("common.saveChanges")}
               busy={busy}
               error={null}
-              onClose={() => setConfirmPolicy(false)}
+              onClose={() => setConfirmChanges(false)}
               onConfirm={() => {
-                setConfirmPolicy(false);
+                setConfirmChanges(false);
                 void finish();
               }}
             >
-              {policyDirty &&
-                admin &&
-                accessDirty &&
-                ownerID !==
-                  (access?.owner?.id ?? (server ? 0 : session?.user_id)) && (
-                  <p>
-                    {i18n.t(
-                      "serverDrawer.changingOwnershipAlsoRemovesThePreviousOwnerSImplicitAccess",
-                    )}
-                  </p>
-                )}
+              {policyDirty && transferring && (
+                <p>
+                  {i18n.t(
+                    "serverDrawer.changingOwnershipAlsoRemovesThePreviousOwnerSImplicitAccess",
+                  )}
+                </p>
+              )}
             </ConfirmDialog>
           )}
         </Drawer>

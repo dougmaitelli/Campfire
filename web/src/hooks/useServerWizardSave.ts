@@ -5,6 +5,7 @@ import {
   transferOwner,
   type DraftGrant,
   type GrantSaved,
+  type ServerAccess,
 } from "../api/access";
 import { isScheduleConflict, type ScheduleInput } from "../api/activity";
 import { publishBackupImport } from "../api/backupImports";
@@ -62,9 +63,8 @@ interface SaveRequest {
     onReviewRequired: () => void;
     removedGrantIDs: number[];
     onGrantSaved: GrantSaved;
-    ownerID: number;
-    changeOwner: boolean;
-    onSaved: () => void;
+    transferTo: number | undefined;
+    onSaved: (transferred?: ServerAccess) => void;
   } | null;
 }
 
@@ -217,18 +217,19 @@ export function useServerWizardSave(
         i18n.t("integrations.failed"),
       );
     if (access) {
+      let transferred: ServerAccess | undefined;
       try {
         if (revoked) throw new Error(i18n.t("serverDrawer.accessChanged"));
         await saveAccessGrants(
           `/api/v1/servers/${encodeURIComponent(saved.id)}/access`,
-          access.grants.filter((grant) => grant.user_id !== access.ownerID),
+          access.grants,
           access.removedGrantIDs,
           access.signal,
           access.onGrantSaved,
         );
         access.signal?.throwIfAborted();
-        if (target.kind !== "copy" && access.changeOwner)
-          await transferOwner(saved.id, access.ownerID);
+        if (access.transferTo !== undefined)
+          transferred = await transferOwner(saved.id, access.transferTo);
       } catch (cause) {
         // A denial supersedes the PUT's permissions, not its configuration.
         checkVisibility(cause);
@@ -249,7 +250,7 @@ export function useServerWizardSave(
           { cause },
         );
       }
-      access.onSaved();
+      access.onSaved(transferred);
     }
     if (target.kind === "create" && target.backupToken !== undefined) {
       publishedBackup.current ??= await publishBackupImport(

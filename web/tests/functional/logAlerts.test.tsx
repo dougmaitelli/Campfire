@@ -503,6 +503,7 @@ test.each([
 test.each([
   ["preflight", 403],
   ["mutation", 403],
+  ["mutation", 400],
   ["mutation", 503],
   ["preflight", 503],
 ] as const)(
@@ -535,6 +536,19 @@ test.each([
       await act(() => vi.advanceTimersByTimeAsync(10000));
       expect(fetch).toHaveBeenCalledWith(accessURL, expect.anything());
       expect(screen.getByRole("dialog").textContent).toContain("guest");
+    } else if (step === "mutation" && status === 503) {
+      await submit();
+      expect(fetch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Access" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      });
+      expect(
+        fetch.mock.calls.map(([url, init]) => [init?.method ?? "GET", url]),
+      ).toEqual([["GET", accessURL]]);
+      expect(screen.getByRole("dialog").textContent).toContain("guest");
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
     }
     expect(screen.getByRole("button", { name: "Access" })).toBeDefined();
     await submit();

@@ -1537,6 +1537,7 @@
     "changingOwnershipAlsoRemovesThePreviousOwnerSImplicitAccess": "Alterar a propriedade também remove o acesso implícito do proprietário anterior a este servidor.",
     "changingOwnershipRemovesThePreviousOwnerSImplicitAccessTo": "Alterar a propriedade remove o acesso implícito do proprietário anterior a este servidor.",
     "changingTheOwnerRemovesThePreviousOwnerSImplicitAccess": "Alterar o proprietário remove o acesso implícito do proprietário anterior ao salvar.",
+    "grantAfterTransfer": "Para adicionar {{owner}} como colaborador, primeiro salve a alteração de proprietário e depois reabra Acesso.",
     "chooseANameSparkEmberAndImage": "Escolha um nome, um Spark, um Ember e uma imagem.",
     "chooseTheStartupOptionThisServerWillUseChangesApply": "Escolha a opção de inicialização que o servidor usará após sincronizar e reiniciar.",
     "chooseWhereItRunsWhatItHostsAndWhoHas": "Escolha onde ele será executado, o que hospedará e quem terá acesso.",

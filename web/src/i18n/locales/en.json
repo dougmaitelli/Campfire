@@ -1537,6 +1537,7 @@
     "changingOwnershipAlsoRemovesThePreviousOwnerSImplicitAccess": "Changing ownership also removes the previous owner’s implicit access to this server.",
     "changingOwnershipRemovesThePreviousOwnerSImplicitAccessTo": "Changing ownership removes the previous owner’s implicit access to this server.",
     "changingTheOwnerRemovesThePreviousOwnerSImplicitAccess": "Changing the owner removes the previous owner’s implicit access when you save.",
+    "grantAfterTransfer": "To add {{owner}} as a collaborator, save the ownership change first, then reopen Access.",
     "chooseANameSparkEmberAndImage": "Choose a name, Spark, Ember, and image.",
     "chooseTheStartupOptionThisServerWillUseChangesApply": "Choose the startup option this server will use after sync and restart.",
     "chooseWhereItRunsWhatItHostsAndWhoHas": "Choose where it runs, what it hosts, and who has access.",

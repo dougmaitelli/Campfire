@@ -49,13 +49,17 @@ function loginPage(status: number) {
 describe.each([
   { name: "user", remove: () => deleteUser(1) },
   { name: "role", remove: () => deleteRole(2) },
-  { name: "grant", remove: () => saveAccessGrants(access, [], [4]) },
+  {
+    name: "grant",
+    remove: () => saveAccessGrants(access, [], [4]),
+    expectedError: /review the current grants/i,
+  },
   { name: "schedule", remove: () => deleteSchedule(nightly) },
   { name: "backup import", remove: () => cancelBackupImport("token") },
   { name: "Ember", remove: () => deleteEmber("game") },
   { name: "server", remove: () => deleteServer("game") },
   { name: "Spark", remove: () => deleteSpark("node") },
-])("deleting a $name", ({ remove }) => {
+])("deleting a $name", ({ remove, expectedError }) => {
   test("accepts HTTP 204", async () => {
     respond(new Response(null, { status: 204 }));
     await expect(remove()).resolves.toBeUndefined();
@@ -63,7 +67,9 @@ describe.each([
 
   test("rejects an HTTP 200 login page", async () => {
     respond(loginPage(200));
-    await expect(remove()).rejects.toThrow("Expected HTTP 204");
+    await expect(remove()).rejects.toThrow(
+      expectedError ?? "Expected HTTP 204",
+    );
   });
 });
 

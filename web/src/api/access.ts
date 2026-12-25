@@ -118,11 +118,58 @@ class GrantReviewRequired extends Error {
   }
 }
 
+function isHiddenResource(cause: APIError) {
+  return (
+    cause.status === 404 &&
+    (cause.code === "server.not_found" || cause.code === "spark.not_found")
+  );
+}
+
 export function requiresGrantReview(cause: unknown) {
   return (
     cause instanceof GrantReviewRequired ||
-    (cause instanceof APIError && cause.status === 403)
+    (cause instanceof APIError &&
+      (cause.status === 403 || isHiddenResource(cause)))
   );
+}
+
+function accessResponseError(status: number, signal?: AbortSignal) {
+  return (cause: unknown): never => {
+    signal?.throwIfAborted();
+    // Preserve visibility signals. Only a known missing access record is retryable.
+    if (status === 404) {
+      if (
+        cause instanceof APIError &&
+        (cause.code === "access.not_found" || isHiddenResource(cause))
+      )
+        throw cause;
+      throw new GrantReviewRequired({ cause });
+    }
+    if (status === 403 && !(cause instanceof APIError))
+      throw new APIError(i18n.t("accessGrantFields.reviewChanges"), status);
+    throw cause;
+  };
+}
+
+// A lost response, timeout or server error can follow a committed write.
+async function expectAccessWrite(
+  request: Promise<Response>,
+  expectedStatus: number,
+  signal?: AbortSignal,
+) {
+  const response = await request.catch((cause: unknown) => {
+    signal?.throwIfAborted();
+    throw new GrantReviewRequired({ cause });
+  });
+  const { status } = response;
+  if (status === expectedStatus) return response;
+  // Preserve API errors for definite rejections, including authorization codes.
+  if (status >= 400 && status < 500 && status !== 408 && status !== 409)
+    return expectStatus(response, expectedStatus).catch(
+      accessResponseError(status, signal),
+    );
+  signal?.throwIfAborted();
+  throw new GrantReviewRequired();
 }
 
 export async function saveAccessGrants(
@@ -139,7 +186,7 @@ export async function saveAccessGrants(
   });
   const { grants: current } = await readJSON<{ grants: AccessGrant[] }>(
     response,
-  );
+  ).catch(accessResponseError(response.status, signal));
   const sameSubject = (a: AccessGrant, b: AccessGrant) =>
     a.role_id === null && b.role_id === null
       ? a.username.toLowerCase() === b.username.toLowerCase()
@@ -155,28 +202,17 @@ export async function saveAccessGrants(
   });
   for (const grant of pending) {
     signal?.throwIfAborted();
-    const saved = await apiJSON(`${endpoint}/grants`, {
-      ...(grant.role_id === null
-        ? { username: grant.username }
-        : { role_id: grant.role_id }),
-      access_role_id: grant.access_role_id,
-      expected_grant_id: grant.id,
-    }).catch((cause: unknown) => {
-      signal?.throwIfAborted();
-      // Without a response a create may have committed, but we cannot pin its ID.
-      if (!grant.id) throw new GrantReviewRequired({ cause });
-      throw cause;
-    });
-    if (saved.status === 409) throw new GrantReviewRequired();
-    // A proxy can report a failure even after the create committed. Only a
-    // definite rejection leaves a new grant safe to edit without reloading.
-    const rejected =
-      saved.status >= 400 && saved.status < 500 && saved.status !== 408;
-    if (!grant.id && saved.status !== 204 && !rejected) {
-      signal?.throwIfAborted();
-      throw new GrantReviewRequired();
-    }
-    await expectStatus(saved, 204);
+    const saved = await expectAccessWrite(
+      apiJSON(`${endpoint}/grants`, {
+        ...(grant.role_id === null
+          ? { username: grant.username }
+          : { role_id: grant.role_id }),
+        access_role_id: grant.access_role_id,
+        expected_grant_id: grant.id,
+      }),
+      204,
+      signal,
+    );
     signal?.throwIfAborted();
     // A later GET can already contain another writer's identical replacement.
     // Only the upsert can identify the row we actually saved.
@@ -192,7 +228,11 @@ export async function saveAccessGrants(
     signal?.throwIfAborted();
     const removed = current.find((item) => item.id === grantID);
     if (removed && !grants.some((item) => sameSubject(item, removed)))
-      await apiDelete(`${endpoint}/grants/${grantID}`);
+      await expectAccessWrite(
+        apiFetch(`${endpoint}/grants/${grantID}`, { method: "DELETE" }),
+        204,
+        signal,
+      );
   }
 }
 
@@ -287,14 +327,28 @@ export async function transferOwner(
   serverID: string,
   userID: number,
 ): Promise<ServerAccess> {
-  return readJSON<ServerAccess>(
-    await expectStatus(
-      await apiJSON(
-        `/api/v1/servers/${encodeURIComponent(serverID)}/owner`,
-        { user_id: userID },
-        { method: "PUT" },
-      ),
-      200,
+  // Panel commits the transfer before reading back access. A failed read
+  // cannot establish that the previous owner still owns the server.
+  const response = await expectAccessWrite(
+    apiJSON(
+      `/api/v1/servers/${encodeURIComponent(serverID)}/owner`,
+      { user_id: userID },
+      { method: "PUT" },
     ),
+    200,
   );
+  const access = await readJSON<ServerAccess | null>(response).catch(
+    (cause: unknown) => {
+      throw new GrantReviewRequired({ cause });
+    },
+  );
+  if (
+    access?.owner?.id !== userID ||
+    !Array.isArray(access.grants) ||
+    !Array.isArray(access.roles) ||
+    !Array.isArray(access.subject_users) ||
+    !Array.isArray(access.subject_roles)
+  )
+    throw new GrantReviewRequired();
+  return access;
 }

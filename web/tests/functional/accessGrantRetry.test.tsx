@@ -138,7 +138,7 @@ async function partialSave(
     firstFailure?: Error | Response;
     currentID?: number;
     currentLevel?: number;
-    retry?: Promise<Response>;
+    retry?: Promise<Response> | Error;
   } = {},
 ) {
   const user = userEvent.setup();
@@ -158,9 +158,18 @@ async function partialSave(
     role_id: null,
     role_name: "",
     access_role_id: currentLevel ?? (isSpark ? 2 : 5),
-    access_role: "Operator",
+    access_role: isSpark
+      ? "Server creator"
+      : currentLevel === 6
+        ? "Viewer"
+        : "Operator",
   };
   const writes: string[] = [];
+  function retryResponse() {
+    if (writes.length !== 3) return;
+    if (retry instanceof Error) throw retry;
+    return retry;
+  }
   const expectations: number[] = [];
   const fetch = vi
     .spyOn(globalThis, "fetch")
@@ -215,7 +224,8 @@ async function partialSave(
         }
         if (!firstFailure && writes.length === 2)
           return Response.json({ error: "retry later" }, { status: 400 });
-        if (retry && writes.length === 3) return retry;
+        const response = retryResponse();
+        if (response) return response;
         const id = body.username === "alpha" ? firstID : "12";
         return new Response(null, {
           status: 204,
@@ -224,7 +234,7 @@ async function partialSave(
       }
       if (init?.method === "DELETE") {
         writes.push(`DELETE ${String(url)}`);
-        return new Response(null, { status: 204 });
+        return retryResponse() ?? new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected request: ${String(url)}`);
     });
@@ -262,17 +272,14 @@ async function partialSave(
   };
 }
 
-async function reviewAfterAmbiguousCreate(
-  kind: "server" | "spark",
-  firstFailure: Error | Response,
-  currentID: number,
+async function reloadForReview(
+  drawer: Awaited<ReturnType<typeof partialSave>>,
 ) {
-  const drawer = await partialSave(kind, { firstFailure, currentID });
-  const { user, fetch, endpoint, writes, onClose } = drawer;
+  const { user, fetch, endpoint, onClose } = drawer;
   expect(screen.queryAllByRole("button", { name: "Remove" })).toHaveLength(0);
   expect(
-    screen.getByText(/^Access changed.*review the current grants/i),
-  ).toBeTruthy();
+    screen.getAllByText(/^Access changed.*review the current grants/i).length,
+  ).toBeGreaterThan(0);
   fetch.mockClear();
   await user.click(button("Retry"));
   expect(
@@ -280,12 +287,86 @@ async function reviewAfterAmbiguousCreate(
   ).toEqual([["GET", endpoint]]);
   expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
   expect(screen.getByText(/charlie/)).toBeTruthy();
-  expect(writes).toEqual(["POST alpha"]);
   expect(onClose).not.toHaveBeenCalled();
+}
+
+async function reviewAfterAmbiguousCreate(
+  kind: "server" | "spark",
+  firstFailure: Error | Response,
+  currentID: number,
+) {
+  const drawer = await partialSave(kind, { firstFailure, currentID });
+  await reloadForReview(drawer);
+  expect(drawer.writes).toEqual(["POST alpha"]);
   return drawer;
 }
 
 for (const kind of ["server", "spark"] as const) {
+  const operations = kind === "server" ? ["update", "delete"] : ["delete"];
+  for (const operation of operations) {
+    test.each(["lost response", 200, 408, 503] as const)(
+      `${kind} requires fresh review after an ambiguous existing grant ${operation} (%s)`,
+      async (status) => {
+        const drawer = await partialSave(kind, {
+          ...(operation === "update" && { currentLevel: 6 }),
+          retry:
+            status === "lost response"
+              ? new TypeError("Failed to fetch")
+              : Promise.resolve(
+                  Response.json({ error: "retry later" }, { status }),
+                ),
+        });
+        const { user, remove, save, writes, fetch } = drawer;
+        if (operation === "delete") {
+          await user.click(remove()); // persisted alpha
+          await user.click(remove()); // unsaved bravo
+        }
+        await save();
+        expect(writes.slice(2)).toEqual([
+          operation === "delete"
+            ? `DELETE ${drawer.endpoint}/grants/11`
+            : "POST alpha",
+        ]);
+        if (operation === "update")
+          expect(drawer.expectations).toEqual([0, 0, 11]);
+        fetch.mockClear();
+        await user.click(button(finishLabels[kind]));
+        expect(fetch).not.toHaveBeenCalled();
+        await user.click(button("Access"));
+        await reloadForReview(drawer);
+        await save();
+        expect(drawer.onClose).toHaveBeenCalledOnce();
+        expect(writes).toHaveLength(3);
+      },
+    );
+  }
+  test.each([
+    [403, "{"],
+    [404, "{"],
+    [404, "{}"],
+    [404, "null"],
+    [404, '{"code":"unknown"}'],
+  ] as const)(
+    `${kind} cannot replay on unreadable denial %s (%s)`,
+    async (status, body) => {
+      const drawer = await partialSave(kind, {
+        retry: Promise.resolve(new Response(body, { status })),
+      });
+      const { user, fetch, remove, save, writes } = drawer;
+      await user.click(remove());
+      await save();
+      expect(writes.slice(2)).toEqual(["POST bravo"]);
+      fetch.mockClear();
+      await user.click(button(finishLabels[kind]));
+      expect(writes.slice(2)).toEqual(["POST bravo"]);
+      expect(fetch).not.toHaveBeenCalled();
+      await user.click(button("Access"));
+      await reloadForReview(drawer);
+      await save();
+      expect(drawer.onClose).toHaveBeenCalledOnce();
+      expect(writes.slice(2)).toEqual(["POST bravo"]);
+    },
+  );
   test(`${kind} requires fresh review after losing a new grant response`, async () => {
     const { writes, onClose, save } = await reviewAfterAmbiguousCreate(
       kind,
@@ -316,7 +397,7 @@ for (const kind of ["server", "spark"] as const) {
     async (currentID) => {
       const { user, save, writes, onClose } = await partialSave(kind, {
         currentID,
-        currentLevel: 6,
+        ...(kind === "server" && { currentLevel: 6 }),
       });
       await save();
       expect(writes.slice(2)).toEqual([]);
@@ -330,11 +411,7 @@ for (const kind of ["server", "spark"] as const) {
       expect(screen.getByText(/charlie/)).toBeTruthy();
     },
   );
-  test(`${kind} pins new and existing grant writes to their reviewed IDs`, async () => {
-    const { save, expectations } = await partialSave(kind, { currentLevel: 6 });
-    await save();
-    expect(expectations).toEqual([0, 0, 11, 0]);
-  });
+
   test(`${kind} requires a reload if a grant changes between preflight and write`, async () => {
     const { user, remove, save, writes, onClose } = await partialSave(kind, {
       retry: Promise.resolve(
@@ -352,11 +429,12 @@ for (const kind of ["server", "spark"] as const) {
     expect(screen.getByRole("alert").textContent).toMatch(/review/i);
   });
   test(`${kind} retry adds the outstanding grant before removing only the committed grant`, async () => {
-    const { user, remove, save, onClose, writes, endpoint } =
+    const { user, remove, save, onClose, writes, endpoint, expectations } =
       await partialSave(kind);
     await user.click(remove());
     await save();
     expect(onClose).toHaveBeenCalledOnce();
+    expect(expectations).toEqual([0, 0, 0]);
     expect(writes.slice(2)).toEqual([
       "POST bravo",
       `DELETE ${endpoint}/grants/11`,
@@ -372,6 +450,75 @@ for (const kind of ["server", "spark"] as const) {
     expect(writes.slice(2)).toEqual(["POST bravo"]);
   });
 }
+
+test("server pins new and existing grant writes to their reviewed IDs", async () => {
+  const { save, expectations } = await partialSave("server", {
+    currentLevel: 6,
+  });
+  await save();
+  expect(expectations).toEqual([0, 0, 11, 0]);
+});
+
+test.each([
+  [403, "lost body"],
+  [404, "lost body"],
+  [404, "{}"],
+] as const)(
+  "server cannot replay on unreadable denial %i during grant preflight (%s)",
+  async (status, payload) => {
+    const drawer = await partialSave("server");
+    const { user, fetch, remove, save, writes, endpoint } = drawer;
+    await user.click(remove());
+    const body =
+      payload === "lost body"
+        ? new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError("Connection lost"));
+            },
+          })
+        : payload;
+    fetch.mockClear().mockResolvedValueOnce(new Response(body, { status }));
+    await save();
+    expect(
+      fetch.mock.calls.map(([url, init]) => [init?.method ?? "GET", url]),
+    ).toEqual([["GET", endpoint]]);
+    expect(screen.getByRole("alert").textContent).toMatch(
+      status === 403 ? /permissions changed/i : /review/i,
+    );
+    fetch.mockClear();
+    await user.click(button("Save access"));
+    expect(fetch).not.toHaveBeenCalled();
+    await user.click(button("Access"));
+    await reloadForReview(drawer);
+    await save();
+    expect(drawer.onClose).toHaveBeenCalledOnce();
+    expect(writes.slice(2)).toEqual([]);
+  },
+);
+
+test("a coded missing access record still allows an ordinary retry", async () => {
+  const { user, remove, save, onClose, writes, endpoint } = await partialSave(
+    "server",
+    {
+      retry: Promise.resolve(
+        Response.json(
+          { code: "access.not_found", error: "Record missing" },
+          { status: 404 },
+        ),
+      ),
+    },
+  );
+  await user.click(remove());
+  await save();
+  expect(screen.getByRole("alert").textContent).toMatch(/Record missing/i);
+  await user.click(button("Save access"));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(writes.slice(2)).toEqual([
+    "POST bravo",
+    "POST bravo",
+    `DELETE ${endpoint}/grants/11`,
+  ]);
+});
 
 for (const kind of ["server", "spark", "create", "copy"] as const) {
   test(`${kind} closing during the retry addition cancels subsequent writes`, async () => {
@@ -401,17 +548,22 @@ for (const kind of ["server", "spark", "create", "copy"] as const) {
 }
 
 test.each([
-  ["server", "grant"],
-  ["spark", "main"],
-  ["spark", "grant"],
-  ["newSpark", "grant"],
-  ["create", "main"],
-  ["create", "saved permissions"],
-  ["create", "grant"],
+  ["server", "grant", 403],
+  ["spark", "main", 403],
+  ["spark", "grant", 403],
+  ["spark", "main", "spark.not_found"],
+  ["spark", "grant", "spark.not_found"],
+  ["newSpark", "grant", 403],
+  ["create", "main", 403],
+  ["create", "saved permissions", "revoked"],
+  ["create", "grant", 403],
 ] as const)(
-  "%s discards edits on a %s denial and reloads persisted access on regrant",
-  async (kind, stage) => {
-    const denied = Response.json({ error: "Forbidden" }, { status: 403 });
+  "%s discards edits on a %s denial and reloads persisted access on regrant (%s)",
+  async (kind, stage, code) => {
+    const denied =
+      code === "spark.not_found"
+        ? Response.json({ code, error: "Spark not found" }, { status: 404 })
+        : Response.json({ error: "Forbidden" }, { status: 403 });
     const { user, fetch, remove, save, writes, onClose, endpoint } =
       await partialSave(
         kind,

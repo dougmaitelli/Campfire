@@ -8,7 +8,12 @@ import { UserSelect } from "../forms/UserSelect";
 import { formatUserLabel } from "../../utils/formatUserLabel";
 import { ContentState } from "../layout/ContentState";
 import { useAuthentication } from "../../hooks/useAuthentication";
-import type { DraftGrant, ServerAccess, User } from "../../api/access";
+import type {
+  AccessUser,
+  DraftGrant,
+  ServerAccess,
+  User,
+} from "../../api/access";
 import { AccessGrantFields } from "../forms/AccessGrantFields";
 
 interface Props {
@@ -20,6 +25,8 @@ interface Props {
   users: User[];
   ownerID: number;
   onOwnerChange: (id: number) => void;
+  grantUsers: AccessUser[];
+  previousOwner: AccessUser | undefined;
   grants: DraftGrant[];
   onGrantsChange: (grants: DraftGrant[], removedID?: number) => void;
 }
@@ -33,6 +40,8 @@ export function ServerAccessStep({
   users,
   ownerID,
   onOwnerChange,
+  grantUsers,
+  previousOwner,
   grants,
   onGrantsChange,
 }: Props) {
@@ -85,8 +94,15 @@ export function ServerAccessStep({
         </p>
       ) : null}
       <h4>{t("serverDrawer.accessGrants")}</h4>
+      {previousOwner && (
+        <p className="field-help">
+          {t("serverDrawer.grantAfterTransfer", {
+            owner: formatUserLabel(previousOwner),
+          })}
+        </p>
+      )}
       <AccessGrantFields
-        users={access.subject_users.filter((user) => user.id !== ownerID)}
+        users={grantUsers}
         grants={grants}
         subjectRoles={access.subject_roles}
         accessRoles={access.roles}
