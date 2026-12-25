@@ -84,8 +84,10 @@ func transferStep(phase model.TransferPhase) model.JobStep {
 		return model.JobImporting
 	case model.TransferPhaseCommitting:
 		return model.JobCommitting
-	default:
+	case model.TransferPhaseCleanup:
 		return model.JobCleanup
+	default:
+		return ""
 	}
 }
 

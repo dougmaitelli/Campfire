@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/shared/model"
@@ -114,8 +113,25 @@ func (r *TransferRepository) Get(ctx context.Context, id string) (model.Transfer
 	return store.transferWork(ctx, job)
 }
 
+// TransferArchive records the source export's size and digest together.
+type TransferArchive struct {
+	Size   int64
+	Digest string
+}
+
+// TransferCheckpoint updates only the supplied fields. A nil Offset retains
+// progress; an explicit zero restarts it without changing the job attempt.
+type TransferCheckpoint struct {
+	Phase          model.TransferPhase
+	ResumePhase    model.TransferPhase
+	Archive        *TransferArchive
+	Offset         *int64
+	TargetRevision *string
+	Error          *string
+}
+
 // Advance conditionally checkpoints a transfer workflow step.
-func (r *TransferRepository) Advance(ctx context.Context, id string, phase model.TransferPhase, changes map[string]any) error {
+func (r *TransferRepository) Advance(ctx context.Context, id string, phase model.TransferPhase, checkpoint TransferCheckpoint) error {
 	store := r.Jobs()
 
 	job, err := expectedJob(ctx, store, id)
@@ -129,19 +145,25 @@ func (r *TransferRepository) Advance(ctx context.Context, id string, phase model
 
 	update := map[string]any{}
 
-	for _, field := range []string{"error", "transferred_bytes", "total_bytes", "digest"} {
-		if value, ok := changes[field]; ok {
-			update[field] = value
-		}
+	if checkpoint.Archive != nil {
+		update["total_bytes"], update["digest"] = checkpoint.Archive.Size, checkpoint.Archive.Digest
 	}
 
-	if revision, ok := changes["target_revision"].(string); ok {
+	if checkpoint.Offset != nil {
+		update["transferred_bytes"] = *checkpoint.Offset
+	}
+
+	if checkpoint.Error != nil {
+		update["error"] = *checkpoint.Error
+	}
+
+	if checkpoint.TargetRevision != nil {
 		data, err := job.TransferData()
 		if err != nil {
 			return err
 		}
 
-		data.TargetRevision = revision
+		data.TargetRevision = *checkpoint.TargetRevision
 
 		encoded, err := json.Marshal(data)
 		if err != nil {
@@ -151,23 +173,29 @@ func (r *TransferRepository) Advance(ctx context.Context, id string, phase model
 		update["data"] = string(encoded)
 	}
 
-	if value, ok := changes["phase"]; ok {
-		next := model.TransferPhase(fmt.Sprint(value))
-		switch next {
-		case model.TransferPhaseFailed:
-			update["status"] = model.JobFailed
-			if resume, ok := changes["resume_phase"]; ok {
-				update["step"] = transferStep(model.TransferPhase(fmt.Sprint(resume)))
-			}
-		case model.TransferPhaseCancelling:
-			update["status"] = model.JobCancelling
-		case model.TransferPhaseComplete:
-			return store.Finish(ctx, job, false)
-		case model.TransferPhaseCancelled:
-			return store.Finish(ctx, job, true)
-		default:
-			update["step"] = transferStep(next)
+	var next model.TransferPhase
+
+	switch checkpoint.Phase {
+	case model.TransferPhaseFailed:
+		update["status"] = model.JobFailed
+		next = checkpoint.ResumePhase
+	case model.TransferPhaseCancelling:
+		update["status"] = model.JobCancelling
+	case model.TransferPhaseComplete:
+		return store.Finish(ctx, job, false)
+	case model.TransferPhaseCancelled:
+		return store.Finish(ctx, job, true)
+	default:
+		next = checkpoint.Phase
+	}
+
+	if next != "" {
+		step := transferStep(next)
+		if step == "" {
+			return ErrJobState
 		}
+
+		update["step"] = step
 	}
 
 	return store.Advance(ctx, job, update)

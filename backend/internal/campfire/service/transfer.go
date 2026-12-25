@@ -155,7 +155,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 		return s.jobs.Job(ctx, node, model.JobRequest{ID: t.ID, Attempt: t.Attempt, ServerID: t.ServerID, Operation: operation, Size: t.TotalBytes, Digest: t.Digest})
 	}
 	next := func(phase model.TransferPhase) (bool, error) {
-		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": phase, "error": ""})
+		return false, s.Store.Advance(ctx, t.ID, t.Phase, repository.TransferCheckpoint{Phase: phase, Error: new("")})
 	}
 
 	switch t.Phase {
@@ -194,7 +194,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 			return false, validation.Detail(ErrDeploymentUnavailable, "deployment.invalid_receipt")
 		}
 
-		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": model.TransferPhaseExporting, "error": "", "target_revision": receipt.Revision})
+		return false, s.Store.Advance(ctx, t.ID, t.Phase, repository.TransferCheckpoint{Phase: model.TransferPhaseExporting, Error: new(""), TargetRevision: &receipt.Revision})
 	case model.TransferPhaseExporting:
 		result, err := call(t.SourceSparkID, model.JobOperationExport)
 		if err != nil {
@@ -209,7 +209,11 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 			return true, nil
 		}
 
-		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": model.TransferPhaseCopying, "total_bytes": result.Size, "digest": result.Digest, "transferred_bytes": 0})
+		return false, s.Store.Advance(ctx, t.ID, t.Phase, repository.TransferCheckpoint{
+			Phase:   model.TransferPhaseCopying,
+			Archive: &repository.TransferArchive{Size: result.Size, Digest: result.Digest},
+			Offset:  new(int64),
+		})
 	case model.TransferPhaseCopying:
 		result, err := call(t.TargetSparkID, model.JobOperationPrepare)
 		if err != nil {
@@ -229,7 +233,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 		}
 
 		if result.Offset == t.TotalBytes {
-			return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": model.TransferPhaseImporting, "transferred_bytes": t.TotalBytes})
+			return false, s.Store.Advance(ctx, t.ID, t.Phase, repository.TransferCheckpoint{Phase: model.TransferPhaseImporting, Offset: &t.TotalBytes})
 		}
 
 		chunk, err := s.jobs.Job(ctx, t.SourceSparkID, model.JobRequest{ID: t.ID, ServerID: t.ServerID, Operation: model.JobOperationRead, Offset: result.Offset})
@@ -250,7 +254,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 			return false, errors.New("destination transfer offset mismatch")
 		}
 
-		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"transferred_bytes": ack.Offset})
+		return false, s.Store.Advance(ctx, t.ID, t.Phase, repository.TransferCheckpoint{Offset: &ack.Offset})
 	case model.TransferPhaseImporting:
 		result, err := call(t.TargetSparkID, model.JobOperationImport)
 		if err != nil {
@@ -293,7 +297,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 
 		s.Lifecycle.invalidateStatus(t.ServerID)
 
-		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": model.TransferPhaseComplete, "active": false, "error": ""})
+		return false, s.Store.Advance(ctx, t.ID, t.Phase, repository.TransferCheckpoint{Phase: model.TransferPhaseComplete})
 	case model.TransferPhaseCancelling:
 		if t.CancelFrom != model.TransferPhaseQueued && t.CancelFrom != model.TransferPhaseExporting {
 			result, err := call(t.TargetSparkID, model.JobOperationDiscard)
@@ -315,7 +319,7 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 			return true, nil
 		}
 
-		return false, s.Store.Advance(ctx, t.ID, t.Phase, map[string]any{"phase": model.TransferPhaseCancelled, "active": false, "error": ""})
+		return false, s.Store.Advance(ctx, t.ID, t.Phase, repository.TransferCheckpoint{Phase: model.TransferPhaseCancelled})
 	default:
 		return false, errors.New("invalid persisted transfer phase")
 	}

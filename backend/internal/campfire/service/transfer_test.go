@@ -567,6 +567,16 @@ func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 		t.Fatalf("placement or ownership changed incorrectly: %+v %v", server, err)
 	}
 
+	finished, err := f.service.Store.Jobs().Get(ctx, item.ID)
+	if err != nil || finished.FinishedAt == nil || finished.TransferredBytes != finished.TotalBytes || finished.TotalBytes == 0 {
+		t.Fatal("transfer history did not record completion and progress", finished, err)
+	}
+
+	placement, err := finished.TransferData()
+	if err != nil || placement.TargetRevision == "" || server.EmberHash != placement.TargetRevision {
+		t.Fatal("placement did not commit the target receipt", placement, err)
+	}
+
 	if server.GameAddress != edited.GameAddress || server.Description != edited.Description {
 		t.Fatal("transfer overwrote display metadata", server)
 	}
