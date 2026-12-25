@@ -281,18 +281,8 @@ type IntegrationMessageStatus struct {
 	CanRetry      bool                  `json:"can_retry"`
 }
 
-// MessageStatuses returns bounded status pages without revealing event data.
-func (r *IntegrationRepository) MessageStatuses(ctx context.Context, bindingID string, categories []serverevents.Category, before int64, state string) ([]IntegrationMessageStatus, error) {
-	page, err := r.messageStatusPage(ctx, bindingID, categories, before, state, pagination.Request{Page: 1, Size: 20})
-	return page.Items, err
-}
-
 // MessageStatusPage applies source permissions and delivery-state filters before paging.
 func (r *IntegrationRepository) MessageStatusPage(ctx context.Context, bindingID string, categories []serverevents.Category, state string, request pagination.Request) (pagination.Page[IntegrationMessageStatus], error) {
-	return r.messageStatusPage(ctx, bindingID, categories, 0, state, request)
-}
-
-func (r *IntegrationRepository) messageStatusPage(ctx context.Context, bindingID string, categories []serverevents.Category, before int64, state string, request pagination.Request) (pagination.Page[IntegrationMessageStatus], error) {
 	empty := pagination.New[IntegrationMessageStatus](nil, request, 0)
 	if bindingID == "" {
 		return empty, nil
@@ -309,9 +299,6 @@ func (r *IntegrationRepository) messageStatusPage(ctx context.Context, bindingID
 	}
 
 	query := r.db.WithContext(ctx).Model(&database.IntegrationMessage{}).Where("binding_id = ? AND category IN ? AND state <> ?", bindingID, categories, integrations.MessageReceipt)
-	if before > 0 {
-		query = query.Where("id < ?", before)
-	}
 
 	switch state {
 	case "failed":

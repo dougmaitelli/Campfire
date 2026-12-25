@@ -12,6 +12,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
@@ -55,12 +56,12 @@ func TestGameEventsPersistDeduplicateAndEnforceServerAccess(t *testing.T) {
 		}
 	}
 
-	read := func(path string) repository.GameEventPage {
+	read := func(path string) pagination.Page[database.GameEvent] {
 		t.Helper()
 
 		response := request(f.admin, "GET", endpoint+"/events"+path, "")
 
-		var page repository.GameEventPage
+		var page pagination.Page[database.GameEvent]
 		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil {
 			t.Fatal(response.Code, response.Body)
 		}
@@ -74,12 +75,12 @@ func TestGameEventsPersistDeduplicateAndEnforceServerAccess(t *testing.T) {
 	}
 
 	page := read("?page_size=2")
-	if len(page.Items) != 2 || page.Pagination == nil || page.Pagination.TotalPages != 2 || page.Items[0].FieldLabels["player"] != "Player name" {
+	if len(page.Items) != 2 || page.Pagination.TotalPages != 2 || page.Items[0].FieldLabels["player"] != "Player name" {
 		t.Fatal("deduplication or pagination failed", page)
 	}
 
 	if next := read("?page_size=2&page=2"); len(next.Items) != 1 || next.Pagination.Page != 2 {
-		t.Fatal("cursor skipped retained event", next)
+		t.Fatal("page skipped retained event", next)
 	}
 
 	if page := read("?type=player.joined"); len(page.Items) != 0 {
@@ -92,7 +93,7 @@ func TestGameEventsPersistDeduplicateAndEnforceServerAccess(t *testing.T) {
 	}
 
 	if older := read("?search=alex&data.state=ready&data.player=Alex&page_size=1&page=2"); len(older.Items) != 1 || older.Items[0].EventID != "0" || older.Pagination.Page != 2 {
-		t.Fatal("filtered cursor lost an older event", older)
+		t.Fatal("filtered page lost an older event", older)
 	}
 
 	if state := read("?data.state=warning"); len(state.Items) != 1 || state.Items[0].EventID != "1" {
@@ -115,7 +116,7 @@ func TestGameEventsPersistDeduplicateAndEnforceServerAccess(t *testing.T) {
 		t.Fatal("filter options were incorrect", optionsResponse.Code, optionsResponse.Body)
 	}
 
-	for _, query := range []string{"?limit=101", "?limit=0", "?before=-1", "?from=no", "?from=20&to=10", "?type=Invalid%20Type", "?data.=x", "?data.Bad%20name=x", "?data.player=Alex&data.player=Sam", "?search=%00", "?search=" + strings.Repeat("x", 1025), "?data.player=" + url.QueryEscape(strings.Repeat("x", 1025))} {
+	for _, query := range []string{"?limit=101", "?limit=0", "?before=-1", "?cursor=1", "?from=no", "?from=20&to=10", "?type=Invalid%20Type", "?data.=x", "?data.Bad%20name=x", "?data.player=Alex&data.player=Sam", "?search=%00", "?search=" + strings.Repeat("x", 1025), "?data.player=" + url.QueryEscape(strings.Repeat("x", 1025))} {
 		expectAccess(t, f.admin, "GET", endpoint+"/events"+query, "", http.StatusBadRequest)
 	}
 

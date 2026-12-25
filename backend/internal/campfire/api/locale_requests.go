@@ -16,7 +16,6 @@ var (
 	oidcDisabled             = localizedError("oidc.disabled")
 	invalidActivityRange     = localizedError("activity.range")
 	duplicateActivityFilter  = localizedError("activity.duplicate_filter")
-	invalidActivityCursor    = localizedError("activity.cursor")
 	invalidActivityType      = localizedError("activity.type")
 	notificationsUnavailable = localizedError("notifications.unavailable")
 	invalidWatermark         = localizedError("notifications.watermark")

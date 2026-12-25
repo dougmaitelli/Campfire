@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/app"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/service"
 	"campfire/internal/devfixture"
 	"campfire/internal/shared/model"
@@ -117,12 +118,12 @@ func TestJobsQueueWhileDestinationCannotOpen(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				rows, err := panel.Copies.Store.Jobs().List(ctx, saved.ID, []model.JobType{kind}, nil)
-				if err != nil || len(rows) != 1 {
+				rows, err := panel.Copies.Store.Jobs().Page(ctx, saved.ID, []model.JobType{kind}, repository.JobFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+				if err != nil || len(rows.Items) != 1 {
 					t.Fatalf("queued copy: %+v, %v", rows, err)
 				}
 
-				job = rows[0].ServerJob
+				job = rows.Items[0].ServerJob
 			case model.JobTransfer:
 				source, err := panel.Deployment.Servers.Get(ctx, "creative")
 				if err != nil {

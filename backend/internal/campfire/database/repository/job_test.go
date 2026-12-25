@@ -84,9 +84,21 @@ func TestJobHistoryPaginationAndEnums(t *testing.T) {
 
 	store := repository.NewJobRepository(db.ORM())
 
-	page, err := store.List(t.Context(), "server", []model.JobType{model.JobTransfer}, &repository.JobCursor{CreatedAt: 10, ID: "c"})
-	if err != nil || len(page) != 2 || page[0].ID != "b" || page[1].ID != "a" {
-		t.Fatal("unstable history ordering", page, err)
+	visible := []model.JobType{model.JobTransfer}
+
+	first, err := store.Page(t.Context(), "server", visible, repository.JobFilter{}, pagination.Request{Page: 1, Size: 2})
+	if err != nil || first.Pagination.TotalItems != 3 || len(first.Items) != 2 || first.Items[0].ID != "c" || first.Items[1].ID != "b" {
+		t.Fatal("unstable history ordering", first, err)
+	}
+
+	second, err := store.Page(t.Context(), "server", visible, repository.JobFilter{}, pagination.Request{Page: 2, Size: 2})
+	if err != nil || len(second.Items) != 1 || second.Items[0].ID != "a" {
+		t.Fatal("history lost a job at the timestamp boundary", second, err)
+	}
+
+	denied, err := store.Page(t.Context(), "server", nil, repository.JobFilter{}, pagination.Request{Page: 1, Size: 2})
+	if err != nil || denied.Pagination.TotalItems != 0 || len(denied.Items) != 0 {
+		t.Fatal("empty permissions exposed jobs", denied, err)
 	}
 
 	if err := db.ORM().Model(&database.ServerJob{}).Where("id = ?", "a").Update("status", "unknown").Error; err == nil {
@@ -114,19 +126,19 @@ func TestPlatformJobHistoryCombinesFiltersAndKeepsDeletedEndpoints(t *testing.T)
 
 	store := repository.NewJobRepository(db.ORM())
 
-	all, err := store.ListAll(t.Context(), repository.JobFilter{}, nil)
-	if err != nil || len(all) != 4 || all[0].SourceName != "source-3" {
+	all, err := store.Page(t.Context(), "", nil, repository.JobFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(all.Items) != 4 || all.Items[0].SourceName != "source-3" {
 		t.Fatal("platform history lost a server or deleted endpoint", all, err)
 	}
 
-	filtered, err := store.ListAll(t.Context(), repository.JobFilter{Type: model.JobCopy, Status: model.JobCompleted}, nil)
-	if err != nil || len(filtered) != 1 || filtered[0].ID != "done-copy" {
+	filtered, err := store.Page(t.Context(), "", nil, repository.JobFilter{Type: model.JobCopy, Status: model.JobCompleted}, pagination.Request{Page: 1, Size: 1})
+	if err != nil || filtered.Pagination.TotalItems != 1 || len(filtered.Items) != 1 || filtered.Items[0].ID != "done-copy" {
 		t.Fatal("platform filters did not combine", filtered, err)
 	}
 
-	older, err := store.ListAll(t.Context(), repository.JobFilter{Type: model.JobCopy}, &repository.JobCursor{CreatedAt: 1, ID: "running-copy"})
-	if err != nil || len(older) != 1 || older[0].ID != "pending-copy" {
-		t.Fatal("platform filter cursor lost older jobs", older, err)
+	older, err := store.Page(t.Context(), "", nil, repository.JobFilter{Type: model.JobCopy}, pagination.Request{Page: 2, Size: 2})
+	if err != nil || older.Pagination.TotalItems != 3 || len(older.Items) != 1 || older.Items[0].ID != "pending-copy" {
+		t.Fatal("platform filter lost older jobs", older, err)
 	}
 }
 
@@ -151,22 +163,27 @@ func TestJobHistoryBatchesNamesAndRetainsDeletedEndpoints(t *testing.T) {
 
 	var reads atomic.Int64
 
-	if err := db.ORM().Callback().Query().After("gorm:query").Register("job_history_count", func(*gorm.DB) { reads.Add(1) }); err != nil {
+	if err := db.ORM().Callback().Query().After("gorm:query").Register("job_history_count", func(tx *gorm.DB) {
+		if !tx.DryRun {
+			reads.Add(1)
+		}
+	}); err != nil {
 		t.Fatal(err)
 	}
 
 	store := repository.NewJobRepository(db.ORM())
 
-	jobs, err := store.List(t.Context(), "server", []model.JobType{model.JobCopy}, nil)
-	if err != nil || len(jobs) != 50 {
-		t.Fatal("history is incomplete", len(jobs), err)
+	jobs, err := store.Page(t.Context(), "server", []model.JobType{model.JobCopy}, repository.JobFilter{}, pagination.Request{Page: 1, Size: 50})
+	if err != nil || len(jobs.Items) != 50 {
+		t.Fatal("history is incomplete", len(jobs.Items), err)
 	}
 
-	if reads.Load() != 1 {
+	// One count and one page query, regardless of the number of jobs.
+	if reads.Load() != 2 {
 		t.Fatal("history performed per-job metadata reads", reads.Load())
 	}
 
-	for _, job := range jobs {
+	for _, job := range jobs.Items {
 		if job.SourceName != "Current server" || job.SourceSparkName != "Current Spark" || job.TargetName != "deleted" || job.TargetSparkName != "deleted-spark" {
 			t.Fatal("history lost endpoint metadata", job)
 		}
@@ -177,8 +194,8 @@ func TestJobHistoryBatchesNamesAndRetainsDeletedEndpoints(t *testing.T) {
 		t.Fatal("numbered job history failed", page, err)
 	}
 
-	item, err := store.HistoryItem(t.Context(), jobs[0].ID)
-	if err != nil || item.SourceName != jobs[0].SourceName || item.TargetName != jobs[0].TargetName {
+	item, err := store.HistoryItem(t.Context(), jobs.Items[0].ID)
+	if err != nil || item.SourceName != jobs.Items[0].SourceName || item.TargetName != jobs.Items[0].TargetName {
 		t.Fatal("individual history projection differs", item, err)
 	}
 }

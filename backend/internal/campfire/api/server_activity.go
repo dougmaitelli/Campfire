@@ -95,11 +95,6 @@ func (a *API) serverActivityList(w http.ResponseWriter, r *http.Request) {
 
 	page, err := store.List(r.Context(), r.PathValue("id"), access, filter, request)
 	if err != nil {
-		if errors.Is(err, repository.ErrActivityInput) {
-			writeMessage(w, http.StatusBadRequest, invalidActivityCursor, nil)
-			return
-		}
-
 		writeError(w, err)
 
 		return
@@ -201,13 +196,8 @@ func (a *API) serverActivityNotifications(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	page, err := store.Notifications(r.Context(), r.PathValue("id"), r.PathValue("entryKey"), access, "", request)
+	page, err := store.Notifications(r.Context(), r.PathValue("id"), r.PathValue("entryKey"), access, request)
 	if err != nil {
-		if errors.Is(err, repository.ErrActivityInput) {
-			writeMessage(w, http.StatusBadRequest, invalidActivityCursor, nil)
-			return
-		}
-
 		writeError(w, err)
 
 		return

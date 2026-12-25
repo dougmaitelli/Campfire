@@ -102,18 +102,6 @@ func notificationAccess(p Principal) repository.NotificationAccess {
 	return repository.NotificationAccess{UserID: p.UserID, Admin: p.Admin, ServerView: p.tokenAllows(accessperm.ServerView), SparkView: p.Allows(accessperm.SparksManage)}
 }
 
-// List returns the user's visible inbox, respecting current access and token scopes.
-func (s *NotificationService) List(ctx context.Context, p Principal, before int64, unread bool) ([]repository.NotificationView, error) {
-	if !p.tokenAllows(accessperm.NotificationsRead) {
-		return nil, repository.ErrAccessDenied
-	}
-
-	items, err := s.Store.List(ctx, notificationAccess(p), before, unread)
-	localizeInbox(items, p.Language)
-
-	return items, err
-}
-
 // Page returns a numbered inbox page with current access and token scopes.
 func (s *NotificationService) Page(ctx context.Context, p Principal, unread bool, request pagination.Request) (pagination.Page[repository.NotificationView], error) {
 	if !p.tokenAllows(accessperm.NotificationsRead) {

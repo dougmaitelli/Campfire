@@ -9,6 +9,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 )
 
@@ -64,7 +65,7 @@ func TestGameMediaIdentityQuotasAndCascadingRetention(t *testing.T) {
 
 	workers.Wait()
 
-	page, err := events.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err := events.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items[0].Attachments) != 1 || page.Items[0].Attachments[0].Data != nil {
 		t.Fatal("list must include metadata without blobs", page, err)
 	}

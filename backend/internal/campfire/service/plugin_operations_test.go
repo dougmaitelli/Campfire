@@ -171,8 +171,8 @@ func TestOfflinePluginOperationsLeaveRoomForDueSchedules(t *testing.T) {
 	close(gate)
 	activity.wg.Wait()
 
-	runs, err := activity.Store.ScheduleRuns(ctx, admin.UserID, true, due.ServerID, "", due.ID)
-	if err != nil || len(runs) != 1 || runs[0].State != execution.Succeeded || runtime.calls != 1 {
+	runs, err := activity.ExecutionPage(ctx, admin, due.ServerID, due.ID, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(runs.Items) != 1 || runs.Items[0].State != execution.Succeeded || runtime.calls != 1 {
 		t.Fatal("offline checks prevented online dispatch", runs, runtime.calls, err)
 	}
 

@@ -9,6 +9,7 @@ import (
 	"campfire/internal/campfire/database"
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/limits"
 )
@@ -54,8 +55,8 @@ func TestIntegrationRetentionPreservesWorkAndDeduplication(t *testing.T) {
 		t.Fatal("receipt allowed replay", replay, err)
 	}
 
-	history, err := store.MessageStatuses(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, 0, "")
-	if err != nil || len(history) != 0 {
+	history, err := store.MessageStatusPage(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, "", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || history.Pagination.TotalItems != 0 || len(history.Items) != 0 {
 		t.Fatal("receipts appeared in history", history, err)
 	}
 

@@ -22,15 +22,13 @@ import (
 // ErrGameEventPlacement rejects ingestion from a deleted or reassigned server.
 var ErrGameEventPlacement = errors.New("game event source does not own server")
 
-// GameEventQuery uses a receipt-order cursor independent of game clocks.
+// GameEventQuery filters retained events independently of page size.
 type GameEventQuery struct {
-	Before int64
 	From   int64
 	To     int64
 	Type   string
 	Search string
 	Fields map[string]string
-	Limit  int
 }
 
 // ValidFilters bounds user-supplied searches and mod-defined field conditions.
@@ -46,13 +44,6 @@ func (q GameEventQuery) ValidFilters() bool {
 	}
 
 	return true
-}
-
-// GameEventPage contains a bounded page and its next receipt-order cursor.
-type GameEventPage struct {
-	Items      []database.GameEvent `json:"items"`
-	NextBefore int64                `json:"next_before,omitempty"`
-	Pagination *pagination.Metadata `json:"pagination,omitempty"`
 }
 
 // GameEventFilterOptions contains choices from a server's entire retained history.
@@ -200,21 +191,12 @@ func pruneGameServer(tx *gorm.DB, serverID string, before int64, maximum int) er
 }
 
 // List returns receipt-ordered events; optional time filters use occurrence time.
-func (r *GameEventRepository) List(ctx context.Context, serverID string, input GameEventQuery, numbered ...pagination.Request) (GameEventPage, error) {
-	page := GameEventPage{Items: []database.GameEvent{}}
-	if input.Limit < 1 || input.Limit > 100 {
-		return page, errors.New("invalid game event page limit")
-	}
-
+func (r *GameEventRepository) List(ctx context.Context, serverID string, input GameEventQuery, request pagination.Request) (pagination.Page[database.GameEvent], error) {
 	if !input.ValidFilters() {
-		return page, errors.New("invalid game event filter")
+		return pagination.Page[database.GameEvent]{}, errors.New("invalid game event filter")
 	}
 
 	query := r.db.WithContext(ctx).Preload("Attachments", func(db *gorm.DB) *gorm.DB { return db.Omit("Data").Order("id") }).Where("server_id = ?", serverID)
-	if input.Before > 0 {
-		query = query.Where("id < ?", input.Before)
-	}
-
 	if input.Type != "" {
 		query = query.Where("type = ?", input.Type)
 	}
@@ -242,22 +224,9 @@ func (r *GameEventRepository) List(ctx context.Context, serverID string, input G
 		query = query.Where("occurred_at < ?", time.Unix(input.To, 0).UTC())
 	}
 
-	if len(numbered) > 0 {
-		result, err := pagination.Read[database.GameEvent](query.Model(&database.GameEvent{}).Order("id DESC"), numbered[0])
-		if err != nil {
-			return page, err
-		}
-
-		page.Items, page.Pagination = result.Items, &result.Pagination
-	} else {
-		if err := query.Order("id DESC").Limit(input.Limit + 1).Find(&page.Items).Error; err != nil {
-			return page, err
-		}
-
-		if len(page.Items) > input.Limit {
-			page.Items = page.Items[:input.Limit]
-			page.NextBefore = page.Items[len(page.Items)-1].ID
-		}
+	page, err := pagination.Read[database.GameEvent](query.Model(&database.GameEvent{}).Order("id DESC"), request)
+	if err != nil {
+		return page, err
 	}
 
 	if len(page.Items) > 0 {

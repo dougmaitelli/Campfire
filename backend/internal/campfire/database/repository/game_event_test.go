@@ -47,24 +47,19 @@ func TestGameEventDeduplicationPaginationRetentionAndPlacement(t *testing.T) {
 		}
 	}
 
-	page, err := store.List(t.Context(), "game", repository.GameEventQuery{Limit: 2})
-	if err != nil || len(page.Items) != 2 || page.NextBefore == 0 || page.Items[0].EventID != "event-4" {
+	page, err := store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 2})
+	if err != nil || len(page.Items) != 2 || page.Pagination.TotalItems != 3 || page.Items[0].EventID != "event-4" || page.Items[1].EventID != "event-3" {
 		t.Fatal("incorrect first page", page, err)
 	}
 
-	second, err := store.List(t.Context(), "game", repository.GameEventQuery{Before: page.NextBefore, Limit: 2})
-	if err != nil || len(second.Items) != 1 || second.Items[0].EventID != "event-2" || second.NextBefore != 0 {
-		t.Fatal("retention or cursor failed", second, err)
-	}
-
-	filtered, err := store.List(t.Context(), "game", repository.GameEventQuery{Type: "player.joined", From: now.Add(3 * time.Minute).Unix(), To: now.Add(5 * time.Minute).Unix(), Limit: 10})
+	filtered, err := store.List(t.Context(), "game", repository.GameEventQuery{Type: "player.joined", From: now.Add(3 * time.Minute).Unix(), To: now.Add(5 * time.Minute).Unix()}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(filtered.Items) != 1 || filtered.Items[0].EventID != "event-4" {
 		t.Fatal("type/time filter failed", filtered, err)
 	}
 
-	numbered, err := store.List(t.Context(), "game", repository.GameEventQuery{Limit: 2}, pagination.Request{Page: 2, Size: 2})
-	if err != nil || len(numbered.Items) != 1 || numbered.Items[0].EventID != "event-2" || numbered.Pagination.TotalItems != 3 || numbered.Pagination.TotalPages != 2 {
-		t.Fatal("numbered event pagination failed", numbered, err)
+	second, err := store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 2, Size: 2})
+	if err != nil || len(second.Items) != 1 || second.Items[0].EventID != "event-2" || second.Pagination.TotalItems != 3 || second.Pagination.TotalPages != 2 {
+		t.Fatal("numbered event pagination failed", second, err)
 	}
 
 	duplicate := gameEvent(4, now)
@@ -74,7 +69,7 @@ func TestGameEventDeduplicationPaginationRetentionAndPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err = store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err = store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items) != 3 || page.Items[0].Title != "Event 4" {
 		t.Fatal("duplicate overwrote retained event", page, err)
 	}
@@ -91,7 +86,7 @@ func TestGameEventDeduplicationPaginationRetentionAndPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err = store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err = store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatal("quiet server retention failed", page, err)
 	}
@@ -146,7 +141,7 @@ func TestGameEventsSurviveDatabaseReopenAndCascadeWithServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err := store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items) != 1 || page.Items[0].FieldLabels["player"] != "Player name" {
 		t.Fatal("restart lost event or deduplication", page, err)
 	}
@@ -160,7 +155,7 @@ func TestGameEventsSurviveDatabaseReopenAndCascadeWithServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err = store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err = store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatal("server deletion retained orphan events", page, err)
 	}
@@ -221,9 +216,7 @@ func TestGameEventSearchAndFieldFiltersBeforePagination(t *testing.T) {
 		{"time range combines", repository.GameEventQuery{From: now.Add(time.Minute).Unix(), To: now.Add(7 * time.Minute).Unix(), Fields: map[string]string{"state": "warning"}}, []string{"event-6", "event-1"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			test.query.Limit = 100
-
-			page, err := store.List(t.Context(), "game", test.query)
+			page, err := store.List(t.Context(), "game", test.query, pagination.Request{Page: 1, Size: 100})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -239,7 +232,7 @@ func TestGameEventSearchAndFieldFiltersBeforePagination(t *testing.T) {
 		})
 	}
 
-	query := repository.GameEventQuery{Fields: map[string]string{"player": "Alex", "state": "warning"}, Limit: 1}
+	query := repository.GameEventQuery{Fields: map[string]string{"player": "Alex", "state": "warning"}}
 	options, err := store.FilterOptions(t.Context(), "game")
 
 	want := repository.GameEventFilterOptions{
@@ -264,19 +257,17 @@ func TestGameEventSearchAndFieldFiltersBeforePagination(t *testing.T) {
 		t.Fatal("filter options crossed server boundaries", emptyOptions, err)
 	}
 
-	page, err := store.List(t.Context(), "game", query)
-	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != "event-6" || page.NextBefore == 0 {
+	page, err := store.List(t.Context(), "game", query, pagination.Request{Page: 1, Size: 1})
+	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != "event-6" || page.Pagination.TotalItems != 2 {
 		t.Fatal("first filtered page was incorrect", page, err)
 	}
 
-	query.Before = page.NextBefore
-
-	page, err = store.List(t.Context(), "game", query)
-	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != "event-0" || page.NextBefore != 0 {
+	page, err = store.List(t.Context(), "game", query, pagination.Request{Page: 2, Size: 1})
+	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != "event-0" || page.Pagination.TotalItems != 2 {
 		t.Fatal("filtering skipped older matches", page, err)
 	}
 
-	page, err = store.List(t.Context(), "missing", repository.GameEventQuery{Search: "Alex", Fields: query.Fields, Limit: 100})
+	page, err = store.List(t.Context(), "missing", repository.GameEventQuery{Search: "Alex", Fields: query.Fields}, pagination.Request{Page: 1, Size: 100})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatal("filters crossed server boundaries", page, err)
 	}

@@ -13,6 +13,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
@@ -92,9 +93,11 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	messages, err := service.List(ctx, owner, 0, false)
-	if err != nil || len(messages) != 3 {
-		t.Fatal("resource alerts missing", len(messages), err)
+	request := pagination.Request{Page: 1, Size: pagination.DefaultSize}
+
+	messages, err := service.Page(ctx, owner, false, request)
+	if err != nil || len(messages.Items) != 3 {
+		t.Fatal("resource alerts missing", len(messages.Items), err)
 	}
 
 	reader, err := activity.principal(ctx, 3)
@@ -104,20 +107,20 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 
 	reader.Language = "pt"
 
-	translated, err := service.List(ctx, reader, 0, false)
-	if err != nil || len(translated) != len(messages) {
+	translated, err := service.Page(ctx, reader, false, request)
+	if err != nil || len(translated.Items) != len(messages.Items) {
 		t.Fatal(translated, err)
 	}
 
-	for i, n := range translated {
-		if n.ID != messages[i].ID || n.Title == messages[i].Title || n.Body == "" || n.Body == messages[i].Body {
+	for i, n := range translated.Items {
+		if n.ID != messages.Items[i].ID || n.Title == messages.Items[i].Title || n.Body == "" || n.Body == messages.Items[i].Body {
 			t.Fatal("shared alert not localized for reader", n)
 		}
 	}
 
 	foundCPU := false
 
-	for _, item := range messages {
+	for _, item := range messages.Items {
 		if strings.Contains(item.Body, "CPU usage is 95.0%") {
 			foundCPU = true
 		}
@@ -136,9 +139,9 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	messages, err = restarted.List(ctx, owner, 0, false)
-	if err != nil || len(messages) != 3 {
-		t.Fatal("restart duplicated active alerts", len(messages), err)
+	messages, err = restarted.Page(ctx, owner, false, request)
+	if err != nil || len(messages.Items) != 3 {
+		t.Fatal("restart duplicated active alerts", len(messages.Items), err)
 	}
 
 	runtime.usage.CPUPercent = nil
@@ -149,9 +152,9 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	messages, err = restarted.List(ctx, owner, 0, false)
-	if err != nil || len(messages) != 3 {
-		t.Fatal("missing samples caused false recovery", len(messages), err)
+	messages, err = restarted.Page(ctx, owner, false, request)
+	if err != nil || len(messages.Items) != 3 {
+		t.Fatal("missing samples caused false recovery", len(messages.Items), err)
 	}
 
 	runtime.usage.CPUPercent = new(float64(50))
@@ -162,9 +165,9 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	messages, err = restarted.List(ctx, owner, 0, false)
-	if err != nil || len(messages) != 6 {
-		t.Fatal("recovery messages missing", len(messages), err)
+	messages, err = restarted.Page(ctx, owner, false, request)
+	if err != nil || len(messages.Items) != 6 {
+		t.Fatal("recovery messages missing", len(messages.Items), err)
 	}
 
 	online.online.Store(false)
@@ -173,14 +176,14 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	messages, err = restarted.List(ctx, owner, 0, false)
-	if err != nil || len(messages) != 7 {
-		t.Fatal("server availability alert missing or Spark information leaked", len(messages), err)
+	messages, err = restarted.Page(ctx, owner, false, request)
+	if err != nil || len(messages.Items) != 7 {
+		t.Fatal("server availability alert missing or Spark information leaked", len(messages.Items), err)
 	}
 
-	adminMessages, err := restarted.List(ctx, Principal{UserID: 1, Admin: true}, 0, false)
-	if err != nil || len(adminMessages) != 8 {
-		t.Fatal("administrator did not receive Spark and server alerts", len(adminMessages), err)
+	adminMessages, err := restarted.Page(ctx, Principal{UserID: 1, Admin: true}, false, request)
+	if err != nil || len(adminMessages.Items) != 8 {
+		t.Fatal("administrator did not receive Spark and server alerts", len(adminMessages.Items), err)
 	}
 
 	pending, failed, err := service.Store.DeliveryCounts(ctx)
@@ -214,9 +217,11 @@ func TestFailedCollectionDoesNotEvaluateCachedResources(t *testing.T) {
 		t.Fatal("resource save failure was ignored")
 	}
 
-	messages, err := notifications.List(t.Context(), owner, 0, false)
-	if err != nil || len(messages) != 0 {
-		t.Fatal("failed collection evaluated cached measurements", len(messages), err)
+	request := pagination.Request{Page: 1, Size: pagination.DefaultSize}
+
+	messages, err := notifications.Page(t.Context(), owner, false, request)
+	if err != nil || len(messages.Items) != 0 {
+		t.Fatal("failed collection evaluated cached measurements", len(messages.Items), err)
 	}
 
 	if err := db.ORM().Exec("DROP TRIGGER fail_resource_save").Error; err != nil {
@@ -227,9 +232,9 @@ func TestFailedCollectionDoesNotEvaluateCachedResources(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	messages, err = notifications.List(t.Context(), owner, 0, false)
-	if err != nil || len(messages) != 1 {
-		t.Fatal("successful collection did not evaluate fresh measurements", len(messages), err)
+	messages, err = notifications.Page(t.Context(), owner, false, request)
+	if err != nil || len(messages.Items) != 1 {
+		t.Fatal("successful collection did not evaluate fresh measurements", len(messages.Items), err)
 	}
 }
 
@@ -265,9 +270,9 @@ func TestAlertObservationGapsFollowResourceInterval(t *testing.T) {
 				want = 1
 			}
 
-			messages, err := notifications.List(t.Context(), owner, 0, false)
-			if err != nil || len(messages) != want {
-				t.Fatal("alert observation gap did not follow collection interval", len(messages), want, err)
+			messages, err := notifications.Page(t.Context(), owner, false, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+			if err != nil || len(messages.Items) != want {
+				t.Fatal("alert observation gap did not follow collection interval", len(messages.Items), want, err)
 			}
 		})
 	}
@@ -569,8 +574,10 @@ func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 		t.Fatal("retry not persisted safely", delivery.Error)
 	}
 
-	messages, err := service.List(ctx, Principal{UserID: 1, Admin: true}, 0, false)
-	if err != nil || len(messages) != 1 || messages[0].ReadAt != 0 {
+	request := pagination.Request{Page: 1, Size: pagination.DefaultSize}
+
+	messages, err := service.Page(ctx, Principal{UserID: 1, Admin: true}, false, request)
+	if err != nil || len(messages.Items) != 1 || messages.Items[0].ReadAt != 0 {
 		t.Fatal("external failure changed inbox", err)
 	}
 
@@ -596,12 +603,12 @@ func TestAppriseDeliveryIsIndependentAndDoesNotLeakCredentials(t *testing.T) {
 		t.Fatal("delivery result missing", delivery.State)
 	}
 
-	localized, err := service.List(ctx, Principal{UserID: 1, Admin: true, Language: "pt"}, 0, false)
-	if err != nil || len(localized) != 1 || localized[0].Title == messages[0].Title {
+	localized, err := service.Page(ctx, Principal{UserID: 1, Admin: true, Language: "pt"}, false, request)
+	if err != nil || len(localized.Items) != 1 || localized.Items[0].Title == messages.Items[0].Title {
 		t.Fatal("expected localized inbox message", err)
 	}
 
-	if payload.Title != "Campfire — "+localized[0].Title || payload.Type != "info" || len(payload.URLs) != 1 || len(payload.Tags) != 1 {
+	if payload.Title != "Campfire — "+localized.Items[0].Title || payload.Type != "info" || len(payload.URLs) != 1 || len(payload.Tags) != 1 {
 		t.Fatal("DockDash Apprise contract differs")
 	}
 

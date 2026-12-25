@@ -2,8 +2,6 @@ package repository
 
 import (
 	"context"
-	"strconv"
-	"strings"
 	"time"
 
 	"campfire/internal/campfire/audit"
@@ -90,25 +88,4 @@ func (r *ActivityRepository) PruneHistory(ctx context.Context, before HistoryCut
 	})
 
 	return more, err
-}
-
-// historyBefore accepts a timestamp:ID cursor that remains usable after pruning
-// its anchor row. Existing ID cursors can still refer to retained records.
-func historyBefore(query *gorm.DB, model any, before string) (*gorm.DB, error) {
-	if before == "" {
-		return query, nil
-	}
-
-	if timestamp, id, ok := strings.Cut(before, ":"); ok {
-		created, err := strconv.ParseInt(timestamp, 10, 64)
-		if err != nil || created < 0 || len(id) == 0 || len(id) > 256 {
-			return nil, ErrAccessInput
-		}
-
-		return query.Where("(created_at, id) < (?, ?)", created, id), nil
-	}
-
-	cursor := query.Session(&gorm.Session{NewDB: true}).Model(model).Select("created_at, id").Where("id = ?", before)
-
-	return query.Where("(created_at, id) < (?)", cursor), nil
 }

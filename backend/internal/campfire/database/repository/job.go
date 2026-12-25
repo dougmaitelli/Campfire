@@ -177,12 +177,6 @@ func (r *JobRepository) Change(ctx context.Context, id string, cancel bool) erro
 	})
 }
 
-// JobCursor identifies an exclusive position in chronological history.
-type JobCursor struct {
-	CreatedAt int64  `json:"created_at"`
-	ID        string `json:"id"`
-}
-
 // JobHistory adds display names without loading configurations or definitions.
 // Missing endpoints retain their IDs so deleted resources do not erase history.
 type JobHistory struct {
@@ -214,36 +208,10 @@ func (r *JobRepository) HistoryItem(ctx context.Context, id string) (JobHistory,
 	return job, err
 }
 
-// List reads a stable descending page. Permissions are applied before paging by
-// the caller-provided set of visible workflow types.
-func (r *JobRepository) List(ctx context.Context, serverID string, types []model.JobType, before *JobCursor) ([]JobHistory, error) {
-	if len(types) == 0 {
-		return []JobHistory{}, nil
-	}
-
-	query := r.history(ctx).Where("(source_server_id = ? OR target_server_id = ?) AND type IN ?", serverID, serverID, types)
-
-	return r.historyPage(query, before)
-}
-
 // JobFilter selects workflow and lifecycle state across all servers.
 type JobFilter struct {
 	Type   model.JobType
 	Status model.JobStatus
-}
-
-// ListAll is the platform history projection. Authorization belongs to the API.
-func (r *JobRepository) ListAll(ctx context.Context, filter JobFilter, before *JobCursor) ([]JobHistory, error) {
-	query := r.history(ctx)
-	if filter.Type != "" {
-		query = query.Where("server_jobs.type = ?", filter.Type)
-	}
-
-	if filter.Status != "" {
-		query = query.Where("server_jobs.status = ?", filter.Status)
-	}
-
-	return r.historyPage(query, before)
 }
 
 // Page applies workflow visibility and filters before counts and offsets.
@@ -262,18 +230,6 @@ func (r *JobRepository) Page(ctx context.Context, serverID string, types []model
 	}
 
 	return pagination.Read[JobHistory](query.Order("server_jobs.created_at DESC, server_jobs.id DESC"), request)
-}
-
-func (r *JobRepository) historyPage(query *gorm.DB, before *JobCursor) ([]JobHistory, error) {
-	jobs := make([]JobHistory, 0)
-
-	if before != nil {
-		query = query.Where("server_jobs.created_at < ? OR (server_jobs.created_at = ? AND server_jobs.id < ?)", before.CreatedAt, before.CreatedAt, before.ID)
-	}
-
-	err := query.Order("server_jobs.created_at DESC, server_jobs.id DESC").Limit(51).Find(&jobs).Error
-
-	return jobs, err
 }
 
 // Finish records a terminal result without deleting its history.

@@ -34,7 +34,7 @@ func (a *API) gameEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query := repository.GameEventQuery{Limit: request.Size, Type: r.URL.Query().Get("type"), Search: r.URL.Query().Get("search"), Fields: map[string]string{}}
+	query := repository.GameEventQuery{Type: r.URL.Query().Get("type"), Search: r.URL.Query().Get("search"), Fields: map[string]string{}}
 
 	for name, values := range r.URL.Query() {
 		if !strings.HasPrefix(name, "data.") {

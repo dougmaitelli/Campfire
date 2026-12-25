@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/limits"
 )
@@ -70,12 +71,12 @@ func TestHistoryRetentionWorkerPreservesSchedulesAndRecentRecovery(t *testing.T)
 		t.Fatal("retention deleted schedule definition", err)
 	}
 
-	audit, err := s.Store.Audit(ctx, "", "", "")
+	audit, err := s.Store.AuditPage(ctx, "", "", pagination.Request{Page: 1, Size: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, item := range audit {
+	for _, item := range audit.Items {
 		if item.ID == "expired" {
 			t.Fatal("audit worker did not prune")
 		}

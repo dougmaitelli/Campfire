@@ -15,6 +15,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/serverevents"
 	fixture "campfire/internal/devfixture/integrations"
@@ -173,8 +174,8 @@ func TestMissingReceiptFailsAutomaticallyWithoutReposting(t *testing.T) {
 		}
 	}
 
-	items, err := setup.singleServerMessages(t.Context(), "first", accessperm.All(), 0, "failed")
-	if err != nil || len(items) != 1 || items[0].CanRetry {
+	items, err := setup.ServerMessagePage(t.Context(), "first", binding, accessperm.All(), "failed", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(items.Items) != 1 || items.Items[0].CanRetry {
 		t.Fatal("missing receipt exposed a resend", items, err)
 	}
 
@@ -270,8 +271,8 @@ func TestDeliveryRateLimitDoesNotBypassAttemptLimit(t *testing.T) {
 					t.Fatal("last rate limit did not settle immediately", row, err)
 				}
 
-				items, err := store.MessageStatuses(ctx, first, []serverevents.Category{serverevents.GameEvents}, 0, "failed")
-				if err != nil || len(items) != 1 || items[0].CanRetry != (method == http.MethodPost) {
+				items, err := store.MessageStatusPage(ctx, first, []serverevents.Category{serverevents.GameEvents}, "failed", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+				if err != nil || len(items.Items) != 1 || items.Items[0].CanRetry != (method == http.MethodPost) {
 					t.Fatal("unsafe retry eligibility", items, err)
 				}
 

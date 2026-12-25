@@ -13,6 +13,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
@@ -44,7 +45,7 @@ func TestGameMediaDownloadsRequireServerAccessAndSupportRanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := f.games.Events.Store.List(t.Context(), server.ID, repository.GameEventQuery{Limit: 10})
+	page, err := f.games.Events.Store.List(t.Context(), server.ID, repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items[0].Attachments) != 1 {
 		t.Fatal(page, err)
 	}

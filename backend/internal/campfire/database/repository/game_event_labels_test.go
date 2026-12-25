@@ -8,6 +8,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 )
 
@@ -40,7 +41,7 @@ func TestGameEventLabelsUseLatestDefinitionsWithinEachType(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err := store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items) != 4 {
 		t.Fatal(page, err)
 	}
@@ -164,7 +165,7 @@ func TestGameEventLabelDictionaryReopenPreservesExistingHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err := store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items) != 2 || page.Items[1].EventID != "existing" || page.Items[1].FieldLabels["player"] != "Player name" {
 		t.Fatal("reopen changed history or failed label discovery", page, err)
 	}

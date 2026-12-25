@@ -8,9 +8,11 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/serverevents"
 	fixture "campfire/internal/devfixture/integrations"
+	"campfire/internal/shared/model"
 )
 
 func TestIndependentServerDestinationsScopeRoutingHistoryAndRemoval(t *testing.T) {
@@ -48,13 +50,27 @@ func TestIndependentServerDestinationsScopeRoutingHistoryAndRemoval(t *testing.T
 		}
 	}
 
-	publicMessages, err := setup.ServerMessages(ctx, "first", public.ID, grants, 0, "")
-	if err != nil || len(publicMessages) != 2 {
+	request := pagination.Request{Page: 1, Size: 1}
+
+	publicMessages, err := setup.ServerMessagePage(ctx, "first", public.ID, grants, "", request)
+	if err != nil || publicMessages.Pagination.TotalItems != 2 || len(publicMessages.Items) != 1 || publicMessages.Items[0].Title != "Doug joined" {
 		t.Fatal("public rules or destination isolation failed", publicMessages, err)
 	}
 
-	adminMessages, err := setup.ServerMessages(ctx, "first", admin.ID, grants, 0, "")
-	if err != nil || len(adminMessages) != 1 || adminMessages[0].Title != "Backup complete" {
+	older, err := setup.ServerMessagePage(ctx, "first", public.ID, grants, "", pagination.Request{Page: 2, Size: 1})
+	if err != nil || len(older.Items) != 1 || older.Items[0].Title != "Announcement" {
+		t.Fatal("public history lost older message", older, err)
+	}
+
+	restricted := []model.PermissionID{accessperm.ServerView, accessperm.ServerConfigure}
+
+	hidden, err := setup.ServerMessagePage(ctx, "first", admin.ID, restricted, "", request)
+	if err != nil || len(hidden.Items) != 0 || hidden.Pagination.TotalItems != 0 {
+		t.Fatal("backup history exposed without backup access", hidden, err)
+	}
+
+	adminMessages, err := setup.ServerMessagePage(ctx, "first", admin.ID, grants, "", request)
+	if err != nil || adminMessages.Pagination.TotalItems != 1 || len(adminMessages.Items) != 1 || adminMessages.Items[0].Title != "Backup complete" {
 		t.Fatal("admin history crossed destinations", adminMessages, err)
 	}
 

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
@@ -101,8 +103,8 @@ func TestCapabilityPreflightPreventsConfigurationChangesAndReservations(t *testi
 		t.Fatal("transfer accepted an unsupported target", err)
 	}
 
-	transfers, err := f.service.Store.Jobs().List(context.Background(), f.server.ID, []model.JobType{model.JobTransfer}, nil)
-	if err != nil || len(transfers) != 0 {
+	transfers, err := f.service.Store.Jobs().Page(context.Background(), f.server.ID, []model.JobType{model.JobTransfer}, repository.JobFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(transfers.Items) != 0 {
 		t.Fatal("unsupported target left a transfer reservation", err)
 	}
 }

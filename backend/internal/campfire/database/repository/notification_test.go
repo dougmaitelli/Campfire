@@ -41,9 +41,9 @@ func TestNotificationReadWatermarksAndDeliveryExhaustion(t *testing.T) {
 		t.Fatal("read-all acknowledged a newer message", count, err)
 	}
 
-	items, err := store.List(ctx, access, second.ID, false)
-	if err != nil || len(items) != 1 || items[0].ID != first.ID {
-		t.Fatal("notification cursor failed", len(items), err)
+	older, err := store.Page(ctx, access, false, pagination.Request{Page: 2, Size: 1})
+	if err != nil || older.Pagination.TotalItems != 2 || len(older.Items) != 1 || older.Items[0].ID != first.ID || older.Items[0].ReadAt == 0 {
+		t.Fatal("missing older read notification", older, err)
 	}
 
 	page, err := store.Page(ctx, access, true, pagination.Request{Page: 1, Size: 1})

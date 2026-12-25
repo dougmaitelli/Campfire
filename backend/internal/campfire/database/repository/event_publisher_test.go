@@ -14,6 +14,7 @@ import (
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
 
@@ -73,7 +74,7 @@ func TestMonitoringPublicationRetainsItsSourceAndRollsBackEveryFollowUp(t *testi
 
 			activity := repository.NewServerActivityRepository(db.ORM())
 
-			page, err := activity.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{})
+			page, err := activity.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 			if err != nil || len(page.Items) != 1 || page.Items[0].Key != "monitoring_alert:cpu-raised" || page.Items[0].NotificationCount != 1 {
 				t.Fatal(page, err)
 			}
@@ -83,7 +84,7 @@ func TestMonitoringPublicationRetainsItsSourceAndRollsBackEveryFollowUp(t *testi
 				t.Fatal(details, err)
 			}
 
-			notifications, err := activity.Notifications(t.Context(), "first", details.Key, repository.ServerActivityAccess{}, "")
+			notifications, err := activity.Notifications(t.Context(), "first", details.Key, repository.ServerActivityAccess{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 			if err != nil || len(notifications.Items) != 1 || !notifications.Items[0].SourceAvailable {
 				t.Fatal(notifications, err)
 			}
@@ -92,7 +93,7 @@ func TestMonitoringPublicationRetainsItsSourceAndRollsBackEveryFollowUp(t *testi
 				t.Fatal(err)
 			}
 
-			page, err = activity.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{})
+			page, err = activity.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 			if err != nil || len(page.Items) != 1 || page.Items[0].Kind != "notification" || page.Items[0].SourceAvailable {
 				t.Fatal(page, err)
 			}
@@ -337,20 +338,20 @@ func TestPluginSuspensionPublicationOnlyNotifiesActiveAdministrators(t *testing.
 	for _, user := range users {
 		admin := user.RoleID == database.AdminRole
 
-		notes, err := inbox.List(ctx, repository.NotificationAccess{UserID: user.ID, Admin: admin}, 0, false)
+		notes, err := inbox.Page(ctx, repository.NotificationAccess{UserID: user.ID, Admin: admin}, false, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		if !admin || user.Disabled {
-			if len(notes) != 0 {
+			if len(notes.Items) != 0 {
 				t.Fatal("unexpected suspension recipient", user.ID)
 			}
 
 			continue
 		}
 
-		if len(notes) != 1 || notes[0].Message == nil || notes[0].Message.Name != event.PluginID || notes[0].CreatedAt != at.Unix() {
+		if len(notes.Items) != 1 || notes.Items[0].Message == nil || notes.Items[0].Message.Name != event.PluginID || notes.Items[0].CreatedAt != at.Unix() {
 			t.Fatal("missing or incorrect suspension notice", user.ID, notes)
 		}
 	}

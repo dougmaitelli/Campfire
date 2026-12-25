@@ -14,6 +14,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/protocol"
 )
@@ -335,12 +336,12 @@ func newCopyFixture(t *testing.T) (*transferFixture, *CopyService, *copyDocker) 
 func copyJob(t *testing.T, s *CopyService, serverID string) model.CopyWork {
 	t.Helper()
 
-	jobs, err := s.Store.Jobs().List(t.Context(), serverID, []model.JobType{model.JobCopy}, nil)
-	if err != nil || len(jobs) != 1 {
+	jobs, err := s.Store.Jobs().Page(t.Context(), serverID, []model.JobType{model.JobCopy}, repository.JobFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(jobs.Items) != 1 {
 		t.Fatal("missing copy job", jobs, err)
 	}
 
-	work, err := s.Store.Get(t.Context(), jobs[0].ID)
+	work, err := s.Store.Get(t.Context(), jobs.Items[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -562,8 +563,8 @@ func TestCopySettingsOfflineAndReservations(t *testing.T) {
 		t.Fatal("offline settings copy failed", saved, err)
 	}
 
-	jobs, err := s.Store.Jobs().List(t.Context(), saved.ID, []model.JobType{model.JobCopy}, nil)
-	if err != nil || len(jobs) != 0 {
+	jobs, err := s.Store.Jobs().Page(t.Context(), saved.ID, []model.JobType{model.JobCopy}, repository.JobFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(jobs.Items) != 0 {
 		t.Fatal("settings copy created a file job", jobs, err)
 	}
 

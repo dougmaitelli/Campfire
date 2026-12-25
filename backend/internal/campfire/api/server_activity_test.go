@@ -9,6 +9,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 )
 
@@ -85,8 +86,8 @@ func TestServerActivityAccessLinksAndEvidenceRespectCurrentScopes(t *testing.T) 
 
 	response = request(viewer, "GET", endpoint+"/activity", "")
 
-	var page repository.ServerActivityPage
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || len(page.Items) != 1 || page.Items[0].Kind != "alert" || page.Items[0].NotificationCount != 1 {
+	var page pagination.Page[repository.ServerActivityEntry]
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || page.Pagination.TotalItems != 1 || len(page.Items) != 1 || page.Items[0].Kind != "alert" || page.Items[0].NotificationCount != 1 {
 		t.Fatal("feed did not group the safe alert and panel notification", response.Code, response.Body)
 	}
 
@@ -99,7 +100,9 @@ func TestServerActivityAccessLinksAndEvidenceRespectCurrentScopes(t *testing.T) 
 	}
 
 	response = request(viewer, "GET", endpoint+"/activity/"+key+"/notifications", "")
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || len(page.Items) != 1 || !page.Items[0].SourceAvailable || page.Items[0].SourceKey != key {
+
+	page = pagination.Page[repository.ServerActivityEntry]{}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || page.Pagination.TotalItems != 1 || len(page.Items) != 1 || !page.Items[0].SourceAvailable || page.Items[0].SourceKey != key {
 		t.Fatal("source query lost related notifications", response.Code, response.Body)
 	}
 
@@ -130,7 +133,7 @@ func TestServerActivityAccessLinksAndEvidenceRespectCurrentScopes(t *testing.T) 
 		expectAccess(t, viewer, "GET", endpoint+"/activity/filters?kind="+kind, "", http.StatusOK)
 	}
 
-	for _, query := range []string{"?kind=unknown", "?kind=notification", "?before=broken", "?from=bad", "?from=-1", "?from=20&to=10", "?state=invalid", "?data.player=Alex&data.player=Sam", "?data.player=%00"} {
+	for _, query := range []string{"?kind=unknown", "?kind=notification", "?before=broken", "?cursor=broken", "?from=bad", "?from=-1", "?from=20&to=10", "?state=invalid", "?data.player=Alex&data.player=Sam", "?data.player=%00"} {
 		expectAccess(t, viewer, "GET", endpoint+"/activity"+query, "", http.StatusBadRequest)
 	}
 

@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/limits"
 )
 
@@ -27,7 +28,7 @@ func historyStore(t *testing.T) (*database.Database, *repository.ActivityReposit
 }
 
 func TestScheduleHistoryExcludesDirectOperationsBeforePagination(t *testing.T) {
-	_, store := historyStore(t)
+	db, store := historyStore(t)
 	ctx := t.Context()
 
 	for i := range 252 {
@@ -51,32 +52,36 @@ func TestScheduleHistoryExcludesDirectOperationsBeforePagination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, err := store.ScheduleRuns(ctx, 1, true, "game", "", "")
-	if err != nil || len(first) != 100 || first[0].ID != "run-101" || first[0].RetryOf != "run-100" {
-		t.Fatal("schedule pagination lost scheduled attempts", len(first), err)
+	access := repository.ScheduleAccess{AllServers: true, IncludePlugins: true}
+	firstPage := pagination.Request{Page: 1, Size: 100}
+	secondPage := pagination.Request{Page: 2, Size: 100}
+
+	first, err := store.ExecutionPage(ctx, access, "game", "", firstPage)
+	if err != nil || first.Pagination.TotalItems != 102 || len(first.Items) != 100 || first.Items[0].ID != "run-101" || first.Items[0].RetryOf != "run-100" {
+		t.Fatal("schedule pagination lost scheduled attempts", len(first.Items), err)
 	}
 
-	for _, run := range first {
+	for _, run := range first.Items {
 		if run.ScheduleID == "" || run.Content != "" || run.ServerID != "game" {
 			t.Fatal("schedule history leaked a direct operation, command, or server", run)
 		}
 	}
 
-	last := first[len(first)-1]
-
-	second, err := store.ScheduleRuns(ctx, 1, true, "game", fmt.Sprintf("%d:%s", last.CreatedAt, last.ID), "")
-	if err != nil || len(second) != 2 || second[0].ID != "run-001" || second[1].ID != "run-000" {
-		t.Fatal("schedule history cursor skipped attempts", second, err)
+	second, err := store.ExecutionPage(ctx, access, "game", "", secondPage)
+	if err != nil || len(second.Items) != 2 || second.Items[0].ID != "run-001" || second.Items[1].ID != "run-000" {
+		t.Fatal("schedule history skipped attempts", second, err)
 	}
 
-	visible, err := store.ScheduleRuns(ctx, 999, false, "", "", "")
-	if err != nil || len(visible) != 0 {
+	visible, err := store.ExecutionPage(ctx, repository.ScheduleAccess{}, "", "", firstPage)
+	if err != nil || visible.Pagination.TotalItems != 0 || len(visible.Items) != 0 {
 		t.Fatal("schedule history bypassed server visibility", visible, err)
 	}
 
-	operations, err := store.Runs(ctx, 1, true, "game", "")
-	if err != nil || len(operations) != 100 || operations[0].ScheduleID != "" {
-		t.Fatal("direct operation history was removed", len(operations), err)
+	activity := repository.NewServerActivityRepository(db.ORM())
+
+	operations, err := activity.List(ctx, "game", repository.ServerActivityAccess{ManualOperations: true}, repository.ServerActivityFilter{Kind: "operations"}, firstPage)
+	if err != nil || operations.Pagination.TotalItems != 150 || len(operations.Items) != 100 || operations.Items[0].Key != "operation:run-251" {
+		t.Fatal("direct operation history was removed", len(operations.Items), err)
 	}
 
 	for i := range 110 {
@@ -85,18 +90,18 @@ func TestScheduleHistoryExcludesDirectOperationsBeforePagination(t *testing.T) {
 		}
 	}
 
-	filtered, err := store.ScheduleRuns(ctx, 1, true, "game", "", "deleted-schedule")
-	if err != nil || len(filtered) != 100 || filtered[0].ID != "run-101" {
+	filtered, err := store.ExecutionPage(ctx, access, "game", "deleted-schedule", firstPage)
+	if err != nil || filtered.Pagination.TotalItems != 102 || len(filtered.Items) != 100 || filtered.Items[0].ID != "run-101" {
 		t.Fatal("schedule filter was applied after pagination", filtered, err)
 	}
 
-	filtered, err = store.ScheduleRuns(ctx, 1, true, "game", fmt.Sprintf("%d:%s", last.CreatedAt, last.ID), "deleted-schedule")
-	if err != nil || len(filtered) != 2 || filtered[0].ID != "run-001" {
-		t.Fatal("filtered history lost its cursor", filtered, err)
+	filtered, err = store.ExecutionPage(ctx, access, "game", "deleted-schedule", secondPage)
+	if err != nil || len(filtered.Items) != 2 || filtered.Items[0].ID != "run-001" {
+		t.Fatal("filtered history skipped attempts", filtered, err)
 	}
 
-	filtered, err = store.ScheduleRuns(ctx, 999, false, "", "", "deleted-schedule")
-	if err != nil || len(filtered) != 0 {
+	filtered, err = store.ExecutionPage(ctx, repository.ScheduleAccess{}, "", "deleted-schedule", firstPage)
+	if err != nil || filtered.Pagination.TotalItems != 0 || len(filtered.Items) != 0 {
 		t.Fatal("schedule filter bypassed visibility", filtered, err)
 	}
 }
@@ -108,15 +113,15 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 
 	old := cutoff.Add(-time.Hour).Unix()
 	for _, state := range []execution.State{"succeeded", "failed", "interrupted", "cancelled", "skipped", "queued", "dispatching", "running", "unknown"} {
-		if err := store.CreateRun(ctx, &database.ScheduleRun{ID: string(state), State: state, CreatedAt: old, FinishedAt: old}); err != nil {
+		if err := store.CreateRun(ctx, &database.ScheduleRun{ID: string(state), ScheduleID: "deleted", State: state, CreatedAt: old, FinishedAt: old}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	for _, item := range []database.ScheduleRun{
-		{ID: "recent-finish", State: "succeeded", CreatedAt: old, FinishedAt: cutoff.Add(time.Hour).Unix()},
-		{ID: "at-cutoff", State: "failed", CreatedAt: old, FinishedAt: cutoff.Unix()},
-		{ID: "no-finish", State: "succeeded", CreatedAt: old},
+		{ID: "recent-finish", ScheduleID: "deleted", State: "succeeded", CreatedAt: old, FinishedAt: cutoff.Add(time.Hour).Unix()},
+		{ID: "at-cutoff", ScheduleID: "deleted", State: "failed", CreatedAt: old, FinishedAt: cutoff.Unix()},
+		{ID: "no-finish", ScheduleID: "deleted", State: "succeeded", CreatedAt: old},
 	} {
 		if err := store.CreateRun(ctx, &item); err != nil {
 			t.Fatal(err)
@@ -150,12 +155,12 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 		t.Fatal("operation policy changed audit history", count, err)
 	}
 
-	runs, err := store.Runs(ctx, 1, true, "", "")
-	if err != nil || len(runs) != 7 {
-		t.Fatal("terminal pruning failed", len(runs), err)
+	runs, err := store.ExecutionPage(ctx, repository.ScheduleAccess{AllServers: true}, "", "", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(runs.Items) != 7 {
+		t.Fatal("terminal pruning failed", len(runs.Items), err)
 	}
 
-	for _, run := range runs {
+	for _, run := range runs.Items {
 		if run.ID == "succeeded" || run.ID == "failed" || run.ID == "interrupted" || run.ID == "cancelled" || run.ID == "skipped" {
 			t.Fatal("expired result retained", run.ID)
 		}
@@ -165,9 +170,9 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	audit, err := store.Audit(ctx, "", "", "")
-	if err != nil || len(audit) != 3 {
-		t.Fatal("audit pruning failed", len(audit), err)
+	audit, err := store.AuditPage(ctx, "", "", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(audit.Items) != 3 {
+		t.Fatal("audit pruning failed", len(audit.Items), err)
 	}
 
 	if err := db.ORM().Model(&database.ScheduleRun{}).Count(&count).Error; err != nil || count != 7 {
@@ -182,13 +187,13 @@ func TestHistoryPruningPreservesActiveAndRecentlyFinishedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	audit, err = store.Audit(ctx, "", "", "")
-	if err != nil || len(audit) != 2 {
-		t.Fatal("completed request did not become eligible", len(audit), err)
+	audit, err = store.AuditPage(ctx, "", "", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(audit.Items) != 2 {
+		t.Fatal("completed request did not become eligible", len(audit.Items), err)
 	}
 }
 
-func TestHistoryPruningIsBatchedAndCursorsSurviveAnchorDeletion(t *testing.T) {
+func TestHistoryPruningIsBatchedAndKeepsOlderRecentFinishes(t *testing.T) {
 	db, store := historyStore(t)
 	ctx := context.Background()
 	cutoff := time.Now().UTC().Truncate(time.Second)
@@ -216,27 +221,20 @@ func TestHistoryPruningIsBatchedAndCursorsSurviveAnchorDeletion(t *testing.T) {
 	}
 
 	for _, item := range []database.ScheduleRun{
-		{ID: "anchor", State: "succeeded", CreatedAt: cutoff.Add(-time.Hour).Unix(), FinishedAt: cutoff.Add(-time.Minute).Unix()},
-		{ID: "retained", State: "succeeded", CreatedAt: cutoff.Add(-2 * time.Hour).Unix(), FinishedAt: cutoff.Add(time.Hour).Unix()},
+		{ID: "expired", ScheduleID: "deleted", State: "succeeded", CreatedAt: cutoff.Add(-time.Hour).Unix(), FinishedAt: cutoff.Add(-time.Minute).Unix()},
+		{ID: "retained", ScheduleID: "deleted", State: "succeeded", CreatedAt: cutoff.Add(-2 * time.Hour).Unix(), FinishedAt: cutoff.Add(time.Hour).Unix()},
 	} {
 		if err := store.CreateRun(ctx, &item); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	cursor := fmt.Sprintf("%d:anchor", cutoff.Add(-time.Hour).Unix())
 	if _, err := store.PruneHistory(ctx, repository.HistoryCutoffs{Operations: cutoff}); err != nil {
 		t.Fatal(err)
 	}
 
-	runs, err := store.Runs(ctx, 1, true, "", cursor)
-	if err != nil || len(runs) != 1 || runs[0].ID != "retained" {
-		t.Fatal("pruning the cursor lost retained history", len(runs), err)
-	}
-
-	for _, cursor := range []string{"invalid:id", "-1:id", "1:"} {
-		if _, err := store.Runs(ctx, 1, true, "", cursor); err == nil {
-			t.Fatal("invalid cursor accepted", cursor)
-		}
+	runs, err := store.ExecutionPage(ctx, repository.ScheduleAccess{AllServers: true}, "", "", pagination.Request{Page: 1, Size: 1})
+	if err != nil || runs.Pagination.TotalItems != 1 || len(runs.Items) != 1 || runs.Items[0].ID != "retained" {
+		t.Fatal("pruning lost retained history", len(runs.Items), err)
 	}
 }

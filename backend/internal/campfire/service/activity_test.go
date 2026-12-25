@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/execution"
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/limits"
@@ -360,14 +362,17 @@ func TestScheduledMaintenanceWaitsForReadiness(t *testing.T) {
 	}
 }
 
-func TestActivityCursorPaginationAndDeletionRetention(t *testing.T) {
+func TestActivityPaginationAndDeletionRetention(t *testing.T) {
 	s, db, _, owner := activityFixture(t)
 	ctx := context.Background()
 	now := time.Now().Unix()
+	item := savedSchedule(t, s, owner, "backup")
+	firstPage := pagination.Request{Page: 1, Size: 100}
+	secondPage := pagination.Request{Page: 2, Size: 100}
 
 	for i := range 105 {
-		id := strings.Repeat("a", i+1)
-		if err := s.Store.CreateRun(ctx, &database.ScheduleRun{ID: id, ServerID: "game", ServerName: "Game", State: "succeeded", CreatedAt: now}); err != nil {
+		id := fmt.Sprintf("entry-%03d", i)
+		if err := s.Store.CreateRun(ctx, &database.ScheduleRun{ID: id, ScheduleID: item.ID, ServerID: "game", ServerName: "Game", State: "succeeded", CreatedAt: now}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -376,27 +381,35 @@ func TestActivityCursorPaginationAndDeletionRetention(t *testing.T) {
 		}
 	}
 
-	first, err := s.Store.Runs(ctx, owner.UserID, false, "", "")
-	if err != nil || len(first) != 100 {
-		t.Fatal(err, len(first))
+	first, err := s.ExecutionPage(ctx, owner, "", "", firstPage)
+	if err != nil || first.Pagination.TotalItems != 105 || len(first.Items) != 100 || first.Items[99].ID != "entry-005" {
+		t.Fatal(err, len(first.Items))
 	}
 
-	second, err := s.Store.Runs(ctx, owner.UserID, false, "", first[99].ID)
-	if err != nil || len(second) != 5 {
-		t.Fatal("timestamp ties lost history", len(second), err)
+	second, err := s.ExecutionPage(ctx, owner, "", "", secondPage)
+	if err != nil || len(second.Items) != 5 || second.Items[0].ID != "entry-004" {
+		t.Fatal("timestamp ties lost history", len(second.Items), err)
 	}
 
-	audit, err := s.Store.Audit(ctx, "", "test", "")
-	if err != nil || len(audit) != 100 {
-		t.Fatal(err, len(audit))
+	for _, event := range []database.AuditEvent{
+		{ID: "other-action", Action: "other", Target: "server:game", Outcome: "succeeded", CreatedAt: now + 1},
+		{ID: "other-target", Action: "test", Target: "server:other", Outcome: "succeeded", CreatedAt: now + 1},
+	} {
+		if err := s.Store.BeginAudit(ctx, &event); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	audit, err = s.Store.Audit(ctx, audit[99].ID, "test", "")
-	if err != nil || len(audit) != 5 {
-		t.Fatal("audit pagination skipped ties", err, len(audit))
+	audit, err := s.Store.AuditPage(ctx, "test", "server:game", firstPage)
+	if err != nil || audit.Pagination.TotalItems != 105 || len(audit.Items) != 100 || audit.Items[99].ID != "entry-005" {
+		t.Fatal(err, len(audit.Items))
 	}
 
-	item := savedSchedule(t, s, owner, "backup")
+	audit, err = s.Store.AuditPage(ctx, "test", "server:game", secondPage)
+	if err != nil || len(audit.Items) != 5 || audit.Items[0].ID != "entry-004" {
+		t.Fatal("audit pagination skipped ties", err, len(audit.Items))
+	}
+
 	if err := db.ORM().Delete(&database.Server{}, "id = ?", "game").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -405,13 +418,18 @@ func TestActivityCursorPaginationAndDeletionRetention(t *testing.T) {
 		t.Fatal("server deletion retained recurring definition", err)
 	}
 
-	visible, err := s.Store.Runs(ctx, owner.UserID, false, "", "")
-	if err != nil || len(visible) != 0 {
+	visible, err := s.ExecutionPage(ctx, owner, "", "", firstPage)
+	if err != nil || visible.Pagination.TotalItems != 0 || len(visible.Items) != 0 {
 		t.Fatal("deleted server history exposed to regular user", err)
 	}
 
-	retained, err := s.Store.Runs(ctx, 1, true, "", "")
-	if err != nil || len(retained) != 100 {
+	admin, err := s.principal(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	retained, err := s.ExecutionPage(ctx, admin, "", "", firstPage)
+	if err != nil || retained.Pagination.TotalItems != 105 || len(retained.Items) != 100 || retained.Items[0].ServerName != "Game" {
 		t.Fatal("server deletion destroyed admin history", err)
 	}
 }
@@ -572,7 +590,7 @@ func TestOneOffScheduleConsumesOnlyItsStartedAttempt(t *testing.T) {
 
 func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
 	ctx := t.Context()
-	s, db, runtime, _ := activityFixture(t)
+	s, db, runtime, owner := activityFixture(t)
 	s.lifecycle.Sparks.connectivity = &activityConnectivity{}
 
 	admin, err := s.principal(ctx, 1)
@@ -621,8 +639,13 @@ func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
 
 	s.dispatchDue(ctx, item)
 
-	runs, err := s.Store.ScheduleRuns(ctx, admin.UserID, true, "game", "", item.ID)
-	if err != nil || len(runs) != 1 || runs[0].State != execution.Running || runs[0].UserID != admin.UserID {
+	hidden, err := s.ExecutionPage(ctx, owner, "game", item.ID, pagination.Request{Page: 1, Size: 1})
+	if err != nil || len(hidden.Items) != 0 || hidden.Pagination.TotalItems != 0 {
+		t.Fatal("plugin run exposed to server owner", hidden, err)
+	}
+
+	runs, err := s.ExecutionPage(ctx, admin, "game", item.ID, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(runs.Items) != 1 || runs.Items[0].State != execution.Running || runs.Items[0].UserID != admin.UserID {
 		t.Fatal("offline panel work was not claimed under the administrator", runs, err)
 	}
 
@@ -637,11 +660,11 @@ func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
 	}
 
 	// A Spark cannot complete panel work by reporting the same operation ID.
-	if err := s.recordObservation(ctx, "game", model.RuntimeStatus{OperationID: runs[0].ID}); err != nil {
+	if err := s.recordObservation(ctx, "game", model.RuntimeStatus{OperationID: runs.Items[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	run, err := s.Store.Run(ctx, runs[0].ID)
+	run, err := s.Store.Run(ctx, runs.Items[0].ID)
 	if err != nil || run.State != execution.Running || runtime.calls != 0 {
 		t.Fatal("Spark interfered with a plugin execution", run, err)
 	}
@@ -650,7 +673,7 @@ func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
 		t.Fatal("scheduled action was not delivered", err)
 	}
 
-	run, err = s.Store.Run(ctx, runs[0].ID)
+	run, err = s.Store.Run(ctx, runs.Items[0].ID)
 	if err != nil || run.State != execution.Succeeded || runtime.calls != 0 {
 		t.Fatal("panel did not complete the offline action", run, err)
 	}
@@ -688,12 +711,12 @@ func TestOfflineSchedulesStayDefinitionsAndUseEditsOnReconnect(t *testing.T) {
 	deadline := time.Now().Add(4 * time.Second)
 
 	for {
-		runs, err := s.Store.Runs(ctx, owner.UserID, false, "game", "")
+		runs, err := s.ExecutionPage(ctx, owner, "game", "", pagination.Request{Page: 1, Size: pagination.DefaultSize})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(runs) == 1 && runs[0].State == "succeeded" {
+		if len(runs.Items) == 1 && runs.Items[0].State == "succeeded" {
 			break
 		}
 

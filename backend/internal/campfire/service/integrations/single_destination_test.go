@@ -42,15 +42,6 @@ func (s *DiscordIntegrationService) singleServerSettings(ctx context.Context, se
 	return ServerIntegrationSettings{Configured: list.Configured, Available: list.Available, GuildName: list.GuildName, Sources: list.Sources, ServerIntegrationInput: ServerIntegrationInput{Subscriptions: []serverevents.Subscription{}, Card: core.CardSettings{Fields: []string{}}}, CardStatus: core.CardStatus{State: "disabled"}}, nil
 }
 
-func (s *DiscordIntegrationService) singleServerMessages(ctx context.Context, serverID string, grants []model.PermissionID, before int64, state string) ([]repository.IntegrationMessageStatus, error) {
-	id, err := s.firstTestBinding(ctx, serverID)
-	if err != nil {
-		return nil, err
-	}
-
-	return s.ServerMessages(ctx, serverID, id, grants, before, state)
-}
-
 func (s *DiscordIntegrationService) retrySingleServerMessage(ctx context.Context, serverID string, grants []model.PermissionID, id int64) error {
 	bindingID, err := s.firstTestBinding(ctx, serverID)
 	if err != nil {

@@ -378,46 +378,6 @@ func (r *ActivityRepository) Run(ctx context.Context, id string) (database.Sched
 	return run, accessError(err)
 }
 
-// Runs returns paginated execution history with current server visibility enforced.
-func (r *ActivityRepository) Runs(ctx context.Context, userID int64, admin bool, serverID, before string) ([]database.ScheduleRun, error) {
-	return r.runs(ctx, userID, admin, serverID, before, "", false)
-}
-
-// ScheduleRuns excludes direct operations while retaining runs of deleted schedules.
-func (r *ActivityRepository) ScheduleRuns(ctx context.Context, userID int64, admin bool, serverID, before, scheduleID string) ([]database.ScheduleRun, error) {
-	return r.runs(ctx, userID, admin, serverID, before, scheduleID, true)
-}
-
-func (r *ActivityRepository) runs(ctx context.Context, userID int64, admin bool, serverID, before, scheduleID string, schedulesOnly bool) ([]database.ScheduleRun, error) {
-	items := []database.ScheduleRun{}
-
-	query := r.db.WithContext(ctx).Omit("Content").Order("created_at DESC, id DESC")
-	if schedulesOnly {
-		query = query.Where("schedule_id <> ''")
-	}
-
-	if !admin {
-		query = query.Where("action <> ? AND server_id IN (?)", database.ScheduleActionPlugin, visibleServers(r.db.WithContext(ctx), userID))
-	}
-
-	if serverID != "" {
-		query = query.Where("server_id = ?", serverID)
-	}
-
-	if scheduleID != "" {
-		query = query.Where("schedule_id = ?", scheduleID)
-	}
-
-	query, err := historyBefore(query, &database.ScheduleRun{}, before)
-	if err != nil {
-		return nil, err
-	}
-
-	err = query.Limit(100).Find(&items).Error
-
-	return items, err
-}
-
 // ExecutionRow distinguishes retained history from live server operations.
 type ExecutionRow struct {
 	database.ScheduleRun
@@ -560,28 +520,4 @@ func (r *ActivityRepository) BeginAudit(ctx context.Context, event *database.Aud
 func (r *ActivityRepository) FinishAudit(ctx context.Context, event database.AuditEvent) error {
 	_, err := r.publisher.Publish(ctx, events.RequestFinished{RequestStarted: requestEvent(event)}, time.Unix(event.CreatedAt, 0))
 	return err
-}
-
-// Audit lists administrator-only metadata with bounded pagination and optional filters.
-func (r *ActivityRepository) Audit(ctx context.Context, before, action, target string) ([]database.AuditEvent, error) {
-	items := []database.AuditEvent{}
-
-	query := r.db.WithContext(ctx).Preload("User", func(tx *gorm.DB) *gorm.DB { return tx.Unscoped() }).Preload("User.Role").Order("created_at DESC, id DESC")
-
-	query, err := historyBefore(query, &database.AuditEvent{}, before)
-	if err != nil {
-		return nil, err
-	}
-
-	if action != "" {
-		query = query.Where("action = ?", action)
-	}
-
-	if target != "" {
-		query = query.Where("target = ?", target)
-	}
-
-	err = query.Limit(100).Find(&items).Error
-
-	return items, err
 }

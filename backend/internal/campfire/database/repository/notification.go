@@ -43,24 +43,6 @@ func notificationVisible(tx *gorm.DB, access NotificationAccess) *gorm.DB {
 		Where("(notifications.target_type = ? AND notifications.target_id = ?) OR (notifications.target_type = ? AND ? AND (? OR notifications.target_id IN (?))) OR (notifications.target_type = ? AND ?)", notification.TargetAccount, strconv.FormatInt(access.UserID, 10), notification.TargetServer, access.ServerView, access.Admin, visibleServers(tx, access.UserID), notification.TargetSpark, access.SparkView)
 }
 
-// List applies live access before pagination and never returns another inbox.
-func (r *NotificationRepository) List(ctx context.Context, access NotificationAccess, before int64, unread bool) ([]NotificationView, error) {
-	items := make([]NotificationView, 0)
-
-	query := notificationVisible(r.db.WithContext(ctx), access)
-	if before > 0 {
-		query = query.Where("notifications.id < ?", before)
-	}
-
-	if unread {
-		query = query.Where("notification_recipients.read_at = 0")
-	}
-
-	err := query.Select("notifications.*, notification_recipients.read_at AS read_at").Order("notifications.id DESC").Limit(100).Scan(&items).Error
-
-	return items, err
-}
-
 // Page applies inbox access and the unread filter before counting and paging.
 func (r *NotificationRepository) Page(ctx context.Context, access NotificationAccess, unread bool, request pagination.Request) (pagination.Page[NotificationView], error) {
 	query := notificationVisible(r.db.WithContext(ctx), access)

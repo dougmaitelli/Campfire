@@ -2,8 +2,6 @@ package repository
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -24,7 +22,7 @@ import (
 )
 
 // ErrActivityInput distinguishes malformed history queries from storage failures.
-var ErrActivityInput = errors.New("invalid activity filter or cursor")
+var ErrActivityInput = errors.New("invalid activity filter")
 
 // ServerActivityAccess is resolved from current grants before any query, count,
 // source lookup or pagination. It never grants mutation rights by itself.
@@ -37,10 +35,10 @@ type ServerActivityAccess struct {
 
 // ServerActivityFilter keeps source-specific filters explicit in the shared feed.
 type ServerActivityFilter struct {
-	Kind, Search, State, Before string
-	From, To                    int64
-	GameType                    string
-	Fields                      map[string]string
+	Kind, Search, State string
+	From, To            int64
+	GameType            string
+	Fields              map[string]string
 }
 
 // Validate bounds queries independently of UI controls and producer data.
@@ -76,18 +74,6 @@ type ServerActivityEntry struct {
 	AttachmentName        string `json:"attachment_name,omitempty"`
 	AttachmentContentType string `json:"attachment_content_type,omitempty"`
 	NotificationCount     int64  `json:"notification_count"`
-}
-
-// ServerActivityPage uses a stable timestamp/key cursor across heterogeneous IDs.
-type ServerActivityPage struct {
-	Items      []ServerActivityEntry `json:"items"`
-	Next       string                `json:"next,omitempty"`
-	Pagination *pagination.Metadata  `json:"pagination,omitempty"`
-}
-
-type serverActivityCursor struct {
-	At  int64  `json:"at"`
-	Key string `json:"key"`
 }
 
 // ServerActivityRepository queries the existing domain stores without altering retention.
@@ -191,10 +177,9 @@ func activityUnion(db *gorm.DB, queries []*gorm.DB) *gorm.DB {
 }
 
 // List groups notifications under retained, accessible sources in All.
-func (r *ServerActivityRepository) List(ctx context.Context, serverID string, access ServerActivityAccess, filter ServerActivityFilter, numbered ...pagination.Request) (ServerActivityPage, error) {
-	page := ServerActivityPage{Items: []ServerActivityEntry{}, Next: ""}
+func (r *ServerActivityRepository) List(ctx context.Context, serverID string, access ServerActivityAccess, filter ServerActivityFilter, request pagination.Request) (pagination.Page[ServerActivityEntry], error) {
 	if err := filter.Validate(); err != nil {
-		return page, err
+		return pagination.Page[ServerActivityEntry]{}, err
 	}
 
 	roots := r.roots(ctx, serverID, access)
@@ -252,63 +237,29 @@ func (r *ServerActivityRepository) List(ctx context.Context, serverID string, ac
 		query = query.Where("created_at < ?", filter.To)
 	}
 
-	return r.readPage(ctx, serverID, access, query, filter.Before, numbered...)
+	return r.readPage(ctx, serverID, access, query, request)
 }
 
 // Notifications pages delivery outcomes for one retained, accessible source.
-func (r *ServerActivityRepository) Notifications(ctx context.Context, serverID, key string, access ServerActivityAccess, before string, numbered ...pagination.Request) (ServerActivityPage, error) {
+func (r *ServerActivityRepository) Notifications(ctx context.Context, serverID, key string, access ServerActivityAccess, request pagination.Request) (pagination.Page[ServerActivityEntry], error) {
 	entry, err := r.entry(ctx, serverID, key, access)
 	if err != nil {
-		return ServerActivityPage{}, err
+		return pagination.Page[ServerActivityEntry]{}, err
 	}
 
 	if entry.Kind == "notification" {
-		return ServerActivityPage{}, ErrAccessNotFound
+		return pagination.Page[ServerActivityEntry]{}, ErrAccessNotFound
 	}
 
 	query := activityUnion(r.db.WithContext(ctx), r.notifications(ctx, serverID, access).all()).Where("source_key = ?", key)
 
-	return r.readPage(ctx, serverID, access, query, before, numbered...)
+	return r.readPage(ctx, serverID, access, query, request)
 }
 
-func (r *ServerActivityRepository) readPage(ctx context.Context, serverID string, access ServerActivityAccess, query *gorm.DB, before string, numbered ...pagination.Request) (ServerActivityPage, error) {
-	page := ServerActivityPage{Items: []ServerActivityEntry{}, Next: ""}
-
-	if len(numbered) > 0 {
-		result, err := pagination.Read[ServerActivityEntry](query.Select("key, kind, source_key, created_at, title, state, provider, destination, delivery_check_pending, attachment_name, attachment_content_type").Order("created_at DESC, key DESC"), numbered[0])
-
-		page.Items, page.Pagination = result.Items, &result.Pagination
-		if err != nil {
-			return page, err
-		}
-
-		return page, r.enrichEntries(ctx, serverID, access, page.Items)
-	}
-
-	if before != "" {
-		var cursor serverActivityCursor
-
-		if len(before) > 1024 {
-			return page, ErrActivityInput
-		}
-
-		encoded, err := base64.RawURLEncoding.DecodeString(before)
-		if err != nil || len(encoded) > 512 || json.Unmarshal(encoded, &cursor) != nil || cursor.At < 0 || cursor.At > 253402300799 || cursor.Key == "" || len(cursor.Key) > 256 || !utf8.ValidString(cursor.Key) || strings.ContainsRune(cursor.Key, 0) {
-			return page, ErrActivityInput
-		}
-
-		query = query.Where("created_at < ? OR (created_at = ? AND key < ?)", cursor.At, cursor.At, cursor.Key)
-	}
-
-	if err := query.Select("key, kind, source_key, created_at, title, state, provider, destination, delivery_check_pending, attachment_name, attachment_content_type").Order("created_at DESC, key DESC").Limit(51).Scan(&page.Items).Error; err != nil {
+func (r *ServerActivityRepository) readPage(ctx context.Context, serverID string, access ServerActivityAccess, query *gorm.DB, request pagination.Request) (pagination.Page[ServerActivityEntry], error) {
+	page, err := pagination.Read[ServerActivityEntry](query.Select("key, kind, source_key, created_at, title, state, provider, destination, delivery_check_pending, attachment_name, attachment_content_type").Order("created_at DESC, key DESC"), request)
+	if err != nil {
 		return page, err
-	}
-
-	if len(page.Items) > 50 {
-		page.Items = page.Items[:50]
-		last := page.Items[49]
-		encoded, _ := json.Marshal(serverActivityCursor{At: last.CreatedAt, Key: last.Key})
-		page.Next = base64.RawURLEncoding.EncodeToString(encoded)
 	}
 
 	return page, r.enrichEntries(ctx, serverID, access, page.Items)

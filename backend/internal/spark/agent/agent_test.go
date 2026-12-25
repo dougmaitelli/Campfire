@@ -26,6 +26,7 @@ import (
 	"campfire/internal/campfire/agents"
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/agentidentity"
 	"campfire/internal/shared/model"
@@ -292,7 +293,7 @@ func TestAgentEnrollmentConnectionAndRestart(t *testing.T) {
 	testWireCommands(t, hub, node.ID, agentDir)
 	testWireGameIntegration(t, hub, node.ID, agentDir, publications)
 
-	mediaPage, err := games.Events.Store.List(ctx, "game-bridge", repository.GameEventQuery{Limit: 10})
+	mediaPage, err := games.Events.Store.List(ctx, "game-bridge", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(mediaPage.Items) != 1 || len(mediaPage.Items[0].Attachments) != 1 {
 		t.Fatal("wire media retry was not stored exactly once", mediaPage, err)
 	}

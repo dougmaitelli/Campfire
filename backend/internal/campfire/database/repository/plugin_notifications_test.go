@@ -10,6 +10,7 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/events"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/plugins"
 	"campfire/internal/shared/model"
 
@@ -77,10 +78,10 @@ func TestPluginNotificationRecipientsAndPush(t *testing.T) {
 
 	inbox := repository.NewNotificationRepository(db)
 	access := repository.NotificationAccess{UserID: viewer, ServerView: true}
-	messages, err := inbox.List(ctx, access, 0, true)
+	messages, err := inbox.Page(ctx, access, true, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	f.must(err)
 
-	if len(messages) != 1 || messages[0].Kind != notification.KindPlugin || messages[0].PluginID != w.PluginID || messages[0].Title != "[Plugin: example.news] Survival: Welcome" || messages[0].Body != "Alex joined" {
+	if len(messages.Items) != 1 || messages.Items[0].Kind != notification.KindPlugin || messages.Items[0].PluginID != w.PluginID || messages.Items[0].Title != "[Plugin: example.news] Survival: Welcome" || messages.Items[0].Body != "Alex joined" {
 		t.Fatal("missing plugin identity or text", messages)
 	}
 
@@ -98,7 +99,7 @@ func TestPluginNotificationRecipientsAndPush(t *testing.T) {
 	}
 
 	now := time.Now().Add(time.Second)
-	if d := f.claim(now, messages[0].ID); d.Subscription.Endpoint != "admin" {
+	if d := f.claim(now, messages.Items[0].ID); d.Subscription.Endpoint != "admin" {
 		t.Fatal("push delivered after revocation")
 	}
 

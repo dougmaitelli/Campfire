@@ -9,6 +9,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
@@ -62,21 +63,21 @@ func TestCopyCreationReservationsAndCancellationAreAtomic(t *testing.T) {
 		t.Fatal("copy did not reserve destination capacity", err)
 	}
 
-	jobs, err := copies.Jobs().List(ctx, source.ID, []model.JobType{model.JobCopy}, nil)
-	if err != nil || len(jobs) != 1 {
+	jobs, err := copies.Jobs().Page(ctx, source.ID, []model.JobType{model.JobCopy}, repository.JobFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(jobs.Items) != 1 {
 		t.Fatal("copy history is missing", jobs, err)
 	}
 
-	encoded, err := json.Marshal(jobs[0])
+	encoded, err := json.Marshal(jobs.Items[0])
 	if err != nil || strings.Contains(string(encoded), "private-value") || strings.Contains(string(encoded), "default-token") {
 		t.Fatal("copy progress exposed private snapshots", err)
 	}
 
-	if err := copies.Change(ctx, jobs[0].ID, true); err != nil {
+	if err := copies.Change(ctx, jobs.Items[0].ID, true); err != nil {
 		t.Fatal(err)
 	}
 
-	job, err := copies.Jobs().Get(ctx, jobs[0].ID)
+	job, err := copies.Jobs().Get(ctx, jobs.Items[0].ID)
 	if err != nil || job.Status != model.JobCancelled {
 		t.Fatal("queued cancellation did not finish immediately", job, err)
 	}

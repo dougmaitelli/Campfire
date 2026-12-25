@@ -10,6 +10,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/plugins"
 
 	"gorm.io/gorm"
@@ -740,8 +741,8 @@ func TestPluginRecoveredFailureSuspendsOnce(t *testing.T) {
 				t.Fatal("lost interrupted delivery outcome", runs)
 			}
 
-			notices, err := repository.NewNotificationRepository(db.ORM()).List(ctx, repository.NotificationAccess{UserID: 1, Admin: true}, 0, false)
-			if err != nil || len(notices) != 1 || notices[0].Message.Name != item.Manifest.ID {
+			notices, err := repository.NewNotificationRepository(db.ORM()).Page(ctx, repository.NotificationAccess{UserID: 1, Admin: true}, false, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+			if err != nil || len(notices.Items) != 1 || notices.Items[0].Message.Name != item.Manifest.ID {
 				t.Fatal("expected one suspension notice", notices, err)
 			}
 		})

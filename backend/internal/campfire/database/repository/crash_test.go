@@ -9,6 +9,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 )
 
@@ -32,7 +33,7 @@ func TestCrashRetentionPlacementReplayAndActivityEvidence(t *testing.T) {
 		}
 	}
 
-	page, err := activity.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{Kind: "alert"})
+	page, err := activity.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{Kind: "alert"}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Kind != "alert" || page.Items[0].Title != record.Title() || page.Items[0].Key != "crash:"+record.ID {
 		t.Fatal(page, err)
 	}
@@ -53,7 +54,7 @@ func TestCrashRetentionPlacementReplayAndActivityEvidence(t *testing.T) {
 		t.Fatal("cross-server evidence access")
 	}
 
-	matches, err := activity.List(t.Context(), "first", repository.ServerActivityAccess{Console: true}, repository.ServerActivityFilter{Search: record.Console})
+	matches, err := activity.List(t.Context(), "first", repository.ServerActivityAccess{Console: true}, repository.ServerActivityFilter{Search: record.Console}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(matches.Items) != 0 {
 		t.Fatal("console became searchable", matches, err)
 	}

@@ -14,6 +14,7 @@ import (
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
 	core "campfire/internal/campfire/integrations"
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/secretstore"
 	"campfire/internal/campfire/serverevents"
@@ -160,8 +161,8 @@ func TestIntegrationRestartRecoversReceiptsCredentialsAndPendingCleanup(t *testi
 		t.Fatal("restart recovery duplicated accepted messages", ref, cardPosts.Load(), notificationPosts.Load())
 	}
 
-	items, err := setup.singleServerMessages(t.Context(), "first", accessperm.All(), 0, "")
-	if err != nil || len(items) != 2 || items[0].State != "delivered" || items[1].State != "delivered" {
+	items, err := setup.ServerMessagePage(t.Context(), "first", id, accessperm.All(), "", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(items.Items) != 2 || items.Items[0].State != "delivered" || items.Items[1].State != "delivered" {
 		t.Fatal("pending notification did not survive restart", items, err)
 	}
 

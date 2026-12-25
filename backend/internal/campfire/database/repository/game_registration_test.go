@@ -7,6 +7,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 )
 
@@ -41,7 +42,7 @@ func TestRegisteredLabelsSurviveEventRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err := store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items) != 1 || page.Items[0].FieldLabels["player"] != "Player name" {
 		t.Fatal("label-free event lost registered label after retention", page, err)
 	}
@@ -93,7 +94,7 @@ func TestGameRegistrationPersistenceRevisionAndLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err := store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items) != 1 || page.Items[0].FieldLabels["player"] != "Player name" {
 		t.Fatal("registration not applied", page, err)
 	}
@@ -110,7 +111,7 @@ func TestGameRegistrationPersistenceRevisionAndLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err = store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err = store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || page.Items[0].FieldLabels["player"] != "Member" {
 		t.Fatal("history did not use updated registration", page, err)
 	}
@@ -132,7 +133,7 @@ func TestGameRegistrationPersistenceRevisionAndLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err = store.List(t.Context(), "game", repository.GameEventQuery{Limit: 10})
+	page, err = store.List(t.Context(), "game", repository.GameEventQuery{}, pagination.Request{Page: 1, Size: 10})
 	if err != nil || len(page.Items[0].FieldLabels) != 0 {
 		t.Fatal("removed labels still present", page, err)
 	}

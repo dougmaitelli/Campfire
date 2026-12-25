@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 	accessperm "campfire/internal/campfire/permissions"
 	fixture "campfire/internal/devfixture/integrations"
 )
@@ -95,7 +96,7 @@ func TestServerConnectionSelectionUsesSavedIdentityAndRequiresAnUnambiguousChoic
 		t.Fatal("reading a selected binding still requires a singleton", err)
 	}
 
-	if _, err := setup.ServerMessages(ctx, "first", other.ID, grants, 0, ""); err != nil {
+	if _, err := setup.ServerMessagePage(ctx, "first", other.ID, grants, "", pagination.Request{Page: 1, Size: pagination.DefaultSize}); err != nil {
 		t.Fatal("history still requires a singleton", err)
 	}
 

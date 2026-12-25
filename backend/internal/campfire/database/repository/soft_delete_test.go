@@ -8,6 +8,7 @@ import (
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
+	"campfire/internal/campfire/pagination"
 )
 
 func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
@@ -91,14 +92,14 @@ func TestDeletedUserRetainsAuditProfileAndRevokesAccess(t *testing.T) {
 		t.Fatal("deleted OIDC identity was reprovisioned")
 	}
 
-	items, err := activity.Audit(t.Context(), "", "", "")
-	if err != nil || len(items) != 1 {
-		t.Fatal(items, err)
+	page, err := activity.AuditPage(t.Context(), "", "", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatal(page, err)
 	}
 
-	actor := items[0].User
-	if actor == nil || !actor.DeletedAt.Valid || actor.Email != user.Email || actor.Name != user.Name || items[0].Username != event.Username || actor.PasswordHash != "" {
-		t.Fatal("lost retained profile or historical identity", items[0])
+	actor := page.Items[0].User
+	if actor == nil || !actor.DeletedAt.Valid || actor.Email != user.Email || actor.Name != user.Name || page.Items[0].Username != event.Username || actor.PasswordHash != "" {
+		t.Fatal("lost retained profile or historical identity", page.Items[0])
 	}
 
 	if err := db.ORM().Unscoped().Delete(&database.User{}, user.ID).Error; err == nil {

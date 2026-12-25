@@ -456,8 +456,8 @@ func TestIntegrationRetryRequiresTimeAfterCooldown(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			statuses, err := store.MessageStatuses(ctx, "binding", categories, 0, "failed")
-			if err != nil || len(statuses) != 1 || statuses[0].CanRetry != tc.want {
+			statuses, err := store.MessageStatusPage(ctx, "binding", categories, "failed", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+			if err != nil || len(statuses.Items) != 1 || statuses.Items[0].CanRetry != tc.want {
 				t.Fatal("wrong history eligibility", statuses, err)
 			}
 
@@ -518,8 +518,8 @@ func TestIntegrationMessageExpiryFencesClaimsAndManualRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	history, err := store.MessageStatuses(ctx, message.BindingID, categories, 0, "failed")
-	if err != nil || len(history) != 1 || history[0].CanRetry {
+	history, err := store.MessageStatusPage(ctx, message.BindingID, categories, "failed", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || len(history.Items) != 1 || history.Items[0].CanRetry {
 		t.Fatal("history offered an expired retry", history, err)
 	}
 }
@@ -613,9 +613,9 @@ func TestIntegrationStatusAndRetryEnforceCategoryAndDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	items, err := store.MessageStatuses(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, 0, "failed")
-	if err != nil || len(items) != 1 || !items[0].CanRetry {
-		t.Fatal(items, err)
+	hidden, err := store.MessageStatusPage(t.Context(), "binding", nil, "", pagination.Request{Page: 1, Size: 1})
+	if err != nil || len(hidden.Items) != 0 || hidden.Pagination.TotalItems != 0 {
+		t.Fatal("empty source permissions exposed delivery history", hidden, err)
 	}
 
 	page, err := store.MessageStatusPage(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, "failed", pagination.Request{Page: 1, Size: 1})
@@ -641,9 +641,9 @@ func TestIntegrationStatusAndRetryEnforceCategoryAndDestination(t *testing.T) {
 		t.Fatal("old channel was retried", err)
 	}
 
-	items, err = store.MessageStatuses(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, 0, "failed")
-	if err != nil || items[0].CanRetry {
-		t.Fatal("unavailable retry remained visible", items, err)
+	page, err = store.MessageStatusPage(t.Context(), "binding", []serverevents.Category{serverevents.GameEvents}, "failed", pagination.Request{Page: 1, Size: 1})
+	if err != nil || len(page.Items) != 1 || page.Items[0].CanRetry {
+		t.Fatal("unavailable retry remained visible", page, err)
 	}
 }
 

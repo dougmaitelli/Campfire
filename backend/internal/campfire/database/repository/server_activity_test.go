@@ -12,6 +12,7 @@ import (
 	"campfire/internal/campfire/execution"
 	"campfire/internal/campfire/integrations"
 	"campfire/internal/campfire/notification"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/campfire/serverevents"
 	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
@@ -38,7 +39,7 @@ func TestServerActivityGroupsGameMediaAndPreservesIndependentRetention(t *testin
 		t.Fatal(err)
 	}
 
-	page, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{})
+	page, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Kind != "game" || page.Items[0].NotificationCount != 3 || page.Items[0].CreatedAt != now.Unix() {
 		t.Fatal("grouping or receipt-order time failed", page, err)
 	}
@@ -48,7 +49,7 @@ func TestServerActivityGroupsGameMediaAndPreservesIndependentRetention(t *testin
 		t.Fatal("detail lost media or notification links", details, err)
 	}
 
-	page, err = store.Notifications(t.Context(), "first", details.Key, access, "")
+	page, err = store.Notifications(t.Context(), "first", details.Key, access, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 3 {
 		t.Fatal("source-scoped query hid destination records", page, err)
 	}
@@ -71,18 +72,18 @@ func TestServerActivityGroupsGameMediaAndPreservesIndependentRetention(t *testin
 		t.Fatal(err)
 	}
 
-	page, err = store.List(t.Context(), "first", access, repository.ServerActivityFilter{})
+	page, err = store.List(t.Context(), "first", access, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 3 || page.Items[0].SourceAvailable {
 		t.Fatal("source retention erased notification history", page, err)
 	}
 
-	page, err = store.List(t.Context(), "second", access, repository.ServerActivityFilter{})
+	page, err = store.List(t.Context(), "second", access, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatal("activity escaped the server scope", page, err)
 	}
 }
 
-func TestServerActivityFiltersAndCursorApplyBeforePagination(t *testing.T) {
+func TestServerActivityFiltersBeforePagination(t *testing.T) {
 	db, _ := integrationEventStore(t)
 	store := repository.NewServerActivityRepository(db.ORM())
 	access := repository.ServerActivityAccess{}
@@ -94,32 +95,31 @@ func TestServerActivityFiltersAndCursorApplyBeforePagination(t *testing.T) {
 		}
 	}
 
-	first, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{})
-	if err != nil || len(first.Items) != 50 || first.Next == "" {
+	firstPage := pagination.Request{Page: 1, Size: 50}
+	secondPage := pagination.Request{Page: 2, Size: 50}
+
+	first, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{}, firstPage)
+	if err != nil || len(first.Items) != 50 || first.Pagination.TotalItems != 75 {
 		t.Fatal(first, err)
 	}
 
-	second, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{Before: first.Next})
-	if err != nil || len(second.Items) != 25 || second.Next != "" {
+	second, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{}, secondPage)
+	if err != nil || len(second.Items) != 25 || second.Pagination.TotalItems != 75 {
 		t.Fatal(second, err)
 	}
 
 	seen := map[string]bool{}
 	for _, item := range append(first.Items, second.Items...) {
 		if seen[item.Key] {
-			t.Fatal("cursor repeated an item", item.Key)
+			t.Fatal("page repeated an item", item.Key)
 		}
 
 		seen[item.Key] = true
 	}
 
-	filtered, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{Search: "Notice 07", From: 100, To: 101})
-	if err != nil || len(filtered.Items) != 5 {
+	filtered, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{Search: "Notice 07", From: 100, To: 101}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+	if err != nil || filtered.Pagination.TotalItems != 5 || len(filtered.Items) != 5 {
 		t.Fatal("filters ran after pagination", filtered, err)
-	}
-
-	if _, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{Before: "bad-cursor"}); err == nil {
-		t.Fatal("invalid cursor accepted")
 	}
 
 	source := database.MonitoringAlert{ID: "source", TargetType: notification.TargetServer, TargetID: "first", Kind: notification.KindAlert, CreatedAt: 99}
@@ -137,23 +137,25 @@ func TestServerActivityFiltersAndCursorApplyBeforePagination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, err = store.Notifications(t.Context(), "first", key, access, "")
-	if err != nil || len(first.Items) != 50 || first.Next == "" {
+	first, err = store.Notifications(t.Context(), "first", key, access, firstPage)
+	if err != nil || len(first.Items) != 50 || first.Pagination.TotalItems != 75 {
 		t.Fatal("first related page lost records", first, err)
 	}
 
-	second, err = store.Notifications(t.Context(), "first", key, access, first.Next)
-	if err != nil || len(second.Items) != 25 || second.Next != "" {
+	second, err = store.Notifications(t.Context(), "first", key, access, secondPage)
+	if err != nil || len(second.Items) != 25 || second.Pagination.TotalItems != 75 {
 		t.Fatal("older related page lost records", second, err)
 	}
 
 	for _, item := range append(first.Items, second.Items...) {
-		if item.SourceKey != key || !item.SourceAvailable {
-			t.Fatal("related pages escaped their source", item)
+		if !seen[item.Key] || item.SourceKey != key || !item.SourceAvailable {
+			t.Fatal("related pages repeated a notification or escaped their source", item)
 		}
+
+		delete(seen, item.Key)
 	}
 
-	if _, err := store.Notifications(t.Context(), "second", key, access, ""); !errors.Is(err, repository.ErrAccessNotFound) {
+	if _, err := store.Notifications(t.Context(), "second", key, access, pagination.Request{Page: 1, Size: pagination.DefaultSize}); !errors.Is(err, repository.ErrAccessNotFound) {
 		t.Fatal("related notifications escaped the server scope", err)
 	}
 }
@@ -172,7 +174,7 @@ func TestServerActivityFiltersQueuedOperations(t *testing.T) {
 	access := repository.ServerActivityAccess{ManualOperations: true}
 	filter := repository.ServerActivityFilter{Kind: "operations", State: string(execution.Queued)}
 
-	page, err := store.List(t.Context(), "first", access, filter)
+	page, err := store.List(t.Context(), "first", access, filter, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Key != "operation:queued" {
 		t.Fatal("expected only the queued operation", page, err)
 	}
@@ -193,7 +195,7 @@ func TestServerActivityRedactsEvidenceAndRestrictedOperationsBeforeCounting(t *t
 
 	access := repository.ServerActivityAccess{ManualOperations: true}
 
-	page, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{})
+	page, err := store.List(t.Context(), "first", access, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal("restricted operation exposed in activity", page, err)
 	}
@@ -203,14 +205,14 @@ func TestServerActivityRedactsEvidenceAndRestrictedOperationsBeforeCounting(t *t
 		t.Fatal("console evidence leaked", details, err)
 	}
 
-	page, err = store.List(t.Context(), "first", access, repository.ServerActivityFilter{Search: "private secret"})
+	page, err = store.List(t.Context(), "first", access, repository.ServerActivityFilter{Search: "private secret"}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 0 {
 		t.Fatal("search revealed protected evidence", page, err)
 	}
 
 	access.Console, access.Backups = true, true
 
-	page, err = store.List(t.Context(), "first", access, repository.ServerActivityFilter{})
+	page, err = store.List(t.Context(), "first", access, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 2 {
 		t.Fatal("permitted operations missing", page, err)
 	}
@@ -228,7 +230,7 @@ func TestServerActivityUsesStablePanelReceiptForAlerts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := store.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{})
+	page, err := store.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(page.Items) != 1 || page.Items[0].CreatedAt < before || page.Items[0].CreatedAt > time.Now().Unix() {
 		t.Fatal("activity used the Spark clock", page, err)
 	}
@@ -338,9 +340,9 @@ func TestServerActivitySearchMatchesDisplayedGameValues(t *testing.T) {
 		{"missing", 0, 0},
 	} {
 		t.Run(test.search, func(t *testing.T) {
-			legacy, err := game.List(t.Context(), "first", repository.GameEventQuery{Search: test.search, Limit: 50})
-			if err != nil || len(legacy.Items) != test.game {
-				t.Fatal("game search failed", legacy, err)
+			events, err := game.List(t.Context(), "first", repository.GameEventQuery{Search: test.search}, pagination.Request{Page: 1, Size: 50})
+			if err != nil || len(events.Items) != test.game {
+				t.Fatal("game search failed", events, err)
 			}
 
 			for _, kind := range []string{"", "game"} {
@@ -349,7 +351,7 @@ func TestServerActivitySearchMatchesDisplayedGameValues(t *testing.T) {
 					want = test.game
 				}
 
-				page, err := store.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{Kind: kind, Search: test.search})
+				page, err := store.List(t.Context(), "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{Kind: kind, Search: test.search}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 				if err != nil || len(page.Items) != want {
 					t.Fatal("Activity search differed from displayed values", kind, want, page, err)
 				}
@@ -387,12 +389,12 @@ func TestNumericFieldFiltersAgreeAcrossHistoryAndSubscriptions(t *testing.T) {
 				}
 			}
 
-			game, err := history.List(ctx, "first", repository.GameEventQuery{Fields: fields, Limit: 10})
+			game, err := history.List(ctx, "first", repository.GameEventQuery{Fields: fields}, pagination.Request{Page: 1, Size: 10})
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			page, err := activity.List(ctx, "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{Fields: fields})
+			page, err := activity.List(ctx, "first", repository.ServerActivityAccess{}, repository.ServerActivityFilter{Fields: fields}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -420,7 +422,7 @@ func TestServerActivityDeliveryStatesMatchIntegrationHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sources, err := activity.List(ctx, "first", access, repository.ServerActivityFilter{})
+	sources, err := activity.List(ctx, "first", access, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(sources.Items) != 1 || sources.Items[0].Kind != "game" {
 		t.Fatal("missing source activity", sources, err)
 	}
@@ -437,13 +439,13 @@ func TestServerActivityDeliveryStatesMatchIntegrationHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			history, err := outbox.MessageStatuses(ctx, "binding", categories, 0, "")
-			if err != nil || len(history) != 1 {
+			history, err := outbox.MessageStatusPage(ctx, "binding", categories, "", pagination.Request{Page: 1, Size: pagination.DefaultSize})
+			if err != nil || len(history.Items) != 1 {
 				t.Fatal(history, err)
 			}
 
-			page, err := activity.Notifications(ctx, "first", sources.Items[0].Key, access, "")
-			if err != nil || len(page.Items) != 1 || page.Items[0].State != history[0].State {
+			page, err := activity.Notifications(ctx, "first", sources.Items[0].Key, access, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+			if err != nil || len(page.Items) != 1 || page.Items[0].State != history.Items[0].State {
 				t.Fatal("Activity status or filtering differs from integration history", page, history, err)
 			}
 		})
@@ -463,7 +465,7 @@ func TestServerActivityDistinguishesScheduledDeliveryChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sources, err := activity.List(ctx, "first", access, repository.ServerActivityFilter{})
+	sources, err := activity.List(ctx, "first", access, repository.ServerActivityFilter{}, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 	if err != nil || len(sources.Items) != 1 || sources.Items[0].Kind != "game" {
 		t.Fatal("missing source activity", sources, err)
 	}
@@ -480,7 +482,7 @@ func TestServerActivityDistinguishesScheduledDeliveryChecks(t *testing.T) {
 	assertCheck := func(state string, pending bool) {
 		t.Helper()
 
-		page, err := activity.Notifications(ctx, "first", sources.Items[0].Key, access, "")
+		page, err := activity.Notifications(ctx, "first", sources.Items[0].Key, access, pagination.Request{Page: 1, Size: pagination.DefaultSize})
 		if err != nil || len(page.Items) != 1 || page.Items[0].State != state || page.Items[0].DeliveryCheckPending != pending {
 			t.Fatal("incorrect delivery check in feed", page, err)
 		}

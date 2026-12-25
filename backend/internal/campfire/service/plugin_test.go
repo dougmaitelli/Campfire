@@ -542,8 +542,8 @@ func TestPluginWorkerSuspendsFailuresAndNotifiesOnlyAdministrators(t *testing.T)
 
 	inbox := repository.NewNotificationRepository(db.ORM())
 	for _, user := range []int64{1, 2} {
-		messages, err := inbox.List(ctx, repository.NotificationAccess{UserID: user, Admin: user == 1}, 0, false)
-		if err != nil || user == 1 && (len(messages) != 1 || messages[0].Message.Name != m.ID) || user == 2 && len(messages) != 0 {
+		messages, err := inbox.Page(ctx, repository.NotificationAccess{UserID: user, Admin: user == 1}, false, pagination.Request{Page: 1, Size: pagination.DefaultSize})
+		if err != nil || user == 1 && (len(messages.Items) != 1 || messages.Items[0].Message.Name != m.ID) || user == 2 && len(messages.Items) != 0 {
 			t.Fatal("incorrect fault notification recipients", user, messages, err)
 		}
 	}
