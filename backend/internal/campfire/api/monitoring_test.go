@@ -14,6 +14,33 @@ import (
 	"campfire/internal/shared/model"
 )
 
+func TestMonitoringFreshnessWindows(t *testing.T) {
+	f := newAccessFixture(t)
+
+	const interval = 17
+
+	f.history.Interval = interval * time.Second
+
+	for _, path := range []string{"/api/v1/monitoring", "/api/v1/monitoring?page=1&page_size=1"} {
+		response := request(f.admin, "GET", path, "")
+		if response.Code != http.StatusOK {
+			t.Fatal(path, response.Code, response.Body)
+		}
+
+		var windows struct {
+			Sample int64 `json:"sample_fresh_for_seconds"`
+			Disk   int64 `json:"disk_fresh_for_seconds"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &windows); err != nil {
+			t.Fatal(err)
+		}
+
+		if windows.Sample != limits.SampleFreshSeconds(interval) || windows.Disk != limits.DiskFreshSeconds(interval) {
+			t.Errorf("%s: unexpected freshness windows: %+v", path, windows)
+		}
+	}
+}
+
 func TestMonitoringReadsStoredSamplesAndRevokesAccess(t *testing.T) {
 	f := newAccessFixture(t)
 	user, member := f.user("monitor", database.UserRole)

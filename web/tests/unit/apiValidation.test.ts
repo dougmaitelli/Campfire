@@ -7,7 +7,11 @@ import {
   serverAction,
   ServerAction,
 } from "../../src/api/runtime";
-import { diskFresh, readMonitoring } from "../../src/api/monitoring";
+import {
+  containerFresh,
+  diskFresh,
+  readMonitoring,
+} from "../../src/api/monitoring";
 import { pageFixture } from "../pageFixture";
 import { listNotifications } from "../../src/api/notifications";
 import { runtimeStatus } from "../fixtures";
@@ -54,34 +58,53 @@ test("monitoring rejects usage assigned to a different server", async () => {
   await expect(readMonitoring(new AbortController().signal)).rejects.toThrow();
 });
 
-test("disk freshness follows the panel window including elapsed browser time", async () => {
-  const usage = {
-    server_id: "game",
-    disk_sampled_at: 1,
-    disk_age_seconds: 100,
-    disk_error: "",
-  };
+test.each([
+  { sampleWindow: 43, lastFresh: 23 },
+  { sampleWindow: undefined, lastFresh: 10 },
+])(
+  "sample and disk freshness include elapsed time with sample window $sampleWindow",
+  async ({ sampleWindow, lastFresh }) => {
+    const usage = {
+      server_id: "game",
+      sampled_at: 1,
+      sample_age_seconds: 20,
+      container_error: "",
+      disk_sampled_at: 1,
+      disk_age_seconds: 100,
+      disk_error: "",
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({
+        sample_interval_seconds: 10,
+        sample_fresh_for_seconds: sampleWindow,
+        disk_fresh_for_seconds: 120,
+        servers: [{ id: "game", usage }],
+        sparks: [{ usage }],
+      }),
+    );
+    const snapshot = await readMonitoring(new AbortController().signal);
+    for (const item of [snapshot.servers[0], snapshot.sparks?.[0]]) {
+      expect(containerFresh(item?.usage, lastFresh)).toBe(true);
+      expect(containerFresh(item?.usage, lastFresh + 1)).toBe(false);
+      expect(diskFresh(item?.usage, 20)).toBe(true);
+      expect(diskFresh(item?.usage, 21)).toBe(false);
+    }
+  },
+);
+
+test.each([
+  { sample_interval_seconds: 0 },
+  { sample_fresh_for_seconds: 0 },
+  { sample_fresh_for_seconds: 1.5 },
+  { sample_fresh_for_seconds: null },
+  { sample_fresh_for_seconds: Number.MAX_SAFE_INTEGER + 1 },
+])("monitoring rejects invalid timing: %j", async (timing) => {
   vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
     Response.json({
       sample_interval_seconds: 10,
       disk_fresh_for_seconds: 120,
-      servers: [{ id: "game", usage }],
-      sparks: [{ usage }],
-    }),
-  );
-  const snapshot = await readMonitoring(new AbortController().signal);
-  for (const item of [snapshot.servers[0], snapshot.sparks?.[0]]) {
-    expect(diskFresh(item?.usage, 20)).toBe(true);
-    expect(diskFresh(item?.usage, 21)).toBe(false);
-  }
-});
-
-test("monitoring rejects a zero sampling interval before scheduling another poll", async () => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-    Response.json({
-      sample_interval_seconds: 0,
-      disk_fresh_for_seconds: 120,
       servers: [],
+      ...timing,
     }),
   );
   await expect(readMonitoring(new AbortController().signal)).rejects.toThrow(

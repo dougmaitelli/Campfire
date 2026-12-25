@@ -44,11 +44,15 @@ export interface MonitoredSpark extends Spark {
 export interface MonitoringSnapshot {
   allocated: Allocated;
   sample_interval_seconds: number;
+  sample_fresh_for_seconds?: number;
   disk_fresh_for_seconds: number;
   collected_at: number;
   incomplete: boolean;
   servers: MonitoredServer[];
   sparks?: MonitoredSpark[] | undefined;
+}
+function validSeconds(value: number) {
+  return Number.isSafeInteger(value) && value > 0;
 }
 export async function readMonitoring(
   signal: AbortSignal,
@@ -58,17 +62,17 @@ export async function readMonitoring(
   );
   if (
     !snapshot ||
-    !Number.isSafeInteger(snapshot.sample_interval_seconds) ||
-    snapshot.sample_interval_seconds < 1 ||
-    !Number.isSafeInteger(snapshot.disk_fresh_for_seconds) ||
-    snapshot.disk_fresh_for_seconds < 1 ||
+    !validSeconds(snapshot.sample_interval_seconds) ||
+    (snapshot.sample_fresh_for_seconds !== undefined &&
+      !validSeconds(snapshot.sample_fresh_for_seconds)) ||
+    !validSeconds(snapshot.disk_fresh_for_seconds) ||
     !Array.isArray(snapshot.servers) ||
     (snapshot.sparks !== undefined && !Array.isArray(snapshot.sparks))
   )
     throw new Error(i18n.t("monitoring.unexpectedMonitoringResponse"));
-  const fresh_for_seconds = sampleFreshSeconds(
-    snapshot.sample_interval_seconds,
-  );
+  const fresh_for_seconds =
+    snapshot.sample_fresh_for_seconds ??
+    sampleFreshSeconds(snapshot.sample_interval_seconds);
   const withFreshness = <T extends { usage: ResourceUsage }>(item: T) => ({
     ...item,
     usage: {

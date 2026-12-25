@@ -40,6 +40,7 @@ type MonitoringSnapshot struct {
 	Allocated             model.ResourceReservation `json:"allocated"`
 	CollectedAt           int64                     `json:"collected_at"`
 	SampleIntervalSeconds int64                     `json:"sample_interval_seconds"`
+	SampleFreshForSeconds int64                     `json:"sample_fresh_for_seconds"`
 	DiskFreshForSeconds   int64                     `json:"disk_fresh_for_seconds"`
 	Servers               []MonitoredServer         `json:"servers"`
 	Sparks                []MonitoredSpark          `json:"sparks,omitempty"`
@@ -99,8 +100,11 @@ func (s *ServerLifecycleService) monitoring(ctx context.Context, principal Princ
 
 	interval := int64(history.Interval.Seconds())
 	snapshot := MonitoringSnapshot{
-		CollectedAt: time.Now().Unix(), SampleIntervalSeconds: interval,
-		DiskFreshForSeconds: limits.DiskFreshSeconds(interval), Servers: []MonitoredServer{},
+		CollectedAt:           time.Now().Unix(),
+		SampleIntervalSeconds: interval,
+		SampleFreshForSeconds: limits.SampleFreshSeconds(interval),
+		DiskFreshForSeconds:   limits.DiskFreshSeconds(interval),
+		Servers:               []MonitoredServer{},
 	}
 
 	var (
@@ -271,6 +275,7 @@ type MonitoringPage struct {
 	Allocated             model.ResourceReservation                `json:"allocated"`
 	CollectedAt           int64                                    `json:"collected_at"`
 	SampleIntervalSeconds int64                                    `json:"sample_interval_seconds"`
+	SampleFreshForSeconds int64                                    `json:"sample_fresh_for_seconds"`
 	DiskFreshForSeconds   int64                                    `json:"disk_fresh_for_seconds"`
 	Incomplete            bool                                     `json:"incomplete"`
 	Servers               pagination.Page[monitoringServerSummary] `json:"servers"`
@@ -288,8 +293,13 @@ func (s *ServerLifecycleService) MonitoringPage(ctx context.Context, principal P
 	}
 
 	return MonitoringPage{
-		Allocated: snapshot.Allocated, CollectedAt: snapshot.CollectedAt, SampleIntervalSeconds: snapshot.SampleIntervalSeconds,
-		DiskFreshForSeconds: snapshot.DiskFreshForSeconds,
-		Incomplete:          snapshot.Incomplete, Servers: window.servers, Sparks: window.sparks,
+		Allocated:             snapshot.Allocated,
+		CollectedAt:           snapshot.CollectedAt,
+		SampleIntervalSeconds: snapshot.SampleIntervalSeconds,
+		SampleFreshForSeconds: snapshot.SampleFreshForSeconds,
+		DiskFreshForSeconds:   snapshot.DiskFreshForSeconds,
+		Incomplete:            snapshot.Incomplete,
+		Servers:               window.servers,
+		Sparks:                window.sparks,
 	}, nil
 }
