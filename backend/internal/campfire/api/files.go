@@ -95,17 +95,17 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	required := accessperm.File(input.Operation)
-	if required == "" {
+	policy := accessperm.FileAccess(input.Operation)
+	if policy.Grant == "" || r.Method == http.MethodPost && !policy.PublicPOST {
 		writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("file.operation.invalid")))
 		return
 	}
 
-	if !a.requireServer(w, r, required) {
+	if !a.requireServer(w, r, policy.Grant) {
 		return
 	}
 
-	if input.Operation == model.FileOperationCopy && !a.requireServer(w, r, accessperm.ServerFilesRead) {
+	if policy.AdditionalGrant != "" && !a.requireServer(w, r, policy.AdditionalGrant) {
 		return
 	}
 
@@ -119,15 +119,8 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 		input.ExtractionOwner = fmt.Sprintf("%d:%d:%d", p.UserID, p.APITokenID, p.CredentialVersion)
 	}
 
-	if r.Method == http.MethodPost {
-		if input.Operation.IsArchive() {
-			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute))
-		}
-
-		if !slices.Contains([]model.FileOperation{model.FileOperationList, model.FileOperationSearch, model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationRead, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationCopy, model.FileOperationDelete, model.FileOperationChmod, model.FileOperationStat, model.FileOperationReadChunk, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel, model.FileOperationCompress, model.FileOperationExtract}, input.Operation) && !input.Operation.IsExtraction() && !input.Operation.IsCompression() {
-			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("file.operation.invalid")))
-			return
-		}
+	if r.Method == http.MethodPost && input.Operation.IsArchive() {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Minute))
 	}
 
 	result, err := a.lifecycle.Files(r.Context(), r.PathValue("id"), input)

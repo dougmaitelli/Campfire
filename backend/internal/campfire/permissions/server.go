@@ -117,17 +117,34 @@ func Restrict(actions []ID) []ID {
 	}
 }
 
-// File maps public HTTP and SFTP operations to the same grant.
-func File(operation model.FileOperation) ID {
+// FilePolicy keeps POST exposure opt-in, independent of the grant used by SFTP.
+type FilePolicy struct {
+	Grant           ID
+	AdditionalGrant ID
+	PublicPOST      bool
+}
+
+// File returns the primary grant for SFTP and operation recognition by the audit log.
+func File(operation model.FileOperation) ID { return FileAccess(operation).Grant }
+
+// FileAccess returns a zero policy for unknown and internal operations.
+func FileAccess(operation model.FileOperation) FilePolicy {
 	switch operation {
-	case model.FileOperationDiskUsage, model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationSearch, model.FileOperationList, model.FileOperationStat, model.FileOperationRead, model.FileOperationReadChunk:
-		return ServerFilesRead
-	case model.FileOperationCompressStart, model.FileOperationCompressStatus, model.FileOperationCompressCancel, model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationCopy, model.FileOperationChmod, model.FileOperationCompress, model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel, model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel:
-		return ServerFilesWrite
+	case model.FileOperationList, model.FileOperationSearch, model.FileOperationDiskUsage,
+		model.FileOperationChecksum, model.FileOperationArchiveBrowse, model.FileOperationStat,
+		model.FileOperationRead, model.FileOperationReadChunk:
+		return FilePolicy{Grant: ServerFilesRead, PublicPOST: true}
+	case model.FileOperationWrite, model.FileOperationMkdir, model.FileOperationRename, model.FileOperationChmod,
+		model.FileOperationUploadBegin, model.FileOperationUploadChunk, model.FileOperationUploadCommit, model.FileOperationUploadCancel,
+		model.FileOperationCompress, model.FileOperationCompressStart, model.FileOperationCompressStatus, model.FileOperationCompressCancel,
+		model.FileOperationExtract, model.FileOperationExtractStart, model.FileOperationExtractStatus, model.FileOperationExtractResolve, model.FileOperationExtractCancel:
+		return FilePolicy{Grant: ServerFilesWrite, PublicPOST: true}
+	case model.FileOperationCopy:
+		return FilePolicy{Grant: ServerFilesWrite, AdditionalGrant: ServerFilesRead, PublicPOST: true}
 	case model.FileOperationDelete:
-		return ServerFilesDelete
+		return FilePolicy{Grant: ServerFilesDelete, PublicPOST: true}
 	default:
-		return ""
+		return FilePolicy{}
 	}
 }
 

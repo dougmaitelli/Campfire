@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/locale"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
@@ -80,6 +82,11 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"write","path":"config.txt","data":"dGVzdA==","revision":"absent"}`, check.writeFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"chmod","path":"config.txt","mode":384}`, check.writeFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"chmod","path":"config","mode":0,"recursive":true}`, check.writeFiles)
+			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"copy","path":"config.txt","destination":"copy.txt"}`, check.writeFiles)
+
+			for _, operation := range []string{"compress.start", "compress.status", "compress.cancel"} {
+				expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"`+operation+`","path":"config.txt","destination":"output.zip","compression":{"id":"12345678901234567890123456789012"}}`, check.writeFiles)
+			}
 
 			for _, operation := range []string{"extract.start", "extract.status", "extract.resolve", "extract.cancel"} {
 				expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"`+operation+`","path":"input.zip","destination":"existing","extraction":{"id":"12345678901234567890123456789012"}}`, check.writeFiles)
@@ -114,6 +121,35 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 
 	_, limited := createTestAPIToken(t, f.admin, `["server.view","server.configure"]`)
 	expectAccess(t, bearerAPI(f.panel, limited), "GET", endpoint+"/access", "", http.StatusForbidden)
+
+	t.Run("file validation precedes operation grants", func(t *testing.T) {
+		viewer := bearerAPI(f.panel, limited)
+		en := locale.For(locale.English)
+		invalid := en.Validation(validation.New("file.operation.invalid"))
+		outside := en.Validation(validation.New("file.search.path_outside_root"))
+		recursive := en.Validation(validation.New("file.operation.recursive_permissions"))
+		before := f.runtime.calls.Load()
+
+		for _, tc := range []struct{ body, want string }{
+			{`{"operation":"unknown"}`, invalid},
+			{`{"operation":"backup.upload.begin"}`, invalid},
+			{`{"operation":"backup.read","path":"../private"}`, outside},
+			{`{"operation":"copy","path":"../private"}`, outside},
+			{`{"operation":"copy","path":"../private","recursive":true}`, recursive},
+		} {
+			response := request(viewer, "POST", endpoint+"/files", tc.body)
+
+			var failure struct{ Error string }
+			if response.Code != http.StatusBadRequest || json.Unmarshal(response.Body.Bytes(), &failure) != nil || failure.Error != tc.want {
+				t.Fatalf("%s: got %d %s, want 400 %q", tc.body, response.Code, response.Body, tc.want)
+			}
+		}
+
+		if f.runtime.calls.Load() != before {
+			t.Fatal("invalid file request reached Spark")
+		}
+	})
+
 	expectAccess(t, f.admin, "GET", endpoint+"/access", "", http.StatusOK)
 }
 

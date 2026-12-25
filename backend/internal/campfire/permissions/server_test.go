@@ -3,7 +3,18 @@ package permissions
 import (
 	"slices"
 	"testing"
+
+	"campfire/internal/shared/model"
 )
+
+// Roles expand write to include read, so HTTP role tests alone cannot
+// distinguish an explicit read check from a write-only copy policy.
+func TestFileCopyRequiresWriteThenRead(t *testing.T) {
+	policy := FileAccess(model.FileOperationCopy)
+	if !policy.PublicPOST || policy.Grant != ServerFilesWrite || policy.AdditionalGrant != ServerFilesRead {
+		t.Fatalf("copy policy: %+v", policy)
+	}
+}
 
 func TestFeatureDependenciesAndTokenIntersection(t *testing.T) {
 	power := Expand([]ID{ServerOperate})
