@@ -185,13 +185,11 @@ func (s *TransferService) step(ctx context.Context, t model.TransferWork) (bool,
 		}
 
 		// Keep the source receipt authoritative until placement commits.
-		receipt, err := s.Lifecycle.configuration.Deploy(ctx, t.TargetSparkID, deployments[1])
+		target := deployments[1]
+
+		receipt, err := s.Lifecycle.dispatchConfiguration(ctx, t.TargetSparkID, target, model.DeploymentHash(target))
 		if err != nil {
 			return false, err
-		}
-
-		if receipt.ServerID != t.ServerID || receipt.Revision != model.DeploymentHash(deployments[1]) {
-			return false, validation.Detail(ErrDeploymentUnavailable, "deployment.invalid_receipt")
 		}
 
 		return false, s.Store.Advance(ctx, t.ID, t.Phase, repository.TransferCheckpoint{Phase: model.TransferPhaseExporting, Error: new(""), TargetRevision: &receipt.Revision})

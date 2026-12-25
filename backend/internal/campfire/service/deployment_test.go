@@ -36,6 +36,91 @@ func (s *deploymentReads) GuardMutation(ctx context.Context, id string) error {
 	return err
 }
 
+type mismatchedReceipt struct {
+	ConfigurationDispatcher
+	spark       string
+	wrongServer bool
+}
+
+func (r mismatchedReceipt) Deploy(ctx context.Context, spark string, input model.Deployment) (model.ConfigurationReceipt, error) {
+	receipt, err := r.ConfigurationDispatcher.Deploy(ctx, spark, input)
+	if err == nil && spark == r.spark {
+		if r.wrongServer {
+			receipt.ServerID = "another-server"
+		} else {
+			receipt.Revision = model.DeploymentHash(model.Deployment{})
+		}
+	}
+
+	return receipt, err
+}
+
+func TestDeploymentRejectsMismatchedReceipts(t *testing.T) {
+	f := newTransferFixture(t)
+	d, ctx, id := f.service.Lifecycle, t.Context(), f.server.ID
+
+	for _, wrongServer := range []bool{true, false} {
+		d.configuration = mismatchedReceipt{f.router, "source", wrongServer}
+		if _, err := d.Sync(ctx, id); !errors.Is(err, ErrDeploymentUnavailable) {
+			t.Fatal("accepted invalid source receipt", err)
+		}
+
+		if _, cached := d.delivered[id]; cached {
+			t.Fatal("invalid delivery left a reusable revision")
+		}
+	}
+
+	d.configuration = f.router
+
+	transfer, err := f.service.Begin(ctx, id, "target", f.ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	jobs := f.service.Store.Jobs()
+	claimJob(t, jobs, transfer.ID)
+
+	job, err := jobs.Get(ctx, transfer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := f.service.JobHandler()
+	for _, wrongServer := range []bool{true, false} {
+		d.configuration = mismatchedReceipt{f.router, "target", wrongServer}
+
+		if _, err := handler.Step(ctx, job); !errors.Is(err, ErrDeploymentUnavailable) {
+			t.Fatal("accepted invalid target receipt", err)
+		}
+
+		current, err := jobs.Get(ctx, transfer.ID)
+		if err != nil || current.Step != model.JobPreparing || current.Data != job.Data {
+			t.Fatal("invalid target receipt changed transfer checkpoint", current.Step, err)
+		}
+	}
+
+	d.configuration = f.router
+
+	if _, err := handler.Step(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+
+	current, err := jobs.Get(ctx, transfer.ID)
+	if err != nil || current.Step != model.JobExporting {
+		t.Fatal("valid target receipt did not advance transfer", current.Step, err)
+	}
+
+	data, err := current.TransferData()
+	if err != nil || data.TargetRevision == "" || data.TargetRevision == f.server.EmberHash {
+		t.Fatal("expected a distinct staged revision", err)
+	}
+
+	server, err := d.Servers.Get(ctx, id)
+	if err != nil || server.SparkID != "source" || server.EmberHash != f.server.EmberHash || d.delivered[id] != f.server.EmberHash {
+		t.Fatal("target replaced the authoritative source before placement commit", err)
+	}
+}
+
 func TestBackgroundDeliveryLoadsUnchangedServerOnce(t *testing.T) {
 	f := newTransferFixture(t)
 	d, ctx, id := f.service.Lifecycle, t.Context(), f.server.ID

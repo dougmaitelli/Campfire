@@ -162,19 +162,34 @@ func (s *DeploymentService) deployJobServer(ctx context.Context, deployment mode
 	return err
 }
 
+// Dispatch without acknowledging placement: a transfer can stage a second
+// deployment while the source is still authoritative.
+func (s *DeploymentService) dispatchConfiguration(ctx context.Context, sparkID string, deployment model.Deployment, revision string) (model.ConfigurationReceipt, error) {
+	receipt, err := s.configuration.Deploy(ctx, sparkID, deployment)
+	if err != nil {
+		return model.ConfigurationReceipt{}, err
+	}
+
+	if receipt.ServerID != deployment.ServerID || receipt.Revision != revision {
+		return model.ConfigurationReceipt{}, validation.Detail(ErrDeploymentUnavailable, "deployment.invalid_receipt")
+	}
+
+	return receipt, nil
+}
+
 func (s *DeploymentService) sendConfiguration(ctx context.Context, server model.Server, deployment model.Deployment, revision string) (model.ConfigurationReceipt, error) {
 	id := server.ID
 	// A lost or invalid receipt can mean Spark already replaced its local
 	// deployment. Don't let a later revert reuse the superseded cache entry.
 	s.forgetDelivery(id)
 
-	receipt, err := s.configuration.Deploy(ctx, server.SparkID, deployment)
+	receipt, err := s.dispatchConfiguration(ctx, server.SparkID, deployment, revision)
 	if err != nil {
-		return model.ConfigurationReceipt{}, errors.Join(ErrDeploymentUnavailable, err)
-	}
+		if !errors.Is(err, ErrDeploymentUnavailable) {
+			err = errors.Join(ErrDeploymentUnavailable, err)
+		}
 
-	if receipt.ServerID != id || receipt.Revision != revision {
-		return model.ConfigurationReceipt{}, validation.Detail(ErrDeploymentUnavailable, "deployment.invalid_receipt")
+		return model.ConfigurationReceipt{}, err
 	}
 
 	s.deliveryMu.Lock()
