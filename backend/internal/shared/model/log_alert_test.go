@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -123,6 +124,14 @@ func TestLogAlertValidationAndDeploymentProjection(t *testing.T) {
 		if invalid.Validate() == nil {
 			t.Fatalf("accepted invalid rule: %+v", invalid)
 		}
+	}
+
+	c, e := deploymentSource()
+	e.LogAlerts = []LogAlert{rule}
+
+	d, err := NewDeployment("server", c, e)
+	if err != nil || !reflect.DeepEqual(d.Ember.LogAlerts, e.LogAlerts) {
+		t.Fatal("deployment lost log alerts", err)
 	}
 
 	runtime := RuntimeDefinition{WorkDir: "/home/container", User: "1000:1000", LogAlerts: []LogAlert{rule, rule}}

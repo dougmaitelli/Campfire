@@ -236,7 +236,7 @@ func (e Ember) Validate() error {
 		known[v.Name] = ""
 	}
 
-	runtime := RuntimeDefinition{Startup: e.Startup, StartupMode: e.StartupMode, StartupShell: e.StartupShell, WorkDir: e.WorkDir, User: e.User, Installer: e.Installer, Stop: e.Stop, Ready: e.Ready, Readiness: e.Readiness, LogAlerts: e.LogAlerts, Configs: e.Configs}
+	runtime := e.runtimeDefinition()
 	if err := runtime.validate(known); err != nil {
 		return err
 	}

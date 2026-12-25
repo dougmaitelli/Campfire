@@ -51,6 +51,14 @@ type RuntimeDefinition struct {
 	Configs      []ConfigFile `json:"configs,omitempty"`
 }
 
+func (e Ember) runtimeDefinition() RuntimeDefinition {
+	return RuntimeDefinition{
+		Startup: e.Startup, StartupMode: e.StartupMode, StartupShell: e.StartupShell,
+		WorkDir: e.WorkDir, User: e.User, Installer: e.Installer, Stop: e.Stop,
+		Ready: e.Ready, Readiness: e.Readiness, LogAlerts: e.LogAlerts, Configs: e.Configs,
+	}
+}
+
 // NewDeployment projects saved panel settings into Spark execution instructions.
 func NewDeployment(serverID string, c ServerConfiguration, e Ember) (Deployment, error) {
 	if err := e.Validate(); err != nil {
@@ -117,16 +125,14 @@ func resolveDeployment(serverID string, c ServerConfiguration, e Ember) (Deploym
 			Variables: variables, CPULimit: c.CPULimit, MemoryMB: c.MemoryMB,
 			DiskMB: c.DiskMB, Ports: slices.Clone(c.Ports), GameIntegration: c.GameIntegration,
 		},
-		Ember: RuntimeDefinition{
-			Startup: startup, StartupShell: e.StartupShell, WorkDir: e.WorkDir, User: e.User,
-			Installer: e.Installer, Stop: e.Stop, Ready: e.Ready, Readiness: e.Readiness, LogAlerts: e.LogAlerts, Configs: e.Configs,
-		},
+		Ember: e.runtimeDefinition(),
 	}
+	deployment.Ember.Startup = startup
 
-	// Omit the direct default to preserve existing deployment fingerprints.
-	if e.StartupMode == StartupImage {
-		deployment.Ember.StartupMode = StartupImage
+	if deployment.Ember.StartupMode == StartupImage {
 		deployment.Ember.StartupShell = "" // the image owns shell selection
+	} else {
+		deployment.Ember.StartupMode = "" // preserve existing direct-mode fingerprints
 	}
 
 	// Keep the default absent on the wire: existing deployment hashes and old Sparks
