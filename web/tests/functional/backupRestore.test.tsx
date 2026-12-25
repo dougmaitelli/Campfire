@@ -11,6 +11,7 @@ import {
   OperationState,
   RuntimeState,
   ServerAction,
+  WorkPhase,
 } from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
 import { ServerOperationsPage } from "../../src/pages/ServerOperationsPage";
@@ -51,7 +52,7 @@ async function openBackups(status = running, canOperate = true) {
     }),
   );
   vi.spyOn(logAlerts, "listLogAlerts").mockResolvedValue([]);
-  vi.spyOn(backups, "listBackups").mockResolvedValue({
+  const listing: backups.BackupListing = {
     entries: [
       {
         id: "archive",
@@ -75,16 +76,21 @@ async function openBackups(status = running, canOperate = true) {
       remote_max_age_days: 0,
     },
     s3_available: false,
-  });
+  };
+  vi.spyOn(backups, "listBackups").mockResolvedValue(listing);
   vi.spyOn(runtime, "serverStatus").mockResolvedValue(status);
   vi.spyOn(runtime, "listServerStatuses").mockResolvedValue([status]);
-  render(<ServerOperationsPage serverID="game" tab="backups" />);
+  const { unmount } = render(
+    <ServerOperationsPage serverID="game" tab="backups" />,
+  );
   await act(() => vi.advanceTimersByTimeAsync(0));
+  return { listing, unmount };
 }
 
 async function openRestore({ canOperate = true } = {}) {
-  await openBackups(running, canOperate);
+  const view = await openBackups(running, canOperate);
   fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+  return view;
 }
 
 afterEach(() => {
@@ -121,6 +127,164 @@ test.each([
   },
 );
 
+function step(action: ServerAction, busy: boolean) {
+  return runtimeStatus({
+    server_id: "game",
+    operation: action,
+    operation_id: action,
+    state:
+      action === ServerAction.Start
+        ? RuntimeState.Running
+        : RuntimeState.Stopped,
+    busy,
+    operation_state: busy ? OperationState.Running : OperationState.Succeeded,
+  });
+}
+
+test("only the restore workflow polls until restart completes", async () => {
+  await openRestore();
+  vi.spyOn(runtime, "serverAction").mockImplementation(
+    async (_id, { action }) => step(action, true),
+  );
+  const reads = vi.mocked(runtime.serverStatus).mockClear();
+  const listings = vi.mocked(backups.listBackups).mockClear();
+  reads.mockResolvedValueOnce(running); // preflight
+  for (const action of [
+    ServerAction.Stop,
+    ServerAction.Restore,
+    ServerAction.Start,
+  ]) {
+    reads
+      .mockResolvedValueOnce(step(action, true))
+      .mockResolvedValueOnce(step(action, false));
+  }
+
+  await confirmRestore();
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(reads).toHaveBeenCalledTimes(3); // preflight and two stop observations
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(reads).toHaveBeenCalledTimes(6); // preflight and five workflow observations
+  expect(listings).not.toHaveBeenCalled();
+  expect(
+    within(screen.getByRole("dialog")).getByText("Starting server…"),
+  ).toBeTruthy();
+
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(reads).toHaveBeenCalledTimes(8); // restart confirmation and immediate tab refresh
+  expect(listings).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(reads).toHaveBeenCalledTimes(9);
+  expect(listings).toHaveBeenCalledTimes(2);
+});
+
+test.each(["success", "failure"])(
+  "restore cancels the tab read before preflight and ignores its late %s",
+  async (outcome) => {
+    const { listing } = await openRestore();
+    const stale = Promise.withResolvers<runtime.RuntimeStatus>();
+    const staleList = Promise.withResolvers<backups.BackupListing>();
+    const reads = vi
+      .mocked(runtime.serverStatus)
+      .mockReturnValueOnce(stale.promise);
+    const listings = vi
+      .mocked(backups.listBackups)
+      .mockReturnValueOnce(staleList.promise);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    const statusSignal = reads.mock.lastCall![1];
+    const listSignal = listings.mock.lastCall![1];
+    const restoring = {
+      ...step(ServerAction.Restore, true),
+      work_progress: {
+        phase: WorkPhase.Restoring,
+        input_bytes: 42,
+        output_bytes: 0,
+        entries: 1,
+        updated_at: "2026-11-17T12:00:00Z",
+      },
+    };
+    vi.spyOn(runtime, "serverAction")
+      .mockResolvedValueOnce(step(ServerAction.Stop, false))
+      .mockResolvedValueOnce(step(ServerAction.Restore, true));
+    let cancelledBeforePreflight = false;
+    reads
+      .mockImplementationOnce(async () => {
+        cancelledBeforePreflight = statusSignal.aborted && listSignal.aborted;
+        return running;
+      })
+      .mockResolvedValueOnce(restoring);
+    await confirmRestore();
+    expect(cancelledBeforePreflight).toBe(true);
+    await act(async () => {
+      stale.resolve(running);
+      if (outcome === "success") staleList.resolve({ ...listing, entries: [] });
+      else staleList.reject(new Error("Stale listing failure"));
+    });
+    expect(screen.getByText("Saved world")).toBeTruthy();
+    expect(screen.queryByText("Stale listing failure")).toBeNull();
+    expect(
+      within(screen.getByRole("dialog")).getByRole("group", {
+        name: "Preparing restored game data",
+      }),
+    ).toBeTruthy();
+  },
+);
+
+test("a replaced restore stops before restart and refreshes remote downloads even when Spark is offline", async () => {
+  const { listing } = await openRestore();
+  vi.spyOn(runtime, "serverAction")
+    .mockResolvedValueOnce(step(ServerAction.Stop, false))
+    .mockResolvedValueOnce(step(ServerAction.Restore, true));
+  vi.mocked(runtime.serverStatus)
+    .mockResolvedValueOnce(running)
+    .mockResolvedValueOnce({
+      ...step(ServerAction.Restore, false),
+      operation_id: "replacement",
+    })
+    .mockRejectedValueOnce(new Error("Offline"));
+  vi.mocked(backups.listBackups).mockResolvedValueOnce({
+    ...listing,
+    entries: listing.entries.map((entry) => ({
+      ...entry,
+      local: false,
+      remote: true,
+    })),
+    s3_available: true,
+  });
+  await confirmRestore();
+  expect(runtime.serverAction).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Another operation replaced this request",
+  );
+  expect(screen.getByText(/Spark is unavailable/)).toBeTruthy();
+  expect(
+    screen
+      .getByRole("link", { name: "Download Saved world" })
+      .getAttribute("href"),
+  ).toBe("/api/v1/servers/game/backups/snapshot.tar.gz");
+});
+
+test("unmount cancels the workflow read without restarting tab polling or acting on a late result", async () => {
+  const { unmount } = await openRestore();
+  vi.spyOn(runtime, "serverAction").mockResolvedValueOnce(
+    step(ServerAction.Stop, true),
+  );
+  const stop = Promise.withResolvers<runtime.RuntimeStatus>();
+  const reads = vi
+    .mocked(runtime.serverStatus)
+    .mockResolvedValueOnce(running)
+    .mockReturnValueOnce(stop.promise);
+  await confirmRestore();
+  const signal = reads.mock.lastCall![1];
+  unmount();
+  expect(signal.aborted).toBe(true);
+  stop.resolve(step(ServerAction.Stop, false));
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(runtime.serverAction).toHaveBeenCalledTimes(1);
+  expect(reads).toHaveBeenCalledTimes(3);
+  expect(backups.listBackups).toHaveBeenCalledTimes(1);
+});
+
 test("an incomplete permission response cannot authorize stopping a running server", async () => {
   await openRestore({ canOperate: false });
   const dialog = within(screen.getByRole("dialog"));
@@ -146,6 +310,8 @@ test.each([
     vi.spyOn(runtime, "serverAction");
     vi.mocked(runtime.serverStatus).mockResolvedValueOnce(status);
     await confirmRestore();
+    expect(backups.listBackups).toHaveBeenCalledTimes(2);
+    expect(runtime.serverStatus).toHaveBeenCalledTimes(3);
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("alert").textContent).toContain(
       "Wait until the server is ready or stopped",
@@ -220,6 +386,8 @@ for (const { phase, actions, failed, unconfirmed } of [
       }
       vi.mocked(runtime.listServerStatuses).mockResolvedValue([result]);
       await confirmRestore();
+      expect(backups.listBackups).toHaveBeenCalledTimes(2);
+      expect(runtime.serverStatus).toHaveBeenCalledTimes(lost ? 4 : 3);
       expect(screen.queryByRole("dialog")).toBeNull();
       const alert = screen.getByRole("alert");
       expect(alert.textContent).toBe(
@@ -241,6 +409,7 @@ for (const { phase, actions, failed, unconfirmed } of [
       expect(screen.queryByRole("alert")).toBeNull();
       // A subsequent fleet poll must not resurrect the generic step failure.
       await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(backups.listBackups).toHaveBeenCalledTimes(3);
       expect(screen.queryByRole("alert")).toBeNull();
       expect(
         vi

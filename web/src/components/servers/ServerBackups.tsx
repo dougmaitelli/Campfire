@@ -100,6 +100,7 @@ export function ServerBackups({
   const [restorePhase, setRestorePhase] = useState<RestorePhase | null>(null);
   const [restoreWasRunning, setRestoreWasRunning] = useState(false);
   const restoreAbort = useRef<AbortController | null>(null);
+  const cancelPoll = useRef<(() => void) | null>(null);
   const creatingBackup = status?.operation === ServerAction.Backup;
   const running = status?.state === RuntimeState.Running;
   const restoreRunning = busy ? restoreWasRunning : running;
@@ -116,6 +117,8 @@ export function ServerBackups({
     };
   }, []);
   useEffect(() => {
+    // Other refreshes must not restart polling between preflight and settlement.
+    if (restoreAbort.current) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function poll() {
@@ -159,11 +162,12 @@ export function ServerBackups({
           void poll();
         }, 2000);
     }
-    void poll();
-    return () => {
+    cancelPoll.current = () => {
       controller.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
+    void poll();
+    return cancelPoll.current;
   }, [server.id, refresh]);
   const canChange = !status?.busy && !busy && loadError === null;
   const canCreateNow = canChange && stoppedOrReady(status);
@@ -245,6 +249,7 @@ export function ServerBackups({
     try {
       let next: RuntimeStatus;
       if (action === ServerAction.Restore) {
+        cancelPoll.current?.();
         const controller = new AbortController();
         restoreAbort.current = controller;
         next = await restoreBackup(
@@ -272,8 +277,10 @@ export function ServerBackups({
       if (mounted.current) {
         setStatus(next);
         if (action === ServerAction.Restore) setRestore(null);
-        else setCurrentOperationID(next.operation_id ?? null);
-        setRefresh((value) => value + 1);
+        else {
+          setCurrentOperationID(next.operation_id ?? null);
+          setRefresh((value) => value + 1);
+        }
       }
     } catch (cause) {
       if (mounted.current) {
@@ -299,6 +306,7 @@ export function ServerBackups({
       if (mounted.current) {
         setBusy(false);
         setRestorePhase(null);
+        if (action === ServerAction.Restore) setRefresh((value) => value + 1);
       }
     }
   }
