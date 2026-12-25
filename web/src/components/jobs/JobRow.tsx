@@ -11,6 +11,22 @@ import { StatusPill } from "../status/StatusPill";
 import { formatBytes } from "../../utils/formatBytes";
 import { jobStatusLabels, jobStepLabels } from "./jobLabels";
 
+export function JobTableHead() {
+  const { t } = useTranslation();
+  return (
+    <thead>
+      <tr>
+        <th scope="col">{t("serverJobs.jobColumn")}</th>
+        <th scope="col">{t("common.status")}</th>
+        <th scope="col">{t("serverJobs.created")}</th>
+        <th scope="col" className="table-actions">
+          <span className="visually-hidden">{t("common.actions")}</span>
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
 export function JobRow({
   job,
   serverID,

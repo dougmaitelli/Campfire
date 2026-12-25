@@ -4,6 +4,7 @@ import {
   ActivityFilterKind,
   ExecutionState,
 } from "../../src/contracts/domains";
+import jobs from "../../../backend/internal/campfire/api/testdata/jobs.json";
 import { pageFixture } from "../pageFixture";
 import {
   afterAll,
@@ -299,6 +300,42 @@ test("related notifications distinguish text, image and video messages", async (
   expect(within(table).getByText("Text message")).toBeDefined();
   expect(within(table).getByText("Image · world.png")).toBeDefined();
   expect(within(table).getByText("Video · moment.webm")).toBeDefined();
+});
+
+test("job details show the job columns and omit the current server from the row", async () => {
+  const job = jobs.find((item) => item.type === "transfer")!;
+  const key = `job:${job.id}`;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({
+      ...entry,
+      key,
+      kind: "job",
+      title: job.type,
+      state: job.status,
+      job,
+    }),
+  );
+  render(
+    <ActivityDetailsDrawer
+      server={server}
+      entryKey={key}
+      onOpen={vi.fn()}
+      onClose={vi.fn()}
+      onChanged={async () => {}}
+    />,
+  );
+  const table = within(await screen.findByRole("table", { name: "Jobs" }));
+  const headers = table.getAllByRole("columnheader");
+  expect(headers.map((cell) => cell.textContent)).toEqual([
+    "Job",
+    "Status",
+    "Created",
+    "Actions",
+  ]);
+  for (const header of headers)
+    expect(header.getAttribute("scope")).toBe("col");
+  expect(table.getByRole("row", { name: `Transfer ${job.id}` })).toBeDefined();
+  expect(table.queryByText(job.source_name)).toBeNull();
 });
 
 test.each([true, false])(

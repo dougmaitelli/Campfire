@@ -13,28 +13,22 @@ import { Button } from "../forms/Button";
 import { InlineMessage } from "../status/InlineMessage";
 import { Table } from "../table/Table";
 import { Pagination } from "../table/Pagination";
-import { JobRow } from "./JobRow";
+import { JobRow, JobTableHead } from "./JobRow";
 import "./job-list.css";
 
-async function unchanged() {}
-function isFinished(job: ServerJob) {
+function needsFastPolling({ status }: ServerJob) {
   return (
-    job.status === JobStatus.Completed || job.status === JobStatus.Cancelled
+    status !== JobStatus.Completed &&
+    status !== JobStatus.Cancelled &&
+    status !== JobStatus.Failed
   );
 }
 
-export function JobList({
-  filter,
-  onChanged = unchanged,
-}: {
-  filter?: JobFilter | undefined;
-  onChanged?: (() => Promise<void>) | undefined;
-}) {
+export function JobList({ filter }: { filter?: JobFilter | undefined }) {
   const { t } = useTranslation();
   const type = filter?.type;
   const status = filter?.status;
   const navigation = usePagination();
-  const active = useRef(new Set<string>());
   const [poll, setPoll] = useState(30000);
   const load = useCallback(
     async (signal: AbortSignal, page: number) => {
@@ -46,24 +40,11 @@ export function JobList({
         navigation.pageSize,
       );
       if (!signal.aborted) {
-        const finished = result.items.some(
-          (job) => active.current.has(job.id) && isFinished(job),
-        );
-        active.current = new Set(
-          result.items.filter((job) => !isFinished(job)).map((job) => job.id),
-        );
-        setPoll(
-          result.items.some(
-            (job) => !isFinished(job) && job.status !== JobStatus.Failed,
-          )
-            ? 2000
-            : 30000,
-        );
-        if (finished) await onChanged();
+        setPoll(result.items.some(needsFastPolling) ? 2000 : 30000);
       }
       return result;
     },
-    [type, status, onChanged, navigation.pageSize],
+    [type, status, navigation.pageSize],
   );
   const history = usePagedCollection(load, navigation.page, poll);
   const { items: jobs, loading } = history;
@@ -119,16 +100,7 @@ export function JobList({
         emptyIcon="jobs"
         onRetry={() => void history.refresh()}
       >
-        <thead>
-          <tr>
-            <th scope="col">{t("serverJobs.jobColumn")}</th>
-            <th scope="col">{t("common.status")}</th>
-            <th scope="col">{t("serverJobs.created")}</th>
-            <th scope="col" className="table-actions">
-              <span className="visually-hidden">{t("common.actions")}</span>
-            </th>
-          </tr>
-        </thead>
+        <JobTableHead />
         <tbody>
           {jobs.map((job) => (
             <JobRow

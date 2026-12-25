@@ -22,7 +22,7 @@ import { InlineMessage } from "../status/InlineMessage";
 import { Button, ButtonLink } from "../forms/Button";
 import { Table } from "../table/Table";
 import { ResourceLink } from "../navigation/ResourceLink";
-import { JobRow } from "../jobs/JobRow";
+import { JobRow, JobTableHead } from "../jobs/JobRow";
 import { ActivityStatus, activityTitle } from "./ActivityStatus";
 import { ActivityNotifications } from "./ActivityNotifications";
 import { CrashDetails } from "./CrashDetails";
@@ -306,18 +306,7 @@ function ActivityEntryDrawer({
                 aria-label={t("common.jobs")}
                 className="jobs-table table-stacked"
               >
-                <thead>
-                  <tr>
-                    <th>{t("serverJobs.jobColumn")}</th>
-                    <th>{t("common.status")}</th>
-                    <th>{t("serverJobs.created")}</th>
-                    <th className="table-actions">
-                      <span className="visually-hidden">
-                        {t("common.actions")}
-                      </span>
-                    </th>
-                  </tr>
-                </thead>
+                <JobTableHead />
                 <tbody>
                   <JobRow
                     job={details.job}
