@@ -1,0 +1,10 @@
+[
+  { "operation": "install", "state": "installing", "interruptible": true },
+  { "operation": "reinstall", "state": "reinstalling", "interruptible": true },
+  { "operation": "update", "state": "updating", "interruptible": true },
+  { "operation": "update", "state": "running", "interruptible": true },
+  { "operation": "update_runtime", "state": "running", "interruptible": false },
+  { "operation": "restore", "state": "not_installed", "interruptible": false },
+  { "operation": "backup", "state": "running", "interruptible": false },
+  { "operation": "restart", "state": "restarting", "interruptible": false }
+]

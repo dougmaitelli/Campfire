@@ -224,8 +224,7 @@ func (m *Manager) loadState(id string) (*entry, error) {
 		}
 
 		if e.Status.Busy {
-			switch e.Status.Operation {
-			case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall, model.ServerActionRestore:
+			if e.Status.Operation.IsInstallerAction() || e.Status.Operation == model.ServerActionRestore {
 				// Older states did not mark the installer spawned by a save-data restore.
 				e.InstallerCleanupPending = true
 			}
@@ -334,7 +333,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	if d.Ember.Installer.IsSteamCMD() {
 		defer func() { result.SteamCMD = true }()
 
-		if (q.Action == model.ServerActionInstall || q.Action == model.ServerActionUpdate || q.Action == model.ServerActionReinstall) && !m.SupportsSteamCMD() {
+		if q.Action.IsInstallerAction() && !m.SupportsSteamCMD() {
 			return model.RuntimeStatus{}, errors.New("SteamCMD installer unavailable on this Spark")
 		}
 	}
@@ -523,26 +522,26 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 		return e.Status, nil
 	}
 
-	if e.Status.Busy {
-		if (q.Action == model.ServerActionStop || q.Action == model.ServerActionKill) && (e.Status.Operation == model.ServerActionInstall || e.Status.Operation == model.ServerActionReinstall || e.Status.Operation == model.ServerActionUpdate) {
-			e.interrupted = true
-			cancel := e.cancel
-			e.mu.Unlock()
+	if e.Status.CanInterruptInstaller(q.Action) {
+		e.interrupted = true
+		cancel := e.cancel
+		e.mu.Unlock()
 
-			stop := ContainerStop{ServerID: d.ServerID, Installer: true, TimeoutSeconds: 10}
-			if q.Action == model.ServerActionKill {
-				stop.Signal, stop.TimeoutSeconds = "SIGKILL", 0
-			}
-			// Cleanup removes the container even if stopping fails or preparation
-			// has not created it yet. Keep it until then to preserve its output.
-			_ = m.containers().StopContainer(ctx, stop)
-
-			cancel()
-			e.mu.Lock()
-
-			return e.Status, nil
+		stop := ContainerStop{ServerID: d.ServerID, Installer: true, TimeoutSeconds: 10}
+		if q.Action == model.ServerActionKill {
+			stop.Signal, stop.TimeoutSeconds = "SIGKILL", 0
 		}
+		// Cleanup removes the container even if stopping fails or preparation
+		// has not created it yet. Keep it until then to preserve its output.
+		_ = m.containers().StopContainer(ctx, stop)
 
+		cancel()
+		e.mu.Lock()
+
+		return e.Status, nil
+	}
+
+	if e.Status.Busy {
 		return model.RuntimeStatus{}, errors.New("another server operation is in progress")
 	}
 
@@ -567,7 +566,7 @@ func (m *Manager) Execute(ctx context.Context, d model.Deployment, q model.Runti
 	// A failed maintenance retry may have no installed game or container.
 	// Only an installed SteamCMD game can be updated while running.
 	liveUpdate := q.Action == model.ServerActionUpdate && e.Installed && d.Ember.Installer.IsSteamCMD()
-	if q.Action == model.ServerActionRestore || q.Action == model.ServerActionInstall || q.Action == model.ServerActionReinstall || (q.Action == model.ServerActionUpdate && !liveUpdate) {
+	if q.Action == model.ServerActionRestore || (q.Action.IsInstallerAction() && !liveUpdate) {
 		if err := m.backupStopped(ctx, d.ServerID); err != nil {
 			return model.RuntimeStatus{}, err
 		}

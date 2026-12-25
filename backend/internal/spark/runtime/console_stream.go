@@ -99,9 +99,11 @@ func followCommand(ctx context.Context, command *exec.Cmd, emit func(string) err
 // process may appear. Read under the entry lock.
 func (e *entry) pendingConsole() model.LogPhase {
 	if e.Status.Busy {
-		switch e.Status.Operation {
-		case model.ServerActionInstall, model.ServerActionUpdate, model.ServerActionReinstall:
+		if e.Status.Operation.IsInstallerAction() {
 			return model.LogInstallation
+		}
+
+		switch e.Status.Operation {
 		case model.ServerActionRestore:
 			if !e.Installed { // a portable save-data restore may install the game
 				return model.LogInstallation

@@ -217,15 +217,15 @@ func (s *ServerLifecycleService) runActionUnlocked(ctx context.Context, id strin
 			if err := s.checkRuntimeUpdate(ctx, id, status); err != nil {
 				return model.RuntimeStatus{}, err
 			}
-		case model.ServerActionStop, model.ServerActionKill:
-			if err == nil && status.Busy && (status.Operation == model.ServerActionInstall || status.Operation == model.ServerActionReinstall || status.Operation == model.ServerActionUpdate) {
-				status, err := s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: id, Action: action, Content: content})
-				if err == nil {
-					err = s.Activity.recordObservation(ctx, id, status)
-				}
+		}
 
-				return status, err
+		if err == nil && status.CanInterruptInstaller(action) {
+			status, err := s.dispatchRequest(ctx, model.RuntimeRequest{ServerID: id, Action: action, Content: content})
+			if err == nil {
+				err = s.Activity.recordObservation(ctx, id, status)
 			}
+
+			return status, err
 		}
 	}
 

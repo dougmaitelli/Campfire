@@ -313,11 +313,8 @@ func normalizeLegacyRuntime(r *runtimeRecord) {
 		r.OperationState, r.Progress = model.OperationSucceeded, "Complete"
 	}
 
-	if r.ConsolePhase == "" && r.State != model.RuntimeStateRunning {
-		switch r.Operation {
-		case model.ServerActionInstall, model.ServerActionReinstall, model.ServerActionUpdate:
-			r.ConsolePhase = model.LogInstallation
-		}
+	if r.ConsolePhase == "" && r.State != model.RuntimeStateRunning && r.Operation.IsInstallerAction() {
+		r.ConsolePhase = model.LogInstallation
 	}
 
 	if r.State == model.RuntimeStateStopped && r.ConsolePhase == model.LogInstallation {

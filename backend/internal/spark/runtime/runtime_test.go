@@ -475,6 +475,55 @@ func TestInstallerStopsOnFailureBeforeSuccessMessage(t *testing.T) {
 	}
 }
 
+func TestBusyOperationInterruption(t *testing.T) {
+	// The lifecycle controls exercise the same cases against Stop and Kill.
+	data, err := os.ReadFile("testdata/busy_operations.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var cases []struct {
+		Operation     model.ServerAction
+		State         model.RuntimeState
+		Interruptible bool
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range cases {
+		for _, action := range []model.ServerAction{"stop", "kill", "restart"} {
+			t.Run(string(tc.Operation)+"/"+string(tc.State)+"/"+string(action), func(t *testing.T) {
+				d := runtimeFixture()
+
+				m := newTestManager(t.Context(), t.TempDir())
+				defer m.Close()
+
+				m.Docker = &fakeDocker{states: make(map[string]string)}
+
+				e, err := m.load(d.ServerID)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				e.Status = model.RuntimeStatus{ServerID: d.ServerID, OperationID: "active", Operation: tc.Operation, State: tc.State, Busy: true}
+				canceled := false
+				e.cancel = func() { canceled = true }
+
+				status, err := m.Execute(t.Context(), d, model.RuntimeRequest{ServerID: d.ServerID, Action: action, OperationID: "new"})
+
+				if tc.Interruptible && action != "restart" {
+					if err != nil || !canceled || status.OperationID != "active" {
+						t.Fatalf("expected interruption of active operation, got %+v, %v", status, err)
+					}
+				} else if err == nil || canceled {
+					t.Fatalf("expected rejection without cancellation, got %+v, %v", status, err)
+				}
+			})
+		}
+	}
+}
+
 func TestInterruptInstaller(t *testing.T) {
 	for _, action := range []string{"stop", "kill"} {
 		t.Run(action, func(t *testing.T) {

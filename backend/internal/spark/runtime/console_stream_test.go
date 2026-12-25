@@ -133,6 +133,38 @@ func TestConsoleWaitsForInstallerContainer(t *testing.T) {
 	}
 }
 
+func TestRestoreConsoleWaitsForInstallerOnlyBeforeInstallation(t *testing.T) {
+	m := newTestManager(t.Context(), t.TempDir())
+	defer m.Close()
+
+	m.Docker = &startingConsoleDocker{}
+	d := runtimeFixture()
+
+	e, err := m.load(d.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e.Status.Busy, e.Status.Operation = true, model.ServerActionRestore
+
+	const tail = "Previous installation\n"
+
+	if err := writeAtomic(filepath.Join(m.root(d.ServerID), "installer.log"), []byte(tail), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	request := model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionLogs}
+	if status, err := m.Execute(t.Context(), d, request); err != nil || status.Logs == tail {
+		t.Fatalf("restore showed an old installer: %q, %v", status.Logs, err)
+	}
+
+	e.Installed = true
+
+	if status, err := m.Execute(t.Context(), d, request); err != nil || status.Logs != tail {
+		t.Fatalf("restore hid retained output: %q, %v", status.Logs, err)
+	}
+}
+
 func TestConsoleShowsCompletedInstallerBeforeFirstStart(t *testing.T) {
 	m := newTestManager(t.Context(), t.TempDir())
 	t.Cleanup(m.Close)

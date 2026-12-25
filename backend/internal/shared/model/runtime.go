@@ -51,6 +51,12 @@ const (
 	ServerActionTransfer      ServerAction = "transfer"
 )
 
+// IsInstallerAction identifies game installation and maintenance, not a runtime
+// image update or a restore that may launch an installer as one of its steps.
+func (a ServerAction) IsInstallerAction() bool {
+	return a == ServerActionInstall || a == ServerActionUpdate || a == ServerActionReinstall
+}
+
 // LocksFileSystem reports whether an asynchronous action needs exclusive game-data access.
 // Unrecognized actions remain locked until explicitly classified as safe.
 func (a ServerAction) LocksFileSystem() bool {
@@ -138,6 +144,12 @@ func (s *RuntimeStatus) RunningAndReady() bool {
 // StoppedOrReady excludes running containers still waiting for game readiness.
 func (s *RuntimeStatus) StoppedOrReady() bool {
 	return s.State == RuntimeStateStopped || s.RunningAndReady()
+}
+
+// CanInterruptInstaller reports whether action cancels the current execution
+// instead of starting a new one.
+func (s *RuntimeStatus) CanInterruptInstaller(action ServerAction) bool {
+	return s.Busy && s.Operation.IsInstallerAction() && (action == ServerActionStop || action == ServerActionKill)
 }
 
 // FailedMaintenance distinguishes a retry from a first install when the

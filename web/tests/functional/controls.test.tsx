@@ -3,6 +3,8 @@ import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import busyOperations from "../../../backend/internal/spark/runtime/testdata/busy_operations.json";
+import { isEnumValue } from "../../src/utils/validation";
 import { RadioField } from "../../src/components/forms/RadioField";
 import { ServerQuickControls } from "../../src/components/servers/ServerQuickControls";
 import { ServerLifecycleControls } from "../../src/components/servers/ServerLifecycleControls";
@@ -71,6 +73,7 @@ test("disabled radio fields cannot change selection", async () => {
 test.each([
   [RuntimeState.Running, false, undefined, true, true, false, false],
   [RuntimeState.Stopped, false, undefined, true, false, true, true],
+  [RuntimeState.Stopped, false, ServerAction.Update, true, false, true, true],
   [RuntimeState.Restarting, false, undefined, true, true, false, true],
   [RuntimeState.Running, true, ServerAction.Restart, true, true, true, true],
   [
@@ -136,13 +139,15 @@ test.each([
   },
 );
 
-test.each([
-  [ServerAction.Install, RuntimeState.Installing],
-  [ServerAction.Reinstall, RuntimeState.Reinstalling],
-  [ServerAction.Update, RuntimeState.Updating],
-] as const)(
-  "%s allows stop and kill while blocking other mutations",
-  async (operation, state) => {
+test.each(busyOperations)(
+  "busy $operation ($state) matches Spark's stop and kill policy",
+  async ({ operation, state, interruptible }) => {
+    if (
+      !isEnumValue(ServerAction, operation) ||
+      !isEnumValue(RuntimeState, state)
+    ) {
+      throw new Error(`Invalid busy operation: ${operation} (${state})`);
+    }
     const action = vi.fn();
     const user = userEvent.setup();
     render(
@@ -170,18 +175,20 @@ test.each([
     }
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Stop" }).disabled,
-    ).toBe(false);
+    ).toBe(!interruptible);
     expect(
       screen.getByRole<HTMLButtonElement>("menuitem", { name: "Kill" })
         .disabled,
-    ).toBe(false);
+    ).toBe(!interruptible);
     expect(
       screen.getByRole<HTMLButtonElement>("menuitem", { name: "Reinstall" })
         .disabled,
     ).toBe(true);
     await user.click(screen.getByRole("button", { name: "Stop" }));
     await user.click(screen.getByRole("menuitem", { name: "Kill" }));
-    expect(action.mock.calls).toEqual([["stop"], ["kill"]]);
+    expect(action.mock.calls).toEqual(
+      interruptible ? [["stop"], ["kill"]] : [],
+    );
   },
 );
 

@@ -47,7 +47,7 @@ func (d *activityRuntime) Action(_ context.Context, _ string, input model.Runtim
 		d.lastRequest = input
 
 		d.calls++
-		if d.status.Busy && d.status.Operation == "install" && (input.Action == "stop" || input.Action == "kill") {
+		if d.status.CanInterruptInstaller(input.Action) {
 			d.status.Busy = false
 			d.status.ErrorCode = model.RuntimeOperationInterrupted
 			d.status.Error = "Installation interrupted by request."
@@ -151,10 +151,28 @@ func TestScheduledExecutionKeepsTokenScopeLimit(t *testing.T) {
 }
 
 func TestStopInstallationRecordsInterruption(t *testing.T) {
+	for _, tc := range []struct {
+		operation model.ServerAction
+		state     model.RuntimeState
+	}{
+		{"install", "installing"},
+		{"update", "running"},
+		{"reinstall", "reinstalling"},
+	} {
+		for _, action := range []model.ServerAction{"stop", "kill"} {
+			t.Run(string(tc.operation)+"/"+string(action), func(t *testing.T) {
+				checkInstallerInterruption(t, tc.operation, tc.state, action)
+			})
+		}
+	}
+}
+
+func checkInstallerInterruption(t *testing.T, operation model.ServerAction, state model.RuntimeState, action model.ServerAction) {
+	t.Helper()
 	s, db, runtime, owner := activityFixture(t)
 	ctx := context.WithValue(t.Context(), actorKey{}, owner)
 
-	run, err := s.BeginManual(ctx, "game", "install", "")
+	run, err := s.BeginManual(ctx, "game", operation, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,11 +181,11 @@ func TestStopInstallationRecordsInterruption(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runtime.status = model.RuntimeStatus{ServerID: "game", OperationID: run.ID, Operation: "install", State: "installing", Busy: true}
+	runtime.status = model.RuntimeStatus{ServerID: "game", OperationID: run.ID, Operation: operation, State: state, Busy: true}
 
-	status, err := s.lifecycle.Action(ctx, "game", "stop")
-	if err != nil || status.OperationID != run.ID || status.Busy {
-		t.Fatalf("stop installation: %+v, %v", status, err)
+	status, err := s.lifecycle.Action(ctx, "game", action)
+	if err != nil || status.OperationID != run.ID || status.Busy || runtime.lastRequest.Action != action {
+		t.Fatalf("%s installation: %+v, %v", action, status, err)
 	}
 
 	saved, err := s.Store.Run(ctx, run.ID)
@@ -177,7 +195,23 @@ func TestStopInstallationRecordsInterruption(t *testing.T) {
 
 	var count int64
 	if err := db.ORM().Model(&database.ScheduleRun{}).Count(&count).Error; err != nil || count != 1 {
-		t.Fatalf("stop should interrupt the existing execution: %d, %v", count, err)
+		t.Fatalf("%s should interrupt the existing execution: %d, %v", action, count, err)
+	}
+}
+
+func TestStopAfterCompletedUpdateRecordsNewExecution(t *testing.T) {
+	s, _, runtime, owner := activityFixture(t)
+	ctx := context.WithValue(t.Context(), actorKey{}, owner)
+	runtime.status = model.RuntimeStatus{ServerID: "game", OperationID: "completed", Operation: "update", State: "running"}
+
+	status, err := s.lifecycle.Action(ctx, "game", "stop")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.Store.Run(ctx, status.OperationID)
+	if err != nil || run.Action != "stop" || run.ID == "completed" {
+		t.Fatalf("expected a new stop execution: %+v, %v", run, err)
 	}
 }
 

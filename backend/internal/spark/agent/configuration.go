@@ -188,7 +188,7 @@ func (s *ConfigurationStore) action(ctx context.Context, id string, request mode
 		return model.RuntimeStatus{}, err
 	}
 
-	if deployment.Ember.Installer.IsSteamCMD() && (request.Action == model.ServerActionInstall || request.Action == model.ServerActionUpdate || request.Action == model.ServerActionReinstall) {
+	if deployment.Ember.Installer.IsSteamCMD() && request.Action.IsInstallerAction() {
 		if err := protocol.Require(capabilities, protocol.InstallerCapabilities(deployment.Ember.Installer)...); err != nil {
 			return model.RuntimeStatus{}, err
 		}

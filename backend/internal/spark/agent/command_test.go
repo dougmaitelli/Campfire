@@ -26,6 +26,31 @@ func deploymentFixture(id, server string) model.Deployment {
 	}
 }
 
+func TestSteamCMDRequiredOnlyForInstallerActions(t *testing.T) {
+	d := deploymentFixture("node", "game")
+	d.Ember.Installer = &model.Installer{Type: "steamcmd", AppID: 896660}
+
+	store := &ConfigurationStore{Directory: t.TempDir(), Runtime: &waitingSearchRuntime{}}
+	if _, err := store.Deploy(t.Context(), "node", d); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, action := range []model.ServerAction{"install", "update", "reinstall"} {
+		_, err := store.Action(t.Context(), "node", model.RuntimeRequest{ServerID: "game", Action: action})
+
+		var cmdErr *protocol.CommandError
+		if !errors.As(err, &cmdErr) || cmdErr.Code != protocol.ErrorUnsupportedCapability {
+			t.Errorf("%s without SteamCMD: %v", action, err)
+		}
+	}
+
+	for _, action := range []model.ServerAction{"restore", "update_runtime", "stop", "kill"} {
+		if _, err := store.Action(t.Context(), "node", model.RuntimeRequest{ServerID: "game", Action: action}); err != nil {
+			t.Errorf("%s unexpectedly requires SteamCMD: %v", action, err)
+		}
+	}
+}
+
 func TestConfigurationAllowsNoPorts(t *testing.T) {
 	d := deploymentFixture("node", "tunnel")
 	d.Configuration.Ports = nil

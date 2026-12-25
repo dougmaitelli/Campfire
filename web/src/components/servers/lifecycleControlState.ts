@@ -50,11 +50,11 @@ export function lifecycleControlState(
   disabled: boolean,
   { canOperate = true, canReinstall = false } = {},
 ): LifecycleControlState {
-  const installing =
+  const interruptibleInstaller =
     status?.busy === true &&
-    [ServerAction.Install, ServerAction.Reinstall, ServerAction.Update].some(
-      (value) => value === status.operation,
-    );
+    (status.operation === ServerAction.Install ||
+      status.operation === ServerAction.Update ||
+      status.operation === ServerAction.Reinstall);
   const recoveryPending = status?.runtime_recovery_pending === true;
   const running =
     status?.state === RuntimeState.Running ||
@@ -113,7 +113,8 @@ export function lifecycleControlState(
     install,
     canStop:
       !disabled &&
-      (installing || ((running || recoveryPending) && !status.busy)),
+      (interruptibleInstaller ||
+        ((running || recoveryPending) && !status.busy)),
     blocked,
   };
 }
