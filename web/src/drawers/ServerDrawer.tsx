@@ -32,7 +32,6 @@ import {
   newAllocationBinds,
   occupiedPorts,
   portMappingError,
-  serverPorts,
   type PortRow,
   emberDefaults,
 } from "../utils/serverDefaults";
@@ -53,6 +52,7 @@ import { ServerResourcesStep } from "../components/servers/ServerResourcesStep";
 import { ServerIntegrationsStep } from "../components/servers/ServerIntegrationsStep";
 import { useServerIntegrations } from "../hooks/useServerIntegrations";
 import {
+  changedServerSteps,
   serverConfigurationChanges,
   type ConfigurationChange,
 } from "../utils/serverConfigurationChanges";
@@ -329,7 +329,6 @@ export function ServerDrawer({
     ? server.savedata_available === true
     : ((backup?.ember ?? copy?.ember ?? ember)?.savedata_paths?.length ?? 0) >
       0;
-  const mappings = serverPorts(value.ports);
   const portIssue = accessOnly
     ? null
     : portMappingError(value.ports, server?.ports);
@@ -350,7 +349,7 @@ export function ServerDrawer({
       spark?.game_address ??
       (value.spark_id === server?.spark_id ? server.game_address_default : ""),
     port: ember
-      ? primaryGamePort(mappings, ember.required_ports)
+      ? primaryGamePort(value.ports, ember.required_ports)
       : (server?.game_address_port ?? 0),
     spark: spark?.name ?? server?.spark_name,
   };
@@ -359,13 +358,10 @@ export function ServerDrawer({
   );
   const changes =
     applyRevision && server
-      ? serverConfigurationChanges(server, { ...value, ports: mappings })
+      ? serverConfigurationChanges(server, value)
       : undefined;
-  const variablesChanged =
-    Object.keys(changes?.variables ?? {}).length > 0 ||
-    (applyRevision && emberManagedChanges > 0);
-  const anyChanges =
-    variablesChanged || Object.keys(changes?.fields ?? {}).length > 0;
+  const managedChanges = applyRevision ? emberManagedChanges : 0;
+  const changed = changedServerSteps(changes, managedChanges);
 
   function portChange(
     index: number,
@@ -496,7 +492,6 @@ export function ServerDrawer({
                 ? { kind: "revision", server, revision: ember?.revision }
                 : { kind: "edit", server },
         draft: value,
-        ports: mappings,
         onPortsAllocated: acceptAllocatedPorts,
         schedule: createSchedule ? backupTiming.input : null,
         policy: policyDirty ? backupPolicy : null,
@@ -561,18 +556,7 @@ export function ServerDrawer({
           id: "basics",
           title: t("serverDrawer.general"),
           canAdvance: !copyFilesBlocked,
-          changed: (
-            [
-              "name",
-              "description",
-              "game_address",
-              "image",
-              "startup_command",
-              "startup_override",
-              "game_integration",
-              "restart_policy",
-            ] as const
-          ).some((key) => !!changes?.fields[key]),
+          changed: changed.general,
           validate: () =>
             copy && serverNeedsEmberReview(copy.server)
               ? i18n.t("serverCopy.updateRequired")
@@ -623,11 +607,11 @@ export function ServerDrawer({
               {
                 id: "variables",
                 title: t("serverDrawer.variables"),
-                changed: variablesChanged,
+                changed: changed.variables,
                 content: (
                   <ServerVariablesStep
                     visibleVariables={visibleVariables}
-                    managedChanges={applyRevision ? emberManagedChanges : 0}
+                    managedChanges={managedChanges}
                     changes={changes?.variables}
                     runtimeRestricted={runtimeRestricted}
                     variables={value.variables}
@@ -641,9 +625,7 @@ export function ServerDrawer({
           id: "resources",
           title: t("serverDrawer.resourcesPorts"),
           canAdvance: portIssue === null,
-          changed: (
-            ["cpu_limit", "memory_mb", "disk_mb", "ports"] as const
-          ).some((key) => !!changes?.fields[key]),
+          changed: changed.resources,
           content: (
             <ServerResourcesStep
               value={{
@@ -744,14 +726,14 @@ export function ServerDrawer({
         {
           id: "review",
           title: t("common.review"),
-          changed: anyChanges,
+          changed: changed.review,
           validate: () =>
             copyFilesBlocked
               ? t("serverCopy.filesUnavailable")
               : (portError ?? integrations.validate()),
           content: (
             <ServerReviewStep
-              value={{ ...value, ports: mappings }}
+              value={value}
               pendingPorts={pendingPorts}
               changes={changes}
               applyRevision={applyRevision}

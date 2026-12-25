@@ -588,7 +588,6 @@ test.each(["activate", "remove"])(
       result.current.save({
         target: { kind: "create", backupToken: undefined },
         draft: { ...original, ports: [] },
-        ports: [],
         onPortsAllocated: vi.fn(),
         schedule: enabled
           ? { cron_expression: "0 2 * * *", time_zone: "UTC" }
@@ -635,7 +634,6 @@ test("finishing setup after a backup schedule conflict leaves the newer schedule
     result.current.save({
       target: { kind: "create", backupToken: undefined },
       draft: { ...original, ports: [] },
-      ports: [],
       onPortsAllocated: vi.fn(),
       schedule: { cron_expression: "0 2 * * *", time_zone: "UTC" },
       policy: null,

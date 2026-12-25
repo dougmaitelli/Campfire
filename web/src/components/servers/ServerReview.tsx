@@ -4,7 +4,7 @@ import { GameAddressReading } from "./GameAddressReading";
 import { useTranslation, Trans } from "react-i18next";
 import { DetailsList, DetailItem } from "../layout/DetailsList";
 import type { ServerConfiguration } from "../../api/servers";
-import { RestartPolicy } from "../../contracts/domains";
+import { writableServerConfiguration } from "../../utils/serverConfiguration";
 import { PortGroups } from "../network/PortGroups";
 import { formatDisplayValue } from "../../utils/formatDisplayValue";
 import { formatBytes, BYTES_PER_MEBIBYTE } from "../../utils/formatBytes";
@@ -19,7 +19,7 @@ import type {
 
 export function ServerReview({
   comparison,
-  value,
+  value: configuration,
   gameAddressDefault,
   gameAddressPort,
   gameAddressSpark,
@@ -49,6 +49,7 @@ export function ServerReview({
   notice?: string | undefined;
 }) {
   const { t } = useTranslation();
+  const value = writableServerConfiguration(configuration);
   function compared<T>(
     reading: ResourceReading<T> | undefined,
     saved: T,
@@ -114,9 +115,7 @@ export function ServerReview({
           label={t("restartPolicy.label")}
           change={changes?.fields.restart_policy}
         >
-          {t(
-            `restartPolicy.${value.restart_policy ?? RestartPolicy.UnlessStopped}`,
-          )}
+          {t(`restartPolicy.${value.restart_policy}`)}
         </DetailItem>
         <DetailItem
           label={t("serverDrawer.gameIntegration")}
@@ -124,7 +123,7 @@ export function ServerReview({
         >
           <ToggleSwitch
             aria-label={t("serverDrawer.gameIntegration")}
-            checked={value.game_integration ?? false}
+            checked={value.game_integration}
             disabled
           />
         </DetailItem>
@@ -142,9 +141,7 @@ export function ServerReview({
             change={changes?.fields.startup_override}
           >
             <code>
-              {value.startup_override?.length
-                ? value.startup_override
-                : t("serverDrawer.resetStartupCommand")}
+              {value.startup_override || t("serverDrawer.resetStartupCommand")}
             </code>
           </DetailItem>
         )}

@@ -1,4 +1,8 @@
-import { NetworkProtocol, RuntimeState } from "../../src/contracts/domains";
+import {
+  NetworkProtocol,
+  RestartPolicy,
+  RuntimeState,
+} from "../../src/contracts/domains";
 import { expect, test } from "vitest";
 import {
   serverNeedsEmberReview,
@@ -77,6 +81,8 @@ test("unset optional overrides do not create changes, but changing the first por
       ...saved,
       startup_override: "",
       startup_command: "",
+      restart_policy: RestartPolicy.UnlessStopped,
+      game_address: "",
       game_integration: false,
     }),
   ).toEqual({ fields: {}, variables: {} });

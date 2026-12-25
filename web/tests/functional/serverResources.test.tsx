@@ -8,6 +8,7 @@ import * as copies from "../../src/api/copies";
 import {
   BackupStorage,
   NetworkProtocol,
+  RestartPolicy,
   RuntimeState,
 } from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
@@ -192,6 +193,32 @@ test("the resources step reports edits and displays only the limits supplied by 
   expect(cpu.value).toBe("3");
 });
 
+test("a managed-only revision marks Variables and Review without exposing hidden fields", async () => {
+  const user = userEvent.setup();
+  render(
+    <ServerDrawer
+      {...props}
+      server={{ ...server, ember_review_required: true }}
+      applyRevision
+      emberConfiguration={server}
+      emberManagedChanges={1}
+    />,
+  );
+  expect(button("General").hasAttribute("aria-description")).toBe(false);
+  expect(button("Resources & ports").hasAttribute("aria-description")).toBe(
+    false,
+  );
+  for (const name of ["Variables", "Review"]) {
+    const step = button(name);
+    expect(step.getAttribute("aria-description")).toBeTruthy();
+    await user.click(step);
+    expect(
+      screen.getByText(/1 additional Ember-managed variable change/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  }
+});
+
 test.each(["initial", "switch", "custom"])(
   "new servers inherit the selected Ember's defaults (%s)",
   async (mode) => {
@@ -320,7 +347,23 @@ test("a copy can change its free host allocation but cannot reserve a new one", 
   }
   expect(create).toHaveBeenCalledWith(
     source.id,
-    expect.objectContaining({ ports: [selected] }),
+    {
+      name: "Existing (copy)",
+      description: source.description,
+      spark_id: source.spark_id,
+      ember_id: source.ember_id,
+      image: source.image,
+      startup_command: "",
+      startup_override: "",
+      restart_policy: RestartPolicy.UnlessStopped,
+      game_address: source.game_address,
+      game_integration: false,
+      cpu_limit: source.cpu_limit,
+      memory_mb: source.memory_mb,
+      disk_mb: source.disk_mb,
+      variables: {},
+      ports: [selected],
+    },
     false,
     null,
     undefined,

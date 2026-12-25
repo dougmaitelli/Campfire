@@ -22,14 +22,11 @@ import {
   type ServerConfiguration,
   type ServerPort,
 } from "../api/servers";
-import {
-  BackupMode,
-  RestartPolicy,
-  ScheduleAction,
-} from "../contracts/domains";
+import { BackupMode, ScheduleAction } from "../contracts/domains";
 import i18n from "../i18n";
 import { canPerformServer } from "../permissions";
 import type { PortRow } from "../utils/serverDefaults";
+import { writableServerConfiguration } from "../utils/serverConfiguration";
 
 export type ServerWizardDraft = Omit<ServerConfiguration, "ports"> & {
   ports: PortRow[];
@@ -49,7 +46,6 @@ type Target =
 interface SaveRequest {
   target: Target;
   draft: ServerWizardDraft;
-  ports: ServerPort[];
   onPortsAllocated: (ports: ServerPort[]) => void;
   schedule: Pick<
     ScheduleInput,
@@ -68,30 +64,14 @@ interface SaveRequest {
 }
 
 async function persistConfiguration(
-  { target, draft, ports, policy }: SaveRequest,
+  { target, draft, policy }: SaveRequest,
   created: Server | null,
 ) {
   if (target.kind === "access") return target.server;
   if (target.kind === "copy" && created) return created;
 
-  // Drafts may start from a full server response. Only send writable fields.
-  const input: ServerConfiguration = {
-    name: draft.name,
-    description: draft.description,
-    game_address: draft.game_address ?? "",
-    spark_id: draft.spark_id,
-    ember_id: created?.ember_id ?? draft.ember_id,
-    image: draft.image,
-    startup_command: draft.startup_command ?? "",
-    startup_override: draft.startup_override ?? "",
-    restart_policy: draft.restart_policy ?? RestartPolicy.UnlessStopped,
-    game_integration: draft.game_integration ?? false,
-    variables: draft.variables,
-    cpu_limit: draft.cpu_limit,
-    memory_mb: draft.memory_mb,
-    disk_mb: draft.disk_mb,
-    ports,
-  };
+  const input = writableServerConfiguration(draft);
+  if (created) input.ember_id = created.ember_id;
   if (target.kind === "copy")
     return createServerCopy(
       target.sourceID,
