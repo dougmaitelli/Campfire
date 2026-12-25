@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,8 @@ import (
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
+
+	"gorm.io/gorm"
 )
 
 func TestSharedJobHistoryFiltersBeforePaginationAndHidesPrivateData(t *testing.T) {
@@ -155,6 +158,204 @@ func TestPlatformJobHistoryRequiresAdminAndFiltersAcrossServers(t *testing.T) {
 	for _, query := range []string{"type=unknown", "status=unknown", "before=invalid"} {
 		expectAccess(t, f.admin, "GET", "/api/v1/jobs?"+query, "", http.StatusBadRequest)
 	}
+}
+
+func TestCopyJobPermissionLookupFailure(t *testing.T) {
+	f := newAccessFixture(t)
+	user, owner := f.seededRegularUser(t, "copy-owner")
+	_, outsider := f.seededRegularUser(t, "copy-outsider")
+	spark, _, input := serverFixture(t, f.admin)
+	resp := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var source model.Server
+	if resp.Code != http.StatusCreated || json.Unmarshal(resp.Body.Bytes(), &source) != nil {
+		t.Fatal(resp.Code, resp.Body)
+	}
+
+	path := "/api/v1/servers/" + source.ID
+	expectAccess(t, f.admin, "PUT", path+"/owner", fmt.Sprintf(`{"user_id":%d}`, user.ID), http.StatusOK)
+
+	job := database.ServerJob{ID: "copy", Type: model.JobCopy, Status: model.JobFailed, Step: model.JobCopying,
+		SourceServerID: source.ID, TargetServerID: "deleted-copy", SourceSparkID: spark.ID, TargetSparkID: spark.ID}
+	if err := f.db.ORM().Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Let the route authorize the source, then fail the selected job permission lookup.
+	var loaded bool
+
+	failID := job.SourceServerID
+
+	if err := f.db.ORM().Callback().Query().After("gorm:query").Register("test:copy-permissions", func(tx *gorm.DB) {
+		if tx.Statement.Table == "server_jobs" {
+			loaded = true
+		}
+
+		if loaded && tx.Statement.Table == "users" && slices.Contains(tx.Statement.Vars, any(failID)) {
+			loaded = false
+
+			_ = tx.AddError(errors.New("server permissions unavailable"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, endpoint := range []string{"jobs", "activity/job:copy"} {
+		t.Run(endpoint, func(t *testing.T) {
+			expectAccess(t, owner, "GET", path+"/"+endpoint, "", http.StatusInternalServerError)
+		})
+	}
+
+	const retry = "/api/v1/jobs/copy/retry"
+
+	t.Run("retry", func(t *testing.T) {
+		expectAccess(t, owner, "POST", retry, "{}", http.StatusInternalServerError)
+	})
+
+	// Only a caller without source visibility needs the target to establish visibility.
+	failID = job.TargetServerID
+
+	expectAccess(t, owner, "GET", path+"/jobs", "", http.StatusOK)
+	expectAccess(t, owner, "POST", retry, "{}", http.StatusForbidden)
+	expectAccess(t, outsider, "POST", retry, "{}", http.StatusInternalServerError)
+}
+
+func TestCopyJobAccessFollowsLiveGrantsOnBothServers(t *testing.T) {
+	f := newAccessFixture(t)
+	user, member := f.user("copy-member", database.CreatorRole)
+	spark, _, input := serverFixture(t, f.admin)
+	create := func() string {
+		t.Helper()
+		resp := request(f.admin, "POST", "/api/v1/servers", configJSON(t, input))
+
+		var server model.Server
+		if resp.Code != http.StatusCreated || json.Unmarshal(resp.Body.Bytes(), &server) != nil {
+			t.Fatal(resp.Code, resp.Body)
+		}
+
+		return server.ID
+	}
+	source := create()
+	input.Name, input.Ports[0].HostPort = "Copy", 25566
+	target := create()
+
+	job := database.ServerJob{ID: "copy", Type: model.JobCopy, Status: model.JobFailed, Step: model.JobCopying,
+		SourceServerID: source, TargetServerID: target, SourceSparkID: spark.ID, TargetSparkID: spark.ID}
+	if err := f.db.ORM().Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	access := f.auth.Access()
+
+	role, err := access.SaveRole(t.Context(), 0, "Copy manager", model.RoleScopeServer, []model.PermissionID{"server.configure", "server.files.read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	grant := func(id string, roleID int64) {
+		t.Helper()
+		expectAccess(t, f.admin, "POST", "/api/v1/servers/"+id+"/members", fmt.Sprintf(`{"username":%q,"role_id":%d}`, user.Username, roleID), http.StatusOK)
+	}
+	check := func(handler http.Handler, id string, manage bool) {
+		t.Helper()
+
+		type actions struct {
+			ID     string `json:"id"`
+			Retry  bool   `json:"can_retry"`
+			Cancel bool   `json:"can_cancel"`
+		}
+
+		want := actions{job.ID, manage, manage}
+		path := "/api/v1/servers/" + id
+		resp := request(handler, "GET", path+"/jobs", "")
+
+		var page pagination.Page[actions]
+		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &page) != nil || len(page.Items) != 1 || page.Items[0] != want {
+			t.Fatal("history", id, resp.Code, resp.Body)
+		}
+
+		resp = request(handler, "GET", path+"/activity/job:copy", "")
+
+		var details struct {
+			Job actions `json:"job"`
+		}
+		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &details) != nil || details.Job != want {
+			t.Fatal("activity", id, resp.Code, resp.Body)
+		}
+	}
+
+	const retry, cancel = "/api/v1/jobs/copy/retry", "/api/v1/jobs/copy/cancel"
+	expectAccess(t, member, "POST", retry, "{}", http.StatusNotFound)
+
+	if err := access.SetSparkRoles(t.Context(), spark.ID, []int64{database.CreatorRole}); err != nil {
+		t.Fatal(err)
+	}
+
+	grant(source, role.ID)
+	grant(target, database.OperatorRole)
+	check(member, source, false)
+	expectAccess(t, member, "GET", "/api/v1/servers/"+target+"/activity/job:copy", "", http.StatusNotFound)
+	expectAccess(t, member, "POST", retry, "{}", http.StatusForbidden)
+	grant(target, role.ID)
+	check(member, source, true)
+	grant(source, database.OperatorRole)
+	expectAccess(t, member, "POST", cancel, "{}", http.StatusForbidden)
+	check(member, target, false)
+
+	grant(source, role.ID)
+	check(member, target, true)
+
+	if err := access.SetSparkRoles(t.Context(), spark.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	expectAccess(t, member, "POST", retry, "{}", http.StatusForbidden)
+	check(member, target, false)
+
+	for _, scopes := range []string{`["server.view","server.configure","servers.create"]`, `["server.view","server.configure","server.files.read"]`} {
+		_, token := createTestAPIToken(t, f.admin, scopes)
+		limited := bearerAPI(f.panel, token)
+		check(limited, source, false)
+		expectAccess(t, limited, "POST", cancel, "{}", http.StatusForbidden)
+	}
+
+	if err := access.SetSparkRoles(t.Context(), spark.ID, []int64{database.CreatorRole}); err != nil {
+		t.Fatal(err)
+	}
+
+	expectAccess(t, member, "POST", retry, "{}", http.StatusAccepted)
+	expectAccess(t, member, "POST", retry, "{}", http.StatusForbidden)
+	expectAccess(t, member, "POST", cancel, "{}", http.StatusAccepted)
+	expectAccess(t, member, "POST", cancel, "{}", http.StatusForbidden)
+	grant(source, database.OperatorRole)
+	grant(target, database.OperatorRole)
+	expectAccess(t, member, "POST", cancel, "{}", http.StatusNotFound)
+}
+
+func TestTransferJobRequiresBothPlatformGrants(t *testing.T) {
+	f := newAccessFixture(t)
+
+	job := database.ServerJob{ID: "transfer", Type: model.JobTransfer, SourceServerID: "server", TargetServerID: "server", Status: model.JobFailed, Step: model.JobCopying}
+	if err := f.db.ORM().Create(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	const server = "/api/v1/servers/server"
+
+	for _, scopes := range []string{`["server.view","sparks.manage"]`, `["server.view","servers.manage_all"]`} {
+		_, token := createTestAPIToken(t, f.admin, scopes)
+		limited := bearerAPI(f.panel, token)
+		expectAccess(t, limited, "POST", server+"/transfers", "{}", http.StatusForbidden)
+		expectAccess(t, limited, "GET", server+"/activity/job:transfer", "", http.StatusNotFound)
+		expectAccess(t, limited, "POST", "/api/v1/jobs/transfer/retry", "{}", http.StatusNotFound)
+	}
+
+	_, token := createTestAPIToken(t, f.admin, `["server.view","sparks.manage","servers.manage_all"]`)
+	manager := bearerAPI(f.panel, token)
+	expectAccess(t, manager, "GET", "/api/v1/jobs", "", http.StatusForbidden)
+	expectAccess(t, manager, "GET", server+"/activity/job:transfer", "", http.StatusOK)
+	expectAccess(t, manager, "POST", server+"/transfers", "{}", http.StatusServiceUnavailable)
+	expectAccess(t, manager, "POST", "/api/v1/jobs/transfer/retry", "{}", http.StatusAccepted)
 }
 
 func TestManageRetainedJobWithoutDeployment(t *testing.T) {

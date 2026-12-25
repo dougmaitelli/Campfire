@@ -216,7 +216,7 @@ func (a *API) Handler() http.Handler {
 	route("DELETE /api/v1/servers/{id}/members/{userID}", "server.member.remove", a.serverOwner(a.unshareServer))
 	platform("PUT /api/v1/servers/{id}/owner", accessperm.ServersManageAll, "server.owner.transfer", a.transferServer)
 	platform("POST /api/v1/servers/{id}/ember", accessperm.ServersManageAll, "server.ember.apply", a.applyServerEmber)
-	platform("POST /api/v1/servers/{id}/transfers", accessperm.SparksManage, "server.transfer", a.platformPermission(accessperm.ServersManageAll, a.beginTransfer))
+	route("POST /api/v1/servers/{id}/transfers", "server.transfer", a.beginTransfer)
 	server("POST /api/v1/servers/{id}/configuration", accessperm.ServerOperate, "server.configuration.sync", a.syncServerConfiguration)
 	server("POST /api/v1/servers/{id}/actions", accessperm.ServerView, "server.action", a.serverAction)
 	server("GET /api/v1/servers/{id}/plugins/pages", accessperm.ServerView, "", a.pluginRequest(a.pluginPages))

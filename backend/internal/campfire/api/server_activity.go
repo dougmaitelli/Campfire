@@ -22,7 +22,7 @@ func (a *API) serverActivityAccess(r *http.Request) (repository.ServerActivityAc
 	access := repository.ServerActivityAccess{
 		Console: slices.Contains(grants, accessperm.ServerConsoleRead), Backups: slices.Contains(grants, accessperm.ServerBackupsRead),
 		ManualOperations: slices.Contains(grants, accessperm.ServerOperate), ScheduledOperations: slices.Contains(grants, accessperm.ServerSchedulesRead),
-		JobTypes: jobHistoryTypes(currentUser(r), grants), ManageIntegrations: slices.Contains(grants, accessperm.ServerConfigure),
+		JobTypes: currentUser(r).JobHistoryTypes(grants), ManageIntegrations: slices.Contains(grants, accessperm.ServerConfigure),
 		ManageNotifications: currentUser(r).Allows(accessperm.NotificationsManage) && a.notifications != nil && a.notifications.Apprise != nil,
 	}
 	for _, source := range integrationservice.NotificationSources() {

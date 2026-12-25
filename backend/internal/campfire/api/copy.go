@@ -2,10 +2,8 @@ package api
 
 import (
 	"net/http"
-	"slices"
 
 	"campfire/internal/campfire/database/repository"
-	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/serverview"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
@@ -124,7 +122,7 @@ func (a *API) copyFilesAllowed(w http.ResponseWriter, r *http.Request, sourceID 
 		return false
 	}
 
-	if !slices.Contains(permissions, accessperm.ServerConfigure) || !slices.Contains(permissions, accessperm.ServerFilesRead) {
+	if !service.CanCopyFiles(permissions) {
 		writeError(w, repository.ErrAccessDenied)
 		return false
 	}

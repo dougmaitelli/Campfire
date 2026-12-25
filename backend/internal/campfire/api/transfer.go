@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
@@ -17,6 +18,11 @@ func (a *API) transfers(w http.ResponseWriter) *service.TransferService {
 }
 
 func (a *API) beginTransfer(w http.ResponseWriter, r *http.Request) {
+	if !currentUser(r).CanManageTransfers() {
+		writeError(w, repository.ErrAccessDenied)
+		return
+	}
+
 	transfers := a.transfers(w)
 	if transfers == nil {
 		return

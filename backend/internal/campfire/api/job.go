@@ -1,13 +1,11 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 	"slices"
 
 	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/pagination"
-	"campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
@@ -46,6 +44,11 @@ func (a *API) jobStore(w http.ResponseWriter) *repository.JobRepository {
 }
 
 func (a *API) publicJob(r *http.Request, job repository.JobHistory) (jobProgress, error) {
+	actions, err := a.access.JobActions(r.Context(), currentUser(r), job.ServerJob)
+	if err != nil {
+		return jobProgress{}, err
+	}
+
 	item := jobProgress{
 		ID:               job.ID,
 		Type:             job.Type,
@@ -65,51 +68,20 @@ func (a *API) publicJob(r *http.Request, job repository.JobHistory) (jobProgress
 		TargetName:       job.TargetName,
 		SourceSparkName:  job.SourceSparkName,
 		TargetSparkName:  job.TargetSparkName,
+		CanRetry:         actions.CanRetry,
+		CanCancel:        actions.CanCancel,
 		WaitingForSparks: []string{},
 	}
 	if a.sparks != nil {
 		item.WaitingForSparks = a.sparks.JobWaitingFor(job.ServerJob)
 	}
 
-	retry, cancel := job.CanRetry(), job.CanCancel()
-	if !retry && !cancel {
-		return item, nil
-	}
-
-	canManage := currentUser(r).Admin && currentUser(r).Allows(permissions.AllAccess)
-	if !canManage && job.Type == model.JobTransfer {
-		canManage = currentUser(r).Allows(permissions.SparksManage) && currentUser(r).Allows(permissions.ServersManageAll)
-	} else if !canManage {
-		source, err := a.access.ServerPermissions(r.Context(), currentUser(r), job.SourceServerID)
-		if err != nil && !errors.Is(err, repository.ErrAccessNotFound) && !errors.Is(err, service.ErrServerNotFound) {
-			return item, err
-		}
-
-		allowed, err := a.access.CanProvision(r.Context(), currentUser(r), job.TargetSparkID)
-		if err != nil {
-			return item, err
-		}
-
-		canManage = currentUser(r).Allows(permissions.ServersCreate) && allowed && slices.Contains(source, permissions.ServerConfigure) && slices.Contains(source, permissions.ServerFilesRead)
-		if canManage {
-			target, err := a.access.ServerPermissions(r.Context(), currentUser(r), job.TargetServerID)
-			if err != nil {
-				return item, err
-			}
-
-			canManage = slices.Contains(target, permissions.ServerConfigure)
-		}
-	}
-
-	item.CanRetry = canManage && retry
-	item.CanCancel = canManage && cancel
-
 	return item, nil
 }
 
 func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
 	serverID := r.PathValue("id")
-	if serverID == "" && (!currentUser(r).Admin || !currentUser(r).Allows(permissions.AllAccess)) {
+	if serverID == "" && !currentUser(r).UnrestrictedAdmin() {
 		writeMessage(w, http.StatusForbidden, adminRequired, nil)
 		return
 	}
@@ -138,7 +110,7 @@ func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		types = jobHistoryTypes(currentUser(r), grants)
+		types = currentUser(r).JobHistoryTypes(grants)
 	}
 
 	request, ok := pageRequest(w, r)
@@ -168,19 +140,6 @@ func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pagination.Page[jobProgress]{Items: items, Pagination: page.Pagination})
 }
 
-func jobHistoryTypes(principal service.Principal, grants []model.PermissionID) []model.JobType {
-	types := []model.JobType{}
-	if slices.Contains(grants, permissions.ServerConfigure) {
-		types = append(types, model.JobCopy)
-	}
-
-	if principal.Allows(permissions.SparksManage) && principal.Allows(permissions.ServersManageAll) {
-		types = append(types, model.JobTransfer)
-	}
-
-	return types
-}
-
 func (a *API) retryJob(w http.ResponseWriter, r *http.Request)  { a.changeJob(w, r, false) }
 func (a *API) cancelJob(w http.ResponseWriter, r *http.Request) { a.changeJob(w, r, true) }
 
@@ -195,37 +154,14 @@ func (a *API) changeJob(w http.ResponseWriter, r *http.Request, cancel bool) {
 		return
 	}
 
-	job, err := store.HistoryItem(r.Context(), r.PathValue("jobID"))
+	job, err := store.Get(r.Context(), r.PathValue("jobID"))
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
-	visible := false
-	if job.Type == model.JobTransfer {
-		visible = currentUser(r).Allows(permissions.SparksManage) && currentUser(r).Allows(permissions.ServersManageAll)
-	} else {
-		for _, id := range []string{job.SourceServerID, job.TargetServerID} {
-			grants, err := a.access.ServerPermissions(r.Context(), currentUser(r), id)
-			if err == nil && slices.Contains(grants, permissions.ServerConfigure) {
-				visible = true
-			}
-		}
-	}
-
-	if !visible {
-		writeError(w, repository.ErrAccessNotFound)
-		return
-	}
-
-	item, err := a.publicJob(r, job)
-	if err != nil {
+	if err := a.access.CheckJobChange(r.Context(), currentUser(r), job, cancel); err != nil {
 		writeError(w, err)
-		return
-	}
-
-	if cancel && !item.CanCancel || !cancel && !item.CanRetry {
-		writeError(w, repository.ErrAccessDenied)
 		return
 	}
 
@@ -234,18 +170,18 @@ func (a *API) changeJob(w http.ResponseWriter, r *http.Request, cancel bool) {
 		return
 	}
 
-	job, err = store.HistoryItem(r.Context(), job.ID)
+	history, err := store.HistoryItem(r.Context(), job.ID)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
-	item, err = a.publicJob(r, job)
+	item, err := a.publicJob(r, history)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
-	auditTarget(r, "server:"+job.TargetServerID)
+	auditTarget(r, "server:"+history.TargetServerID)
 	writeJSON(w, http.StatusAccepted, item)
 }
