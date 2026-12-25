@@ -4,15 +4,19 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/serverview"
+	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 	"campfire/internal/shared/validation"
 )
 
-// BackupRecoveryService inspects account-bound backup receipts and provisions their recovery targets.
+// BackupRecoveryService manages account-bound uploads and provisions their recovery targets.
 type BackupRecoveryService struct {
 	Sessions *BackupImports
 	Backups  *BackupService
@@ -31,8 +35,44 @@ type BackupImportPreview struct {
 	ImportEmber   bool                      `json:"import_ember"`
 }
 
-// AuthorizeUpload checks creation access for a new server or backup access on an existing one.
-func (s *BackupRecoveryService) AuthorizeUpload(ctx context.Context, principal Principal, target string) error {
+// BackupImportInput describes a browser upload, optionally bound to an existing server.
+type BackupImportInput struct {
+	ServerID  string `json:"server_id"`
+	Size      int64  `json:"size"`
+	Name      string `json:"name"`
+	StoreOnly bool   `json:"store_only"`
+}
+
+// BackupImportAccess ties the receipt owner to the current request's credentials.
+// Refresh runs under the upload lock, not when the request first arrives.
+type BackupImportAccess struct {
+	Owner           int64
+	Refresh         func() (Principal, error)
+	AuthorizeSource func(string) error
+}
+
+func (a BackupImportAccess) principal() (Principal, error) {
+	if a.Refresh == nil {
+		return Principal{}, repository.ErrAccessDenied
+	}
+
+	principal, err := a.Refresh()
+	if err != nil {
+		return Principal{}, err
+	}
+
+	if principal.UserID != a.Owner {
+		return Principal{}, repository.ErrAccessDenied
+	}
+
+	return principal, nil
+}
+
+func (s *BackupRecoveryService) uploadsEnabled() bool {
+	return s != nil && s.Sessions != nil && s.Backups != nil && s.Backups.Lifecycle != nil
+}
+
+func (s *BackupRecoveryService) authorizeUpload(ctx context.Context, principal Principal, target string) error {
 	if s == nil || s.Backups == nil {
 		return ErrDeploymentUnavailable
 	}
@@ -55,6 +95,97 @@ func (s *BackupRecoveryService) AuthorizeUpload(ctx context.Context, principal P
 	}
 
 	return nil
+}
+
+// Begin validates the destination and reserves the upload before returning its token.
+func (s *BackupRecoveryService) Begin(ctx context.Context, principal Principal, input BackupImportInput) (string, error) {
+	if input.StoreOnly && input.ServerID != "" {
+		return "", repository.ErrAccessInput
+	}
+
+	if !s.uploadsEnabled() {
+		return "", ErrDeploymentUnavailable
+	}
+
+	if err := s.authorizeUpload(ctx, principal, input.ServerID); err != nil {
+		return "", err
+	}
+
+	input.Name = strings.TrimSpace(input.Name)
+	if !utf8.ValidString(input.Name) || utf8.RuneCountInString(input.Name) > limits.ResourceNameLength || strings.ContainsFunc(input.Name, unicode.IsControl) {
+		return "", repository.ErrAccessInput
+	}
+
+	token, err := s.Sessions.Begin(principal.UserID, input.ServerID, input.Size, s.Backups.Lifecycle.UploadLimit())
+	if err != nil {
+		return "", err
+	}
+
+	err = s.Sessions.With(principal.UserID, token, func(upload *BackupUpload) error {
+		upload.OriginalName = input.Name
+		upload.LibraryOnly = input.StoreOnly
+
+		return nil
+	})
+	if err != nil {
+		s.Sessions.Cancel(principal.UserID, token)
+		return "", err
+	}
+
+	return token, nil
+}
+
+// Chunk rechecks access to the receipt's current target before appending bytes.
+func (s *BackupRecoveryService) Chunk(ctx context.Context, access BackupImportAccess, token string, offset int64, data []byte) error {
+	if !s.uploadsEnabled() {
+		return ErrDeploymentUnavailable
+	}
+
+	return s.Sessions.With(access.Owner, token, func(upload *BackupUpload) error {
+		principal, err := access.principal()
+		if err != nil {
+			return err
+		}
+
+		if err := s.authorizeUpload(ctx, principal, upload.Target); err != nil {
+			return err
+		}
+
+		return upload.Chunk(offset, data)
+	})
+}
+
+// Publish authorizes each delivery step, including retries of a completed receipt.
+func (s *BackupRecoveryService) Publish(ctx context.Context, access BackupImportAccess, token, id string) (string, error) {
+	if !s.uploadsEnabled() {
+		return "", ErrDeploymentUnavailable
+	}
+
+	var name string
+
+	err := s.Sessions.With(access.Owner, token, func(upload *BackupUpload) error {
+		authorize := func() error {
+			principal, err := access.principal()
+			if err != nil {
+				return err
+			}
+
+			if err := upload.authorizeSource(access.AuthorizeSource); err != nil {
+				return err
+			}
+
+			return s.authorizeUpload(ctx, principal, id)
+		}
+		if err := upload.Publish(ctx, s.Backups.Lifecycle, s.Backups, id, authorize); err != nil {
+			return err
+		}
+
+		name = upload.Name
+
+		return nil
+	})
+
+	return name, err
 }
 
 // A prepared receipt identifies a source, but is never itself a grant to read it.
@@ -112,7 +243,7 @@ func (s *BackupRecoveryService) Preview(ctx context.Context, principal Principal
 	}
 
 	err := s.Sessions.With(principal.UserID, token, func(upload *BackupUpload) error {
-		if err := s.AuthorizeUpload(ctx, principal, upload.Target); err != nil {
+		if err := s.authorizeUpload(ctx, principal, upload.Target); err != nil {
 			return err
 		}
 

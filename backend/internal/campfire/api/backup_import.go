@@ -5,26 +5,20 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"campfire/internal/campfire/database/repository"
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
-	"campfire/internal/shared/limits"
 	"campfire/internal/shared/model"
 )
 
-// Source access is checked again when using a prepared receipt, not just when
-// its preview was opened. The receipt is never an alternate authorization grant.
-func (a *API) authorizeImportSource(r *http.Request, upload *service.BackupUpload) error {
-	if !upload.FromLibrary {
-		return nil
-	} // Owner-bound bytes supplied by this uploader.
-
-	return a.authorizeArchiveSource(r, upload.BackupID)
+func (a *API) backupImportAccess(r *http.Request) service.BackupImportAccess {
+	return service.BackupImportAccess{
+		Owner:           currentUser(r).UserID,
+		Refresh:         func() (service.Principal, error) { return a.requestPrincipal(r) },
+		AuthorizeSource: func(id string) error { return a.authorizeArchiveSource(r, id) },
+	}
 }
 
 func (a *API) authorizeArchiveSource(r *http.Request, id string) error {
@@ -98,53 +92,18 @@ func (a *API) prepareArchive(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *API) authorizeBackupUpload(r *http.Request, target string) error {
-	if a.lifecycle == nil {
-		return service.ErrDeploymentUnavailable
-	}
-
-	return a.backupImports.AuthorizeUpload(r.Context(), currentUser(r), target)
-}
-
 func (a *API) beginBackupImport(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		ServerID  string `json:"server_id"`
-		Size      int64  `json:"size"`
-		Name      string `json:"name"`
-		StoreOnly bool   `json:"store_only"`
-	}
+	var input service.BackupImportInput
 	if !decodeRequest(w, r, &input, 1024) {
 		return
 	}
 
-	if input.StoreOnly && input.ServerID != "" {
-		writeError(w, repository.ErrAccessInput)
-		return
-	}
-
-	if err := a.authorizeBackupUpload(r, input.ServerID); err != nil {
-		writeError(w, err)
-		return
-	}
-
-	input.Name = strings.TrimSpace(input.Name)
-	if !utf8.ValidString(input.Name) || utf8.RuneCountInString(input.Name) > limits.ResourceNameLength || strings.ContainsFunc(input.Name, unicode.IsControl) {
-		writeError(w, repository.ErrAccessInput)
-		return
-	}
-
-	token, err := a.backupImports.Sessions.Begin(currentUser(r).UserID, input.ServerID, input.Size, a.lifecycle.UploadLimit())
+	token, err := a.backupImports.Begin(r.Context(), currentUser(r), input)
 	if err != nil {
 		writeFileError(w, err)
 		return
 	}
 
-	_ = a.backupImports.Sessions.With(currentUser(r).UserID, token, func(upload *service.BackupUpload) error {
-		upload.OriginalName = input.Name
-		upload.LibraryOnly = input.StoreOnly
-
-		return nil
-	})
 	writeJSON(w, http.StatusCreated, map[string]string{"token": token})
 }
 
@@ -157,13 +116,16 @@ func (a *API) chunkBackupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := a.backupImports.Sessions.With(currentUser(r).UserID, r.PathValue("token"), func(upload *service.BackupUpload) error {
-		if err := a.authorizeBackupUpload(r, upload.Target); err != nil {
-			return err
+	err := a.backupImports.Chunk(r.Context(), a.backupImportAccess(r), r.PathValue("token"), input.Offset, input.Data)
+	if errors.Is(err, service.ErrAuthentication) {
+		if currentUser(r).APITokenID != 0 {
+			w.Header().Set("WWW-Authenticate", "Bearer")
 		}
 
-		return upload.Chunk(input.Offset, input.Data)
-	})
+		writeAuthError(w, err)
+
+		return
+	}
 	if err != nil {
 		writeFileError(w, err)
 		return
@@ -212,40 +174,7 @@ func (a *API) publishBackupImport(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), service.BackupImportTimeout)
 	defer cancel()
 
-	var name string
-
-	err := a.backupImports.Sessions.With(currentUser(r).UserID, token, func(upload *service.BackupUpload) error {
-		authorize := func() error {
-			principal, err := a.requestPrincipal(r.WithContext(ctx))
-			if err != nil {
-				return err
-			}
-
-			if err := a.authorizeImportSource(r.WithContext(ctx), upload); err != nil {
-				return err
-			}
-
-			permissions, err := a.access.ServerPermissions(ctx, principal, id)
-			if err != nil {
-				return err
-			}
-
-			for _, permission := range permissions {
-				if permission == accessperm.ServerBackupsCreate {
-					return nil
-				}
-			}
-
-			return repository.ErrAccessDenied
-		}
-		if err := upload.Publish(ctx, a.lifecycle, a.backups, id, authorize); err != nil {
-			return err
-		}
-
-		name = upload.Name
-
-		return nil
-	})
+	name, err := a.backupImports.Publish(ctx, a.backupImportAccess(r.WithContext(ctx)), token, id)
 	if err != nil {
 		writeFileError(w, err)
 		return
