@@ -24,7 +24,7 @@ func (s *definitionReadBarrier) Get(ctx context.Context, id string) (model.Serve
 }
 
 func TestDefinitionUpdateWhileWaitingForLockRejectsStaleServer(t *testing.T) {
-	for _, action := range []string{"transfer", "sync", "copy"} {
+	for _, action := range []string{"transfer", "sync", "background", "copy"} {
 		t.Run(action, func(t *testing.T) {
 			f, copies, _ := newCopyFixture(t)
 			d := copies.Lifecycle
@@ -47,6 +47,8 @@ func TestDefinitionUpdateWhileWaitingForLockRejectsStaleServer(t *testing.T) {
 					_, err = f.service.Begin(t.Context(), f.server.ID, "target", f.ports)
 				case "sync":
 					_, err = d.Sync(t.Context(), f.server.ID)
+				case "background":
+					err = d.syncChanged(t.Context(), f.server.ID)
 				case "copy":
 					_, err = copies.Create(t.Context(), f.server.ID, model.ServerConfiguration{SparkID: "target"}, 1, true, true, nil)
 				}

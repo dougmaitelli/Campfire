@@ -64,30 +64,17 @@ func (s *DeploymentService) syncChanged(ctx context.Context, id string) error {
 	}
 	defer release()
 
-	if err := s.guardServer(ctx, id); err != nil {
-		if errors.Is(err, repository.ErrJobActive) {
-			return nil
-		}
-
-		return err
-	}
-
-	server, err := s.Servers.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	if server.EmberReviewRequired {
-		return nil
-	}
-
 	_, err = s.deliverConfiguration(ctx, id, true)
 
 	return err
 }
 
-func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string, changedOnly bool) (model.ConfigurationReceipt, error) {
+func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string, background bool) (model.ConfigurationReceipt, error) {
 	if err := s.guardServer(ctx, id); err != nil {
+		if background && errors.Is(err, repository.ErrJobActive) {
+			return model.ConfigurationReceipt{}, nil
+		}
+
 		return model.ConfigurationReceipt{}, err
 	}
 
@@ -98,6 +85,10 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 	server, err := s.Servers.Get(ctx, id)
 	if err != nil {
 		return model.ConfigurationReceipt{}, err
+	}
+
+	if background && server.EmberReviewRequired {
+		return model.ConfigurationReceipt{}, nil
 	}
 
 	node, err := s.Sparks.Get(ctx, server.SparkID)
@@ -135,12 +126,24 @@ func (s *DeploymentService) deliverConfiguration(ctx context.Context, id string,
 
 	revision := model.DeploymentHash(deployment)
 
-	s.deliveryMu.Lock()
-	delivered := s.delivered[id] == revision
-	s.deliveryMu.Unlock()
+	if background {
+		// Another Panel can reserve the server during the read or definition
+		// lock wait. Recheck before either acknowledging or sending.
+		if err := s.guardServer(ctx, id); err != nil {
+			return model.ConfigurationReceipt{}, err
+		}
 
-	if changedOnly && delivered {
-		return s.acknowledgeDelivery(ctx, server, model.ConfigurationReceipt{ServerID: id, Revision: revision})
+		if err := ctx.Err(); err != nil {
+			return model.ConfigurationReceipt{}, err
+		}
+
+		s.deliveryMu.Lock()
+		delivered := s.delivered[id] == revision
+		s.deliveryMu.Unlock()
+
+		if delivered {
+			return s.acknowledgeDelivery(ctx, server, model.ConfigurationReceipt{ServerID: id, Revision: revision})
+		}
 	}
 
 	return s.sendConfiguration(ctx, server, deployment, revision)

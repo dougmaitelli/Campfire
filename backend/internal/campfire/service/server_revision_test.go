@@ -384,6 +384,10 @@ func TestPendingCompatibleServerValuesDoNotBlockLatestBackupMetadata(t *testing.
 		t.Fatal("new compatible value bypassed review or disabled save-data backups", server, err)
 	}
 
+	if err := d.syncChanged(t.Context(), server.ID); err != nil {
+		t.Fatal("background delivery did not skip pending review", err)
+	}
+
 	if _, err := d.Sync(t.Context(), server.ID); !errors.Is(err, ErrInvalidServer) {
 		t.Fatal("synchronization silently added a server value", err)
 	}
