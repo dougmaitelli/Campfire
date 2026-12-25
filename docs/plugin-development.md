@@ -96,7 +96,7 @@ HTTP is denied by default, even with the `http` permission. To simulate a respon
 
 ## Adapt the example
 
-Choose [plugin features](/Campfire/plugins/features/) and declare at least one event permission, named action or page in the manifest. Campfire rejects modules that import functions without the required permissions. For [browser pages](/Campfire/plugins/features/#plugin-pages), put the finished assets in `ui/`, not the source project for your frontend.
+Choose [plugin features](/Campfire/plugins/features/) and declare at least one entry point listed in the [manifest schema](/Campfire/plugins/manifest/#schema-1). A sign-in provider can be the only entry point. Campfire rejects modules that import functions without the required permissions. For [browser pages](/Campfire/plugins/features/#plugin-pages), put the finished assets in `ui/`, not the source project for your frontend.
 
 To change the handler, edit `remember` in `main.go`. Keep `package main`, the empty `main` function and the `//export handle` directive directly above `func handle() int32`. Campfire calls only `handle`, not `main` or `_initialize`. Call `sdk.Run` first inside `handle` so it initializes the Go runtime before invoking your function. Return a [handler result](/Campfire/plugins/api/#handler-results-and-retries) to indicate success, failure or a safe retry.
 

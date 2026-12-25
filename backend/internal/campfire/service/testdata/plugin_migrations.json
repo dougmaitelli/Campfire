@@ -1,0 +1,89 @@
+[
+  {
+    "name": "a different path on the same issuer host resets only client credentials",
+    "before": {
+      "permissions": ["auth.provider", "events.power"],
+      "auth_provider": { "issuer": "https://login.example.org/team" },
+      "settings": [{ "key": "channel", "type": "string" }]
+    },
+    "after": {
+      "permissions": ["auth.provider", "events.power"],
+      "auth_provider": { "issuer": "https://login.example.org/other" },
+      "settings": [{ "key": "channel", "type": "string" }]
+    },
+    "settings": {
+      "_auth_client_id": "example-client",
+      "channel": "announcements"
+    },
+    "configured_secrets": ["_auth_client_secret"],
+    "lost_credentials": ["_auth_client_id", "_auth_client_secret"],
+    "lost_settings": [],
+    "changes": {}
+  },
+  {
+    "name": "the exact issuer keeps client credentials when the last webhook is removed",
+    "before": {
+      "permissions": ["auth.provider"],
+      "auth_provider": { "issuer": "https://login.example.org/team" },
+      "actions": [
+        { "id": "sync", "name": "Sync", "triggers": ["manual", "webhook"] }
+      ]
+    },
+    "after": {
+      "permissions": ["auth.provider"],
+      "auth_provider": { "issuer": "https://login.example.org/team" },
+      "actions": [{ "id": "sync", "name": "Sync", "triggers": ["manual"] }]
+    },
+    "settings": { "_auth_client_id": "example-client" },
+    "configured_secrets": ["_auth_client_secret", "_webhook_secret"],
+    "lost_credentials": [],
+    "lost_settings": ["_webhook_secret"],
+    "changes": { "_webhook_secret": "removed" }
+  },
+  {
+    "name": "requiredness changes keep saved values and secrets",
+    "before": {
+      "permissions": ["events.power"],
+      "settings": [
+        { "key": "channel", "type": "string" },
+        { "key": "token", "type": "secret", "required": true }
+      ]
+    },
+    "after": {
+      "permissions": ["events.power"],
+      "settings": [
+        { "key": "channel", "type": "string", "required": true },
+        { "key": "token", "type": "secret" }
+      ]
+    },
+    "settings": { "channel": "announcements" },
+    "configured_secrets": ["token"],
+    "lost_credentials": [],
+    "lost_settings": [],
+    "changes": { "channel": "changed", "token": "changed" }
+  },
+  {
+    "name": "type changes discard only saved fields and never promote secrets to public settings",
+    "before": {
+      "permissions": ["events.power"],
+      "settings": [
+        { "key": "limit", "type": "integer" },
+        { "key": "token", "type": "secret" },
+        { "key": "unused", "type": "string" }
+      ]
+    },
+    "after": {
+      "permissions": ["events.power"],
+      "settings": [
+        { "key": "limit", "type": "string" },
+        { "key": "token", "type": "string" },
+        { "key": "unused", "type": "secret" }
+      ]
+    },
+    "settings": { "limit": "12345" },
+    "configured_secrets": ["token"],
+    "lost_credentials": [],
+    "lost_settings": ["limit", "token"],
+    "changes": { "limit": "changed", "token": "changed", "unused": "changed" }
+  }
+]
