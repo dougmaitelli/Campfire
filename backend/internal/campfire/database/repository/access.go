@@ -489,9 +489,30 @@ func validateGrantSubject(tx *gorm.DB, userID, roleID *int64) error {
 	return nil
 }
 
-// SetMember upserts one subject's server access level without changing ownership.
-func (r *AccessRepository) SetMember(ctx context.Context, grant database.ServerAccessGrant) error {
-	return accessError(database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+// Check the reviewed identity under the same serialized transaction as the
+// write. Zero means create only; nil preserves unconditional legacy upserts.
+func currentGrantID(query *gorm.DB, userID, roleID, expectedID *int64) (int64, error) {
+	if userID != nil {
+		query = query.Where("user_id = ?", *userID)
+	} else {
+		query = query.Where("role_id = ?", *roleID)
+	}
+
+	var current struct{ ID int64 }
+	if err := query.Select("id").Take(&current).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, err
+	}
+
+	if expectedID != nil && *expectedID != current.ID {
+		return 0, ErrAccessConflict
+	}
+
+	return current.ID, nil
+}
+
+// SetMember upserts one subject's server access level and returns the committed grant ID.
+func (r *AccessRepository) SetMember(ctx context.Context, grant database.ServerAccessGrant, expectedID *int64) (int64, error) {
+	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		if err := validateGrantSubject(tx, grant.UserID, grant.RoleID); err != nil {
 			return err
 		}
@@ -512,22 +533,25 @@ func (r *AccessRepository) SetMember(ctx context.Context, grant database.ServerA
 			}
 		}
 
-		query := tx.Where("server_id = ?", grant.ServerID)
-		if grant.UserID != nil {
-			query = query.Where("user_id = ?", *grant.UserID)
-		} else {
-			query = query.Where("role_id = ?", *grant.RoleID)
-		}
+		query := tx.Model(&grant).Where("server_id = ?", grant.ServerID)
 
-		var current database.ServerAccessGrant
-		if err := query.Take(&current).Error; err == nil {
-			return tx.Model(&current).Update("access_role_id", grant.AccessRoleID).Error
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		id, err := currentGrantID(query, grant.UserID, grant.RoleID, expectedID)
+		if err != nil {
 			return err
 		}
 
+		grant.ID = id
+		if id != 0 {
+			return tx.Model(&grant).Update("access_role_id", grant.AccessRoleID).Error
+		}
+
 		return tx.Omit("Server", "User", "Role", "AccessRole").Create(&grant).Error
-	}))
+	})
+	if err != nil {
+		return 0, accessError(err)
+	}
+
+	return grant.ID, nil
 }
 
 // RemoveMember removes a legacy direct user grant.
@@ -613,31 +637,34 @@ func (r *AccessRepository) SparkGrants(ctx context.Context, id string) ([]databa
 	return items, err
 }
 
-// SetSparkGrant grants server creation on a Spark.
-func (r *AccessRepository) SetSparkGrant(ctx context.Context, grant database.SparkAccessGrant) error {
-	return accessError(database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+// SetSparkGrant grants server creation on a Spark and returns the committed grant ID.
+func (r *AccessRepository) SetSparkGrant(ctx context.Context, grant database.SparkAccessGrant, expectedID *int64) (int64, error) {
+	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		if err := validateGrantSubject(tx, grant.UserID, grant.RoleID); err != nil {
 			return err
 		}
 
 		grant.AccessRoleID = database.CreatorRole
 
-		query := tx.Where("spark_id = ?", grant.SparkID)
-		if grant.UserID != nil {
-			query = query.Where("user_id = ?", *grant.UserID)
-		} else {
-			query = query.Where("role_id = ?", *grant.RoleID)
-		}
+		query := tx.Model(&grant).Where("spark_id = ?", grant.SparkID)
 
-		var current database.SparkAccessGrant
-		if err := query.Take(&current).Error; err == nil {
-			return tx.Model(&current).Update("access_role_id", grant.AccessRoleID).Error
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		id, err := currentGrantID(query, grant.UserID, grant.RoleID, expectedID)
+		if err != nil {
 			return err
 		}
 
+		grant.ID = id
+		if id != 0 {
+			return tx.Model(&grant).Update("access_role_id", grant.AccessRoleID).Error
+		}
+
 		return tx.Omit("Spark", "User", "Role", "AccessRole").Create(&grant).Error
-	}))
+	})
+	if err != nil {
+		return 0, accessError(err)
+	}
+
+	return grant.ID, nil
 }
 
 // RemoveSparkGrant revokes one Spark provisioning grant.

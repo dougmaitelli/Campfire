@@ -1,7 +1,7 @@
 import i18n from "../../i18n";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
-import type { AccessGrant, AccessUser, Role } from "../../api/access";
+import type { AccessUser, DraftGrant, Role } from "../../api/access";
 import { Button } from "./Button";
 import { FormField } from "./FormField";
 import { Select } from "./Select";
@@ -10,12 +10,12 @@ import "./access-grant-fields.css";
 import { AccessGrantLabel } from "./AccessGrantLabel";
 
 interface Props {
-  grants: AccessGrant[];
+  grants: DraftGrant[];
   users: AccessUser[];
   subjectRoles: Role[];
   accessRoles: { id: number; name: string }[];
   accessRoleLabel?: string;
-  onChange: (grants: AccessGrant[], removedID?: number) => void;
+  onChange: (grants: DraftGrant[], removedID?: number) => void;
 }
 
 export function AccessGrantFields({
@@ -53,10 +53,17 @@ export function AccessGrantFields({
         >
           <span>
             <AccessGrantLabel grant={grant} />
+            {grant.removalNeedsReview && (
+              <span className="field-help">
+                {" "}
+                {t("accessGrantFields.reopenToRemove")}
+              </span>
+            )}
           </span>
           <Button
             type="button"
             variant="danger"
+            disabled={grant.removalNeedsReview}
             onClick={() =>
               onChange(
                 grants.filter((item) => item !== grant),
@@ -131,8 +138,9 @@ export function AccessGrantFields({
                 grant.username.toLowerCase() === name.toLowerCase()
               : grant.role_id === targetRole,
           );
-          const next: AccessGrant = {
+          const next: DraftGrant = {
             id: previous?.id ?? 0,
+            removalNeedsReview: previous?.removalNeedsReview ?? false,
             user_id: targetRole === null ? (user?.id ?? null) : null,
             username: targetRole === null ? name : "",
             role_id: targetRole,

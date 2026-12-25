@@ -40,7 +40,7 @@ func TestOIDCFirstSignInUsesPreassignedServerAccess(t *testing.T) {
 		t.Fatal("accepted local login without a password", err)
 	}
 
-	if err := access.GrantServer(ctx, Principal{Admin: true, UserID: 1}, "game", AccessGrantInput{Username: user.Username, AccessRoleID: database.OperatorRole}); err != nil {
+	if _, err := access.GrantServer(ctx, Principal{Admin: true, UserID: 1}, "game", AccessGrantInput{Username: user.Username, AccessRoleID: database.OperatorRole}); err != nil {
 		t.Fatal(err)
 	}
 

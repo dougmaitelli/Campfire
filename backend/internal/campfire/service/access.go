@@ -559,7 +559,9 @@ func (s *AccessService) Share(ctx context.Context, principal Principal, id, user
 		return repository.ErrAccessInput
 	}
 
-	return s.store.SetMember(ctx, database.ServerAccessGrant{ServerID: id, UserID: &user.ID, AccessRoleID: roleID})
+	_, err = s.store.SetMember(ctx, database.ServerAccessGrant{ServerID: id, UserID: &user.ID, AccessRoleID: roleID}, nil)
+
+	return err
 }
 
 // RemoveMember revokes a collaborator without deleting the account.
@@ -611,9 +613,10 @@ func (s *AccessService) EffectivePrincipal(ctx context.Context, principal Princi
 
 // AccessGrantInput targets exactly one user or account role and specifies the access level.
 type AccessGrantInput struct {
-	Username     string `json:"username"`
-	RoleID       *int64 `json:"role_id"`
-	AccessRoleID int64  `json:"access_role_id"`
+	ExpectedGrantID *int64 `json:"expected_grant_id"`
+	Username        string `json:"username"`
+	RoleID          *int64 `json:"role_id"`
+	AccessRoleID    int64  `json:"access_role_id"`
 }
 
 func (s *AccessService) grantSubject(ctx context.Context, input AccessGrantInput) (*int64, error) {
@@ -638,36 +641,36 @@ func (s *AccessService) grantSubject(ctx context.Context, input AccessGrantInput
 }
 
 // GrantServer validates and saves a server access grant.
-func (s *AccessService) GrantServer(ctx context.Context, principal Principal, id string, input AccessGrantInput) error {
+func (s *AccessService) GrantServer(ctx context.Context, principal Principal, id string, input AccessGrantInput) (int64, error) {
 	allowed, err := s.CanManageServer(ctx, principal, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	if !allowed {
-		return repository.ErrAccessDenied
+		return 0, repository.ErrAccessDenied
 	}
 
 	userID, err := s.grantSubject(ctx, input)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	return s.store.SetMember(ctx, database.ServerAccessGrant{ServerID: id, UserID: userID, RoleID: input.RoleID, AccessRoleID: input.AccessRoleID})
+	return s.store.SetMember(ctx, database.ServerAccessGrant{ServerID: id, UserID: userID, RoleID: input.RoleID, AccessRoleID: input.AccessRoleID}, input.ExpectedGrantID)
 }
 
 // GrantSpark validates and saves a Spark creation grant.
-func (s *AccessService) GrantSpark(ctx context.Context, id string, input AccessGrantInput) error {
+func (s *AccessService) GrantSpark(ctx context.Context, id string, input AccessGrantInput) (int64, error) {
 	if input.AccessRoleID != 0 && input.AccessRoleID != database.CreatorRole {
-		return repository.ErrAccessInput
+		return 0, repository.ErrAccessInput
 	}
 
 	userID, err := s.grantSubject(ctx, input)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	return s.store.SetSparkGrant(ctx, database.SparkAccessGrant{SparkID: id, UserID: userID, RoleID: input.RoleID, AccessRoleID: database.CreatorRole})
+	return s.store.SetSparkGrant(ctx, database.SparkAccessGrant{SparkID: id, UserID: userID, RoleID: input.RoleID, AccessRoleID: database.CreatorRole}, input.ExpectedGrantID)
 }
 
 // SparkGrants lists explicit Spark provisioning grants.

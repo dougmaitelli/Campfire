@@ -537,7 +537,10 @@
     "addAccess": "Adicionar acesso",
     "grantAccessToIndividualUsersOrEveryoneWithARole": "Conceda acesso a usuários individuais ou a todos com determinada função na plataforma. As alterações são aplicadas ao salvar. Administradores sempre têm acesso.",
     "grantTo": "Conceder a",
-    "noAccessGrantsAssigned": "Nenhuma concessão de acesso atribuída."
+    "noAccessGrantsAssigned": "Nenhuma concessão de acesso atribuída.",
+    "reviewChanges": "O acesso mudou. Volte a Acesso e tente novamente para revisar as concessões atuais.",
+    "reviewCopy": "O acesso mudou. Abra o servidor copiado para revisar as concessões antes de fazer mais alterações.",
+    "reopenToRemove": "O painel não retornou o ID desta concessão. Reabra o editor para revisá-la e removê-la."
   },
   "accessGrantLabel": {
     "role": "Função na plataforma: {{grantRoleName}}"

@@ -537,7 +537,10 @@
     "addAccess": "Add access",
     "grantAccessToIndividualUsersOrEveryoneWithARole": "Grant access to individual users or everyone with a platform role. Changes apply when you save. Administrators always have access.",
     "grantTo": "Grant to",
-    "noAccessGrantsAssigned": "No access grants assigned."
+    "noAccessGrantsAssigned": "No access grants assigned.",
+    "reviewChanges": "Access changed. Go back to Access and retry to review the current grants.",
+    "reviewCopy": "Access changed. Open the copied server to review its grants before making more changes.",
+    "reopenToRemove": "The panel didn't return an ID for this grant. Reopen the editor to review and remove it."
   },
   "accessGrantLabel": {
     "role": "Platform role: {{grantRoleName}}"

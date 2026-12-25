@@ -14,6 +14,93 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestAccessGrantWriteIdentity(t *testing.T) {
+	f := newAccessFixture(t)
+	_, creator := f.seededRegularUser(t, "creator")
+	node, _, input := serverFixture(t, f.admin)
+
+	check := func(handler http.Handler, endpoint, subject string, level, replacementLevel int64) {
+		t.Helper()
+
+		post := func(level int64, expected string, status int) string {
+			t.Helper()
+
+			guard := ""
+			if expected != "" {
+				guard = `,"expected_grant_id":` + expected
+			}
+
+			body := fmt.Sprintf(`{%s,"access_role_id":%d%s}`, subject, level, guard)
+			response := request(handler, "POST", endpoint+"/grants", body)
+
+			id := response.Header().Get("Campfire-Grant-ID")
+			if response.Code != status || (status == http.StatusConflict && id != "") || (status == http.StatusNoContent && response.Body.Len() != 0) {
+				t.Fatalf("%s expected ID %s: got %d, ID %q, %s", endpoint, expected, response.Code, id, response.Body)
+			}
+
+			return id
+		}
+		assertStored := func(id string, level int64) {
+			t.Helper()
+
+			response := request(handler, "GET", endpoint, "")
+
+			var access struct {
+				Grants []struct {
+					ID    int64
+					Level int64 `json:"access_role_id"`
+				}
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &access); err != nil || len(access.Grants) != 1 {
+				t.Fatal(response.Body, err)
+			}
+
+			if stored := access.Grants[0]; stored.ID <= 0 || fmt.Sprint(stored.ID) != id || stored.Level != level {
+				t.Fatalf("%s expected grant %s level %d, stored %+v", endpoint, id, level, stored)
+			}
+		}
+
+		id := post(level, "", http.StatusNoContent)
+		assertStored(id, level)
+
+		if post(level, "", http.StatusNoContent) != id || post(replacementLevel, id, http.StatusNoContent) != id {
+			t.Fatal("upsert changed grant identity")
+		}
+
+		post(level, "0", http.StatusConflict)
+		assertStored(id, replacementLevel)
+
+		expectAccess(t, handler, "DELETE", endpoint+"/grants/"+id, "", http.StatusNoContent)
+		post(level, id, http.StatusConflict)
+
+		replacement := post(replacementLevel, "0", http.StatusNoContent)
+		if replacement == id {
+			t.Fatal("replacement reused the removed grant ID")
+		}
+
+		post(level, id, http.StatusConflict)
+		assertStored(replacement, replacementLevel)
+	}
+
+	check(f.admin, "/api/v1/sparks/"+node.ID+"/access", `"username":"creator"`, 2, 2)
+
+	response := request(creator, "POST", "/api/v1/servers", configJSON(t, input))
+
+	var server model.Server
+	if err := json.Unmarshal(response.Body.Bytes(), &server); err != nil || response.Code != http.StatusCreated {
+		t.Fatal(response.Body, err)
+	}
+
+	response = request(f.admin, "POST", "/api/v1/roles", `{"name":"Reader","scope":"server","permissions":["server.view"]}`)
+
+	var role struct{ ID int64 }
+	if err := json.Unmarshal(response.Body.Bytes(), &role); err != nil || response.Code != http.StatusCreated {
+		t.Fatal(response.Body, err)
+	}
+
+	check(creator, "/api/v1/servers/"+server.ID+"/access", `"role_id":3`, 5, role.ID)
+}
+
 func TestUserAndRoleAccessGrants(t *testing.T) {
 	f := newAccessFixture(t)
 	_, creator := f.seededRegularUser(t, "creator")

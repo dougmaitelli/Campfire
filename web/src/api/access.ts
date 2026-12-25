@@ -8,6 +8,7 @@ import {
   expectStatus,
   readJSON,
   readJSONArray,
+  APIError,
   API_READ_TIMEOUT_MS,
 } from "./client";
 import type { Spark } from "./sparks";
@@ -108,11 +109,28 @@ async function readSparkAccessOptions(
   );
 }
 
+export type DraftGrant = AccessGrant & { removalNeedsReview?: boolean };
+export type GrantSaved = (grant: AccessGrant, id: number | null) => void;
+
+class GrantReviewRequired extends Error {
+  constructor(options?: ErrorOptions) {
+    super(i18n.t("accessGrantFields.reviewChanges"), options);
+  }
+}
+
+export function requiresGrantReview(cause: unknown) {
+  return (
+    cause instanceof GrantReviewRequired ||
+    (cause instanceof APIError && cause.status === 403)
+  );
+}
+
 export async function saveAccessGrants(
   endpoint: string,
-  grants: AccessGrant[],
+  grants: DraftGrant[],
   removedIDs: number[],
   signal?: AbortSignal,
+  onGrantSaved?: GrantSaved,
 ): Promise<void> {
   signal?.throwIfAborted();
   const deadline = AbortSignal.timeout(API_READ_TIMEOUT_MS);
@@ -126,24 +144,48 @@ export async function saveAccessGrants(
     a.role_id === null && b.role_id === null
       ? a.username.toLowerCase() === b.username.toLowerCase()
       : a.role_id !== null && a.role_id === b.role_id;
-  for (const grant of grants) {
+  signal?.throwIfAborted();
+  const pending = grants.filter((grant) => {
+    const match = current.find((item) => sameSubject(item, grant));
+    if (grant.id && grant.id !== match?.id) throw new GrantReviewRequired();
+    if (match?.access_role_id === grant.access_role_id) return false;
+    if (grant.removalNeedsReview || (match && !grant.id))
+      throw new GrantReviewRequired();
+    return true;
+  });
+  for (const grant of pending) {
     signal?.throwIfAborted();
-    if (
-      current.some(
-        (item) =>
-          sameSubject(item, grant) &&
-          item.access_role_id === grant.access_role_id,
-      )
-    )
-      continue;
-    await expectStatus(
-      await apiJSON(`${endpoint}/grants`, {
-        ...(grant.role_id === null
-          ? { username: grant.username }
-          : { role_id: grant.role_id }),
-        access_role_id: grant.access_role_id,
-      }),
-      204,
+    const saved = await apiJSON(`${endpoint}/grants`, {
+      ...(grant.role_id === null
+        ? { username: grant.username }
+        : { role_id: grant.role_id }),
+      access_role_id: grant.access_role_id,
+      expected_grant_id: grant.id,
+    }).catch((cause: unknown) => {
+      signal?.throwIfAborted();
+      // Without a response a create may have committed, but we cannot pin its ID.
+      if (!grant.id) throw new GrantReviewRequired({ cause });
+      throw cause;
+    });
+    if (saved.status === 409) throw new GrantReviewRequired();
+    // A proxy can report a failure even after the create committed. Only a
+    // definite rejection leaves a new grant safe to edit without reloading.
+    const rejected =
+      saved.status >= 400 && saved.status < 500 && saved.status !== 408;
+    if (!grant.id && saved.status !== 204 && !rejected) {
+      signal?.throwIfAborted();
+      throw new GrantReviewRequired();
+    }
+    await expectStatus(saved, 204);
+    signal?.throwIfAborted();
+    // A later GET can already contain another writer's identical replacement.
+    // Only the upsert can identify the row we actually saved.
+    const header = saved.headers.get("Campfire-Grant-ID");
+    const id = Number(header);
+    if (grant.id && id !== grant.id) throw new GrantReviewRequired();
+    onGrantSaved?.(
+      grant,
+      Number.isSafeInteger(id) && id > 0 && String(id) === header ? id : null,
     );
   }
   for (const grantID of removedIDs) {

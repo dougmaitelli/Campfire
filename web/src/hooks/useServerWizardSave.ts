@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
 import {
+  requiresGrantReview,
   saveAccessGrants,
   transferOwner,
-  type AccessGrant,
+  type DraftGrant,
+  type GrantSaved,
 } from "../api/access";
 import { isScheduleConflict, type ScheduleInput } from "../api/activity";
 import { publishBackupImport } from "../api/backupImports";
@@ -56,8 +58,10 @@ interface SaveRequest {
   saveIntegrations: (() => Promise<void>) | null;
   access: {
     signal: AbortSignal | undefined;
-    grants: AccessGrant[];
+    grants: DraftGrant[];
+    onReviewRequired: () => void;
     removedGrantIDs: number[];
+    onGrantSaved: GrantSaved;
     ownerID: number;
     changeOwner: boolean;
     onSaved: () => void;
@@ -117,6 +121,12 @@ export function useServerWizardSave(
     // Any stage can report loss of visibility. Never publish an earlier PUT
     // or keep a retryable grant draft when the server itself is hidden.
     function checkVisibility(cause: unknown) {
+      if (
+        access &&
+        !access.signal?.aborted &&
+        (requiresGrantReview(cause) || isServerNotFound(cause))
+      )
+        access.onReviewRequired();
       if (existing && isServerNotFound(cause)) {
         onAccessDenied?.(cause);
         throw cause;
@@ -131,6 +141,14 @@ export function useServerWizardSave(
 
     // Never start destination writes for a copy that has since been closed.
     copySignal?.throwIfAborted();
+
+    // Discard stale grants now, even if another setting fails before access.
+    const revoked =
+      access !== null &&
+      (target.kind === "edit"
+        ? !canPerformServer(saved, "manageAccess")
+        : !existing && saved.can_manage_access === false);
+    if (revoked && !access.signal?.aborted) access.onReviewRequired();
 
     // The server exists even if one of its settings fails. Refresh the caller's
     // inventory, report which setting failed, and leave the wizard open to retry.
@@ -199,8 +217,6 @@ export function useServerWizardSave(
         i18n.t("integrations.failed"),
       );
     if (access) {
-      const revoked =
-        target.kind === "edit" && !canPerformServer(saved, "manageAccess");
       try {
         if (revoked) throw new Error(i18n.t("serverDrawer.accessChanged"));
         await saveAccessGrants(
@@ -208,6 +224,7 @@ export function useServerWizardSave(
           access.grants.filter((grant) => grant.user_id !== access.ownerID),
           access.removedGrantIDs,
           access.signal,
+          access.onGrantSaved,
         );
         access.signal?.throwIfAborted();
         if (target.kind !== "copy" && access.changeOwner)
@@ -215,8 +232,7 @@ export function useServerWizardSave(
       } catch (cause) {
         // A denial supersedes the PUT's permissions, not its configuration.
         checkVisibility(cause);
-        const denied =
-          existing && cause instanceof APIError && cause.status === 403;
+        const denied = cause instanceof APIError && cause.status === 403;
         if (target.kind === "access") {
           if (denied) onAccessDenied?.(cause);
         } else onSaved(denied ? { ...saved, can_manage_access: false } : saved);

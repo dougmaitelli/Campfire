@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/service"
@@ -128,11 +129,13 @@ func (a *API) grantSparkAccess(w http.ResponseWriter, r *http.Request) {
 
 	auditGrantTarget(r, "spark", input)
 
-	if err := a.access.GrantSpark(r.Context(), r.PathValue("id"), input); err != nil {
+	id, err := a.access.GrantSpark(r.Context(), r.PathValue("id"), input)
+	if err != nil {
 		writeError(w, err)
 		return
 	}
 
+	w.Header().Set("Campfire-Grant-ID", strconv.FormatInt(id, 10))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -144,11 +147,13 @@ func (a *API) grantServerAccess(w http.ResponseWriter, r *http.Request) {
 
 	auditGrantTarget(r, "server", input)
 
-	if err := a.access.GrantServer(r.Context(), currentUser(r), r.PathValue("id"), input); err != nil {
+	id, err := a.access.GrantServer(r.Context(), currentUser(r), r.PathValue("id"), input)
+	if err != nil {
 		writeError(w, err)
 		return
 	}
 
+	w.Header().Set("Campfire-Grant-ID", strconv.FormatInt(id, 10))
 	w.WriteHeader(http.StatusNoContent)
 }
 

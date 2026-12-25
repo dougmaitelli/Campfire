@@ -42,10 +42,10 @@ import {
   listUsers,
   readServerAccess,
   serverAccessOptions,
-  type AccessGrant,
   type ServerAccess,
   type User,
 } from "../api/access";
+import { useGrantDraft } from "../hooks/useGrantDraft";
 import type { StagedServerBackup } from "./stagedServerBackup";
 import { IndeterminateProgress } from "../components/status/IndeterminateProgress";
 import { ServerResourcesStep } from "../components/servers/ServerResourcesStep";
@@ -115,16 +115,19 @@ export function ServerDrawer({
     (ServerAccess & { signal: AbortSignal }) | null
   >(null);
   const [accessError, setAccessError] = useState<string | null>(null);
-  const [accessAttempt, setAccessAttempt] = useState(0);
+  const [accessAttempt, setAccessAttempt] = useState<{
+    id: string | undefined;
+  }>();
   const [users, setUsers] = useState<User[]>([]);
   const [ownerID, setOwnerID] = useState(session?.user_id ?? 0);
   const owner = admin
     ? users.find((user) => user.id === ownerID)
     : access?.owner;
-  const [grants, setGrants] = useState<AccessGrant[]>([]);
+  const { grants, removedGrantIDs, resetGrants, changeGrants, onGrantSaved } =
+    useGrantDraft();
   const [accessDirty, setAccessDirty] = useState(false);
-  const [removedGrantIDs, setRemovedGrantIDs] = useState<number[]>([]);
   const serverID = server?.id;
+  const accessID = serverID ?? accessAttempt?.id;
   const canConfigureIntegrations =
     !!server &&
     !copy &&
@@ -141,8 +144,7 @@ export function ServerDrawer({
     setAccess(null);
     setAccessError(null);
     setAccessDirty(false);
-    setRemovedGrantIDs([]);
-    setGrants([]);
+    resetGrants([]);
     setUsers([]);
     setOwnerID(0);
   }
@@ -153,8 +155,8 @@ export function ServerDrawer({
     if (!canShare) return;
     const controller = new AbortController();
     void Promise.all([
-      serverID
-        ? readServerAccess(serverID, controller.signal).catch(
+      accessID
+        ? readServerAccess(accessID, controller.signal).catch(
             (cause: unknown) => {
               if (
                 !controller.signal.aborted &&
@@ -171,8 +173,9 @@ export function ServerDrawer({
       .then(([next, accounts]) => {
         if (controller.signal.aborted) return;
         setAccess({ ...next, signal: controller.signal });
-        setGrants(next.grants);
-        setOwnerID(next.owner?.id ?? (serverID ? 0 : (session?.user_id ?? 0)));
+        resetGrants(next.grants);
+        setAccessDirty(false);
+        setOwnerID(next.owner?.id ?? (accessID ? 0 : (session?.user_id ?? 0)));
         setUsers(accounts);
       })
       .catch((cause: unknown) => {
@@ -184,7 +187,7 @@ export function ServerDrawer({
           );
       });
     return () => controller.abort();
-  }, [canShare, admin, serverID, session?.user_id, accessAttempt]);
+  }, [canShare, admin, accessID, session?.user_id, accessAttempt, resetGrants]);
   const [value, setValue] = useState<ServerWizardDraft>(() => {
     if (copy) {
       const spark =
@@ -510,9 +513,22 @@ export function ServerDrawer({
         access:
           canShare && accessDirty && access
             ? {
-                signal: server ? access.signal : copy?.signal,
+                // A staged import owns its submission beyond the route lifetime.
+                signal: stagedBackup
+                  ? undefined
+                  : copy
+                    ? AbortSignal.any([access.signal, copy.signal])
+                    : access.signal,
                 grants,
                 removedGrantIDs,
+                onGrantSaved,
+                onReviewRequired: () => {
+                  setAccess(null);
+                  resetGrants([]);
+                  setOwnerID(0);
+                  setUsers([]);
+                  setAccessError(t("accessGrantFields.reviewChanges"));
+                },
                 ownerID,
                 changeOwner:
                   admin && ownerID !== 0 && ownerID !== access.owner?.id,
@@ -713,7 +729,8 @@ export function ServerDrawer({
                     accessError={accessError}
                     onRetry={() => {
                       setAccessError(null);
-                      setAccessAttempt((attempt) => attempt + 1);
+                      setError(null);
+                      setAccessAttempt({ id: createdServer?.id });
                     }}
                     admin={admin}
                     existing={!!server}
@@ -725,9 +742,7 @@ export function ServerDrawer({
                     }}
                     grants={grants}
                     onGrantsChange={(next, removedID) => {
-                      setGrants(next);
-                      if (removedID)
-                        setRemovedGrantIDs([...removedGrantIDs, removedID]);
+                      changeGrants(next, removedID);
                       setAccessDirty(true);
                     }}
                   />
@@ -739,7 +754,8 @@ export function ServerDrawer({
           id: "review",
           title: t("common.review"),
           changed: changed.review,
-          canAdvance: copyIssue === null,
+          canAdvance:
+            copyIssue === null && (!accessDirty || (!!access && !accessError)),
           validate: () => copyIssue ?? portError ?? integrations.validate(),
           content: (
             <ServerReviewStep
@@ -794,7 +810,10 @@ export function ServerDrawer({
           }
           footerRight={
             copy && createdServer ? (
-              <Button disabled={busy} onClick={() => void finish()}>
+              <Button
+                disabled={busy || !!accessError}
+                onClick={() => void finish()}
+              >
                 {t("common.tryAgain")}
               </Button>
             ) : (
@@ -815,7 +834,11 @@ export function ServerDrawer({
           )}
           {copy && createdServer ? (
             <div className="panel-content page-inset">
-              {error && <InlineMessage role="alert">{error}</InlineMessage>}
+              {error && (
+                <InlineMessage role="alert">
+                  {accessError ? t("accessGrantFields.reviewCopy") : error}
+                </InlineMessage>
+              )}
               <p role="status">
                 {t("serverCopy.created", { name: createdServer.name })}
               </p>

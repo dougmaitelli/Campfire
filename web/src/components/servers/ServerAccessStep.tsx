@@ -8,11 +8,7 @@ import { UserSelect } from "../forms/UserSelect";
 import { formatUserLabel } from "../../utils/formatUserLabel";
 import { ContentState } from "../layout/ContentState";
 import { useAuthentication } from "../../hooks/useAuthentication";
-import {
-  type AccessGrant,
-  type ServerAccess,
-  type User,
-} from "../../api/access";
+import type { DraftGrant, ServerAccess, User } from "../../api/access";
 import { AccessGrantFields } from "../forms/AccessGrantFields";
 
 interface Props {
@@ -24,8 +20,8 @@ interface Props {
   users: User[];
   ownerID: number;
   onOwnerChange: (id: number) => void;
-  grants: AccessGrant[];
-  onGrantsChange: (grants: AccessGrant[], removedID?: number) => void;
+  grants: DraftGrant[];
+  onGrantsChange: (grants: DraftGrant[], removedID?: number) => void;
 }
 
 export function ServerAccessStep({

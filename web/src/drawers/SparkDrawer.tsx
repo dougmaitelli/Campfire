@@ -11,15 +11,16 @@ import { TextInput } from "../components/forms/TextInput";
 import { Textarea } from "../components/forms/Textarea";
 import { Button } from "../components/forms/Button";
 import { Select } from "../components/forms/Select";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
+  requiresGrantReview,
   sparkAccessOptions,
   readSparkAccess,
   saveAccessGrants,
-  type AccessGrant,
   type Role,
   type AccessUser,
 } from "../api/access";
+import { useGrantDraft } from "../hooks/useGrantDraft";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { createSpark, updateSpark } from "../api/sparks";
 import type { PortAllocation, Spark, SparkSettings } from "../api/sparks";
@@ -44,23 +45,30 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
   const [created, setCreated] = useState<Spark | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [users, setUsers] = useState<AccessUser[]>([]);
-  const [grants, setGrants] = useState<AccessGrant[]>([]);
-  const [removedIDs, setRemovedIDs] = useState<number[]>([]);
+  const { grants, removedGrantIDs, resetGrants, changeGrants, onGrantSaved } =
+    useGrantDraft();
   const [rolesLoading, setRolesLoading] = useState(true);
+  const [accessSignal, setAccessSignal] = useState<AbortSignal>();
   const [rolesError, setRolesError] = useState<string | null>(null);
-  const [rolesAttempt, setRolesAttempt] = useState(0);
-  useEffect(() => {
+  // Creating a Spark must not reset the in-flight draft. Only a deliberate
+  // reload switches from creation options to the persisted Spark.
+  const [rolesAttempt, setRolesAttempt] = useState<{
+    id: string | undefined;
+  }>();
+  const accessID = spark?.id ?? rolesAttempt?.id;
+  useLayoutEffect(() => {
     const controller = new AbortController();
     void (
-      spark
-        ? readSparkAccess(spark.id, controller.signal)
+      accessID
+        ? readSparkAccess(accessID, controller.signal)
         : sparkAccessOptions(controller.signal)
     )
       .then((access) => {
         if (controller.signal.aborted) return;
+        setAccessSignal(controller.signal);
         setRoles(access.subject_roles);
         setUsers(access.subject_users);
-        setGrants(access.grants);
+        resetGrants(access.grants);
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted)
@@ -74,7 +82,7 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
         if (!controller.signal.aborted) setRolesLoading(false);
       });
     return () => controller.abort();
-  }, [spark, rolesAttempt]);
+  }, [accessID, rolesAttempt, resetGrants]);
   const [name, setName] = useState(spark?.name ?? "");
   const [description, setDescription] = useState(spark?.description ?? "");
   const [disabled, setDisabled] = useState(spark?.disabled ?? false);
@@ -99,7 +107,7 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
 
   async function submit() {
     if (submittingRef.current) return;
-    if (rolesLoading || rolesError) {
+    if (rolesLoading || rolesError || !accessSignal) {
       setError(
         rolesError ?? i18n.t("sparkDrawer.waitForServerCreationAccessToLoad"),
       );
@@ -108,46 +116,45 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
     submittingRef.current = true;
     setSubmitting(true);
     setError(null);
+    let saved = false;
     try {
+      accessSignal.throwIfAborted();
       const existing = spark ?? created;
+      const input = { name: name.trim(), description, disabled, ...settings };
       const result = existing
-        ? await updateSpark(existing.id, {
-            name: name.trim(),
-            description,
-            disabled,
-            ...settings,
-          })
-        : await createSpark({
-            name: name.trim(),
-            description,
-            disabled,
-            ...settings,
-          });
+        ? await updateSpark(existing.id, input)
+        : await createSpark(input);
+      saved = true;
       if (!spark) setCreated(result);
-      try {
-        await saveAccessGrants(
-          `/api/v1/sparks/${encodeURIComponent(result.id)}/access`,
-          grants,
-          removedIDs,
-        );
-      } catch (cause) {
-        throw new Error(
-          i18n.t(
-            "sparkDrawer.sparkSavedButServerCreationAccessCouldNotBeSaved",
-            {
-              causeInstanceofError: cause instanceof Error ? cause.message : "",
-            },
-          ),
-          { cause },
-        );
-      }
+      await saveAccessGrants(
+        `/api/v1/sparks/${encodeURIComponent(result.id)}/access`,
+        grants,
+        removedGrantIDs,
+        accessSignal,
+        onGrantSaved,
+      );
+      accessSignal.throwIfAborted();
       onSaved(result);
       onClose();
     } catch (cause) {
-      setError(
+      if (accessSignal.aborted) return;
+      let detail =
         cause instanceof Error
           ? cause.message
-          : i18n.t("sparkDrawer.unableToAddTheSpark"),
+          : i18n.t("sparkDrawer.unableToAddTheSpark");
+      if (requiresGrantReview(cause)) {
+        detail = i18n.t("accessGrantFields.reviewChanges");
+        resetGrants([]);
+        setAccessSignal(undefined);
+        setRolesError(detail);
+      }
+      setError(
+        saved
+          ? i18n.t(
+              "sparkDrawer.sparkSavedButServerCreationAccessCouldNotBeSaved",
+              { causeInstanceofError: detail },
+            )
+          : detail,
       );
     } finally {
       submittingRef.current = false;
@@ -440,7 +447,8 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
                     onClick={() => {
                       setRolesLoading(true);
                       setRolesError(null);
-                      setRolesAttempt((attempt) => attempt + 1);
+                      setError(null);
+                      setRolesAttempt({ id: created?.id });
                     }}
                   >
                     {t("sparkDrawer.retry")}
@@ -454,10 +462,7 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
                   accessRoles={[
                     { id: 2, name: t("sparkDrawer.createServers") },
                   ]}
-                  onChange={(next, removedID) => {
-                    setGrants(next);
-                    if (removedID) setRemovedIDs([...removedIDs, removedID]);
-                  }}
+                  onChange={changeGrants}
                 />
               )}
               <p className="field-help">

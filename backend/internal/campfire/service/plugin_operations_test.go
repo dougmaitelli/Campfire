@@ -302,7 +302,7 @@ func TestDelegatedPluginOperationPermissions(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := access.GrantServer(ctx, admin, "game", AccessGrantInput{RoleID: &caller.RoleID, AccessRoleID: role.ID}); err != nil {
+			if _, err := access.GrantServer(ctx, admin, "game", AccessGrantInput{RoleID: &caller.RoleID, AccessRoleID: role.ID}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -313,7 +313,7 @@ func TestDelegatedPluginOperationPermissions(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if err := access.GrantServer(ctx, admin, "game", AccessGrantInput{Username: caller.Username, AccessRoleID: native.ID}); err != nil {
+				if _, err := access.GrantServer(ctx, admin, "game", AccessGrantInput{Username: caller.Username, AccessRoleID: native.ID}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -374,7 +374,7 @@ func TestDelegatedPluginOperationRechecksBothGrants(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := access.GrantServer(ctx, admin, "game", AccessGrantInput{Username: caller.Username, AccessRoleID: role.ID}); err != nil {
+			if _, err := access.GrantServer(ctx, admin, "game", AccessGrantInput{Username: caller.Username, AccessRoleID: role.ID}); err != nil {
 				t.Fatal(err)
 			}
 

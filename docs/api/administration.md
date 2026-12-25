@@ -65,6 +65,10 @@ The selected `ember` lists `images`, `required_ports`, `startup_choices` and vis
 
 For example, to grant a user a server role, look up the role in the server's `/access` response. If its ID is `7`, send `{"username":"alex","access_role_id":7}` to `/access/grants`. When assigning the same server role to a group, replace `username` with the group's numeric `role_id`. See [accounts and access](/Campfire/authentication/) for how the resulting grants combine.
 
+For both servers and Sparks, include `expected_grant_id` in a grant POST to guard against concurrent changes. Use `0` to create only if absent, or the grant's positive ID to update only that grant for the same subject. A mismatch returns `409` without changing the grant. Omitting the field preserves unconditional upsert behavior.
+
+A successful grant POST returns `204` with the numeric ID of the created or updated grant in the `Campfire-Grant-ID` response header. Older panels may omit it. In that case, review the current grants before removing one: another administrator may have replaced the grant for the same subject.
+
 ## Sparks
 
 All routes in this group require `sparks.manage`. A Spark represents one game host. Its configuration includes `name`, `description`, `disabled`, `game_address`, resource limits (`cpu_limit`, `memory_mb`, `disk_mb`), and `port_allocations`. A port allocation contains `bind_ip`, `start`, `end`, and `protocol`.

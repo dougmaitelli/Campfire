@@ -121,7 +121,7 @@ test("the MFA removal proof stays in the DELETE body; a JSON acknowledgement is 
   ]);
 });
 
-test("a failed grant addition must not proceed to removing old access", async () => {
+test("an ambiguous grant addition requires review before removing old access", async () => {
   const oldGrant = {
     id: 4,
     role_id: 2,
@@ -141,7 +141,7 @@ test("a failed grant addition must not proceed to removing old access", async ()
       [{ ...oldGrant, id: 0, role_id: 3, role_name: "User" }],
       [oldGrant.id],
     ),
-  ).rejects.toThrow("Expected HTTP 204");
+  ).rejects.toThrow(/review the current grants/i);
   expect(fetch.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual([
     "GET",
     "POST",
