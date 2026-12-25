@@ -204,14 +204,37 @@ export function defaultPorts(
     return row;
   });
 }
-export function defaultVariables(
+
+function inheritedName(ember: Ember | undefined) {
+  return ember?.name.slice(0, ResourceLimits.NameLength) ?? "";
+}
+
+// Only ordinary creation inherits these fields. Copies and imports carry
+// their own configuration, and revision review starts with saved values.
+export function emberDefaults(
   ember: Ember | undefined,
-): Record<string, string> {
-  return Object.fromEntries(
-    (ember?.variables ?? [])
-      .filter((variable) => !variable.hidden)
-      .map((variable) => [variable.name, variable.default]),
-  );
+  spark: Spark | undefined,
+  servers: Server[],
+  previous?: { name: string; ember: Ember | undefined },
+) {
+  const commands = Object.keys(ember?.startup_commands ?? {});
+  const name =
+    previous?.name.trim() && previous.name !== inheritedName(previous.ember)
+      ? previous.name
+      : inheritedName(ember);
+  return {
+    name,
+    ember_id: ember?.id ?? "",
+    image: Object.values(ember?.images ?? {})[0] ?? "",
+    startup_command: commands.length === 1 ? (commands[0] ?? "") : "",
+    startup_override: undefined,
+    variables: Object.fromEntries(
+      (ember?.variables ?? [])
+        .filter((variable) => !variable.hidden)
+        .map((variable) => [variable.name, variable.default]),
+    ),
+    ports: defaultPorts(spark, ember, servers),
+  };
 }
 // Copies keep the source targets and allocate new bindings on the destination.
 export function copyPorts(

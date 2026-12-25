@@ -192,6 +192,57 @@ test("the resources step reports edits and displays only the limits supplied by 
   expect(cpu.value).toBe("3");
 });
 
+test.each(["initial", "switch", "custom"])(
+  "new servers inherit the selected Ember's defaults (%s)",
+  async (mode) => {
+    const user = userEvent.setup();
+    const selected = {
+      ...ember,
+      id: "other",
+      name: "Other game",
+      images: { Default: "other:latest", Alternate: "other:stable" },
+      startup_commands: { Play: "./other" },
+      variables: [
+        { name: "WORLD", default: "forest", required: true, editable: true },
+      ],
+      required_ports: [
+        { container: 25567, protocol: port.protocol, primary: true },
+      ],
+    };
+    const embers = mode === "initial" ? [selected, ember] : [ember, selected];
+    const saveServer = vi
+      .spyOn(servers, "saveServer")
+      .mockResolvedValueOnce(server);
+    render(<ServerDrawer {...props} server={null} embers={embers} />);
+    if (mode !== "initial") {
+      if (mode === "custom")
+        await user.type(screen.getByLabelText("Server name"), " night");
+      await user.type(screen.getByDisplayValue("./server"), " --old");
+      await user.selectOptions(screen.getByLabelText("Ember"), selected.id);
+    }
+    expect(screen.getByDisplayValue("./other")).toBeTruthy();
+    for (const name of [
+      "Next: Variables",
+      "Next: Resources & ports",
+      "Next: Backups",
+      "Next: Access",
+      "Next: Review",
+      "Create server",
+    ]) {
+      await user.click(button(name));
+    }
+    expect(saveServer.mock.calls[0]?.[0]).toMatchObject({
+      name: mode === "custom" ? "Game night" : selected.name,
+      ember_id: selected.id,
+      image: "other:latest",
+      startup_command: "Play",
+      startup_override: "",
+      variables: { WORLD: "forest" },
+      ports: [{ ...port, container_port: 25567, host_port: 25567 }],
+    });
+  },
+);
+
 test("a Spark manager can reserve a declared port on create but cannot reuse an occupied allocation", async () => {
   const user = userEvent.setup();
   const allocated = { ...port, host_port: 25565 };

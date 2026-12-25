@@ -34,7 +34,7 @@ import {
   portMappingError,
   serverPorts,
   type PortRow,
-  defaultVariables,
+  emberDefaults,
 } from "../utils/serverDefaults";
 import { getBackupPolicy, type BackupPolicy } from "../api/backups";
 import { ConfirmDialog } from "../components/layout/ConfirmDialog";
@@ -228,24 +228,15 @@ export function ServerDrawer({
       return { ...server, ...emberConfiguration };
     }
     const spark = sparks.find((item) => !item.disabled);
-    const ember = embers[0];
     return {
-      name: ember?.name.slice(0, ResourceLimits.NameLength) ?? "",
+      ...emberDefaults(embers[0], spark, servers),
       description: "",
       game_address: "",
       spark_id: spark?.id ?? "",
-      ember_id: ember?.id ?? "",
-      image: Object.values(ember?.images ?? {})[0] ?? "",
-      startup_command:
-        Object.keys(ember?.startup_commands ?? {}).length === 1
-          ? (Object.keys(ember?.startup_commands ?? {})[0] ?? "")
-          : "",
-      variables: defaultVariables(ember),
       cpu_limit: 1,
       memory_mb: 1024,
       disk_mb: 10240,
       game_integration: false,
-      ports: defaultPorts(spark, ember, servers),
     };
   });
   const [operation, setOperation] = useState<"save" | "cancel" | null>(null);

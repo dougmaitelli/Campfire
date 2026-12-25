@@ -23,7 +23,7 @@ import {
 import {
   copyPorts,
   defaultPorts,
-  defaultVariables,
+  emberDefaults,
 } from "../../utils/serverDefaults";
 import { useAuthentication } from "../../hooks/useAuthentication";
 import type { ServerConfigurationChanges } from "../../utils/serverConfigurationChanges";
@@ -119,22 +119,10 @@ export function ServerGeneralStep({
             const selected = embers.find((item) => item.id === selectedValue);
             onChange({
               ...value,
-              name:
-                !server &&
-                (!value.name.trim() ||
-                  value.name ===
-                    ember?.name.slice(0, ResourceLimits.NameLength))
-                  ? (selected?.name.slice(0, ResourceLimits.NameLength) ?? "")
-                  : value.name,
-              ember_id: selectedValue,
-              startup_override: undefined,
-              startup_command:
-                Object.keys(selected?.startup_commands ?? {}).length === 1
-                  ? (Object.keys(selected?.startup_commands ?? {})[0] ?? "")
-                  : "",
-              image: Object.values(selected?.images ?? {})[0] ?? "",
-              variables: defaultVariables(selected),
-              ports: defaultPorts(spark, selected, servers),
+              ...emberDefaults(selected, spark, servers, {
+                name: value.name,
+                ember,
+              }),
             });
           }}
         >
