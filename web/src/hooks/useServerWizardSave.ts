@@ -36,6 +36,7 @@ type Target =
   | { kind: "create"; backupToken: string | undefined }
   | {
       kind: "copy";
+      signal: AbortSignal;
       sourceID: string;
       files: boolean;
       ownerID: number | undefined;
@@ -110,6 +111,8 @@ export function useServerWizardSave(
 
   async function save(request: SaveRequest) {
     const { target, schedule, policy, saveIntegrations, access } = request;
+    const copySignal = target.kind === "copy" ? target.signal : undefined;
+    copySignal?.throwIfAborted();
     const existing = "server" in target;
     // Any stage can report loss of visibility. Never publish an earlier PUT
     // or keep a retryable grant draft when the server itself is hidden.
@@ -125,6 +128,9 @@ export function useServerWizardSave(
         throw cause;
       },
     );
+
+    // Never start destination writes for a copy that has since been closed.
+    copySignal?.throwIfAborted();
 
     // The server exists even if one of its settings fails. Refresh the caller's
     // inventory, report which setting failed, and leave the wizard open to retry.
@@ -164,6 +170,7 @@ export function useServerWizardSave(
                 enabled: true,
                 only_when_running: false,
               },
+              copySignal,
             ),
           (detail, cause) => {
             if (isScheduleConflict(cause)) {

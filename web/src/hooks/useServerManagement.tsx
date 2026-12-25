@@ -17,12 +17,14 @@ import { OperationBanner } from "../components/status/OperationBanner";
 import { useResourceDetails } from "./useResourceDetails";
 import { serverOptions, type ServerOptions } from "../api/access";
 import { getCopyTemplate, type CopyTemplate } from "../api/copies";
+import type { ServerCopyMode } from "../drawers/ServerCopyFlow";
 import { canPerformServer } from "../permissions";
 import type { RuntimeStatus } from "../api/runtime";
 import {
   deleteServer,
   getServer,
   listServers,
+  restrictServerAccess,
   serverNeedsEmberReview,
   syncServerConfiguration,
   type Server,
@@ -60,7 +62,6 @@ export function useServerManagement(
   const canApplyRevision = canPerformServer(server, "updateEmber", session);
   const canSyncConfiguration = canPerformServer(server, "syncConfiguration");
   const canTransfer = canPerformServer(server, "transfer", session);
-  const canCopyFiles = !status?.busy && stoppedOrReady(status);
   const canConfigure = canPerformServer(server, "configure");
   const canEdit = canPerformServer(server, "edit");
   const [editor, setEditor] = useState<{
@@ -69,10 +70,14 @@ export function useServerManagement(
     mode: EditorMode;
   } | null>(null);
   const [copy, setCopy] = useState<{
-    template: CopyTemplate;
-    options: ServerOptions;
-    servers: Server[];
-    mode: "copy" | "quick";
+    sourceID: string;
+    mode: ServerCopyMode;
+    controller: AbortController;
+    prepared?: {
+      template: CopyTemplate;
+      options: ServerOptions;
+      servers: Server[];
+    };
   } | null>(null);
   const [transfer, setTransfer] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -81,6 +86,18 @@ export function useServerManagement(
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   const serverID = server?.id;
+  // Live page grants can only narrow the access established during preparation.
+  const source =
+    server && copy?.prepared
+      ? restrictServerAccess(server, copy.prepared.template.server)
+      : server;
+  const canCopy = canPerformServer(source, "copy", session);
+  const canCopyFiles = canPerformServer(source, "copyFiles", session);
+  const sourceReady =
+    status?.server_id === serverID &&
+    !status?.busy &&
+    !status?.runtime_recovery_pending &&
+    stoppedOrReady(status);
   const canRunPlugins = canPerformServer(server, "runPlugins", session);
   const loadPlugins = useMemo(
     () =>
@@ -125,7 +142,7 @@ export function useServerManagement(
       activeEditor.current = null;
     };
   }, [editor]);
-  const busy = loading || deleting || editor !== null;
+  const busy = loading || deleting || editor !== null || copy !== null;
   function openEditor(
     inventory: EditorInventory,
     mode: EditorMode = "configure",
@@ -136,35 +153,60 @@ export function useServerManagement(
   }
   const reviewEmber = () => openEditor("fleet", "updateEmber");
 
-  async function prepareCopy(mode: "copy" | "quick") {
-    if (!server || pending.current) return;
+  // Keep the same lifetime from preparation through destination setup. A
+  // revoked launch cannot complete later, even if access returns. After launch
+  // the wizard handles lost rights without discarding a created destination.
+  const launchAllowed = copy?.mode === "quick" ? canCopyFiles : canCopy;
+  if (
+    copy &&
+    (copy.sourceID !== serverID || (!copy.prepared && !launchAllowed))
+  )
+    setCopy(null);
+  const copyController = copy?.controller;
+  useLayoutEffect(() => () => copyController?.abort(), [copyController]);
+
+  async function prepareCopy(mode: ServerCopyMode) {
+    if (
+      !server ||
+      busy ||
+      pending.current ||
+      !canCopy ||
+      (mode === "quick" && (!canCopyFiles || !sourceReady))
+    )
+      return;
     const controller = new AbortController();
-    pending.current = controller;
-    setLoading(true);
+    const request = { sourceID: server.id, mode, controller };
+    setCopy(request);
     setError(null);
     const signal = AbortSignal.any([
       controller.signal,
       AbortSignal.timeout(API_READ_TIMEOUT_MS),
     ]);
     try {
-      const [template, options, servers] = await Promise.all([
+      const [response, options, servers] = await Promise.all([
         getCopyTemplate(server.id, signal),
         serverOptions(signal),
         listServers(signal),
       ]);
-      if (!controller.signal.aborted) {
-        setCopy({ template, options, servers, mode });
-      }
+      signal.throwIfAborted();
+      const fleetSource = servers.find((item) => item.id === request.sourceID);
+      if (!fleetSource) throw new Error(t("serverCopy.copyDenied"));
+      // Either concurrent read may have observed a revocation first.
+      const template = {
+        ...response,
+        server: restrictServerAccess(response.server, fleetSource),
+      };
+      setCopy((current) =>
+        current === request
+          ? { ...request, prepared: { template, options, servers } }
+          : current,
+      );
     } catch (cause) {
-      if (!controller.signal.aborted)
-        setError(
-          cause instanceof Error ? cause.message : t("serverCopy.unableToLoad"),
-        );
-    } finally {
-      if (pending.current === controller) {
-        pending.current = null;
-        setLoading(false);
-      }
+      if (controller.signal.aborted) return;
+      setCopy(null);
+      setError(
+        cause instanceof Error ? cause.message : t("serverCopy.unableToLoad"),
+      );
     }
   }
 
@@ -200,7 +242,7 @@ export function useServerManagement(
   }
 
   async function syncConfiguration() {
-    if (!server || pending.current || !canSyncConfiguration) return;
+    if (!server || pending.current || copy || !canSyncConfiguration) return;
     const controller = new AbortController();
     pending.current = controller;
     setLoading(true);
@@ -241,7 +283,7 @@ export function useServerManagement(
           } satisfies ActionMenuItem,
         ]
       : []),
-    ...(canPerformServer(server, "copy", session)
+    ...(canCopy
       ? [
           {
             label: t("serverCopy.copy"),
@@ -251,12 +293,12 @@ export function useServerManagement(
           } satisfies ActionMenuItem,
         ]
       : []),
-    ...(canPerformServer(server, "copyFiles", session)
+    ...(canCopyFiles
       ? [
           {
             label: t("serverCopy.quickCopy"),
             icon: "servers",
-            disabled: busy || !canCopyFiles,
+            disabled: busy || !sourceReady,
             onSelect: () => void prepareCopy("quick"),
           } satisfies ActionMenuItem,
         ]
@@ -371,19 +413,26 @@ export function useServerManagement(
             }}
           />
         )}
-        {copy && (
+        {copy?.prepared && (
           <ServerCopyFlow
             source={server}
             mode={copy.mode}
+            signal={copy.controller.signal}
+            canCopy={canCopy}
             canCopyFiles={canCopyFiles}
-            template={copy.template}
-            options={copy.options}
-            servers={copy.servers}
-            onClose={() => setCopy(null)}
+            sourceReady={sourceReady}
+            template={copy.prepared.template}
+            options={copy.prepared.options}
+            servers={copy.prepared.servers}
+            onClose={() => {
+              if (!copy.controller.signal.aborted) setCopy(null);
+            }}
             onSaved={(saved) => {
-              if (saved.id === server.id) onSaved(saved);
+              if (!copy.controller.signal.aborted && saved.id === server.id)
+                onSaved(saved);
             }}
             onSubmitted={() => {
+              if (copy.controller.signal.aborted) return;
               setCopy(null);
               window.location.hash = serverActivityURL(server.id, {
                 kind: ActivityFilterKind.Operations,

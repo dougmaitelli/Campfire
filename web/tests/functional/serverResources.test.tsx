@@ -320,7 +320,15 @@ test("a copy can change its free host allocation but cannot reserve a new one", 
     <ServerDrawer
       {...props}
       server={null}
-      copy={{ server: source, ember, policy }}
+      copy={{
+        server: source,
+        ember,
+        policy,
+        canCopy: true,
+        canCopyFiles: false,
+        filesIssue: "No file access",
+        signal: new AbortController().signal,
+      }}
     />,
   );
   await user.click(button("Next: Resources & ports"));

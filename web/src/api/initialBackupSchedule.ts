@@ -16,7 +16,9 @@ export interface InitialBackupAttempt {
 export async function syncInitialBackupSchedule(
   attempt: InitialBackupAttempt,
   desired: ScheduleInput | null,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted();
   if (!attempt.schedule) {
     const recovering = !!attempt.draft;
     if (!attempt.draft && desired) {
@@ -38,6 +40,7 @@ export async function syncInitialBackupSchedule(
       throw cause;
     }
   }
+  signal?.throwIfAborted();
   try {
     if (desired)
       attempt.schedule = await saveSchedule(desired, attempt.schedule);

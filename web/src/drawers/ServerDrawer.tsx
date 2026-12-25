@@ -64,8 +64,14 @@ import { ServerAccessStep } from "../components/servers/ServerAccessStep";
 import { ServerReviewStep } from "../components/servers/ServerReviewStep";
 
 interface ServerDrawerProps {
-  copy?: CopyTemplate | undefined;
-  canCopyFiles?: boolean;
+  copy?:
+    | (CopyTemplate & {
+        signal: AbortSignal;
+        canCopy: boolean;
+        canCopyFiles: boolean;
+        filesIssue: string | null;
+      })
+    | undefined;
   backup?: StagedServerBackup | undefined;
   s3Configured: boolean;
   runtimeRestricted?: boolean;
@@ -84,7 +90,6 @@ interface ServerDrawerProps {
 
 export function ServerDrawer({
   copy,
-  canCopyFiles = false,
   backup: stagedBackup,
   s3Configured,
   runtimeRestricted = false,
@@ -267,7 +272,12 @@ export function ServerDrawer({
   }
   const [error, setError] = useState<string | null>(null);
   const [copyFiles, setCopyFiles] = useState(false);
-  const copyFilesBlocked = copyFiles && !canCopyFiles && !createdServer;
+  // After creation, retries only finish settings on the destination.
+  const copyDenied =
+    copy && !createdServer && !copy.canCopy ? t("serverCopy.copyDenied") : null;
+  const copyIssue =
+    copyDenied ??
+    (copy && copyFiles && !createdServer ? copy.filesIssue : null);
   const [backupPolicy, setBackupPolicy] = useState<BackupPolicy | null>(() =>
     copy
       ? copy.policy
@@ -454,7 +464,7 @@ export function ServerDrawer({
   }
 
   async function save() {
-    if (submitting.current) return;
+    if (submitting.current || copyIssue !== null) return;
     if (portError) {
       setError(portError);
       return;
@@ -480,6 +490,7 @@ export function ServerDrawer({
         target: copy
           ? {
               kind: "copy",
+              signal: copy.signal,
               sourceID: copy.server.id,
               files: copyFiles,
               ownerID: admin ? ownerID : undefined,
@@ -499,7 +510,7 @@ export function ServerDrawer({
         access:
           canShare && accessDirty && access
             ? {
-                signal: server ? access.signal : undefined,
+                signal: server ? access.signal : copy?.signal,
                 grants,
                 removedGrantIDs,
                 ownerID,
@@ -527,7 +538,7 @@ export function ServerDrawer({
     <Wizard
       allowAllSteps={server !== null}
       busy={busy}
-      error={error}
+      error={copyDenied ?? error}
       finishLabel={
         copy
           ? t("serverCopy.copy")
@@ -555,7 +566,7 @@ export function ServerDrawer({
         {
           id: "basics",
           title: t("serverDrawer.general"),
-          canAdvance: !copyFilesBlocked,
+          canAdvance: copyIssue === null,
           changed: changed.general,
           validate: () =>
             copy && serverNeedsEmberReview(copy.server)
@@ -593,7 +604,8 @@ export function ServerDrawer({
                 copy && {
                   source: copy.server,
                   files: copyFiles,
-                  canCopyFiles,
+                  canCopyFiles: copy.canCopyFiles,
+                  filesIssue: copy.filesIssue,
                   onFilesChange: setCopyFiles,
                 }
               }
@@ -727,10 +739,8 @@ export function ServerDrawer({
           id: "review",
           title: t("common.review"),
           changed: changed.review,
-          validate: () =>
-            copyFilesBlocked
-              ? t("serverCopy.filesUnavailable")
-              : (portError ?? integrations.validate()),
+          canAdvance: copyIssue === null,
+          validate: () => copyIssue ?? portError ?? integrations.validate(),
           content: (
             <ServerReviewStep
               value={value}

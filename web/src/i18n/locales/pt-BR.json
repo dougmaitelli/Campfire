@@ -1785,6 +1785,8 @@
     "copy": "Copiar",
     "quickCopy": "Cópia rápida",
     "copyFiles": "Copiar arquivos do jogo",
+    "copyDenied": "Você não tem permissão para copiar este servidor.",
+    "filesDenied": "Você não tem permissão para copiar os arquivos do jogo deste servidor.",
     "filesUnavailable": "Para copiar os arquivos do jogo, aguarde até que o servidor de origem esteja pronto ou parado.",
     "reviewFiles": "Crie o servidor e copie os arquivos do jogo em segundo plano. O destino permanecerá parado após a conclusão.",
     "liveBackup": "Inclua os arquivos instalados, dados salvos e mods usando um backup completo. Uma origem em execução continuará em execução.",

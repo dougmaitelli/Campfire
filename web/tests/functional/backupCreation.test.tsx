@@ -1,7 +1,8 @@
 import { StrictMode, type ComponentProps, type ReactNode } from "react";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
   act,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -64,13 +65,14 @@ vi.mock("../../src/api/runtime", async () => ({
   serverAction: vi.fn(),
 }));
 
+const session = {
+  admin: false,
+  user_id: 1,
+  permissions: [Permission.ServersCreate],
+};
 vi.mock("../../src/hooks/useAuthentication", () => ({
   useAuthentication: () => ({
-    session: {
-      admin: false,
-      user_id: 1,
-      permissions: [Permission.ServersCreate],
-    },
+    session,
   }),
 }));
 vi.mock("../../src/api/backupImports", async () => ({
@@ -163,47 +165,66 @@ const spark = {
   created_at: original.created_at,
 };
 
+const settingsOnly = [Permission.ServerView, Permission.ServerConfigure];
+const copySource = {
+  ...original,
+  permissions: [...settingsOnly, Permission.ServerFilesRead],
+};
+const copyTemplate: copies.CopyTemplate = {
+  server: copySource,
+  ember: backup.ember,
+  policy: {
+    storage: BackupStorage.Local,
+    local_keep_last: 0,
+    local_max_age_days: 0,
+    remote_keep_last: 0,
+    remote_max_age_days: 0,
+  },
+};
 function copyActions() {
-  const source = {
-    ...original,
-    permissions: [
-      Permission.ServerView,
-      Permission.ServerConfigure,
-      Permission.ServerFilesRead,
-    ],
-  };
-  vi.mocked(listServers).mockResolvedValue([source]);
+  const route = window.location.hash;
+  onTestFinished(() => {
+    window.location.hash = route;
+    vi.mocked(saveSchedule).mockClear();
+    session.permissions = [Permission.ServersCreate];
+  });
+  vi.mocked(listServers).mockResolvedValue([copySource]);
   vi.mocked(serverOptions).mockResolvedValue({
     sparks: [spark],
     embers: [backup.ember],
     s3_available: false,
   });
-  vi.spyOn(copies, "getCopyTemplate").mockResolvedValue({
-    server: source,
-    ember: backup.ember,
-    policy: {
-      storage: BackupStorage.Local,
-      local_keep_last: 0,
-      local_max_age_days: 0,
-      remote_keep_last: 0,
-      remote_max_age_days: 0,
-    },
-  });
+  vi.spyOn(copies, "getCopyTemplate").mockResolvedValue(copyTemplate);
   function Management({
     state,
     ready = false,
+    live = copySource,
+    statusID = live.id,
+    busy = false,
+    recoveryPending = false,
   }: {
     state: RuntimeState;
     ready?: boolean;
+    live?: typeof original;
+    statusID?: string;
+    busy?: boolean;
+    recoveryPending?: boolean;
   }) {
-    const { actions, dialogs } = useServerManagement(
-      source,
-      runtimeStatus({ server_id: source.id, state, ready }),
+    const { actions, dialogs, error } = useServerManagement(
+      live,
+      runtimeStatus({
+        server_id: statusID,
+        state,
+        ready,
+        busy,
+        runtime_recovery_pending: recoveryPending,
+      }),
       vi.fn(),
     );
     return (
       <>
         <ActionMenu label="Server actions" items={actions} />
+        {error && <div role="alert">{error}</div>}
         {dialogs}
       </>
     );
@@ -212,9 +233,152 @@ function copyActions() {
   const menu = screen.getByRole("menu", { hidden: true });
   menu.removeAttribute("popover");
   Object.assign(menu, { hidePopover: vi.fn() });
-  return (state: RuntimeState, ready = false) =>
-    view.rerender(<Management state={state} ready={ready} />);
+  return (
+    state: RuntimeState,
+    ready = false,
+    overrides: Partial<ComponentProps<typeof Management>> = {},
+  ) => view.rerender(<Management state={state} ready={ready} {...overrides} />);
 }
+
+test("copy preparation rejects a template for another source", async () => {
+  const user = userEvent.setup();
+  copyActions();
+  vi.mocked(copies.getCopyTemplate).mockRestore();
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    Response.json({
+      ...copyTemplate,
+      server: { ...copySource, id: "other" },
+    }),
+  );
+  await user.click(screen.getByRole("menuitem", { name: "Copy" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /unexpected server copy response/i,
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test.each([
+  {
+    name: "Quick copy",
+    change: "file access loss",
+    live: { ...copySource, permissions: settingsOnly },
+  },
+  {
+    name: "Copy",
+    change: "configure access loss",
+    live: { ...copySource, permissions: [Permission.ServerView] },
+  },
+  {
+    name: "Copy",
+    change: "a source switch",
+    live: { ...copySource, id: "replacement" },
+  },
+])("pending $name is cancelled on $change", async ({ name, live }) => {
+  const user = userEvent.setup();
+  const setStatus = copyActions();
+  const old = Promise.withResolvers<copies.CopyTemplate>();
+  const template = vi
+    .mocked(copies.getCopyTemplate)
+    .mockReturnValueOnce(old.promise);
+  setStatus(RuntimeState.Stopped);
+  await user.click(screen.getByRole("menuitem", { name }));
+  const signal = template.mock.calls[0]![1];
+  setStatus(RuntimeState.Stopped, false, { live });
+  expect(signal.aborted).toBe(true);
+  setStatus(RuntimeState.Stopped);
+  const next = name === "Copy" ? "Quick copy" : "Copy";
+  await user.click(screen.getByRole("menuitem", { name: next }));
+  const replacement = await screen.findByRole("dialog");
+  await act(async () => old.resolve(copyTemplate));
+  expect(screen.getByRole("dialog")).toBe(replacement);
+  expect(template).toHaveBeenCalledTimes(2);
+});
+
+test("a pending settings copy keeps the draft but cannot offer files after file access loss", async () => {
+  const user = userEvent.setup();
+  const setStatus = copyActions();
+  const pending = Promise.withResolvers<copies.CopyTemplate>();
+  vi.mocked(copies.getCopyTemplate).mockReturnValueOnce(pending.promise);
+  await user.click(screen.getByRole("menuitem", { name: "Copy" }));
+  setStatus(RuntimeState.Stopped, false, {
+    live: { ...copySource, permissions: settingsOnly },
+  });
+  await act(async () => pending.resolve(copyTemplate));
+  await screen.findByRole("dialog");
+  expect(
+    screen.queryByRole("checkbox", { name: "Copy game files" }),
+  ).toBeNull();
+  expect((await reviewCopy(user)).disabled).toBe(false);
+});
+
+test.each([
+  ["Copy", "template"],
+  ["Quick copy", "template"],
+  ["Copy", "fleet"],
+  ["Quick copy", "fleet"],
+])(
+  "%s respects file access lost in the %s read before the next poll",
+  async (name, read) => {
+    const user = userEvent.setup();
+    const setStatus = copyActions();
+    const restricted = { ...copySource, permissions: settingsOnly };
+    if (read === "template") {
+      vi.mocked(copies.getCopyTemplate).mockResolvedValueOnce({
+        ...copyTemplate,
+        server: restricted,
+      });
+    } else {
+      vi.mocked(listServers).mockResolvedValueOnce([
+        { ...copySource, id: "other" },
+        restricted,
+      ]);
+    }
+    setStatus(RuntimeState.Stopped);
+    await user.click(screen.getByRole("menuitem", { name }));
+    await screen.findByRole("dialog");
+    if (name === "Copy") {
+      expect(
+        screen.queryByRole("checkbox", { name: "Copy game files" }),
+      ).toBeNull();
+      const create = vi
+        .spyOn(copies, "createServerCopy")
+        .mockResolvedValue({ ...original, id: "destination" });
+      await user.click(await reviewCopy(user));
+      expect(create).toHaveBeenCalledExactlyOnceWith(
+        copySource.id,
+        expect.anything(),
+        false,
+        null,
+        undefined,
+      );
+    } else {
+      const quick = vi
+        .spyOn(copies, "quickCopyServer")
+        .mockResolvedValue({ ...original, id: "destination" });
+      const submit = screen.getByRole<HTMLButtonElement>("button", { name });
+      await user.click(submit);
+      expect(quick).not.toHaveBeenCalled();
+      expect(submit.disabled).toBe(true);
+    }
+  },
+);
+
+test.each(["Copy", "Quick copy"])(
+  "%s rejects preparation when the source is missing from the fleet",
+  async (name) => {
+    const user = userEvent.setup();
+    const setStatus = copyActions();
+    vi.mocked(listServers).mockResolvedValueOnce([
+      { ...copySource, id: "other" },
+    ]);
+    setStatus(RuntimeState.Stopped);
+    await user.click(screen.getByRole("menuitem", { name }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /permission to copy this server/,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
 
 test("quick copy requires a ready or stopped source even after opening", async () => {
   const user = userEvent.setup();
@@ -233,42 +397,253 @@ test("quick copy requires a ready or stopped source even after opening", async (
   expect(submit.disabled).toBe(true);
   setStatus(RuntimeState.Running, true);
   expect(submit.disabled).toBe(false);
+  const quick = vi
+    .spyOn(copies, "quickCopyServer")
+    .mockResolvedValue({ ...original, id: "destination" });
+  setStatus(RuntimeState.Stopped, false, { recoveryPending: true });
+  await user.click(submit);
+  expect(quick).not.toHaveBeenCalled();
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByText(/ready or stopped/)).toBeTruthy();
+  setStatus(RuntimeState.Running, true, {
+    live: { ...copySource, permissions: settingsOnly },
+  });
+  expect(screen.queryByRole("menuitem", { name: "Quick copy" })).toBeNull();
+  await user.click(submit);
+  expect(quick).not.toHaveBeenCalled();
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByText(/permission to copy game files/)).toBeTruthy();
+  expect(screen.queryByText(/ready or stopped/)).toBeNull();
+  setStatus(RuntimeState.Running, true, { busy: true });
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByText(/ready or stopped/)).toBeTruthy();
+  setStatus(RuntimeState.Running, true, { statusID: "different" });
+  expect(submit.disabled).toBe(true);
+  setStatus(RuntimeState.Stopped);
+  await user.click(submit);
+  expect(quick).toHaveBeenCalledExactlyOnceWith(copySource.id, spark.id);
 });
 
-test("a file copy cannot submit during startup but can switch to settings only offline", async () => {
+async function reviewCopy(
+  user: ReturnType<typeof userEvent.setup>,
+  schedule = false,
+) {
+  for (const name of [
+    "Next: Resources & ports",
+    "Next: Backups",
+    "Next: Access",
+    "Next: Review",
+  ]) {
+    await user.click(screen.getByRole("button", { name }));
+    if (schedule && name === "Next: Backups") {
+      await user.click(
+        screen.getByRole("checkbox", { name: "Create a backup schedule" }),
+      );
+      await screen.findByText("Next runs");
+    }
+  }
+  return screen.getByRole<HTMLButtonElement>("button", { name: "Copy" });
+}
+
+test.each(["offline", "with recovery pending", "without file access"])(
+  "a file copy requires an explicit switch to settings only %s",
+  async (reason) => {
+    const user = userEvent.setup();
+    const setStatus = copyActions();
+    const create = vi
+      .spyOn(copies, "createServerCopy")
+      .mockResolvedValue({ ...original, id: "destination" });
+    await user.click(screen.getByRole("menuitem", { name: "Copy" }));
+    const files = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Copy game files",
+    });
+    expect(files.disabled).toBe(true);
+    setStatus(RuntimeState.Running, true);
+    await user.click(files);
+    const submit = await reviewCopy(user);
+    expect(submit.disabled).toBe(false);
+    if (reason === "offline") {
+      setStatus(RuntimeState.Running);
+      expect(submit.disabled).toBe(true);
+      setStatus(RuntimeState.Offline);
+    } else if (reason === "with recovery pending") {
+      setStatus(RuntimeState.Running, true, { recoveryPending: true });
+    } else {
+      setStatus(RuntimeState.Running, true, {
+        live: { ...copySource, permissions: settingsOnly },
+      });
+    }
+    fireEvent.submit(submit.form!);
+    expect(create).not.toHaveBeenCalled();
+    expect(submit.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(
+      reason === "without file access"
+        ? /permission to copy game files/
+        : /ready or stopped/,
+    );
+    await user.click(screen.getByRole("button", { name: /General/ }));
+    const selected = screen.getByRole<HTMLInputElement>("checkbox", {
+      name: "Copy game files",
+    });
+    expect(selected.checked).toBe(true);
+    await user.click(selected);
+    expect(!selected.isConnected || selected.disabled).toBe(true);
+    await user.click(await reviewCopy(user));
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      copySource.id,
+      expect.anything(),
+      false,
+      null,
+      undefined,
+    );
+  },
+);
+
+test.each(["configure", "create"])(
+  "settings-only review cannot submit after %s access is revoked",
+  async (permission) => {
+    const user = userEvent.setup();
+    const setStatus = copyActions();
+    const create = vi
+      .spyOn(copies, "createServerCopy")
+      .mockResolvedValue({ ...original, id: "destination" });
+    await user.click(screen.getByRole("menuitem", { name: "Copy" }));
+    await screen.findByRole("checkbox", { name: "Copy game files" });
+    const submit = await reviewCopy(user);
+    expect(submit.disabled).toBe(false);
+    if (permission === "create") {
+      session.permissions = [];
+      setStatus(RuntimeState.Stopped);
+    } else {
+      setStatus(RuntimeState.Stopped, false, {
+        live: {
+          ...copySource,
+          permissions: [Permission.ServerView, Permission.ServerFilesRead],
+        },
+      });
+    }
+    fireEvent.submit(submit.form!);
+    expect(create).not.toHaveBeenCalled();
+    expect(submit.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /permission to copy this server/,
+    );
+  },
+);
+
+test("a created copy retries its destination schedule without source rights or readiness", async () => {
   const user = userEvent.setup();
   const setStatus = copyActions();
+  const create = vi
+    .spyOn(copies, "createServerCopy")
+    .mockResolvedValue({ ...original, id: "destination" });
+  const schedules = vi
+    .mocked(saveSchedule)
+    .mockClear()
+    .mockRejectedValueOnce(new Error("schedule unavailable"));
+  setStatus(RuntimeState.Stopped);
   await user.click(screen.getByRole("menuitem", { name: "Copy" }));
-  const files = await screen.findByRole<HTMLInputElement>("checkbox", {
-    name: "Copy game files",
+  await user.click(
+    await screen.findByRole("checkbox", { name: "Copy game files" }),
+  );
+  await user.click(await reviewCopy(user, true));
+  await screen.findByText(/schedule unavailable/);
+  setStatus(RuntimeState.Offline, false, {
+    live: { ...copySource, permissions: [Permission.ServerView] },
   });
-  expect(files.disabled).toBe(true);
-  setStatus(RuntimeState.Running, true);
-  await user.click(files);
-  const review = async () => {
-    for (const name of [
-      "Next: Resources & ports",
-      "Next: Backups",
-      "Next: Access",
-      "Next: Review",
-    ]) {
-      await user.click(screen.getByRole("button", { name }));
-    }
-    return screen.getByRole<HTMLButtonElement>("button", { name: "Copy" });
-  };
-  const submit = await review();
-  expect(submit.disabled).toBe(false);
-  setStatus(RuntimeState.Running);
-  expect(submit.disabled).toBe(true);
-  setStatus(RuntimeState.Offline);
-  await user.click(screen.getByRole("button", { name: /General/ }));
-  const selected = screen.getByRole<HTMLInputElement>("checkbox", {
-    name: "Copy game files",
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(create).toHaveBeenCalledExactlyOnceWith(
+    copySource.id,
+    expect.anything(),
+    true,
+    null,
+    undefined,
+  );
+  expect(
+    schedules.mock.calls.map(([input]) => [input.server_id, input.enabled]),
+  ).toEqual([
+    ["destination", false],
+    ["destination", false],
+    ["destination", true],
+  ]);
+});
+
+test.each(["Quick copy", "Copy"])(
+  "a late %s response cannot start more writes, navigate or close a replacement",
+  async (name) => {
+    const user = userEvent.setup();
+    const setStatus = copyActions();
+    const old = Promise.withResolvers<typeof original>();
+    const create = vi
+      .spyOn(
+        copies,
+        name === "Quick copy" ? "quickCopyServer" : "createServerCopy",
+      )
+      .mockReturnValueOnce(old.promise);
+    const schedules = vi.mocked(saveSchedule).mockClear();
+    setStatus(RuntimeState.Stopped);
+    await user.click(screen.getByRole("menuitem", { name }));
+    await screen.findByRole("dialog");
+    await user.click(
+      name === "Copy"
+        ? await reviewCopy(user, true)
+        : screen.getByRole("button", { name }),
+    );
+    expect(create).toHaveBeenCalledOnce();
+    const other = { ...copySource, id: "other" };
+    setStatus(RuntimeState.Stopped, false, { live: other });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    vi.mocked(copies.getCopyTemplate).mockResolvedValueOnce({
+      ...copyTemplate,
+      server: other,
+    });
+    vi.mocked(listServers).mockResolvedValueOnce([copySource, other]);
+    await user.click(screen.getByRole("menuitem", { name: "Quick copy" }));
+    const replacement = await screen.findByRole("dialog");
+    const route = "#servers/other";
+    window.location.hash = route;
+    await act(async () => old.resolve({ ...original, id: "destination" }));
+    expect(schedules).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe(route);
+    expect(screen.getByRole("dialog")).toBe(replacement);
+  },
+);
+
+test("a copy closed by a source switch cannot activate a pending schedule", async () => {
+  const user = userEvent.setup();
+  const setStatus = copyActions();
+  vi.spyOn(copies, "createServerCopy").mockResolvedValue({
+    ...original,
+    id: "destination",
   });
-  expect(selected.checked).toBe(true);
-  await user.click(selected);
-  expect(selected.disabled).toBe(true);
-  expect((await review()).disabled).toBe(false);
+  const pending = Promise.withResolvers<void>();
+  const schedules = vi
+    .mocked(saveSchedule)
+    .mockClear()
+    .mockImplementationOnce(async (input) => {
+      await pending.promise;
+      return {
+        ...input,
+        id: "draft",
+        revision: 1,
+        created_at: 1,
+        run_as_user_id: 1,
+        username: "admin",
+        next_run_at: 0,
+      };
+    });
+  await user.click(screen.getByRole("menuitem", { name: "Copy" }));
+  await screen.findByRole("dialog");
+  await user.click(await reviewCopy(user, true));
+  expect(schedules).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ server_id: "destination", enabled: false }),
+  );
+  setStatus(RuntimeState.Stopped, false, {
+    live: { ...copySource, id: "other" },
+  });
+  await act(async () => pending.resolve());
+  expect(schedules).toHaveBeenCalledOnce();
 });
 
 test("metadata refreshes preserve an open editor's backup policy draft", async () => {

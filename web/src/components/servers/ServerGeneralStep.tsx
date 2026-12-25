@@ -12,7 +12,6 @@ import { Textarea } from "../forms/Textarea";
 import { InlineMessage } from "../status/InlineMessage";
 import { Select } from "../forms/Select";
 import { serverNeedsEmberReview } from "../../api/servers";
-import { canPerformServer } from "../../permissions";
 import type { Server } from "../../api/servers";
 import type { Spark } from "../../api/sparks";
 import type { Ember } from "../../api/embers";
@@ -25,7 +24,6 @@ import {
   defaultPorts,
   emberDefaults,
 } from "../../utils/serverDefaults";
-import { useAuthentication } from "../../hooks/useAuthentication";
 import type { ServerConfigurationChanges } from "../../utils/serverConfigurationChanges";
 
 interface Props {
@@ -48,6 +46,7 @@ interface Props {
         source: Server;
         files: boolean;
         canCopyFiles: boolean;
+        filesIssue: string | null;
         onFilesChange: (files: boolean) => void;
       }
     | undefined;
@@ -74,7 +73,6 @@ export function ServerGeneralStep({
 }: Props) {
   const { t } = useTranslation();
   const links = useResourceLinks();
-  const session = useAuthentication().session;
   const identityLocked = server !== null || created;
   return (
     <div className="form-stack page-inset">
@@ -229,22 +227,18 @@ export function ServerGeneralStep({
           ))}
         </Select>
       </FormField>
-      {copy && canPerformServer(copy.source, "copyFiles", session) && (
+      {copy && (copy.files || copy.canCopyFiles) && (
         <div className="form-stack form-stack-compact">
           <CheckboxField
             aria-describedby="copy-files-help"
             checked={copy.files}
-            disabled={created || (!copy.files && !copy.canCopyFiles)}
+            disabled={created || (!copy.files && copy.filesIssue !== null)}
             onChange={(event) => copy.onFilesChange(event.target.checked)}
           >
             {t("serverCopy.copyFiles")}
           </CheckboxField>
           <p className="field-help" id="copy-files-help">
-            {t(
-              copy.canCopyFiles
-                ? "serverCopy.liveBackup"
-                : "serverCopy.filesUnavailable",
-            )}
+            {copy.filesIssue ?? t("serverCopy.liveBackup")}
           </p>
         </div>
       )}

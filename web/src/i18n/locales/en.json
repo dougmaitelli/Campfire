@@ -1785,6 +1785,8 @@
     "copy": "Copy",
     "quickCopy": "Quick copy",
     "copyFiles": "Copy game files",
+    "copyDenied": "You do not have permission to copy this server.",
+    "filesDenied": "You do not have permission to copy game files from this server.",
     "filesUnavailable": "To copy game files, wait until the source server is ready or stopped.",
     "reviewFiles": "Create the server and copy its game files in the background. The destination will remain stopped when complete.",
     "liveBackup": "Include installed files, saves, and mods using a full backup. A running source stays running.",

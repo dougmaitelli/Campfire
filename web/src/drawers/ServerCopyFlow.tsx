@@ -17,7 +17,10 @@ export type ServerCopyMode = "copy" | "quick";
 export function ServerCopyFlow({
   source,
   mode,
+  signal,
+  canCopy,
   canCopyFiles,
+  sourceReady,
   template,
   options,
   servers,
@@ -27,7 +30,10 @@ export function ServerCopyFlow({
 }: {
   source: Server;
   mode: ServerCopyMode;
+  signal: AbortSignal;
+  canCopy: boolean;
   canCopyFiles: boolean;
+  sourceReady: boolean;
   template: CopyTemplate;
   options: ServerOptions;
   servers: Server[];
@@ -49,12 +55,16 @@ export function ServerCopyFlow({
   const pending = useRef(false);
   const created = useRef(false);
   const spark = choices.find((item) => item.id === sparkID);
+  const filesIssue = !canCopyFiles
+    ? t("serverCopy.filesDenied")
+    : !sourceReady
+      ? t("serverCopy.filesUnavailable")
+      : null;
 
   if (mode === "copy")
     return (
       <ServerDrawer
-        copy={template}
-        canCopyFiles={canCopyFiles}
+        copy={{ ...template, canCopy, canCopyFiles, filesIssue, signal }}
         server={null}
         s3Configured={options.s3_available}
         sparks={options.sparks}
@@ -72,9 +82,9 @@ export function ServerCopyFlow({
     );
 
   const needsUpdate = serverNeedsEmberReview(template.server);
-  const canSubmit = canCopyFiles && !!spark && !needsUpdate;
+  const canSubmit = filesIssue === null && !!spark && !needsUpdate;
   async function submit() {
-    if (pending.current || !canSubmit) return;
+    if (pending.current || signal.aborted || !canSubmit) return;
     pending.current = true;
     setBusy(true);
     setError(null);
@@ -116,11 +126,7 @@ export function ServerCopyFlow({
     >
       <div className="panel-content form-stack page-inset">
         {error && <InlineMessage role="alert">{error}</InlineMessage>}
-        {!canCopyFiles && (
-          <InlineMessage tone="info">
-            {t("serverCopy.filesUnavailable")}
-          </InlineMessage>
-        )}
+        {filesIssue && <InlineMessage tone="info">{filesIssue}</InlineMessage>}
         {needsUpdate && (
           <InlineMessage tone="info">
             {t("serverCopy.updateRequired")}
