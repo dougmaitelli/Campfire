@@ -6,7 +6,8 @@ import {
   seedServerIDs,
 } from "./fixtures";
 import { loginWithApi } from "./auth";
-import type { Role } from "../web/src/api/access";
+import { addServerMember, createServerRole } from "./roles";
+import { Permission } from "../web/src/contracts/permissions";
 import { login, openServerTab } from "./screens";
 
 for (const access of ["read", "create", "restore"] as const) {
@@ -17,32 +18,22 @@ for (const access of ["read", "create", "restore"] as const) {
   }) => {
     const { csrf_token } = await loginWithApi(request);
     const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
-    const roleResponse = await request.post("/api/v1/roles", {
-      headers,
-      data: {
-        name: `Backup ${access} access`,
-        scope: "server",
-        permissions: [
-          "server.view",
-          "server.backups.read",
-          "server.backups.download",
-          ...(access === "read" ? [] : [`server.backups.${access}`]),
-        ],
-      },
+    const permissions = [
+      Permission.ServerView,
+      Permission.ServerBackupsRead,
+      Permission.ServerBackupsDownload,
+    ];
+    if (access === "create") permissions.push(Permission.ServerBackupsCreate);
+    if (access === "restore") permissions.push(Permission.ServerBackupsRestore);
+    const role = await createServerRole(request, headers, {
+      name: `Backup ${access} access`,
+      permissions,
     });
-    expect(roleResponse.ok()).toBeTruthy();
-    const role = (await roleResponse.json()) as Role;
-    expect(
-      (
-        await request.post(
-          `/api/v1/servers/${seedServerIDs.survival}/members`,
-          {
-            headers,
-            data: { username: "viewer", role_id: role.id },
-          },
-        )
-      ).ok(),
-    ).toBeTruthy();
+    await addServerMember(request, headers, {
+      serverID: seedServerIDs.survival,
+      username: "viewer",
+      roleID: role.id,
+    });
     await loginWithApi(page.request, "viewer");
     await page.goto("/#servers/survival/backups");
     const table = page.getByRole("table", {

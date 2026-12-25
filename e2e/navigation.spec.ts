@@ -1,6 +1,6 @@
-import { test, expect, screenshot } from "./fixtures";
+import { test, expect, screenshot, seedServerIDs } from "./fixtures";
 import { loginWithApi, readAuthenticatedSession } from "./auth";
-import type { Role } from "../web/src/api/access";
+import { addServerMember, createServerRole } from "./roles";
 import type { Server } from "../web/src/api/servers";
 import type { MonitoringSnapshot } from "../web/src/api/monitoring";
 import { Permission } from "../web/src/contracts/permissions";
@@ -483,24 +483,15 @@ test("view-only server rows hide power actions and fall back to an allowed tab",
   await login(page, "viewer");
   const { csrf_token } = await loginWithApi(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
-  const roleResponse = await request.post("/api/v1/roles", {
-    headers,
-    data: {
-      name: "Overview only",
-      scope: "server",
-      permissions: ["server.view"],
-    },
+  const role = await createServerRole(request, headers, {
+    name: "Overview only",
+    permissions: [Permission.ServerView],
   });
-  expect(roleResponse.ok()).toBeTruthy();
-  const role = (await roleResponse.json()) as Role;
-  expect(
-    (
-      await request.post("/api/v1/servers/survival/members", {
-        headers,
-        data: { username: "viewer", role_id: role.id },
-      })
-    ).ok(),
-  ).toBeTruthy();
+  await addServerMember(request, headers, {
+    serverID: seedServerIDs.survival,
+    username: "viewer",
+    roleID: role.id,
+  });
   await page.reload();
   for (const [screen, heading] of [
     ["dashboard", "Overview"],

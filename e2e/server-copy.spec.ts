@@ -20,13 +20,15 @@ import { JobStatus, JobStep, JobType } from "../web/src/contracts/domains";
 import { jobFixture, mockJobActivity } from "./jobFixtures";
 
 import type { Spark } from "../web/src/api/sparks";
-import type { ServerOptions, Role } from "../web/src/api/access";
+import type { ServerOptions } from "../web/src/api/access";
 import type { Server } from "../web/src/api/servers";
 import type { CopyTemplate } from "../web/src/api/copies";
 import type { FileResult } from "../web/src/api/files";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { ServerJob } from "../web/src/api/jobs";
 import { loginWithApi, readAuthenticatedSession } from "./auth";
+import { addServerMember, createServerRole } from "./roles";
+import { Permission } from "../web/src/contracts/permissions";
 
 async function openCopy(
   page: Page,
@@ -666,24 +668,15 @@ test("configuration access can read copy history without platform transfer or Sp
   await login(page, "viewer");
   const { csrf_token } = await loginWithApi(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
-  const roleResponse = await request.post("/api/v1/roles", {
-    headers,
-    data: {
-      name: "Copy history reader",
-      scope: "server",
-      permissions: ["server.view", "server.configure"],
-    },
+  const role = await createServerRole(request, headers, {
+    name: "Copy history reader",
+    permissions: [Permission.ServerView, Permission.ServerConfigure],
   });
-  expect(roleResponse.ok()).toBeTruthy();
-  const role = (await roleResponse.json()) as Role;
-  expect(
-    (
-      await request.post(`/api/v1/servers/${seedServerIDs.survival}/members`, {
-        headers,
-        data: { username: "viewer", role_id: role.id },
-      })
-    ).ok(),
-  ).toBeTruthy();
+  await addServerMember(request, headers, {
+    serverID: seedServerIDs.survival,
+    username: "viewer",
+    roleID: role.id,
+  });
   expect(
     (
       await request.post(

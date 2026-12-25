@@ -3,9 +3,16 @@ import { crc32 } from "node:zlib";
 import type { APIRequestContext, Page } from "@playwright/test";
 import type { Plugin, PluginRun } from "../web/src/api/plugins";
 import type { Page as Paginated } from "../web/src/api/pagination";
-import type { Role } from "../web/src/api/access";
+import { Permission } from "../web/src/contracts/permissions";
 import { loginWithApi, readAuthenticatedSession } from "./auth";
-import { expect, pageFixture, screenshot, test } from "./fixtures";
+import {
+  expect,
+  pageFixture,
+  screenshot,
+  seedServerIDs,
+  test,
+} from "./fixtures";
+import { createServerRole, grantServerAccess } from "./roles";
 import { login, openScreen } from "./screens";
 
 // Store entries uncompressed, without a native ZIP tool or an SDK build.
@@ -1117,25 +1124,19 @@ test("an external package update preserves a draft until reload, and Back discar
 async function grantSurvivalAccess(
   request: APIRequestContext,
   origin: string,
-  permission: "server.view" | "server.plugins.run",
+  permission: Permission.ServerView | Permission.ServerPluginsRun,
 ) {
   const { csrf_token } = await loginWithApi(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: origin };
-  const created = await request.post("/api/v1/roles", {
-    headers,
-    data: {
-      name: "Survival delegates",
-      scope: "server",
-      permissions: [permission],
-    },
+  const role = await createServerRole(request, headers, {
+    name: "Survival delegates",
+    permissions: [permission],
   });
-  expect(created.ok()).toBeTruthy();
-  const role = (await created.json()) as Role;
-  const grant = await request.post("/api/v1/servers/survival/access/grants", {
-    headers,
-    data: { username: "viewer", access_role_id: role.id },
+  await grantServerAccess(request, headers, {
+    serverID: seedServerIDs.survival,
+    username: "viewer",
+    roleID: role.id,
   });
-  expect(grant.ok()).toBeTruthy();
 }
 
 test("a server delegate can run newly assigned manual actions without plugin management", async ({
@@ -1143,7 +1144,7 @@ test("a server delegate can run newly assigned manual actions without plugin man
   request,
   baseURL,
 }) => {
-  await grantSurvivalAccess(request, baseURL!, "server.plugins.run");
+  await grantSurvivalAccess(request, baseURL!, Permission.ServerPluginsRun);
   await openInventory(page);
   const file = packageFile(
     {
@@ -1376,7 +1377,7 @@ test("plugin console tabs bind reads and confirmed actions to one server", async
   request,
   baseURL,
 }) => {
-  await grantSurvivalAccess(request, baseURL!, "server.view");
+  await grantSurvivalAccess(request, baseURL!, Permission.ServerView);
   await installPages(page);
   await page.goto("/#servers/survival/console");
   const tab = page.getByRole("link", { name: /Reports.*Game feed/ });

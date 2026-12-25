@@ -1,5 +1,6 @@
 import { RuntimeState } from "../web/src/contracts/domains";
-import { test, expect, screenshot } from "./fixtures";
+import { Permission } from "../web/src/contracts/permissions";
+import { test, expect, screenshot, seedServerIDs } from "./fixtures";
 import { login } from "./screens";
 import {
   openServerIntegrations,
@@ -13,8 +14,8 @@ import type {
   IntegrationCard,
   DiscordStatus,
 } from "../web/src/api/integrations";
-import type { Role } from "../web/src/api/access";
 import { loginWithApi } from "./auth";
+import { createServerRole, grantServerAccess } from "./roles";
 
 test("alert settings discovers game-card fields and limits selection before saving", async ({
   page,
@@ -692,25 +693,19 @@ for (const access of ["viewer", "editor"] as const) {
         ).status(),
       ).toBe(201);
     }
-    const roleResponse = await page.request.post("/api/v1/roles", {
-      headers,
-      data: {
-        name: "Server viewer",
-        scope: "server",
-        permissions:
-          access === "editor" ? ["server.configure"] : ["server.view"],
-      },
+    const role = await createServerRole(page.request, headers, {
+      name: "Server viewer",
+      permissions: [
+        access === "editor"
+          ? Permission.ServerConfigure
+          : Permission.ServerView,
+      ],
     });
-    expect(roleResponse.ok()).toBeTruthy();
-    const role = (await roleResponse.json()) as Role;
-    expect(
-      (
-        await page.request.post("/api/v1/servers/survival/access/grants", {
-          headers,
-          data: { username: "viewer", access_role_id: role.id },
-        })
-      ).ok(),
-    ).toBeTruthy();
+    await grantServerAccess(page.request, headers, {
+      serverID: seedServerIDs.survival,
+      username: "viewer",
+      roleID: role.id,
+    });
     await page.context().clearCookies();
     await loginWithApi(page.request, "viewer");
     await page.goto("/#servers/survival/console");

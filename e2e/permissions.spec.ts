@@ -1,6 +1,8 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { test, expect, screenshot } from "./fixtures";
+import { test, expect, screenshot, seedServerIDs } from "./fixtures";
 import { loginWithApi } from "./auth";
+import { addServerMember, createServerRole } from "./roles";
+import { Permission } from "../web/src/contracts/permissions";
 import type { Role } from "../web/src/api/access";
 import type { PermissionDefinition } from "../web/src/api/permissions";
 import {
@@ -242,24 +244,15 @@ async function setupFileReader(
   await login(page, "viewer");
   const { csrf_token } = await loginWithApi(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
-  const response = await request.post("/api/v1/roles", {
-    headers,
-    data: {
-      name: "File reader",
-      scope: "server",
-      permissions: ["server.view", "server.files.read"],
-    },
+  const role = await createServerRole(request, headers, {
+    name: "File reader",
+    permissions: [Permission.ServerView, Permission.ServerFilesRead],
   });
-  expect(response.ok()).toBeTruthy();
-  const role = (await response.json()) as Role;
-  expect(
-    (
-      await request.post("/api/v1/servers/survival/members", {
-        headers,
-        data: { username: "viewer", role_id: role.id },
-      })
-    ).ok(),
-  ).toBeTruthy();
+  await addServerMember(request, headers, {
+    serverID: seedServerIDs.survival,
+    username: "viewer",
+    roleID: role.id,
+  });
   return { role, headers };
 }
 
