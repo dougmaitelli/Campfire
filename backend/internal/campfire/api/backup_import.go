@@ -126,6 +126,7 @@ func (a *API) chunkBackupImport(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
 	if err != nil {
 		writeFileError(w, err)
 		return

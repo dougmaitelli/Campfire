@@ -40,22 +40,26 @@ func TestScheduleReadCannotMixOldAccessWithNewData(t *testing.T) {
 	}
 
 	t.Cleanup(func() { _ = pool.Close() })
+
 	panel := api.New(nil, nil, nil).WithActivity(service.NewActivityService(repository.NewActivityRepository(reader), nil, f.auth))
 	f.admin = authenticatedTestAPI(t, f.db, panel)
 	f.panel = panel.Handler()
 	member, regular := f.user("former-reader", database.UserRole)
+
 	server := database.Server{ID: "game", Name: "Game", SparkID: spark.ID, EmberID: ember.ID, OwnerUserID: &member.ID}
 	if err := writer.Omit("Spark", "Ember", "Owner").Create(&server).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	changed := false
+
 	if err := reader.Callback().Query().Before("gorm:query").Register("test:transfer-before-list", func(tx *gorm.DB) {
 		if changed || tx.Statement.Table != "schedules" {
 			return
 		}
 
 		changed = true
+
 		if err := writer.Model(&server).Update("owner_user_id", 1).Error; err != nil {
 			t.Fatal(err)
 		}
