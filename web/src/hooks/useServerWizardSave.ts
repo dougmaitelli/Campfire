@@ -7,6 +7,7 @@ import {
 import { isScheduleConflict, type ScheduleInput } from "../api/activity";
 import { publishBackupImport } from "../api/backupImports";
 import { saveBackupPolicy, type BackupPolicy } from "../api/backups";
+import { APIError } from "../api/client";
 import { createServerCopy } from "../api/copies";
 import {
   syncInitialBackupSchedule,
@@ -15,6 +16,7 @@ import {
 import { serverAction, ServerAction } from "../api/runtime";
 import {
   applyServerEmber,
+  isServerNotFound,
   saveServer,
   type Server,
   type ServerConfiguration,
@@ -26,6 +28,7 @@ import {
   ScheduleAction,
 } from "../contracts/domains";
 import i18n from "../i18n";
+import { canPerformServer } from "../permissions";
 import type { PortRow } from "../utils/serverDefaults";
 
 export type ServerWizardDraft = Omit<ServerConfiguration, "ports"> & {
@@ -55,6 +58,7 @@ interface SaveRequest {
   policy: BackupPolicy | null;
   saveIntegrations: (() => Promise<void>) | null;
   access: {
+    signal: AbortSignal | undefined;
     grants: AccessGrant[];
     removedGrantIDs: number[];
     ownerID: number;
@@ -113,7 +117,10 @@ async function persistConfiguration(
   );
 }
 
-export function useServerWizardSave(onSaved: (server: Server) => void) {
+export function useServerWizardSave(
+  onSaved: (server: Server) => void,
+  onAccessDenied?: (cause: APIError) => void,
+) {
   const [createdServer, setCreatedServer] = useState<Server | null>(null);
   const [scheduleStatus, setScheduleStatus] = useState<
     "draft" | "saved" | "conflict"
@@ -123,7 +130,21 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
 
   async function save(request: SaveRequest) {
     const { target, schedule, policy, saveIntegrations, access } = request;
-    const saved = await persistConfiguration(request, createdServer);
+    const existing = "server" in target;
+    // Any stage can report loss of visibility. Never publish an earlier PUT
+    // or keep a retryable grant draft when the server itself is hidden.
+    function checkVisibility(cause: unknown) {
+      if (existing && isServerNotFound(cause)) {
+        onAccessDenied?.(cause);
+        throw cause;
+      }
+    }
+    const saved = await persistConfiguration(request, createdServer).catch(
+      (cause: unknown) => {
+        checkVisibility(cause);
+        throw cause;
+      },
+    );
 
     // The server exists even if one of its settings fails. Refresh the caller's
     // inventory, report which setting failed, and leave the wizard open to retry.
@@ -135,6 +156,7 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
       try {
         await run();
       } catch (cause) {
+        checkVisibility(cause);
         onSaved(saved);
         throw new Error(
           message(cause instanceof Error ? cause.message : fallback, cause),
@@ -190,22 +212,40 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
         i18n.t("integrations.failed"),
       );
     if (access) {
-      await saveSetting(
-        async () => {
-          await saveAccessGrants(
-            `/api/v1/servers/${encodeURIComponent(saved.id)}/access`,
-            access.grants.filter((grant) => grant.user_id !== access.ownerID),
-            access.removedGrantIDs,
-          );
-          if (target.kind !== "copy" && access.changeOwner)
-            await transferOwner(saved.id, access.ownerID);
-        },
-        (causeInstanceofError) =>
-          i18n.t(
-            "serverDrawer.serverSavedButAccessChangesCouldNotBeFullySaved",
-            { causeInstanceofError },
-          ),
-      );
+      const revoked =
+        target.kind === "edit" && !canPerformServer(saved, "manageAccess");
+      try {
+        if (revoked) throw new Error(i18n.t("serverDrawer.accessChanged"));
+        await saveAccessGrants(
+          `/api/v1/servers/${encodeURIComponent(saved.id)}/access`,
+          access.grants.filter((grant) => grant.user_id !== access.ownerID),
+          access.removedGrantIDs,
+          access.signal,
+        );
+        access.signal?.throwIfAborted();
+        if (target.kind !== "copy" && access.changeOwner)
+          await transferOwner(saved.id, access.ownerID);
+      } catch (cause) {
+        // A denial supersedes the PUT's permissions, not its configuration.
+        checkVisibility(cause);
+        const denied =
+          existing && cause instanceof APIError && cause.status === 403;
+        if (target.kind === "access") {
+          if (denied) onAccessDenied?.(cause);
+        } else onSaved(denied ? { ...saved, can_manage_access: false } : saved);
+        throw new Error(
+          denied || revoked || access.signal?.aborted
+            ? i18n.t("serverDrawer.accessChanged")
+            : i18n.t(
+                "serverDrawer.serverSavedButAccessChangesCouldNotBeFullySaved",
+                {
+                  causeInstanceofError:
+                    cause instanceof Error ? cause.message : "",
+                },
+              ),
+          { cause },
+        );
+      }
       access.onSaved();
     }
     if (target.kind === "create" && target.backupToken !== undefined) {
@@ -218,7 +258,7 @@ export function useServerWizardSave(onSaved: (server: Server) => void) {
         backup: publishedBackup.current,
       });
     }
-    onSaved(saved);
+    if (target.kind !== "access") onSaved(saved);
   }
 
   return { save, createdServer, scheduleStatus };

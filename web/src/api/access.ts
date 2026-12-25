@@ -112,18 +112,22 @@ export async function saveAccessGrants(
   endpoint: string,
   grants: AccessGrant[],
   removedIDs: number[],
+  signal?: AbortSignal,
 ): Promise<void> {
-  const body = await readJSON<{ grants: AccessGrant[] }>(
-    await apiFetch(endpoint, {
-      signal: AbortSignal.timeout(API_READ_TIMEOUT_MS),
-    }),
+  signal?.throwIfAborted();
+  const deadline = AbortSignal.timeout(API_READ_TIMEOUT_MS);
+  const response = await apiFetch(endpoint, {
+    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+  });
+  const { grants: current } = await readJSON<{ grants: AccessGrant[] }>(
+    response,
   );
-  const current = body.grants;
   const sameSubject = (a: AccessGrant, b: AccessGrant) =>
     a.role_id === null && b.role_id === null
       ? a.username.toLowerCase() === b.username.toLowerCase()
       : a.role_id !== null && a.role_id === b.role_id;
   for (const grant of grants) {
+    signal?.throwIfAborted();
     if (
       current.some(
         (item) =>
@@ -143,6 +147,7 @@ export async function saveAccessGrants(
     );
   }
   for (const grantID of removedIDs) {
+    signal?.throwIfAborted();
     const removed = current.find((item) => item.id === grantID);
     if (removed && !grants.some((item) => sameSubject(item, removed)))
       await apiDelete(`${endpoint}/grants/${grantID}`);

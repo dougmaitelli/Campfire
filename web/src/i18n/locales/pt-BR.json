@@ -1591,6 +1591,7 @@
     "selectAnAvailableStartupCommand": "Selecione um comando de inicialização disponível.",
     "selectAStartupCommand": "Selecione um comando de inicialização",
     "serverName": "Nome do servidor",
+    "accessChanged": "Servidor salvo. Suas permissões mudaram, então algumas alterações de acesso podem não ter sido aplicadas.",
     "serverSavedButAccessChangesCouldNotBeFullySaved": "Servidor salvo, mas nem todas as alterações de acesso foram salvas. Tente novamente para concluir a gravação no mesmo servidor. {{causeInstanceofError}}",
     "serverSavedButBackupSettingsFailedRetrySavingToApply": "Servidor salvo, mas as configurações de backup falharam. Tente salvar novamente para aplicá-las ao mesmo servidor. {{causeInstanceofError}}",
     "gameIntegration": "Habilitar integração do jogo",

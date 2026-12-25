@@ -44,7 +44,12 @@ export function Wizard({
   children,
 }: WizardProps) {
   const { t } = useTranslation();
-  const [index, setIndex] = useState(0);
+  const [stepID, setStepID] = useState(steps[0]?.id);
+  // An optional step may disappear while a later step is active.
+  const index = Math.max(
+    0,
+    steps.findIndex((item) => item.id === stepID),
+  );
   const [completedThrough, setCompletedThrough] = useState(() =>
     allowAllSteps ? steps.length - 1 : -1,
   );
@@ -92,9 +97,13 @@ export function Wizard({
 
   useEffect(() => {
     headingRef.current?.focus();
-  }, [index]);
+  }, [stepID]);
 
   if (!step) throw new Error(t("wizard.aWizardMustContainAtLeastOneStep"));
+  if (stepID !== step.id) {
+    setStepID(step.id);
+    setValidationError(null);
+  }
   const stepError = step.validate?.() ?? null;
   const message = validationError ?? error ?? (fieldsValid ? stepError : null);
 
@@ -117,7 +126,7 @@ export function Wizard({
       return;
     if (position > index && !validateCurrentStep()) return;
     setValidationError(null);
-    setIndex(position);
+    setStepID(steps[position]?.id);
   }
 
   function invalidateCurrentStep() {
@@ -136,7 +145,7 @@ export function Wizard({
         );
       });
     } else {
-      setIndex((current) => current + 1);
+      setStepID(steps[index + 1]?.id);
     }
   }
 

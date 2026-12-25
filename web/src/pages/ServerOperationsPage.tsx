@@ -21,7 +21,13 @@ import {
 } from "react";
 import { APIError, API_READ_TIMEOUT_MS } from "../api/client";
 import { replaceCurrentRoute } from "../routing/useCurrentPage";
-import { getServer, serverNeedsEmberReview, type Server } from "../api/servers";
+import {
+  getServer,
+  restrictServerAccess,
+  isServerNotFound,
+  serverNeedsEmberReview,
+  type Server,
+} from "../api/servers";
 import { serverAction, type ServerActionRequest } from "../api/runtime";
 import { useServerRuntime } from "../hooks/useServerRuntime";
 import { useServerManagement } from "../hooks/useServerManagement";
@@ -90,7 +96,9 @@ export function ServerOperationsPage({
   const metadataGeneration = useRef(0);
   const onServerSaved = useCallback((saved: Server) => {
     metadataGeneration.current++;
-    setServer(saved);
+    setServer((current) =>
+      current?.id === saved.id ? restrictServerAccess(saved, current) : current,
+    );
   }, []);
   const links = useResourceLinks();
   const [error, setError] = useState<{
@@ -126,7 +134,27 @@ export function ServerOperationsPage({
   const runtime = useServerRuntime(server ? [server.id] : []);
   const monitoring = useMonitoring();
   const status = runtime.statuses[serverID];
-  const management = useServerManagement(server, status, onServerSaved);
+  function onAccessDenied(cause: APIError) {
+    metadataGeneration.current++;
+    // Loss of view is reported as 404. Only a fresh metadata poll can
+    // restore the server, never the previous editor.
+    if (isServerNotFound(cause)) {
+      setServer(null);
+      setLoadError(cause);
+      return;
+    }
+    setServer((current) =>
+      current?.id === serverID
+        ? { ...current, can_manage_access: false }
+        : current,
+    );
+  }
+  const management = useServerManagement(
+    server,
+    status,
+    onServerSaved,
+    onAccessDenied,
+  );
   const usage = monitoring.snapshot?.servers.find(
     (item) => item.id === serverID,
   )?.usage;
@@ -179,13 +207,17 @@ export function ServerOperationsPage({
             AbortSignal.timeout(API_READ_TIMEOUT_MS),
           ]),
         );
-        if (
-          !controller.signal.aborted &&
-          generation === metadataGeneration.current
-        ) {
+        if (controller.signal.aborted) return;
+        if (generation === metadataGeneration.current) {
           setServer(value);
           setLoadError(null);
           loaded = true;
+        } else {
+          setServer((current) =>
+            current?.id === value.id
+              ? restrictServerAccess(current, value)
+              : current,
+          );
         }
       } catch (cause) {
         if (
@@ -454,9 +486,9 @@ export function ServerOperationsPage({
           <ServerLogAlerts
             key={server.id}
             server={server}
-            busy={status?.busy === true}
+            busy={management.busy || status?.busy === true}
             monitorError={status?.log_monitor_error}
-            onServerSaved={onServerSaved}
+            onOpenSettings={management.openSettings}
           />
         )}
       </EditorMonitoring.Provider>

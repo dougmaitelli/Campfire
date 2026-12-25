@@ -1591,6 +1591,7 @@
     "selectAnAvailableStartupCommand": "Select an available startup command.",
     "selectAStartupCommand": "Select a startup command",
     "serverName": "Server name",
+    "accessChanged": "Server saved. Your permissions changed, so some access changes may not have been applied.",
     "serverSavedButAccessChangesCouldNotBeFullySaved": "Server saved, but access changes could not be fully saved. Retry to finish saving the same server. {{causeInstanceofError}}",
     "serverSavedButBackupSettingsFailedRetrySavingToApply": "Server saved, but backup settings failed. Retry saving to apply them to the same server. {{causeInstanceofError}}",
     "gameIntegration": "Enable game integration",

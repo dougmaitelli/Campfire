@@ -31,8 +31,15 @@ import { Select } from "../components/forms/Select";
 import { UserSelect } from "../components/forms/UserSelect";
 import { formatUserLabel } from "../utils/formatUserLabel";
 import { isEnabledSpark } from "../utils/sparkDestinations";
-import { useEffect, useRef, useState } from "react";
-import { serverNeedsEmberReview } from "../api/servers";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { APIError } from "../api/client";
+import { isServerNotFound, serverNeedsEmberReview } from "../api/servers";
 import type { CopyTemplate } from "../api/copies";
 import { canPerformPlatform, canPerformServer } from "../permissions";
 import type { Server, ServerConfiguration, ServerPort } from "../api/servers";
@@ -93,6 +100,7 @@ interface ServerDrawerProps {
   embers: Ember[];
   servers: Server[];
   onClose: () => void;
+  onAccessDenied?: (cause: APIError) => void;
   onSaved: (server: Server) => void;
 }
 
@@ -111,6 +119,7 @@ export function ServerDrawer({
   embers,
   servers,
   onClose: closeDrawer,
+  onAccessDenied,
   onSaved,
 }: ServerDrawerProps) {
   const backup = stagedBackup?.preview;
@@ -120,7 +129,9 @@ export function ServerDrawer({
   const admin = canPerformPlatform(session, "assignServerOwner");
   const canShare =
     !applyRevision && (!server || canPerformServer(server, "manageAccess"));
-  const [access, setAccess] = useState<ServerAccess | null>(null);
+  const [access, setAccess] = useState<
+    (ServerAccess & { signal: AbortSignal }) | null
+  >(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [accessAttempt, setAccessAttempt] = useState(0);
   const [users, setUsers] = useState<User[]>([]);
@@ -138,19 +149,46 @@ export function ServerDrawer({
     !applyRevision &&
     !accessOnly &&
     canPerformServer(server, "configure");
-  const integrations = useServerIntegrations(server, canConfigureIntegrations);
-  useEffect(() => {
+  const integrations = useServerIntegrations(
+    server,
+    canConfigureIntegrations,
+    onAccessDenied,
+  );
+  // A new grant must load a new access draft, never revive pending removals.
+  if (!canShare && (access || accessError || accessDirty)) {
+    setAccess(null);
+    setAccessError(null);
+    setAccessDirty(false);
+    setRemovedGrantIDs([]);
+    setGrants([]);
+    setUsers([]);
+    setOwnerID(0);
+  }
+  const accessDenied = useEffectEvent((cause: APIError) =>
+    onAccessDenied?.(cause),
+  );
+  useLayoutEffect(() => {
     if (!canShare) return;
     const controller = new AbortController();
     void Promise.all([
       serverID
-        ? readServerAccess(serverID, controller.signal)
+        ? readServerAccess(serverID, controller.signal).catch(
+            (cause: unknown) => {
+              if (
+                !controller.signal.aborted &&
+                cause instanceof APIError &&
+                (cause.status === 403 || isServerNotFound(cause))
+              )
+                accessDenied(cause);
+              throw cause;
+            },
+          )
         : serverAccessOptions(controller.signal),
       admin ? listUsers(controller.signal) : Promise.resolve([]),
     ])
       .then(([next, accounts]) => {
         if (controller.signal.aborted) return;
-        setAccess(next);
+        setAccess({ ...next, signal: controller.signal });
         setGrants(next.grants);
         setOwnerID(next.owner?.id ?? (serverID ? 0 : (session?.user_id ?? 0)));
         setUsers(accounts);
@@ -239,7 +277,7 @@ export function ServerDrawer({
     save: saveWizard,
     createdServer,
     scheduleStatus,
-  } = useServerWizardSave(onSaved);
+  } = useServerWizardSave(onSaved, onAccessDenied);
   async function cancel() {
     if (stagedBackup) {
       setOperation("cancel");
@@ -283,6 +321,7 @@ export function ServerDrawer({
   const [s3Available, setS3Available] = useState(s3Configured);
   const [policyDirty, setPolicyDirty] = useState(false);
   const [confirmPolicy, setConfirmPolicy] = useState(false);
+  if (confirmPolicy && !policyDirty && !canShare) setConfirmPolicy(false);
   useEffect(() => {
     if (!serverID || applyRevision || accessOnly) return;
     const controller = new AbortController();
@@ -294,12 +333,13 @@ export function ServerDrawer({
         }
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setPolicyError(
-            cause instanceof Error
-              ? cause.message
-              : i18n.t("serverDrawer.unableToLoadBackupPolicy"),
-          );
+        if (controller.signal.aborted) return;
+        if (isServerNotFound(cause)) return accessDenied(cause);
+        setPolicyError(
+          cause instanceof Error
+            ? cause.message
+            : i18n.t("serverDrawer.unableToLoadBackupPolicy"),
+        );
       });
     return () => controller.abort();
   }, [serverID, applyRevision, accessOnly]);
@@ -487,16 +527,18 @@ export function ServerDrawer({
         schedule: createSchedule ? backupTiming.input : null,
         policy: policyDirty ? backupPolicy : null,
         saveIntegrations: integrations.dirty ? integrations.save : null,
-        access: accessDirty
-          ? {
-              grants,
-              removedGrantIDs,
-              ownerID,
-              changeOwner:
-                admin && ownerID !== 0 && ownerID !== access?.owner?.id,
-              onSaved: () => setAccessDirty(false),
-            }
-          : null,
+        access:
+          canShare && accessDirty && access
+            ? {
+                signal: server ? access.signal : undefined,
+                grants,
+                removedGrantIDs,
+                ownerID,
+                changeOwner:
+                  admin && ownerID !== 0 && ownerID !== access.owner?.id,
+                onSaved: () => setAccessDirty(false),
+              }
+            : null,
       });
       if (stagedBackup) void stagedBackup.release().catch(() => undefined);
       closeDrawer();

@@ -10,7 +10,7 @@ export function useResourceDetails<T>(
     pollIntervalMs,
     pollWhile,
   }: {
-    onMissing?: () => void;
+    onMissing?: (cause: APIError) => void | boolean;
     pollIntervalMs?: number;
     pollWhile?: (data: T) => boolean;
   } = {},
@@ -27,11 +27,9 @@ export function useResourceDetails<T>(
     error?: string;
   }>();
   const shouldPoll = useEffectEvent((data: T) => pollWhile?.(data) ?? true);
-  const missing = useEffectEvent(() => {
-    if (!onMissing) return false;
-    onMissing();
-    return true;
-  });
+  const missing = useEffectEvent(
+    (cause: APIError) => onMissing !== undefined && onMissing(cause) !== false,
+  );
   useEffect(() => {
     if (!load) return;
     const request = load;
@@ -49,7 +47,7 @@ export function useResourceDetails<T>(
         if (pollIntervalMs && !shouldPoll(data)) return;
       } catch (cause) {
         if (controller.signal.aborted) return;
-        if (cause instanceof APIError && cause.status === 404 && missing())
+        if (cause instanceof APIError && cause.status === 404 && missing(cause))
           return;
         const error =
           cause instanceof Error

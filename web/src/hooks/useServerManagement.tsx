@@ -4,12 +4,13 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { API_READ_TIMEOUT_MS } from "../api/client";
+import { API_READ_TIMEOUT_MS, type APIError } from "../api/client";
 import { listServerPluginActions } from "../api/plugins";
 import { ServerPluginActionDialog } from "../components/servers/ServerPluginActionDialog";
 import { OperationBanner } from "../components/status/OperationBanner";
@@ -31,7 +32,11 @@ import { stoppedOrReady } from "../components/servers/lifecycleControlState";
 import { serverActivityURL } from "../api/serverActivity";
 import { useAuthentication } from "./useAuthentication";
 import { useConfirmation } from "./useConfirmation";
-import { ServerDrawer } from "../drawers/ServerDrawer";
+import {
+  ServerSettingsDrawer,
+  type EditorInventory,
+  type EditorMode,
+} from "../components/servers/ServerSettingsDrawer";
 const ServerCopyFlow = lazy(() =>
   import("../drawers/ServerCopyFlow").then((module) => ({
     default: module.ServerCopyFlow,
@@ -47,6 +52,7 @@ export function useServerManagement(
   server: Server | null,
   status: RuntimeStatus | undefined,
   onSaved: (server: Server) => void,
+  onAccessDenied?: (cause: APIError) => void,
 ) {
   const { t } = useTranslation();
   const confirmation = useConfirmation();
@@ -59,9 +65,8 @@ export function useServerManagement(
   const canEdit = canPerformServer(server, "edit");
   const [editor, setEditor] = useState<{
     server: Server;
-    options: ServerOptions;
-    servers: Server[];
-    revision: boolean;
+    inventory: EditorInventory;
+    mode: EditorMode;
   } | null>(null);
   const [copy, setCopy] = useState<{
     template: CopyTemplate;
@@ -104,7 +109,34 @@ export function useServerManagement(
     );
   }, [serverID, onSaved]);
 
-  async function prepare(mode: "edit" | "revision" | "copy" | "quick") {
+  // A poll can revoke the launched editor, never switch it to another mode.
+  if (
+    editor &&
+    (editor.server.id !== serverID ||
+      !canPerformServer(server, editor.mode, session))
+  ) {
+    setEditor(null);
+  }
+  // A save may finish after revocation or after another editor opens.
+  const activeEditor = useRef<typeof editor>(null);
+  useLayoutEffect(() => {
+    activeEditor.current = editor;
+    return () => {
+      activeEditor.current = null;
+    };
+  }, [editor]);
+  const busy = loading || deleting || editor !== null;
+  function openEditor(
+    inventory: EditorInventory,
+    mode: EditorMode = "configure",
+  ) {
+    if (!server || busy || pending.current) return;
+    setError(null);
+    setEditor({ server, inventory, mode });
+  }
+  const reviewEmber = () => openEditor("fleet", "updateEmber");
+
+  async function prepareCopy(mode: "copy" | "quick") {
     if (!server || pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -115,41 +147,18 @@ export function useServerManagement(
       AbortSignal.timeout(API_READ_TIMEOUT_MS),
     ]);
     try {
-      if (mode === "copy" || mode === "quick") {
-        const [template, options, servers] = await Promise.all([
-          getCopyTemplate(server.id, signal),
-          serverOptions(signal),
-          listServers(signal),
-        ]);
-        if (!controller.signal.aborted) {
-          setCopy({ template, options, servers, mode });
-        }
-      } else {
-        const [options, servers] = await Promise.all([
-          canConfigure || mode === "revision"
-            ? serverOptions(signal, server.id)
-            : Promise.resolve({ s3_available: false, sparks: [], embers: [] }),
-          listServers(signal),
-        ]);
-        if (!controller.signal.aborted) {
-          setEditor({
-            server: servers.find((item) => item.id === server.id) ?? server,
-            options,
-            servers,
-            revision: mode === "revision",
-          });
-        }
+      const [template, options, servers] = await Promise.all([
+        getCopyTemplate(server.id, signal),
+        serverOptions(signal),
+        listServers(signal),
+      ]);
+      if (!controller.signal.aborted) {
+        setCopy({ template, options, servers, mode });
       }
     } catch (cause) {
       if (!controller.signal.aborted)
         setError(
-          cause instanceof Error
-            ? cause.message
-            : t(
-                mode === "copy" || mode === "quick"
-                  ? "serverCopy.unableToLoad"
-                  : "serversPage.unableToLoadServerEditor",
-              ),
+          cause instanceof Error ? cause.message : t("serverCopy.unableToLoad"),
         );
     } finally {
       if (pending.current === controller) {
@@ -220,7 +229,6 @@ export function useServerManagement(
     }
   }
 
-  const busy = loading || deleting;
   const actions: ActionMenuItem[] = [
     ...(server && canEdit
       ? [
@@ -228,7 +236,8 @@ export function useServerManagement(
             label: t("serverDetailsDrawer.editServer"),
             icon: "rename",
             disabled: busy,
-            onSelect: () => void prepare("edit"),
+            onSelect: () =>
+              openEditor("fleet", canConfigure ? "configure" : "manageAccess"),
           } satisfies ActionMenuItem,
         ]
       : []),
@@ -238,7 +247,7 @@ export function useServerManagement(
             label: t("serverCopy.copy"),
             icon: "servers",
             disabled: busy,
-            onSelect: () => void prepare("copy"),
+            onSelect: () => void prepareCopy("copy"),
           } satisfies ActionMenuItem,
         ]
       : []),
@@ -248,7 +257,7 @@ export function useServerManagement(
             label: t("serverCopy.quickCopy"),
             icon: "servers",
             disabled: busy || !canCopyFiles,
-            onSelect: () => void prepare("quick"),
+            onSelect: () => void prepareCopy("quick"),
           } satisfies ActionMenuItem,
         ]
       : []),
@@ -258,7 +267,7 @@ export function useServerManagement(
             label: t("serversPage.updateEmber"),
             icon: "embers",
             disabled: busy || status?.busy === true,
-            onSelect: () => void prepare("revision"),
+            onSelect: reviewEmber,
           } satisfies ActionMenuItem,
         ]
       : []),
@@ -319,7 +328,8 @@ export function useServerManagement(
     canApplyRevision,
     canSyncConfiguration,
     syncConfiguration: () => void syncConfiguration(),
-    reviewEmber: () => void prepare("revision"),
+    reviewEmber,
+    openSettings: () => openEditor("current"),
     dialogs: server && (
       <Suspense fallback={null}>
         {confirmation.dialog}
@@ -339,19 +349,26 @@ export function useServerManagement(
           </OperationBanner>
         )}
         {editor && (
-          <ServerDrawer
+          <ServerSettingsDrawer
             server={editor.server}
-            accessOnly={!canConfigure && !editor.revision}
-            applyRevision={editor.revision}
-            emberConfiguration={editor.options.ember_configuration}
-            emberManagedChanges={editor.options.ember_managed_changes}
-            s3Configured={editor.options.s3_available}
-            runtimeRestricted={status?.busy === true}
-            sparks={editor.options.sparks}
-            embers={editor.options.embers}
-            servers={editor.servers}
-            onClose={() => setEditor(null)}
-            onSaved={onSaved}
+            inventory={editor.inventory}
+            liveServer={server}
+            mode={editor.mode}
+            restricted={status?.busy === true}
+            onClose={() => {
+              if (activeEditor.current === editor) setEditor(null);
+            }}
+            onAccessDenied={(cause) => {
+              if (activeEditor.current === editor) onAccessDenied?.(cause);
+            }}
+            onSaved={(saved) => {
+              // Access-only saves return the launch snapshot, not fresh metadata.
+              if (
+                activeEditor.current === editor &&
+                editor.mode !== "manageAccess"
+              )
+                onSaved(saved);
+            }}
           />
         )}
         {copy && (

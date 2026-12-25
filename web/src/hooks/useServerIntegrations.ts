@@ -1,5 +1,5 @@
 import { NotificationCategory } from "../contracts/domains";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   listServerDiscord,
@@ -10,7 +10,8 @@ import {
   type ServerIntegrationList,
   type ServerIntegrationSettings,
 } from "../api/integrations";
-import type { Server } from "../api/servers";
+import { isServerNotFound, type Server } from "../api/servers";
+import type { APIError } from "../api/client";
 import {
   customGameFieldLabel,
   gameStateFieldIDs,
@@ -54,7 +55,12 @@ function initialRules(value: ServerIntegrationInput): GameEventRuleDraft[] {
 
 // Drafts live outside the current wizard step so navigation and Cancel preserve
 // the same save boundary as server configuration, access, and backup policy.
-export function useServerIntegrations(server: Server | null, active: boolean) {
+export function useServerIntegrations(
+  server: Server | null,
+  active: boolean,
+  onServerMissing?: (cause: APIError) => void,
+) {
+  const missing = useEffectEvent((cause: APIError) => onServerMissing?.(cause));
   const { t } = useTranslation();
   const serverID = server?.id;
   const [overview, setOverview] = useState<ServerIntegrationList | null>(null);
@@ -122,10 +128,11 @@ export function useServerIntegrations(server: Server | null, active: boolean) {
         );
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            cause instanceof Error ? cause.message : t("integrations.failed"),
-          );
+        if (controller.signal.aborted) return;
+        if (isServerNotFound(cause)) return missing(cause);
+        setError(
+          cause instanceof Error ? cause.message : t("integrations.failed"),
+        );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -144,14 +151,13 @@ export function useServerIntegrations(server: Server | null, active: boolean) {
             setChannels((current) => ({ ...current, [connection.id]: result }));
         })
         .catch((cause: unknown) => {
-          if (!controller.signal.aborted)
-            setChannelErrors((current) => ({
-              ...current,
-              [connection.id]:
-                cause instanceof Error
-                  ? cause.message
-                  : t("integrations.failed"),
-            }));
+          if (controller.signal.aborted) return;
+          if (isServerNotFound(cause)) return missing(cause);
+          setChannelErrors((current) => ({
+            ...current,
+            [connection.id]:
+              cause instanceof Error ? cause.message : t("integrations.failed"),
+          }));
         });
     }
     return () => controller.abort();

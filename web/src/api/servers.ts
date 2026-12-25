@@ -8,6 +8,7 @@ import type {
 import i18n from "../i18n";
 import {
   API_REQUEST_TIMEOUT_MS,
+  APIError,
   apiDelete,
   apiFetch,
   apiJSON,
@@ -61,6 +62,30 @@ export interface Server extends ServerConfiguration {
   variable_types?: Record<string, VariableType>;
   status: RuntimeState;
   created_at: string;
+}
+
+// The same editor request can also return a 404 for an Ember or integration.
+export function isServerNotFound(
+  cause: unknown,
+): cause is APIError & { code: "server.not_found" } {
+  return (
+    cause instanceof APIError &&
+    cause.status === 404 &&
+    cause.code === "server.not_found"
+  );
+}
+
+// Keep the draft or saved configuration. Overlapping responses may narrow
+// grants, but only a fresh read can expand them again.
+export function restrictServerAccess(server: Server, other: Server): Server {
+  return {
+    ...server,
+    permissions: server.permissions.filter((id) =>
+      other.permissions.includes(id),
+    ),
+    can_manage_access:
+      server.can_manage_access === true && other.can_manage_access === true,
+  };
 }
 
 export function serverNeedsEmberReview(

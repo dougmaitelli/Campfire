@@ -67,7 +67,7 @@ function Harness({ activity = true }: { activity?: boolean }) {
     <ConnectionStatusProvider>
       <ConnectionNotice />
       <Monitoring />
-      <ServerLogAlerts server={server} busy={false} onServerSaved={vi.fn()} />
+      <ServerLogAlerts server={server} busy={false} onOpenSettings={vi.fn()} />
       {activity && <ServerActivity server={server} />}
     </ConnectionStatusProvider>
   );
