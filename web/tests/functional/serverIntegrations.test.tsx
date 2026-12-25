@@ -1,4 +1,5 @@
 /// <reference lib="es2024.promise" />
+import { readFileSync } from "node:fs";
 import {
   RuntimeState,
   NotificationCategory,
@@ -24,6 +25,7 @@ import {
   listServerDiscord,
   serverDiscordChannels,
   saveServerIntegrationChanges,
+  type ServerIntegrationInput,
   type ServerIntegrationList,
   type ServerIntegrationSettings,
 } from "../../src/api/integrations";
@@ -236,6 +238,51 @@ test("channel swaps are sent together instead of conflicting sequential writes",
     ["second", "400"],
   ]);
 });
+
+const publishingChanges: {
+  name: string;
+  before: Omit<ServerIntegrationInput, "integration_id">;
+  after: Omit<ServerIntegrationInput, "integration_id">;
+  needs_check: boolean;
+}[] = JSON.parse(
+  readFileSync(
+    "../backend/internal/campfire/service/integrations/testdata/publishing_changes.json",
+    "utf8",
+  ),
+);
+
+test.each(publishingChanges)(
+  "Discord unavailable: $name",
+  async ({ before, after, needs_check }) => {
+    vi.mocked(listServerDiscord).mockResolvedValue({
+      ...overview,
+      items: [{ ...original, ...before }],
+    });
+    vi.mocked(serverDiscordChannels).mockRejectedValue(new Error("offline"));
+    const { result } = renderHook(() => useServerIntegrations(server, true));
+    await waitFor(() =>
+      expect(result.current.channelErrors.discord).toBe("offline"),
+    );
+    const settings = { integration_id: original.integration_id, ...after };
+    act(() => result.current.update(original.id, settings));
+    if (needs_check) {
+      expect(result.current.validate()).toContain(
+        "Choose an available integration and channel",
+      );
+      await expect(result.current.save()).rejects.toThrow(
+        "Choose an available integration and channel",
+      );
+      expect(saveServerIntegrationChanges).not.toHaveBeenCalled();
+    } else {
+      expect(result.current.validate()).toBeNull();
+      await act(() => result.current.save());
+      expect(saveServerIntegrationChanges).toHaveBeenCalledWith(server.id, {
+        upserts: [{ id: original.id, settings }],
+        remove_ids: [],
+      });
+    }
+  },
+);
 
 test("disabling an existing card remains valid after publishing permission is revoked", async () => {
   vi.mocked(listServerDiscord).mockResolvedValue({

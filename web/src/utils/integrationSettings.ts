@@ -21,10 +21,25 @@ export function needsIntegrationPublishingCheck(
       JSON.stringify(previous.card.fields) !== JSON.stringify(next.card.fields))
   )
     return true;
+  const existing = new Set(previous.subscriptions.map(subscriptionKey));
   return next.subscriptions.some(
-    (subscription) =>
-      !previous.subscriptions.some(
-        (old) => JSON.stringify(old) === JSON.stringify(subscription),
-      ),
+    (item) => !existing.has(subscriptionKey(item)),
   );
+}
+
+// Filter names form a map in Panel; the rules themselves stay ordered.
+function subscriptionKey({
+  category,
+  rules,
+}: ServerIntegrationInput["subscriptions"][number]) {
+  return JSON.stringify([
+    category,
+    rules?.map(({ type, fields }) => [
+      type,
+      fields &&
+        Object.keys(fields)
+          .sort()
+          .map((name) => [name, fields[name]]),
+    ]),
+  ]);
 }

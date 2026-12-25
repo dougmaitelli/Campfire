@@ -1,0 +1,233 @@
+[
+  {
+    "name": "reorder filter keys while disabling the card",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [
+        {
+          "category": "game",
+          "rules": [
+            {
+              "type": "player.joined",
+              "fields": { "player": "Alex", "state": "ready" }
+            }
+          ]
+        }
+      ],
+      "card": { "enabled": true, "fields": ["players"] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [
+        {
+          "category": "game",
+          "rules": [
+            {
+              "type": "player.joined",
+              "fields": { "state": "ready", "player": "Alex" }
+            }
+          ]
+        }
+      ],
+      "card": { "enabled": false, "fields": ["players"] }
+    },
+    "needs_check": false
+  },
+  {
+    "name": "disable publishing",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": false,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "needs_check": false
+  },
+  {
+    "name": "remove a subscription",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "needs_check": false
+  },
+  {
+    "name": "change channel",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "402",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "needs_check": true
+  },
+  {
+    "name": "add a subscription",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "needs_check": true
+  },
+  {
+    "name": "enable the card",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": true, "fields": ["players"] }
+    },
+    "needs_check": true
+  },
+  {
+    "name": "reorder card fields",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": true, "fields": ["players", "field.invite_code"] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": true, "fields": ["field.invite_code", "players"] }
+    },
+    "needs_check": true
+  },
+  {
+    "name": "reorder event rules",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [
+        {
+          "category": "game",
+          "rules": [{ "type": "player.joined" }, { "type": "player.left" }]
+        }
+      ],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [
+        {
+          "category": "game",
+          "rules": [{ "type": "player.left" }, { "type": "player.joined" }]
+        }
+      ],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "needs_check": true
+  },
+  {
+    "name": "change a filter value",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [
+        {
+          "category": "game",
+          "rules": [{ "type": "player.joined", "fields": { "player": "Alex" } }]
+        }
+      ],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [
+        {
+          "category": "game",
+          "rules": [{ "type": "player.joined", "fields": { "player": "Sam" } }]
+        }
+      ],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "needs_check": true
+  },
+  {
+    "name": "remove a filter",
+    "before": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [
+        {
+          "category": "game",
+          "rules": [
+            {
+              "type": "player.joined",
+              "fields": { "player": "Alex", "state": "ready" }
+            }
+          ]
+        }
+      ],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [
+        {
+          "category": "game",
+          "rules": [{ "type": "player.joined", "fields": { "player": "Alex" } }]
+        }
+      ],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "needs_check": true
+  },
+  {
+    "name": "enable publishing",
+    "before": {
+      "enabled": false,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "after": {
+      "enabled": true,
+      "channel_id": "400",
+      "subscriptions": [{ "category": "game" }],
+      "card": { "enabled": false, "fields": [] }
+    },
+    "needs_check": true
+  }
+]

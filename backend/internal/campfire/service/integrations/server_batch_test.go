@@ -1,7 +1,11 @@
 package integrations
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"os"
+	"sync/atomic"
 	"testing"
 
 	"campfire/internal/campfire/database"
@@ -16,6 +20,52 @@ import (
 
 func bindingInput(value core.Binding) ServerIntegrationInput {
 	return ServerIntegrationInput{IntegrationID: value.IntegrationID, Enabled: value.Enabled, ChannelID: value.DestinationID, Subscriptions: value.Subscriptions, Card: value.Card}
+}
+
+// The web editor validates the same changes with Discord unavailable.
+func TestIntegrationBatchPublishingChanges(t *testing.T) {
+	data, err := os.ReadFile("testdata/publishing_changes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var examples []struct {
+		Name          string
+		Before, After ServerIntegrationInput
+		NeedsCheck    bool `json:"needs_check"`
+	}
+	if err := json.Unmarshal(data, &examples); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, ex := range examples {
+		t.Run(ex.Name, func(t *testing.T) {
+			var offline, checked atomic.Bool
+
+			remote := fixture.DiscordHandler()
+
+			_, setup, _, id := deliveryService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if offline.Load() {
+					checked.Store(true)
+					w.WriteHeader(http.StatusServiceUnavailable)
+
+					return
+				}
+
+				remote.ServeHTTP(w, r)
+			}))
+			if _, err := setup.SaveServerSettings(t.Context(), "first", id, permissions.All(), ex.Before); err != nil {
+				t.Fatal(err)
+			}
+
+			offline.Store(true)
+
+			_, err := setup.SaveServerSettings(t.Context(), "first", id, permissions.All(), ex.After)
+			if checked.Load() != ex.NeedsCheck || (err != nil) != ex.NeedsCheck {
+				t.Fatalf("checked Discord: %t, save error: %v, want live check: %t", checked.Load(), err, ex.NeedsCheck)
+			}
+		})
+	}
 }
 
 func TestIntegrationBatchSwapsChannelsAndPreservesOldCardReferences(t *testing.T) {
