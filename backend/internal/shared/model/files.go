@@ -150,6 +150,13 @@ func (r *FileResult) ValidDownloadStat() bool {
 	return len(r.Entries) == 1 && r.Entries[0].Kind == FileKindFile && r.Size >= 0 && r.Size <= FileTransferLimit
 }
 
+// ValidBackupChunk requires bounded progress. Archive readers stop at the
+// declared size, without requesting a final empty chunk or a file revision.
+func (r *FileResult) ValidBackupChunk(size, offset int64) bool {
+	return r.Size == size && offset >= 0 && offset < size &&
+		len(r.Data) > 0 && len(r.Data) <= FileLimit && int64(len(r.Data)) <= size-offset
+}
+
 // ValidReadChunk checks a reply against the original stat and the requested range.
 // Short reads may make progress; an empty reply is valid only at EOF.
 func (r *FileResult) ValidReadChunk(q *FileRequest, fileSize int64) bool {

@@ -63,6 +63,17 @@ func TestBackupChunkReaderRejectsChangedOrIncompleteChunks(t *testing.T) {
 	}
 }
 
+func TestBackupChunkReaderRejectsOversizedReplyWithinArchive(t *testing.T) {
+	const size = model.FileLimit + 1
+
+	reader := &backupChunkReader{ctx: t.Context(), size: size, read: func(context.Context, int64) (model.FileResult, error) {
+		return model.FileResult{Size: size, Data: make([]byte, size)}, nil
+	}}
+	if n, err := reader.Read(make([]byte, 1)); n != 0 || err == nil {
+		t.Fatal("accepted an oversized backup reply", n, err)
+	}
+}
+
 func TestBackupChunkReaderPropagatesSourceCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

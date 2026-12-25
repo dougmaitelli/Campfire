@@ -180,7 +180,7 @@ func (a *API) streamBackup(w http.ResponseWriter, r *http.Request, archive bool)
 			return
 		}
 
-		if result.Size != size || len(result.Data) == 0 || int64(len(result.Data)) > size-request.Offset {
+		if !result.ValidBackupChunk(size, request.Offset) {
 			// An incomplete Content-Length makes interrupted downloads fail explicitly.
 			return
 		}

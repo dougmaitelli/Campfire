@@ -32,7 +32,7 @@ func (r *backupChunkReader) Read(p []byte) (int, error) {
 			return 0, err
 		}
 
-		if chunk.Size != r.size || len(chunk.Data) == 0 || int64(len(chunk.Data)) > r.size-r.offset {
+		if !chunk.ValidBackupChunk(r.size, r.offset) {
 			return 0, errors.New("backup changed while reading")
 		}
 

@@ -291,7 +291,7 @@ func (u *BackupUpload) publishBytes(ctx context.Context, lifecycle *ServerLifecy
 				return err
 			}
 
-			if chunk.Size != u.size || len(chunk.Data) == 0 || int64(len(chunk.Data)) > u.size-request.Offset {
+			if !chunk.ValidBackupChunk(u.size, request.Offset) {
 				return model.FileProblem(model.FileInvalid, validation.New("backup.upload.publication_conflict"))
 			}
 

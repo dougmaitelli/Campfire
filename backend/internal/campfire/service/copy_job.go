@@ -132,7 +132,7 @@ func (s *CopyService) archiveDigest(ctx context.Context, job model.CopyWork, siz
 			return "", err
 		}
 
-		if chunk.Size != size || len(chunk.Data) == 0 || int64(len(chunk.Data)) > size-offset {
+		if !chunk.ValidBackupChunk(size, offset) {
 			return "", errors.New("source archive changed while hashing")
 		}
 
@@ -186,7 +186,7 @@ func (s *CopyService) upload(ctx context.Context, job model.CopyWork) (bool, err
 		return false, err
 	}
 
-	if chunk.Size != job.TotalBytes || len(chunk.Data) == 0 || len(chunk.Data) > model.FileLimit || int64(len(chunk.Data)) > job.TotalBytes-observed.Offset {
+	if !chunk.ValidBackupChunk(job.TotalBytes, observed.Offset) {
 		return false, errors.New("source copy archive changed")
 	}
 
