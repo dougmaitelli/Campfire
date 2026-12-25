@@ -3,15 +3,10 @@ import {
   ServerTab,
   BackupState as BackupStatus,
 } from "../contracts/domains";
-import i18n, { formattingLocale } from "../i18n";
-import {
-  canPerformPlatform,
-  canPerformServer,
-  canManageSchedule,
-} from "../permissions";
+import { formattingLocale } from "../i18n";
+import { canPerformPlatform, canManageSchedule } from "../permissions";
 import { useTranslation, Trans } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
-import { useResourceLinks } from "../routing/useResourceLinks";
 import { useResourceInspection } from "../routing/ResourceInspection";
 import { canAccessPage } from "../routing/routeRegistry";
 import { ContentPanel } from "../components/layout/ContentPanel";
@@ -29,14 +24,10 @@ import { formatBytes, BYTES_PER_MEBIBYTE } from "../utils/formatBytes";
 import { useMonitoring } from "../hooks/useMonitoring";
 import { useAuthentication } from "../hooks/useAuthentication";
 import { ResourceReadings } from "../components/metrics/ResourceReadings";
-import { GameStateReadings } from "../components/servers/GameStateReadings";
-import { ServerConfigurationNotices } from "../components/servers/ServerConfigurationNotices";
 import { ServerState } from "../components/servers/ServerState";
 import { serverStateProps } from "../components/servers/serverStateProps";
-import { GameArt } from "../components/media/GameArt";
 import { ServerTableRow } from "../components/servers/ServerTableRow";
-import { ServerQuickControls } from "../components/servers/ServerQuickControls";
-import { useServerRuntime } from "../hooks/useServerRuntime";
+import { useServerTable } from "../components/servers/useServerTable";
 import { MetricTile } from "../components/metrics/MetricTile";
 import { MetricTiles } from "../components/metrics/MetricTiles";
 import { ResourceReading } from "../components/metrics/ResourceReading";
@@ -58,7 +49,6 @@ const OVERVIEW_REFRESH_INTERVAL_MS = 10000;
 
 export function DashboardPage() {
   const { t } = useTranslation();
-  const links = useResourceLinks();
   const inspect = useResourceInspection();
   function openSchedule(id: string) {
     const href = links.schedule(id);
@@ -72,9 +62,8 @@ export function DashboardPage() {
     listServers,
     OVERVIEW_REFRESH_INTERVAL_MS,
   );
-  const runtime = useServerRuntime(
-    serverInventory.items.map((server) => server.id),
-  );
+  const table = useServerTable(serverInventory.items, monitor);
+  const { links, inventoryByID, monitoredByID, runtime } = table;
   const [serverActionError, setServerActionError] = useState<string | null>(
     null,
   );
@@ -93,10 +82,9 @@ export function DashboardPage() {
     .sort((a, b) => a.next_run_at - b.next_run_at)
     .slice(0, 5);
   const servers = monitor.snapshot?.servers ?? [];
-  const serverArtURLs = new Map(
-    serverInventory.items.map((server) => [server.id, server.ember_art_url]),
+  const hasGameArt = servers.some(
+    (server) => inventoryByID.get(server.id)?.ember_art_url,
   );
-  const hasGameArt = servers.some((server) => serverArtURLs.get(server.id));
   const hasServers = servers.length > 0 || serverInventory.items.length > 0;
   const inventoryReady = !serverInventory.loading && !serverInventory.error;
   const visibleServers = servers.filter((server) =>
@@ -387,56 +375,19 @@ export function DashboardPage() {
                 {visibleServers.map((server) => (
                   <ServerTableRow
                     key={server.id}
-                    gameReadings={
-                      server.game && (
-                        <GameStateReadings
-                          game={server.game}
-                          now={
-                            (monitor.snapshot?.collected_at ?? 0) +
-                            monitor.elapsed
-                          }
-                          usage={server.usage}
-                          elapsed={monitor.elapsed}
-                          runtimeState={runtime.statuses[server.id]?.state}
-                          busy={runtime.statuses[server.id]?.busy}
-                        />
-                      )
-                    }
-                    columnCount={hasGameArt ? 7 : 6}
-                    onOpen={() => {
-                      window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
-                    }}
-                    art={
-                      hasGameArt && (
-                        <GameArt src={serverArtURLs.get(server.id)} />
-                      )
-                    }
-                    identity={
-                      <>
-                        <button
-                          type="button"
-                          className="table-row-trigger"
-                          onClick={() => {
-                            window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
-                          }}
-                          aria-label={i18n.t("dashboardPage.open", {
-                            serverName: server.name,
-                          })}
-                        >
-                          {server.name}
-                        </button>
-                        <span className="row-description">
-                          <ResourceLink href={links.spark(server.spark_id)}>
-                            {server.spark_name}
-                          </ResourceLink>
-                        </span>
-                        <ServerConfigurationNotices
-                          status={runtime.statuses[server.id]}
-                          server={serverInventory.items.find(
-                            (item) => item.id === server.id,
-                          )}
-                        />
-                      </>
+                    table={table}
+                    server={server}
+                    hasGameArt={hasGameArt}
+                    openLabel={t("dashboardPage.open", {
+                      serverName: server.name,
+                    })}
+                    onError={setServerActionError}
+                    secondary={
+                      <span className="row-description">
+                        <ResourceLink href={links.spark(server.spark_id)}>
+                          {server.spark_name}
+                        </ResourceLink>
+                      </span>
                     }
                   >
                     <td className="table-state">
@@ -457,26 +408,6 @@ export function DashboardPage() {
                       elapsed={monitor.elapsed}
                       layout="columns"
                     />
-                    <td className="table-actions table-mobile-hidden">
-                      <ServerQuickControls
-                        id={server.id}
-                        name={server.name}
-                        status={runtime.statuses[server.id]}
-                        canOperate={serverInventory.items.some(
-                          (item) =>
-                            item.id === server.id &&
-                            canPerformServer(item, "operate"),
-                        )}
-                        disabled={
-                          monitor.snapshot?.sparks?.some(
-                            (spark) =>
-                              spark.id === server.spark_id && spark.disabled,
-                          ) === true
-                        }
-                        onStatus={runtime.upsert}
-                        onError={setServerActionError}
-                      />
-                    </td>
                   </ServerTableRow>
                 ))}
               </tbody>
@@ -605,9 +536,8 @@ export function DashboardPage() {
                       </td>
                       <td>
                         <ResourceLink href={links.server(schedule.server_id)}>
-                          {servers.find(
-                            (server) => server.id === schedule.server_id,
-                          )?.name ?? EMPTY_VALUE}
+                          {monitoredByID.get(schedule.server_id)?.name ??
+                            EMPTY_VALUE}
                         </ResourceLink>
                       </td>
                       <td>
@@ -620,14 +550,10 @@ export function DashboardPage() {
                         <ScheduleToggle
                           schedule={schedule}
                           disabled={
-                            !serverInventory.items.some(
-                              (server) =>
-                                server.id === schedule.server_id &&
-                                canManageSchedule(
-                                  server,
-                                  schedule.action,
-                                  auth.session,
-                                ),
+                            !canManageSchedule(
+                              inventoryByID.get(schedule.server_id),
+                              schedule.action,
+                              auth.session,
                             )
                           }
                           onRefresh={schedules.refresh}

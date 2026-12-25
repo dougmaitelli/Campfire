@@ -1,5 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { Permission } from "../../src/contracts/permissions";
 import type { ResourceUsage } from "../../src/api/monitoring";
 import { RuntimeState } from "../../src/contracts/domains";
 import { DashboardPage } from "../../src/pages/DashboardPage";
@@ -46,6 +48,146 @@ const notReady = runtimeStatus({
 });
 
 const detail = <ServerOperationsPage serverID={server.id} tab="activity" />;
+
+const rowPages = [
+  {
+    name: "dashboard",
+    page: <DashboardPage />,
+    title: "Live",
+    secondary: "Node",
+    unmatched: "Unlisted",
+  },
+  {
+    name: "list",
+    page: <ServersPage />,
+    title: "Survival",
+    secondary: "game /#1",
+    unmatched: "Unmeasured",
+  },
+];
+
+async function renderRows(page: React.ReactElement) {
+  const active = {
+    ...server,
+    id: "game /#1",
+    permissions: [Permission.ServerView, Permission.ServerOperate],
+    ember_update_available: true,
+    ember_art_url: "/game.png",
+  };
+  const disabled = { ...active, id: "other", name: "Other", spark_id: "off" };
+  const inventory = [
+    disabled,
+    { ...server, id: "inventory-only", name: "Unmeasured" },
+    active,
+  ];
+  const responses = new Map<string, unknown>([
+    ["/api/v1/servers", inventory],
+    [
+      "/api/v1/servers/status",
+      inventory.map(({ id }) =>
+        runtimeStatus({ server_id: id, state: RuntimeState.Running }),
+      ),
+    ],
+    ["/api/v1/backups", []],
+    ["/api/v1/schedules", []],
+    [
+      "/api/v1/monitoring",
+      {
+        sample_interval_seconds: 10,
+        disk_fresh_for_seconds: 60,
+        collected_at: 900,
+        sparks: [{ id: "off", disabled: true, usage }],
+        servers: [
+          { ...server, name: "Unlisted", usage },
+          {
+            ...server,
+            id: active.id,
+            name: "Live",
+            usage: { ...usage, server_id: active.id, sample_age_seconds: 0 },
+            game: { updated_at: 900, state: { fields: { map: "Highlands" } } },
+          },
+          {
+            ...server,
+            id: disabled.id,
+            name: disabled.name,
+            spark_id: disabled.spark_id,
+            usage: { ...usage, server_id: disabled.id },
+          },
+        ],
+      },
+    ],
+  ]);
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) => {
+      if (url === "/api/v1/servers/game%20%2F%231/actions")
+        return Response.json(runtimeStatus({ server_id: active.id }), {
+          status: 202,
+        });
+      return Response.json(responses.get(String(url)));
+    });
+  await act(async () => {
+    render(page);
+  });
+  return fetch;
+}
+
+test.each(rowPages)(
+  "$name opens the console from the name or either row",
+  async ({ page, title, secondary }) => {
+    const user = userEvent.setup();
+    await renderRows(page);
+    const trigger = screen.getByRole("button", { name: `Open ${title}` });
+    const row = trigger.closest("tr")!;
+    expect(trigger.parentElement?.textContent).toContain(secondary);
+    within(row).getByText("Ember update available");
+    expect(row.querySelector("img")?.getAttribute("src")).toBe("/game.png");
+    const route = "#servers/game%20%2F%231/console";
+    const original = window.location.href;
+    try {
+      trigger.focus();
+      await user.keyboard("{Enter}");
+      expect(window.location.hash).toBe(route);
+      for (const target of [row, row.nextElementSibling!]) {
+        window.history.replaceState(null, "", original);
+        await user.click(target);
+        expect(window.location.hash).toBe(route);
+      }
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  },
+);
+
+test.each(rowPages)(
+  "$name joins game data and quick controls by server ID",
+  async ({ page, title, unmatched }) => {
+    const user = userEvent.setup();
+    const fetch = await renderRows(page);
+    const initialHash = window.location.hash;
+    const trigger = screen.getByRole("button", { name: `Open ${title}` });
+    const row = within(trigger.closest("tr")!);
+    row.getByText("Highlands");
+    expect(screen.getAllByText("Highlands")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Stop Other" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(screen.getAllByRole("button", { name: /^Stop / })).toHaveLength(2);
+    screen.getByRole("button", { name: `Open ${unmatched}` });
+    await user.click(row.getByRole("button", { name: `Stop ${title}` }));
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/servers/game%20%2F%231/actions",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ action: "stop" }),
+      }),
+    );
+    row.getByText("Stopped");
+    expect(screen.getAllByText("Game data unavailable")).toHaveLength(2);
+    expect(window.location.hash).toBe(initialHash);
+  },
+);
 
 test.each([
   {

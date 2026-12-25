@@ -1,8 +1,7 @@
-import { canPerformPlatform, canPerformServer } from "../permissions";
+import { canPerformPlatform } from "../permissions";
 import i18n from "../i18n";
 import { useTranslation, Trans } from "react-i18next";
 import { ResourceLink } from "../components/navigation/ResourceLink";
-import { useResourceLinks } from "../routing/useResourceLinks";
 import { PrerequisiteNote } from "../components/status/PrerequisiteNote";
 import { ContentPanel } from "../components/layout/ContentPanel";
 import { SearchField } from "../components/forms/SearchField";
@@ -20,18 +19,14 @@ import { serverOptions, type ServerOptions } from "../api/access";
 import { useAuthentication } from "../hooks/useAuthentication";
 import { useCollection } from "../hooks/useCollection";
 import { ServerDrawer } from "../drawers/ServerDrawer";
-import { useServerRuntime } from "../hooks/useServerRuntime";
+import { useServerTable } from "../components/servers/useServerTable";
 import "./servers.css";
 import { Table } from "../components/table/Table";
 import { useMonitoring } from "../hooks/useMonitoring";
 import { ResourceReadings } from "../components/metrics/ResourceReadings";
-import { GameStateReadings } from "../components/servers/GameStateReadings";
 import { ServerState } from "../components/servers/ServerState";
 import { serverStateProps } from "../components/servers/serverStateProps";
-import { ServerConfigurationNotices } from "../components/servers/ServerConfigurationNotices";
-import { GameArt } from "../components/media/GameArt";
 import { ServerTableRow } from "../components/servers/ServerTableRow";
-import { ServerQuickControls } from "../components/servers/ServerQuickControls";
 import { PortGroups } from "../components/network/PortGroups";
 import { BackupImportDrawer } from "../drawers/BackupImportDrawer";
 import { StagedServerBackup } from "../drawers/stagedServerBackup";
@@ -40,7 +35,6 @@ const SERVER_LIST_REFRESH_INTERVAL_MS = 10000;
 
 export function ServersPage() {
   const { t } = useTranslation();
-  const links = useResourceLinks();
   const auth = useAuthentication();
   const canProvision = canPerformPlatform(auth.session, "createServers");
   const servers = useCollection(listServers, SERVER_LIST_REFRESH_INTERVAL_MS);
@@ -78,7 +72,8 @@ export function ServersPage() {
       });
     return () => controller.abort();
   }, [canProvision, optionsRevision]);
-  const runtime = useServerRuntime(servers.items.map((server) => server.id));
+  const table = useServerTable(servers.items, monitoring);
+  const { links, monitoredByID, runtime } = table;
   const hasGameArt = servers.items.some((server) => server.ember_art_url);
   const [open, setOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -266,77 +261,38 @@ export function ServersPage() {
           </thead>
           <tbody>
             {visible.map((server) => {
-              const monitored = monitoring.snapshot?.servers.find(
-                (item) => item.id === server.id,
-              );
-              const usage = monitored?.usage;
-              const work = runtime.statuses[server.id]?.work_progress;
+              const usage = monitoredByID.get(server.id)?.usage;
+              const status = runtime.statuses[server.id];
+              const work = status?.work_progress;
               return (
                 <ServerTableRow
                   key={server.id}
-                  onOpen={() => {
-                    window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
-                  }}
-                  gameReadings={
-                    monitored?.game && (
-                      <GameStateReadings
-                        game={monitored.game}
-                        now={
-                          (monitoring.snapshot?.collected_at ?? 0) +
-                          monitoring.elapsed
-                        }
-                        usage={usage}
-                        elapsed={monitoring.elapsed}
-                        runtimeState={runtime.statuses[server.id]?.state}
-                        busy={runtime.statuses[server.id]?.busy}
-                      />
-                    )
-                  }
-                  columnCount={hasGameArt ? 7 : 6}
-                  art={hasGameArt && <GameArt src={server.ember_art_url} />}
-                  identity={
-                    <>
-                      <button
-                        type="button"
-                        className="table-row-trigger"
-                        onClick={() => {
-                          window.location.hash = `servers/${encodeURIComponent(server.id)}/console`;
-                        }}
-                        aria-label={i18n.t("serversPage.open", {
-                          serverName: server.name,
-                        })}
-                      >
-                        {server.name}
-                      </button>
-                      <span className="row-id">{server.id}</span>
-                      <ServerConfigurationNotices
-                        server={server}
-                        status={runtime.statuses[server.id]}
-                      />
-                    </>
-                  }
+                  table={table}
+                  server={server}
+                  hasGameArt={hasGameArt}
+                  openLabel={t("serversPage.open", { serverName: server.name })}
+                  onError={setActionError}
+                  secondary={<span className="row-id">{server.id}</span>}
                 >
                   <td className="table-state">
                     <ServerState
                       {...serverStateProps(
                         "runtime-only",
-                        runtime.statuses[server.id],
+                        status,
                         usage,
                         monitoring,
                       )}
                     />
-                    {runtime.statuses[server.id]?.busy &&
-                      runtime.statuses[server.id]?.progress &&
+                    {status?.busy &&
+                      status.progress &&
                       (work ? (
                         <WorkProgress
                           progress={work}
-                          operationID={
-                            runtime.statuses[server.id]?.operation_id
-                          }
+                          operationID={status.operation_id}
                         />
                       ) : (
                         <span className="row-description">
-                          {runtime.statuses[server.id]?.progress}
+                          {status.progress}
                         </span>
                       ))}
                   </td>
@@ -353,11 +309,7 @@ export function ServersPage() {
                   <td>
                     <ResourceReadings
                       layout="compact"
-                      usage={
-                        monitoring.snapshot?.servers.find(
-                          (item) => item.id === server.id,
-                        )?.usage
-                      }
+                      usage={usage}
                       cpuLimit={server.cpu_limit}
                       memoryMB={server.memory_mb}
                       diskMB={server.disk_mb}
@@ -375,22 +327,6 @@ export function ServersPage() {
                             `${port.container_port}/${port.protocol}`
                           ],
                       }))}
-                    />
-                  </td>
-                  <td className="table-actions table-mobile-hidden">
-                    <ServerQuickControls
-                      id={server.id}
-                      name={server.name}
-                      status={runtime.statuses[server.id]}
-                      disabled={
-                        monitoring.snapshot?.sparks?.some(
-                          (spark) =>
-                            spark.id === server.spark_id && spark.disabled,
-                        ) === true
-                      }
-                      canOperate={canPerformServer(server, "operate")}
-                      onStatus={runtime.upsert}
-                      onError={setActionError}
                     />
                   </td>
                 </ServerTableRow>
