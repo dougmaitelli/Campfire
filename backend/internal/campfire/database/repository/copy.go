@@ -194,7 +194,8 @@ func copyDefaults(tx *gorm.DB, source model.ServerConfiguration, sparkID string)
 	return source, nil
 }
 
-// Get resolves execution inputs from protected records.
+// Get loads the checkpoint and the protected inputs its phase needs: both
+// configurations for preparation, only the source for backup, neither later.
 func (r *CopyRepository) Get(ctx context.Context, id string) (model.CopyWork, error) {
 	store := r.Jobs()
 

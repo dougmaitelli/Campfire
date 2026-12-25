@@ -101,8 +101,18 @@ func (r *TransferRepository) Create(ctx context.Context, transfer model.Transfer
 	})
 }
 
-// Get resolves transfer work from the protected server and placement data.
+// Get includes both placements for recovery, even after preparation.
 func (r *TransferRepository) Get(ctx context.Context, id string) (model.TransferWork, error) {
+	return r.get(ctx, id, true)
+}
+
+// ForStep loads both configurations only when staging deployments. Commit
+// resolves placements independently inside the reservation transaction.
+func (r *TransferRepository) ForStep(ctx context.Context, id string) (model.TransferWork, error) {
+	return r.get(ctx, id, false)
+}
+
+func (r *TransferRepository) get(ctx context.Context, id string, includePlacement bool) (model.TransferWork, error) {
 	store := r.Jobs()
 
 	job, err := store.Get(ctx, id)
@@ -114,7 +124,7 @@ func (r *TransferRepository) Get(ctx context.Context, id string) (model.Transfer
 		return model.TransferWork{}, ErrAccessNotFound
 	}
 
-	return store.transferWork(ctx, job)
+	return store.transferWork(ctx, job, includePlacement)
 }
 
 // TransferArchive records the source export's size and digest together.
@@ -219,7 +229,7 @@ func (r *TransferRepository) Commit(ctx context.Context, id string) error {
 			return ErrJobState
 		}
 
-		transfer, err := store.transferWork(ctx, job)
+		transfer, err := store.transferWork(ctx, job, true)
 		if err != nil {
 			return err
 		}

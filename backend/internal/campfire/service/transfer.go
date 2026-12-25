@@ -38,7 +38,7 @@ func (s *TransferService) JobHandler() JobHandler {
 }
 
 func (s *TransferService) stepJob(ctx context.Context, id string) (bool, error) {
-	work, err := s.Store.Get(ctx, id)
+	work, err := s.Store.ForStep(ctx, id)
 	if err != nil {
 		return false, err
 	}

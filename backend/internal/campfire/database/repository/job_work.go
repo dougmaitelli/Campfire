@@ -123,15 +123,20 @@ func transferPhase(job database.ServerJob) model.TransferPhase {
 	return transferCheckpoint(job.Step)
 }
 
-// copyWork projects protected records into execution inputs. Nothing in this
-// projection is a persisted configuration or definition snapshot.
+func copyCheckpointWork(job database.ServerJob) model.CopyWork {
+	return model.CopyWork{
+		ID: job.ID, Attempt: job.Attempt, Phase: copyPhase(job), Active: job.Active(), Error: job.Error,
+		SourceServerID: job.SourceServerID, TargetServerID: job.TargetServerID,
+		SourceSparkID: job.SourceSparkID, TargetSparkID: job.TargetSparkID,
+		BackupID: job.OperationID("export"), RestoreID: job.OperationID("import"), DeleteID: job.OperationID("discard"),
+		TransferredBytes: job.TransferredBytes, TotalBytes: job.TotalBytes, Digest: job.Digest,
+		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt,
+	}
+}
+
 func (r *JobRepository) copyWork(ctx context.Context, job database.ServerJob) (model.CopyWork, error) {
-	work := model.CopyWork{ID: job.ID, SourceServerID: job.SourceServerID, TargetServerID: job.TargetServerID, SourceSparkID: job.SourceSparkID, TargetSparkID: job.TargetSparkID, Phase: copyPhase(job), Active: job.Active(), Error: job.Error, BackupID: job.OperationID("export"), RestoreID: job.OperationID("import"), DeleteID: job.OperationID("discard"), TransferredBytes: job.TransferredBytes, TotalBytes: job.TotalBytes, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
-
-	work.Digest = job.Digest
-	work.Attempt = job.Attempt
-
-	if !job.Active() {
+	work := copyCheckpointWork(job)
+	if !work.Active || (work.Phase != model.CopyPreparing && work.Phase != model.CopyBackup) {
 		return work, nil
 	}
 
@@ -140,9 +145,13 @@ func (r *JobRepository) copyWork(ctx context.Context, job database.ServerJob) (m
 		return work, err
 	}
 
-	target, err := NewServerRepository(r.db).Get(ctx, job.TargetServerID)
-	if err != nil {
-		return work, err
+	if work.Phase == model.CopyPreparing {
+		target, err := NewServerRepository(r.db).Get(ctx, job.TargetServerID)
+		if err != nil {
+			return work, err
+		}
+
+		work.TargetConfiguration = target.ServerConfiguration
 	}
 
 	ember, err := NewEmberRepository(r.db).Get(ctx, source.EmberID)
@@ -150,16 +159,25 @@ func (r *JobRepository) copyWork(ctx context.Context, job database.ServerJob) (m
 		return work, err
 	}
 
-	work.SourceConfiguration, work.TargetConfiguration, work.Ember = source.ServerConfiguration, target.ServerConfiguration, ember
+	work.SourceConfiguration, work.Ember = source.ServerConfiguration, ember
 
 	return work, nil
 }
 
-func (r *JobRepository) transferWork(ctx context.Context, job database.ServerJob) (model.TransferWork, error) {
-	work := model.TransferWork{ID: job.ID, ServerID: job.SourceServerID, SourceSparkID: job.SourceSparkID, TargetSparkID: job.TargetSparkID, Phase: transferPhase(job), ResumePhase: transferCheckpoint(job.Step), CancelFrom: transferCheckpoint(job.Step), Active: job.Active(), Error: job.Error, TransferredBytes: job.TransferredBytes, TotalBytes: job.TotalBytes, Digest: job.Digest, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
+func transferCheckpointWork(job database.ServerJob) model.TransferWork {
+	checkpoint := transferCheckpoint(job.Step)
 
-	work.Attempt = job.Attempt
+	return model.TransferWork{
+		ID: job.ID, Attempt: job.Attempt, Phase: transferPhase(job), Active: job.Active(), Error: job.Error,
+		ServerID: job.SourceServerID, SourceSparkID: job.SourceSparkID, TargetSparkID: job.TargetSparkID,
+		ResumePhase: checkpoint, CancelFrom: checkpoint,
+		TransferredBytes: job.TransferredBytes, TotalBytes: job.TotalBytes, Digest: job.Digest,
+		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt,
+	}
+}
 
+func (r *JobRepository) transferWork(ctx context.Context, job database.ServerJob, includePlacement bool) (model.TransferWork, error) {
+	work := transferCheckpointWork(job)
 	if !job.Active() {
 		return work, nil
 	}
@@ -167,6 +185,10 @@ func (r *JobRepository) transferWork(ctx context.Context, job database.ServerJob
 	data, err := job.TransferData()
 	if err != nil {
 		return work, err
+	}
+
+	if !includePlacement && work.Phase != model.TransferPhaseQueued {
+		return work, nil
 	}
 
 	server, err := NewServerRepository(r.db).Get(ctx, job.SourceServerID)
