@@ -1,5 +1,5 @@
 import { ActivityFilterKind } from "../../contracts/domains";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Server } from "../../api/servers";
 import {
@@ -53,16 +53,6 @@ export function ServerActivity({ server }: { server: Server }) {
   );
   const history = usePagedCollection(load, navigation.page, poll);
   const { items, loading, error, refresh } = history;
-  const currentRefresh = useRef<typeof refresh | null>(null);
-  useEffect(() => {
-    currentRefresh.current = refresh;
-    return () => {
-      currentRefresh.current = null;
-    };
-  }, [refresh]);
-  async function refreshAfterChange() {
-    await currentRefresh.current?.();
-  }
   const gameFilters = filter.kind === ActivityFilterKind.Game;
   const loadChoices = useCallback(
     async (signal: AbortSignal) =>
@@ -127,7 +117,7 @@ export function ServerActivity({ server }: { server: Server }) {
           server={server}
           entryKey={entry}
           onOpen={open}
-          onChanged={refreshAfterChange}
+          onChanged={history.refresh}
           onClose={() => {
             window.location.hash = serverActivityURL(server.id, filter);
           }}

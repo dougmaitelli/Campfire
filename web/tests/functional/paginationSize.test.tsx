@@ -97,6 +97,23 @@ test("changing page size resets only its list and preserves filters and drawer s
   expect(result.current.nested.pageSize).toBe(100);
 });
 
+test("Back and Forward restore nested pages without rewriting invalid URL values", async () => {
+  const route =
+    "schedules/nightly?server_id=game&page=3&execution_page=21474837&execution_page_size=7";
+  replaceCurrentRoute(route);
+  const { result } = renderHook(() => usePagination("execution_page"));
+  expect(result.current).toMatchObject({ page: 1, pageSize: 7 });
+  act(() => result.current.setPage(4));
+  await waitFor(() => expect(result.current.page).toBe(4));
+  window.history.back();
+  await waitFor(() => expect(result.current.page).toBe(1));
+  expect(window.location.hash).toBe(`#${route}`);
+  window.history.forward();
+  await waitFor(() => expect(result.current.page).toBe(4));
+  expect(result.current.pageSize).toBe(7);
+  expect(result.current.query.get("page")).toBe("3");
+});
+
 test.each(["0", "101", "-1", "1.5", "bad"])(
   "invalid page size %s defaults to 20",
   (size) => {

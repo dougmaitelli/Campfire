@@ -466,6 +466,21 @@ test("filter choices retry independently while Activity remains available", asyn
   ).toBe("");
 });
 
+test.each([
+  ["", {}],
+  ["page=0&page_size=0", {}],
+  ["page=1.5&page_size=bad", {}],
+  ["page=21474837&page_size=1", { page_size: 1 }],
+  ["page=3&page_size=101", { page: 3 }],
+  ["page=1&page_size=20", { page: 1, page_size: 20 }],
+  ["page=21474836&page_size=100", { page: 21474836, page_size: 100 }],
+])("Activity keeps only valid page fields from '%s'", (query, expected) => {
+  const filter = activityFilterFromQuery(
+    new URLSearchParams(`search=restart&${query}`),
+  );
+  expect(filter).toStrictEqual({ kind: "", search: "restart", ...expected });
+});
+
 test.each(["9007199254740991", "253402300800", "-1", "Infinity", "NaN", "1.5"])(
   "invalid Activity date %s is ignored without breaking the filters",
   (value) => {
@@ -981,6 +996,10 @@ test.each([
     navigation: "changes filters on an older page",
     pages: [{ page: 2, search: "Server" }],
   },
+  {
+    navigation: "changes page and page size with a filter",
+    pages: [{ page: 3, page_size: 50, search: "report" }],
+  },
 ])(
   "retry completion respects the current feed when the user $navigation",
   async ({ pages }) => {
@@ -1011,6 +1030,7 @@ test.each([
               [{ ...item, state }],
               Number(url.searchParams.get("page")),
               151,
+              Number(url.searchParams.get("page_size")),
             ),
           );
         }
@@ -1056,6 +1076,9 @@ test.each([
     expect(reads).toHaveLength(previousReads + 1);
     expect(reads.at(-1)?.searchParams.get("page")).toBe(
       String(currentFilter.page),
+    );
+    expect(reads.at(-1)?.searchParams.get("page_size")).toBe(
+      String(currentFilter.page_size ?? 20),
     );
     expect(reads.at(-1)?.searchParams.get("search")).toBe(
       currentFilter.search ?? null,

@@ -40,6 +40,17 @@ export async function readPage<T>(
     throw new Error(i18n.t("pagination.unexpectedResponse"));
   return value;
 }
+// Keep missing or invalid values out of filter URLs. Only navigation defaults them.
+export function readPageQuery(query: URLSearchParams, parameter = "page") {
+  const result: { page?: number; page_size?: number } = {};
+  const size = Number(query.get(`${parameter}_size`));
+  if (Number.isSafeInteger(size) && size >= 1 && size <= 100)
+    result.page_size = size;
+  const page = Number(query.get(parameter));
+  if (Number.isSafeInteger(page) && page > 0 && page <= 21474836)
+    result.page = page;
+  return result;
+}
 export function pageQuery(page = 1, size = PAGE_SIZE): URLSearchParams {
   return new URLSearchParams({
     page: String(page),

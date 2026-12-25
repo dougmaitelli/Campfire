@@ -1,7 +1,7 @@
 import { safeGameAttachment } from "./gameEvents";
 import i18n from "../i18n";
 import type { CrashRecord } from "./crashes";
-import { readPage, pageQuery, type Page } from "./pagination";
+import { readPage, pageQuery, readPageQuery, type Page } from "./pagination";
 import { isEnumValue } from "../utils/validation";
 import type {
   NotificationKind,
@@ -136,22 +136,7 @@ export function activityFilterFromQuery(
     const value = query.get(key);
     if (value) filter[key] = value;
   }
-  const size = Number(query.get("page_size"));
-  if (
-    query.has("page_size") &&
-    Number.isSafeInteger(size) &&
-    size >= 1 &&
-    size <= 100
-  )
-    filter.page_size = size;
-  const page = Number(query.get("page") ?? 1);
-  if (
-    query.has("page") &&
-    Number.isSafeInteger(page) &&
-    page > 0 &&
-    page <= 21474836
-  )
-    filter.page = page;
+  Object.assign(filter, readPageQuery(query));
   if (
     filter.kind === ActivityFilterKind.Operations ||
     filter.kind === ActivityFilterKind.Alert
