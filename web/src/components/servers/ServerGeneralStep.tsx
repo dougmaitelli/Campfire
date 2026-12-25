@@ -75,6 +75,7 @@ export function ServerGeneralStep({
   const { t } = useTranslation();
   const links = useResourceLinks();
   const session = useAuthentication().session;
+  const identityLocked = server !== null || created;
   return (
     <div className="form-stack page-inset">
       {applyRevision && (
@@ -112,7 +113,7 @@ export function ServerGeneralStep({
         <Select
           id="server-ember"
           required
-          disabled={server !== null || fromBackup || copy !== undefined}
+          disabled={identityLocked || fromBackup || copy !== undefined}
           value={value.ember_id}
           onValueChange={(selectedValue) => {
             const selected = embers.find((item) => item.id === selectedValue);
@@ -209,7 +210,7 @@ export function ServerGeneralStep({
         <Select
           id="server-spark"
           required
-          disabled={server !== null || created}
+          disabled={identityLocked}
           value={value.spark_id}
           onValueChange={(selectedValue) => {
             const selected = sparkChoices.find(

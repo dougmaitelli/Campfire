@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { saveServer } from "../../src/api/servers";
+import * as servers from "../../src/api/servers";
 import * as backups from "../../src/api/backups";
 import * as copies from "../../src/api/copies";
 import {
@@ -32,10 +32,6 @@ vi.mock("../../src/api/access", async () => ({
     subject_roles: [],
     grants: [],
   })),
-}));
-vi.mock("../../src/api/servers", async () => ({
-  ...(await vi.importActual("../../src/api/servers")),
-  saveServer: vi.fn(),
 }));
 vi.mock("../../src/components/layout/BaseDialog", () => ({
   BaseDialog: ({ children }: ComponentProps<"dialog">) => (
@@ -199,7 +195,7 @@ test("the resources step reports edits and displays only the limits supplied by 
 test("a Spark manager can reserve a declared port on create but cannot reuse an occupied allocation", async () => {
   const user = userEvent.setup();
   const allocated = { ...port, host_port: 25565 };
-  vi.mocked(saveServer).mockResolvedValueOnce({
+  const saveServer = vi.spyOn(servers, "saveServer").mockResolvedValueOnce({
     ...server,
     id: "new",
     ports: [allocated],
@@ -280,20 +276,50 @@ test("a copy can change its free host allocation but cannot reserve a new one", 
   );
 });
 
-test("retry after a backup policy failure reuses the committed host without allocating again", async () => {
+test("retry after a backup policy failure keeps the created server's Ember, Spark and allocated port", async () => {
   const user = userEvent.setup();
   const allocated = { ...port, host_port: 25565 };
-  const created = { ...server, id: "created", ports: [allocated] };
-  vi.mocked(saveServer)
-    .mockClear()
-    .mockResolvedValueOnce(created)
-    .mockResolvedValueOnce(created);
+  const created = {
+    ...server,
+    id: "created",
+    name: ember.name,
+    ports: [allocated],
+  };
+  const saveServer = vi.spyOn(servers, "saveServer");
+  const requests = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json(created, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ ...created, name: "Renamed" }));
   const savePolicy = vi
     .spyOn(backups, "saveBackupPolicy")
     .mockRejectedValueOnce(new Error("policy unavailable"))
     .mockResolvedValueOnce({ ...policy, local_keep_last: 2 });
   const onClose = vi.fn();
-  render(<ServerDrawer {...props} server={null} onClose={onClose} />);
+  const otherEmber = {
+    ...ember,
+    id: "other-ember",
+    name: "Other game",
+    images: { Default: "other:latest" },
+    required_ports: [{ ...ember.required_ports[0]!, container: 25567 }],
+  };
+  const otherSpark = {
+    ...props.sparks[0]!,
+    id: "other-spark",
+    name: "Other Spark",
+  };
+  render(
+    <ServerDrawer
+      {...props}
+      server={null}
+      onClose={onClose}
+      embers={[ember, otherEmber]}
+      sparks={[...props.sparks, otherSpark]}
+    />,
+  );
+  const selector = (name: string) =>
+    screen.getByRole<HTMLSelectElement>("combobox", { name });
+  expect(selector("Ember").disabled).toBe(false);
+  expect(selector("Spark").disabled).toBe(false);
   await user.click(button("Next: Resources & ports"));
   await user.selectOptions(
     host(),
@@ -316,21 +342,52 @@ test("retry after a backup policy failure reuses the committed host without allo
   await submit();
   expect(await screen.findByText(/policy unavailable/)).toBeTruthy();
   expect(onClose).not.toHaveBeenCalled();
-  await user.click(button("Resources & ports"));
+
+  await user.click(button("General"));
+  await user.selectOptions(selector("Ember"), otherEmber.id);
+  await user.selectOptions(selector("Spark"), otherSpark.id);
+  expect
+    .soft(selector("Ember"))
+    .toMatchObject({ disabled: true, value: created.ember_id });
+  expect
+    .soft(selector("Spark"))
+    .toMatchObject({ disabled: true, value: created.spark_id });
+  const name = screen.getByLabelText("Server name");
+  await user.clear(name);
+  await user.type(name, "Renamed");
+  await user.click(button("Next: Resources & ports"));
   expect(
     screen.queryByRole("option", { name: /Add to Spark on create/ }),
   ).toBeNull();
-  expect(host().selectedOptions[0]?.textContent).toContain("25565 / TCP");
+  expect.soft(host().selectedOptions[0]?.textContent).toContain("25565 / TCP");
 
   await user.click(button("Next: Backups"));
   await submit();
-  expect(saveServer).toHaveBeenCalledTimes(2);
+  expect(requests.mock.calls.map(([url, init]) => [init?.method, url])).toEqual(
+    [
+      ["POST", "/api/v1/servers"],
+      ["PUT", `/api/v1/servers/${created.id}`],
+    ],
+  );
   expect(saveServer).toHaveBeenLastCalledWith(
-    expect.objectContaining({ ports: [allocated] }),
+    expect.anything(),
     created.id,
     undefined,
     [],
   );
+  const committed = {
+    ember_id: created.ember_id,
+    spark_id: created.spark_id,
+    image: ember.images.Default,
+    ports: [allocated],
+  };
+  expect(JSON.parse(String(requests.mock.calls[0]![1]?.body))).toMatchObject({
+    ...committed,
+    allocate_port_mappings: [0],
+  });
+  const retry = JSON.parse(String(requests.mock.calls[1]![1]?.body));
+  expect(retry).toMatchObject({ ...committed, name: "Renamed" });
+  expect(retry).not.toHaveProperty("allocate_port_mappings");
   expect(savePolicy).toHaveBeenCalledTimes(2);
   expect(onClose).toHaveBeenCalledOnce();
 });
