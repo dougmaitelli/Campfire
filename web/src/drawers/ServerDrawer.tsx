@@ -1,35 +1,13 @@
-import { ExistingBackupSchedules } from "../components/servers/BackupScheduleFields";
 import {
   useServerWizardSave,
   type ServerWizardDraft,
 } from "../hooks/useServerWizardSave";
-import {
-  BackupMode,
-  BackupStorage,
-  RestartPolicy,
-  VariableType,
-} from "../contracts/domains";
+import { BackupStorage, RestartPolicy } from "../contracts/domains";
 import { ResourceLimits } from "../config/policies";
-import i18n from "../i18n";
-import { BackupRetentionFields } from "../components/servers/BackupRetentionFields";
-import { useTranslation, Trans } from "react-i18next";
-import { ResourceLink } from "../components/navigation/ResourceLink";
-import { useResourceLinks } from "../routing/useResourceLinks";
-import { Fieldset } from "../components/forms/Fieldset";
-import { FormField } from "../components/forms/FormField";
-import { ServerVariableField } from "../components/servers/ServerVariableField";
-import "./server-drawer.css";
-import { TextInput } from "../components/forms/TextInput";
-import { RecurringTimingFields } from "../components/schedules/ScheduleTimingFields";
+import { useTranslation } from "react-i18next";
 import { useScheduleTiming } from "../hooks/useScheduleTiming";
-import { CheckboxField } from "../components/forms/CheckboxField";
-import { ToggleSwitch } from "../components/forms/ToggleSwitch";
-import { Textarea } from "../components/forms/Textarea";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { Button } from "../components/forms/Button";
-import { Select } from "../components/forms/Select";
-import { UserSelect } from "../components/forms/UserSelect";
-import { formatUserLabel } from "../utils/formatUserLabel";
 import { isEnabledSpark } from "../utils/sparkDestinations";
 import {
   useEffect,
@@ -45,12 +23,9 @@ import { canPerformPlatform, canPerformServer } from "../permissions";
 import type { Server, ServerConfiguration, ServerPort } from "../api/servers";
 import type { PortAllocation, Spark } from "../api/sparks";
 import type { Ember } from "../api/embers";
-import { ContentState } from "../components/layout/ContentState";
 import { Drawer } from "../components/layout/Drawer";
 import { Wizard } from "../components/wizard/Wizard";
 import { primaryGamePort } from "../utils/gameAddress";
-import { GameAddressReading } from "../components/servers/GameAddressReading";
-import { ServerReview } from "../components/servers/ServerReview";
 import {
   copyPorts,
   defaultPorts,
@@ -72,9 +47,6 @@ import {
   type ServerAccess,
   type User,
 } from "../api/access";
-
-import { AccessGrantFields } from "../components/forms/AccessGrantFields";
-import { AccessGrantLabel } from "../components/forms/AccessGrantLabel";
 import type { StagedServerBackup } from "./stagedServerBackup";
 import { IndeterminateProgress } from "../components/status/IndeterminateProgress";
 import { ServerResourcesStep } from "../components/servers/ServerResourcesStep";
@@ -84,6 +56,12 @@ import {
   serverConfigurationChanges,
   type ConfigurationChange,
 } from "../utils/serverConfigurationChanges";
+import i18n from "../i18n";
+import { ServerGeneralStep } from "../components/servers/ServerGeneralStep";
+import { ServerVariablesStep } from "../components/servers/ServerVariablesStep";
+import { ServerBackupsStep } from "../components/servers/ServerBackupsStep";
+import { ServerAccessStep } from "../components/servers/ServerAccessStep";
+import { ServerReviewStep } from "../components/servers/ServerReviewStep";
 
 interface ServerDrawerProps {
   copy?: CopyTemplate | undefined;
@@ -124,7 +102,6 @@ export function ServerDrawer({
 }: ServerDrawerProps) {
   const backup = stagedBackup?.preview;
   const { t } = useTranslation();
-  const links = useResourceLinks();
   const session = useAuthentication().session;
   const admin = canPerformPlatform(session, "assignServerOwner");
   const canShare =
@@ -278,6 +255,7 @@ export function ServerDrawer({
     createdServer,
     scheduleStatus,
   } = useServerWizardSave(onSaved, onAccessDenied);
+
   async function cancel() {
     if (stagedBackup) {
       setOperation("cancel");
@@ -360,9 +338,6 @@ export function ServerDrawer({
     ? server.savedata_available === true
     : ((backup?.ember ?? copy?.ember ?? ember)?.savedata_paths?.length ?? 0) >
       0;
-  const gameAddressDefault =
-    spark?.game_address ??
-    (value.spark_id === server?.spark_id ? server.game_address_default : "");
   const mappings = serverPorts(value.ports);
   const portIssue = accessOnly
     ? null
@@ -379,10 +354,15 @@ export function ServerDrawer({
             reason: t(portIssue.key),
           })
         : null;
-  const gameAddressPort = ember
-    ? primaryGamePort(mappings, ember.required_ports)
-    : (server?.game_address_port ?? 0);
-  const gameAddressSpark = spark?.name ?? server?.spark_name;
+  const gameAddress = {
+    host:
+      spark?.game_address ??
+      (value.spark_id === server?.spark_id ? server.game_address_default : ""),
+    port: ember
+      ? primaryGamePort(mappings, ember.required_ports)
+      : (server?.game_address_port ?? 0),
+    spark: spark?.name ?? server?.spark_name,
+  };
   const visibleVariables = (ember?.variables ?? []).filter(
     (variable) => !variable.hidden,
   );
@@ -395,6 +375,7 @@ export function ServerDrawer({
     (applyRevision && emberManagedChanges > 0);
   const anyChanges =
     variablesChanged || Object.keys(changes?.fields ?? {}).length > 0;
+
   function portChange(
     index: number,
     keys: (keyof ServerPort)[],
@@ -421,6 +402,7 @@ export function ServerDrawer({
     server?.id ?? createdServer?.id,
   );
   const declared = ember?.required_ports ?? [];
+
   function getPortOptions(port: PortRow, index: number) {
     const declaration = declared.find(
       (p) =>
@@ -474,15 +456,16 @@ export function ServerDrawer({
     ]);
     setValue((current) => ({ ...current, ports }));
   }
-
   const backupTimingReady =
     !!server ||
     !createSchedule ||
     scheduleStatus !== "draft" ||
     backupTiming.valid;
+
   function finish() {
     return stagedBackup ? stagedBackup.submit(save) : save();
   }
+
   async function save() {
     if (submitting.current) return;
     if (portError) {
@@ -553,6 +536,7 @@ export function ServerDrawer({
       setOperation(null);
     }
   }
+
   return (
     <Wizard
       allowAllSteps={server !== null}
@@ -615,347 +599,31 @@ export function ServerDrawer({
                       ? t("restartPolicy.unsupported")
                       : null,
           content: (
-            <div className="form-stack page-inset">
-              {applyRevision && (
-                <InlineMessage tone="info">
-                  {t("emberUpdate.applyOnRestart")}
-                </InlineMessage>
-              )}
-              {runtimeRestricted && (
-                <p className="field-help">
-                  {t(
-                    "serverDrawer.youCanEditTheNameAndDescriptionDuringAnOperation",
-                  )}
-                </p>
-              )}
-              <FormField
-                label={t("common.ember")}
-                description={
-                  applyRevision && (
-                    <>
-                      <Trans
-                        i18nKey="serverDrawer.theLatestDefinitionForWillBeAppliedReviewVariablesImages"
-                        t={t}
-                        components={{
-                          resourceLink: (
-                            <ResourceLink
-                              href={
-                                server
-                                  ? links.ember(server.ember_id)
-                                  : undefined
-                              }
-                            >
-                              {server?.ember_name}
-                            </ResourceLink>
-                          ),
-                        }}
-                      />
-                    </>
-                  )
+            <ServerGeneralStep
+              value={value}
+              onChange={setValue}
+              server={server}
+              created={!!createdServer}
+              fromBackup={backup !== undefined}
+              applyRevision={applyRevision}
+              runtimeRestricted={runtimeRestricted}
+              spark={spark}
+              sparkChoices={sparkChoices}
+              servers={servers}
+              ember={ember}
+              embers={embers}
+              changes={changes}
+              defaultRestartOnly={!!defaultRestartOnly}
+              copy={
+                copy && {
+                  source: copy.server,
+                  files: copyFiles,
+                  canCopyFiles,
+                  onFilesChange: setCopyFiles,
                 }
-              >
-                <Select
-                  id="server-ember"
-                  required
-                  disabled={
-                    server !== null ||
-                    backup !== undefined ||
-                    copy !== undefined
-                  }
-                  value={value.ember_id}
-                  onValueChange={(selectedValue) => {
-                    const selected = embers.find(
-                      (item) => item.id === selectedValue,
-                    );
-                    setValue({
-                      ...value,
-                      name:
-                        !server &&
-                        (!value.name.trim() ||
-                          value.name ===
-                            ember?.name.slice(0, ResourceLimits.NameLength))
-                          ? (selected?.name.slice(
-                              0,
-                              ResourceLimits.NameLength,
-                            ) ?? "")
-                          : value.name,
-                      ember_id: selectedValue,
-                      startup_override: undefined,
-                      startup_command:
-                        Object.keys(selected?.startup_commands ?? {}).length ===
-                        1
-                          ? (Object.keys(selected?.startup_commands ?? {})[0] ??
-                            "")
-                          : "",
-                      image: Object.values(selected?.images ?? {})[0] ?? "",
-                      variables: defaultVariables(selected),
-                      ports: defaultPorts(spark, selected, servers),
-                    });
-                  }}
-                >
-                  {embers.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {item.id.slice(-6)}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              <FormField
-                label={t("serverDrawer.serverName")}
-                change={changes?.fields.name}
-              >
-                <TextInput
-                  id="server-name"
-                  required
-                  maxLength={ResourceLimits.NameLength}
-                  value={value.name}
-                  onChange={(event) =>
-                    setValue({ ...value, name: event.target.value })
-                  }
-                  placeholder={t("serverDrawer.fridayMinecraft")}
-                />
-              </FormField>
-              <FormField
-                label={t("serverDrawer.descriptionOptional")}
-                change={changes?.fields.description}
-              >
-                <Textarea
-                  id="server-description"
-                  placeholder={t("common.descriptionPlaceholder")}
-                  maxLength={ResourceLimits.DescriptionLength}
-                  value={value.description}
-                  onChange={(event) =>
-                    setValue({ ...value, description: event.target.value })
-                  }
-                />
-              </FormField>
-              <FormField
-                label={t("serverDrawer.publicGameAddress")}
-                change={changes?.fields.game_address}
-                description={t("serverDrawer.publicGameAddressHelp")}
-              >
-                <TextInput
-                  value={value.game_address ?? ""}
-                  maxLength={ResourceLimits.GameAddressLength}
-                  onChange={(event) =>
-                    setValue({ ...value, game_address: event.target.value })
-                  }
-                />
-              </FormField>
-              <div className="field-help">
-                <strong>{t("serverDrawer.resolvedGameAddress")}</strong>
-                <GameAddressReading
-                  override={value.game_address}
-                  host={gameAddressDefault}
-                  port={gameAddressPort}
-                  spark={gameAddressSpark}
-                />
-              </div>
-              <FormField
-                label={t("serverDrawer.gameIntegration")}
-                change={changes?.fields.game_integration}
-              >
-                <ToggleSwitch
-                  aria-label={t("serverDrawer.gameIntegration")}
-                  checked={value.game_integration ?? false}
-                  disabled={runtimeRestricted}
-                  onChange={(event) =>
-                    setValue({
-                      ...value,
-                      game_integration: event.target.checked,
-                    })
-                  }
-                />
-              </FormField>
-              <p className="field-help">
-                {t("serverDrawer.gameIntegrationHelp")}
-              </p>
-              <FormField label={t("common.spark")}>
-                <Select
-                  id="server-spark"
-                  required
-                  disabled={server !== null || createdServer !== null}
-                  value={value.spark_id}
-                  onValueChange={(selectedValue) => {
-                    const selected = sparks.find(
-                      (item) => item.id === selectedValue,
-                    );
-                    setValue({
-                      ...value,
-                      spark_id: selectedValue,
-                      ports: copy
-                        ? copyPorts(selected, copy.server.ports, servers)
-                        : defaultPorts(selected, ember, servers),
-                    });
-                  }}
-                >
-                  {copy && (
-                    <option value="" disabled>
-                      {t("serverCopy.chooseSpark")}
-                    </option>
-                  )}
-                  {sparkChoices.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                      {item.disabled ? " (disabled)" : ""}
-                      {copy && !item.connected
-                        ? ` (${t("sparkConnectionState.disconnected")})`
-                        : ""}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              {copy && canPerformServer(copy.server, "copyFiles", session) && (
-                <div className="form-stack form-stack-compact">
-                  <CheckboxField
-                    aria-describedby="copy-files-help"
-                    checked={copyFiles}
-                    disabled={
-                      createdServer !== null || (!copyFiles && !canCopyFiles)
-                    }
-                    onChange={(event) => setCopyFiles(event.target.checked)}
-                  >
-                    {t("serverCopy.copyFiles")}
-                  </CheckboxField>
-                  <p className="field-help" id="copy-files-help">
-                    {t(
-                      canCopyFiles
-                        ? "serverCopy.liveBackup"
-                        : "serverCopy.filesUnavailable",
-                    )}
-                  </p>
-                </div>
-              )}
-              <FormField
-                label={t("serverDrawer.image")}
-                change={changes?.fields.image}
-              >
-                <Select
-                  id="server-image"
-                  disabled={runtimeRestricted}
-                  required
-                  value={value.image}
-                  onValueChange={(selectedValue) =>
-                    setValue({ ...value, image: selectedValue })
-                  }
-                >
-                  {Object.entries(ember?.images ?? {}).map(([label, image]) => (
-                    <option key={label} value={image}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              {Object.keys(ember?.startup_commands ?? {}).length > 0 && (
-                <FormField
-                  label={t("serverDrawer.startupCommand")}
-                  change={changes?.fields.startup_command}
-                  description={t(
-                    "serverDrawer.chooseTheStartupOptionThisServerWillUseChangesApply",
-                  )}
-                >
-                  <Select
-                    id="server-startup-command"
-                    required
-                    disabled={
-                      runtimeRestricted ||
-                      (serverNeedsEmberReview(server) && !applyRevision)
-                    }
-                    value={value.startup_command ?? ""}
-                    onValueChange={(selectedValue) =>
-                      setValue({
-                        ...value,
-                        startup_command: selectedValue,
-                        startup_override: undefined,
-                      })
-                    }
-                  >
-                    <option value="">
-                      {t("serverDrawer.selectAStartupCommand")}
-                    </option>
-                    {server &&
-                      !applyRevision &&
-                      value.startup_command &&
-                      !ember?.startup_commands?.[value.startup_command] && (
-                        <option value={value.startup_command}>
-                          {value.startup_command}{" "}
-                          {t("serverDrawer.appliedRevision")}
-                        </option>
-                      )}
-                    {Object.keys(ember?.startup_commands ?? {})
-                      .sort()
-                      .map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                  </Select>
-                </FormField>
-              )}
-              <FormField
-                label={t("serverDrawer.customStartupCommand")}
-                change={changes?.fields.startup_override}
-                labelAction={{
-                  label: t("serverDrawer.resetStartupCommand"),
-                  disabled:
-                    runtimeRestricted ||
-                    (serverNeedsEmberReview(server) && !applyRevision),
-                  onClick: () =>
-                    setValue({ ...value, startup_override: undefined }),
-                }}
-                description={t("serverDrawer.customStartupCommandHelp")}
-              >
-                <Textarea
-                  id="server-startup-override"
-                  rows={4}
-                  maxLength={16384}
-                  disabled={
-                    runtimeRestricted ||
-                    (serverNeedsEmberReview(server) && !applyRevision)
-                  }
-                  value={
-                    value.startup_override ??
-                    ember?.startup_commands?.[value.startup_command ?? ""] ??
-                    ember?.startup ??
-                    ""
-                  }
-                  onChange={(event) =>
-                    setValue({ ...value, startup_override: event.target.value })
-                  }
-                />
-              </FormField>
-              <FormField
-                label={t("restartPolicy.label")}
-                description={t(
-                  defaultRestartOnly
-                    ? "restartPolicy.unsupported"
-                    : "restartPolicy.help",
-                )}
-                change={changes?.fields.restart_policy}
-              >
-                <Select<RestartPolicy>
-                  id="server-restart-policy"
-                  disabled={runtimeRestricted}
-                  value={value.restart_policy ?? RestartPolicy.UnlessStopped}
-                  onValueChange={(restart_policy) =>
-                    setValue({ ...value, restart_policy })
-                  }
-                >
-                  {Object.values(RestartPolicy).map((policy) => (
-                    <option
-                      key={policy}
-                      value={policy}
-                      disabled={
-                        defaultRestartOnly &&
-                        policy !== RestartPolicy.UnlessStopped
-                      }
-                    >
-                      {t(`restartPolicy.${policy}`)}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-            </div>
+              }
+              gameAddress={gameAddress}
+            />
           ),
         },
         ...(visibleVariables.length > 0 ||
@@ -966,35 +634,14 @@ export function ServerDrawer({
                 title: t("serverDrawer.variables"),
                 changed: variablesChanged,
                 content: (
-                  <div className="server-variable-fields page-inset">
-                    {applyRevision && emberManagedChanges > 0 && (
-                      <InlineMessage tone="info">
-                        {t("emberUpdate.managedChanges", {
-                          count: emberManagedChanges,
-                        })}
-                      </InlineMessage>
-                    )}
-                    {visibleVariables.map((variable) => (
-                      <ServerVariableField
-                        key={variable.name}
-                        variable={variable}
-                        change={changes?.variables[variable.name]}
-                        disabled={runtimeRestricted}
-                        value={
-                          value.variables[variable.name] ?? variable.default
-                        }
-                        onChange={(next) =>
-                          setValue({
-                            ...value,
-                            variables: {
-                              ...value.variables,
-                              [variable.name]: next,
-                            },
-                          })
-                        }
-                      />
-                    ))}
-                  </div>
+                  <ServerVariablesStep
+                    visibleVariables={visibleVariables}
+                    managedChanges={applyRevision ? emberManagedChanges : 0}
+                    changes={changes?.variables}
+                    runtimeRestricted={runtimeRestricted}
+                    variables={value.variables}
+                    onChange={(variables) => setValue({ ...value, variables })}
+                  />
                 ),
               },
             ]
@@ -1034,108 +681,20 @@ export function ServerDrawer({
                 id: "backups",
                 canAdvance: backupTimingReady,
                 title: t("common.backups"),
-                content: policyError ? (
-                  <InlineMessage role="alert">{policyError}</InlineMessage>
-                ) : backupPolicy ? (
-                  <div className="form-stack page-inset">
-                    <FormField label={t("serverDrawer.backgroundS3Sync")}>
-                      <ToggleSwitch
-                        id="backup-storage"
-                        aria-label={t("serverDrawer.backgroundS3Sync")}
-                        checked={backupPolicy.storage === BackupStorage.S3}
-                        disabled={
-                          !s3Available &&
-                          backupPolicy.storage !== BackupStorage.S3
-                        }
-                        onChange={(event) =>
-                          changeBackupPolicy({
-                            ...backupPolicy,
-                            storage: event.target.checked
-                              ? BackupStorage.S3
-                              : BackupStorage.Local,
-                          })
-                        }
-                      />
-                    </FormField>
-                    {!s3Available && (
-                      <p className="field-help">
-                        {t(
-                          "serverDrawer.configureS3OnCampfireBeforeEnablingSync",
-                        )}
-                      </p>
-                    )}
-                    {scheduleStatus === "conflict" && createdServer ? (
-                      <ExistingBackupSchedules serverID={createdServer.id} />
-                    ) : !server ? (
-                      <Fieldset
-                        className="form-stack form-stack-compact"
-                        disabled={scheduleStatus === "saved"}
-                      >
-                        <legend>{t("backupAutomation.title")}</legend>
-                        <CheckboxField
-                          checked={createSchedule}
-                          onChange={(event) =>
-                            setCreateSchedule(event.target.checked)
-                          }
-                        >
-                          {t("backupAutomation.create")}
-                        </CheckboxField>
-                        {createSchedule && (
-                          <>
-                            <p className="field-help">
-                              {t("backupAutomation.description")}
-                            </p>
-                            <RecurringTimingFields
-                              timing={backupTiming}
-                              disabled={busy || scheduleStatus === "saved"}
-                            />
-                          </>
-                        )}
-                      </Fieldset>
-                    ) : (
-                      canPerformServer(server, "readSchedules") && (
-                        <ExistingBackupSchedules serverID={server.id} />
-                      )
-                    )}
-                    <BackupRetentionFields
-                      mode={BackupMode.Full}
-                      s3Enabled={backupPolicy.storage === BackupStorage.S3}
-                      value={backupPolicy}
-                      onChange={(limits) =>
-                        changeBackupPolicy({ ...backupPolicy, ...limits })
-                      }
-                    />
-                    {savedataAvailable && (
-                      <BackupRetentionFields
-                        mode={BackupMode.Savedata}
-                        s3Enabled={backupPolicy.storage === BackupStorage.S3}
-                        value={
-                          backupPolicy.savedata ?? {
-                            local_keep_last: 0,
-                            local_max_age_days: 0,
-                            remote_keep_last: 0,
-                            remote_max_age_days: 0,
-                          }
-                        }
-                        onChange={(limits) =>
-                          changeBackupPolicy({
-                            ...backupPolicy,
-                            savedata: limits,
-                          })
-                        }
-                      />
-                    )}
-                    <p className="field-help">
-                      {t(
-                        "serverDrawer.zeroDisablesALimitLocalAndS3CopiesExpireIndependently",
-                      )}
-                    </p>
-                  </div>
-                ) : (
-                  <ContentState
-                    loading
-                    compact
-                    loadingLabel={t("serverDrawer.loadingBackupPolicy")}
+                content: (
+                  <ServerBackupsStep
+                    backupPolicy={backupPolicy}
+                    policyError={policyError}
+                    onChange={changeBackupPolicy}
+                    s3Available={s3Available}
+                    savedataAvailable={savedataAvailable}
+                    server={server}
+                    createdID={createdServer?.id}
+                    scheduleStatus={scheduleStatus}
+                    createSchedule={createSchedule}
+                    onScheduleChange={setCreateSchedule}
+                    backupTiming={backupTiming}
+                    busy={busy}
                   />
                 ),
               },
@@ -1163,81 +722,30 @@ export function ServerDrawer({
                   (!access
                     ? i18n.t("serverDrawer.waitForServerAccessToLoad")
                     : null),
-                content: accessError ? (
-                  <>
-                    <InlineMessage>{accessError}</InlineMessage>
-                    <Button
-                      className="page-inset"
-                      type="button"
-                      onClick={() => {
-                        setAccessError(null);
-                        setAccessAttempt((attempt) => attempt + 1);
-                      }}
-                    >
-                      {t("serverDrawer.retry")}
-                    </Button>
-                  </>
-                ) : !access ? (
-                  <ContentState
-                    loading
-                    compact
-                    loadingLabel={t("serverDrawer.loadingAccess")}
+                content: (
+                  <ServerAccessStep
+                    access={access}
+                    accessError={accessError}
+                    onRetry={() => {
+                      setAccessError(null);
+                      setAccessAttempt((attempt) => attempt + 1);
+                    }}
+                    admin={admin}
+                    existing={!!server}
+                    users={users}
+                    ownerID={ownerID}
+                    onOwnerChange={(id) => {
+                      setOwnerID(id);
+                      setAccessDirty(true);
+                    }}
+                    grants={grants}
+                    onGrantsChange={(next, removedID) => {
+                      setGrants(next);
+                      if (removedID)
+                        setRemovedGrantIDs([...removedGrantIDs, removedID]);
+                      setAccessDirty(true);
+                    }}
                   />
-                ) : (
-                  <div className="form-stack page-inset">
-                    {(admin || server) && <h4>{t("serverDrawer.owner")}</h4>}
-                    {admin ? (
-                      <FormField
-                        label={t("serverDrawer.owner")}
-                        description={
-                          server
-                            ? t(
-                                "serverDrawer.changingTheOwnerRemovesThePreviousOwnerSImplicitAccess",
-                              )
-                            : t("serverDrawer.chooseWhoWillOwnThisServer")
-                        }
-                      >
-                        <UserSelect
-                          users={users.filter(
-                            (user) =>
-                              !user.disabled || user.id === access.owner?.id,
-                          )}
-                          value={ownerID}
-                          onValueChange={(selectedID) => {
-                            setOwnerID(selectedID);
-                            setAccessDirty(true);
-                          }}
-                        />
-                      </FormField>
-                    ) : server ? (
-                      <p>
-                        <ResourceLink
-                          href={owner ? links.user(owner.id) : undefined}
-                        >
-                          {owner
-                            ? formatUserLabel(owner)
-                            : (session?.username ??
-                              t("serverDrawer.administratorManaged"))}
-                        </ResourceLink>
-                      </p>
-                    ) : null}
-                    <h4>{t("serverDrawer.accessGrants")}</h4>
-                    <AccessGrantFields
-                      users={access.subject_users.filter(
-                        (user) => user.id !== ownerID,
-                      )}
-                      grants={grants}
-                      subjectRoles={access.subject_roles}
-                      accessRoles={access.roles}
-                      accessRoleLabel={t("common.serverAccessRole")}
-                      onChange={(next, removedID) => {
-                        setGrants(next);
-                        if (removedID)
-                          setRemovedGrantIDs([...removedGrantIDs, removedID]);
-                        setAccessDirty(true);
-                      }}
-                    />
-                  </div>
                 ),
               },
             ]
@@ -1251,132 +759,21 @@ export function ServerDrawer({
               ? t("serverCopy.filesUnavailable")
               : (portError ?? integrations.validate()),
           content: (
-            <div className="form-stack page-inset">
-              {applyRevision && (
-                <InlineMessage tone="info">
-                  {t("emberUpdate.applyOnRestart")}
-                </InlineMessage>
-              )}
-              {applyRevision && (
-                <>
-                  {emberManagedChanges > 0 && (
-                    <InlineMessage tone="info">
-                      {t("emberUpdate.managedChanges", {
-                        count: emberManagedChanges,
-                      })}
-                    </InlineMessage>
-                  )}
-                  <p>
-                    <Trans
-                      i18nKey="serverDrawer.startupWorkingDirectoryRuntimeUser"
-                      t={t}
-                      components={{
-                        code: (
-                          <code>
-                            {ember?.startup_commands?.[
-                              value.startup_command ?? ""
-                            ] ?? ember?.startup}
-                          </code>
-                        ),
-                        br: <br />,
-                        emberWorkDir: <>{ember?.work_dir}</>,
-                        br2: <br />,
-                        emberUser: <>{ember?.user}</>,
-                      }}
-                    />
-                  </p>
-                </>
-              )}
-              {!accessOnly && (
-                <ServerReview
-                  gameAddressDefault={gameAddressDefault}
-                  gameAddressPort={gameAddressPort}
-                  gameAddressSpark={gameAddressSpark}
-                  value={{ ...value, ports: mappings }}
-                  pendingSparkPorts={pendingPorts}
-                  changes={changes}
-                  variableTypes={Object.fromEntries(
-                    (ember?.variables ?? []).map((variable) => [
-                      variable.name,
-                      variable.validation?.type ?? VariableType.String,
-                    ]),
-                  )}
-                  portDescriptions={Object.fromEntries(
-                    (ember?.required_ports ?? []).map((port) => [
-                      `${port.container}/${port.protocol}`,
-                      port.description ?? "",
-                    ]),
-                  )}
-                  sparkName={
-                    <ResourceLink href={links.spark(value.spark_id)}>
-                      {spark?.name ?? ""}
-                    </ResourceLink>
-                  }
-                  emberName={
-                    <ResourceLink href={links.ember(value.ember_id)}>
-                      {ember?.name ?? ""}
-                    </ResourceLink>
-                  }
-                  notice={
-                    copy && copyFiles
-                      ? t("serverCopy.reviewFiles")
-                      : backup
-                        ? t("backupImports.restoreNotice")
-                        : applyRevision
-                          ? t(
-                              "serverDrawer.applyingUpdatesTheServerSEmberRevisionAndSavedConfiguration",
-                            )
-                          : server
-                            ? t(
-                                "serverDrawer.savingKeepsTheServerInItsCurrentStateIncludingWhen",
-                              )
-                            : undefined
-                  }
-                />
-              )}
-              {canShare && access && (
-                <>
-                  <h4>{t("serverDrawer.access")}</h4>
-                  <p>
-                    <Trans
-                      i18nKey="serverDrawer.owner2"
-                      t={t}
-                      components={{
-                        resourceLink: (
-                          <ResourceLink
-                            href={owner ? links.user(owner.id) : undefined}
-                          >
-                            {owner
-                              ? formatUserLabel(owner)
-                              : (session?.username ??
-                                t("serverDrawer.administratorManaged"))}
-                          </ResourceLink>
-                        ),
-                      }}
-                    />
-                  </p>
-                  {grants.length ? (
-                    <ul>
-                      {grants.map((grant) => (
-                        <li
-                          key={
-                            grant.role_id === null
-                              ? grant.username
-                              : `role:${grant.role_id}`
-                          }
-                        >
-                          <AccessGrantLabel grant={grant} />
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="field-help">
-                      {t("serverDrawer.noAccessGrantsAssigned")}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
+            <ServerReviewStep
+              value={{ ...value, ports: mappings }}
+              pendingPorts={pendingPorts}
+              changes={changes}
+              applyRevision={applyRevision}
+              emberManagedChanges={emberManagedChanges}
+              ember={ember}
+              sparkName={spark?.name}
+              accessOnly={accessOnly}
+              access={canShare && access ? { owner, grants } : null}
+              copyFiles={!!copy && copyFiles}
+              fromBackup={!!backup}
+              existing={!!server}
+              gameAddress={gameAddress}
+            />
           ),
         },
       ].filter(
