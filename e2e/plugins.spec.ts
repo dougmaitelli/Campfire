@@ -1076,7 +1076,7 @@ test("an external package update preserves a draft until reload, and Back discar
   const update = await page.request.put(
     `${base}/${plugin.manifest.id}/package`,
     {
-      headers: { ...headers, "X-Plugin-Revision": plugin.revision },
+      headers: { ...headers, "If-Match": `"${plugin.revision}"` },
       data: pluginFile(true).buffer,
     },
   );
@@ -1494,7 +1494,7 @@ test("an open tab follows server renames and drops pending confirmation on revoc
   const disabled = await page.request.post(`${url}/disable`, {
     headers: {
       "X-CSRF-Token": csrf_token,
-      "X-Plugin-Revision": plugin.revision,
+      "If-Match": `"${plugin.revision}"`,
       Origin: new URL(page.url()).origin,
     },
     data: {},

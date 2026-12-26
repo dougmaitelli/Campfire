@@ -111,7 +111,7 @@ func TestPluginUpdateRejectsStaleResultsAndConsent(t *testing.T) {
 	}
 
 	source.CheckedAt, source.InstalledDigest = 100, "different"
-	if _, err := store.SaveUpdate(ctx, source); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := store.SaveUpdate(ctx, source); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("accepted check for different package", err)
 	}
 
@@ -125,11 +125,11 @@ func TestPluginUpdateRejectsStaleResultsAndConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.SaveUpdate(ctx, source); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := store.SaveUpdate(ctx, source); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("check crossed an identical reinstall", err)
 	}
 
-	if _, err := store.SetUpdateChecks(ctx, id, source.Revision, true); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := store.SetUpdateChecks(ctx, id, source.Revision, true); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("consent crossed an identical reinstall", err)
 	}
 

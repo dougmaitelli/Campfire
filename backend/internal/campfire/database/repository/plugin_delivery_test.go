@@ -164,7 +164,7 @@ func TestPluginRetryTargetsOnlyTheReviewedAttempt(t *testing.T) {
 		t.Fatal("expected another manual attempt of the same run", first, second)
 	}
 
-	if err := store.Retry(ctx, id, first.ID, first.Revision); !errors.Is(err, plugins.ErrConflict) {
+	if err := store.Retry(ctx, id, first.ID, first.Revision); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("stale retry requeued a later attempt", err)
 	}
 

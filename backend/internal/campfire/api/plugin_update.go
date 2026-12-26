@@ -27,7 +27,7 @@ func (a *API) checkPluginUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.plugins.Updates.Check(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision))
+	status, err := a.plugins.Updates.Check(r.Context(), r.PathValue("id"), pluginMatch(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -50,7 +50,7 @@ func (a *API) setPluginUpdateChecks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, err := a.plugins.Updates.SetAutomatic(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision), *input.Automatic)
+	status, err := a.plugins.Updates.SetAutomatic(r.Context(), r.PathValue("id"), pluginMatch(r), *input.Automatic)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -77,7 +77,7 @@ func (a *API) downloadPluginUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := a.plugins.Updates.Download(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision), input.Digest)
+	data, err := a.plugins.Updates.Download(r.Context(), r.PathValue("id"), pluginMatch(r), input.Digest)
 	if err != nil {
 		writeError(w, err)
 		return

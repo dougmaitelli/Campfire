@@ -20,7 +20,7 @@ func (a *API) pluginPages(w http.ResponseWriter, r *http.Request) {
 func pluginPageTarget(r *http.Request) repository.PageTarget {
 	return repository.PageTarget{
 		ServerID: r.PathValue("id"), PluginID: r.PathValue("pluginID"),
-		PageID: r.PathValue("pageID"), Revision: r.Header.Get(pluginRevision),
+		PageID: r.PathValue("pageID"), Revision: r.Header.Get("X-Plugin-Revision"),
 	}
 }
 

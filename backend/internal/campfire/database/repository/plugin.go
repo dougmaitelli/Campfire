@@ -249,7 +249,11 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 			return err
 		}
 
-		if current.Generation != expectedGeneration || row.Generation == "" || row.Generation == expectedGeneration {
+		if current.Generation != expectedGeneration {
+			return plugins.ErrRevision
+		}
+
+		if row.Generation == "" || row.Generation == expectedGeneration {
 			return plugins.ErrConflict
 		}
 
@@ -323,7 +327,11 @@ func (r *PluginRepository) Remove(ctx context.Context, id, generation string) er
 			return err
 		}
 
-		if row.Generation != generation || row.State == plugins.Enabled {
+		if row.Generation != generation {
+			return plugins.ErrRevision
+		}
+
+		if row.State == plugins.Enabled {
 			return plugins.ErrConflict
 		}
 

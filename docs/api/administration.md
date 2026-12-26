@@ -150,7 +150,9 @@ and [server tabs](/Campfire/api/servers/#plugin-tabs).
 
 Only a signed-in administrator using a browser session can use these routes. Campfire rejects **View as** sessions and bearer tokens, even with `*`. Include the session's `X-CSRF-Token` on every write, including preview.
 
-Writes under `/plugins/{id}` require `X-Plugin-Revision` with the reviewed plugin's `revision`. [Retry](#plugin-activity-and-retries) requires the run's revision instead. A missing header returns `400`; a stale revision returns `409`. Review the changes before resubmitting. Never substitute the latest revision automatically.
+For writes under `/plugins/{id}`, send the reviewed plugin's JSON `revision` in double quotes as `If-Match: "revision"`. [Retry](#plugin-activity-and-retries) requires the run's quoted revision instead.
+
+Send exactly one strong, nonempty tag. A missing `If-Match` returns `428`; a malformed value, weak tag, wildcard or list returns `400`. A stale revision returns `412`. Review the changes before resubmitting. Never substitute the latest revision automatically.
 
 | Method and path                           | Request                            | Result                                                                      |
 | ----------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------- |
@@ -193,7 +195,7 @@ Disable an enabled plugin before [replacement, rollback or removal](/Campfire/pl
 
 `check-update` checks the installed source immediately, regardless of `automatic`. A completed check returns `200` even when the publisher cannot be reached or the package is invalid. Inspect `error` before treating `available: false` as up to date. Send `automatic: false` to stop daily checks. Checking and changing consent do not advance the installation revision.
 
-For `download-update`, send the **candidate digest** from the check, not the installed digest. The panel downloads and validates the archive again. A stale revision or changed candidate returns `409`; refresh the status and review again. Neither checking nor downloading installs code. Preview the returned bytes, disable the plugin if necessary and send the same bytes to `PUT /plugins/{id}/package` with the reviewed disabled revision. [Approve the replacement](/Campfire/plugins/#install-and-approve) separately.
+For `download-update`, send the **candidate digest** from the check, not the installed digest. The panel downloads and validates the archive again. A stale revision returns `412`; a changed candidate returns `409`. In either case, refresh the status and review again. Neither checking nor downloading installs code. Preview the returned bytes, disable the plugin if necessary and send the same bytes to `PUT /plugins/{id}/package` with the reviewed disabled revision. [Approve the replacement](/Campfire/plugins/#install-and-approve) separately.
 
 Checks and downloads can return `503` (`plugin.update_busy`) if another check is still running, or `504` (`plugin.update_timeout`) if the check exceeds its time limit. Try again later. Allow up to three minutes for a package download including the transfer to your client.
 
@@ -251,7 +253,7 @@ A successful run that requested a [server operation](/Campfire/plugins/#server-a
 
 `operation_available: true` means the operation is still available in server **Activity**. The run retains `operation_id` for audit correlation after the server or operation history is removed.
 
-Retry only when `can_retry` is true. Use the positive decimal run `id` for `{run}` without a sign or leading zeros and its `revision` for `X-Plugin-Revision`. Each attempt gets a new revision but keeps the run ID.
+Retry only when `can_retry` is true. Use the positive decimal run `id` for `{run}` without a sign or leading zeros and its quoted `revision` for `If-Match`. Each attempt gets a new revision but keeps the run ID.
 
 The original package must be enabled, the original grant and trigger must still match, and the queue must have space. `retry_blocked` or `error` explains why a retry is unavailable. If the queue fills before the retry, Campfire returns `409` (`plugin.queue_full`).
 

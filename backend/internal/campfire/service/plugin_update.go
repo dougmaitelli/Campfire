@@ -121,7 +121,11 @@ func (s *PluginUpdateService) check(ctx context.Context, id, revision string, sc
 		return plugins.UpdateStatus{}, nil, err
 	}
 
-	if source.Revision != revision || (digest != "" && digest != source.Digest) {
+	if source.Revision != revision {
+		return plugins.UpdateStatus{}, nil, plugins.ErrRevision
+	}
+
+	if digest != "" && digest != source.Digest {
 		return plugins.UpdateStatus{}, nil, plugins.ErrConflict
 	}
 

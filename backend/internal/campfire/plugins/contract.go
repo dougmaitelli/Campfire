@@ -4,6 +4,7 @@ package plugins
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"campfire/internal/campfire/serverevents"
@@ -18,6 +19,7 @@ var (
 	ErrInvalid     = errors.New("invalid plugin package or configuration")
 	ErrScope       = errors.New("selected plugin servers are no longer available")
 	ErrConflict    = errors.New("plugin changed or transition not allowed")
+	ErrRevision    = fmt.Errorf("stale revision: %w", ErrConflict)
 	ErrQueueFull   = errors.New("plugin delivery queue is full")
 	ErrManualLimit = errors.New("manual plugin action rate limit reached")
 	ErrNotFound    = errors.New("plugin or execution not found")

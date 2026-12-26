@@ -54,8 +54,9 @@ func TestPluginUpdateAPI(t *testing.T) {
 	})
 
 	reviewed := withPluginRevision(admin, view.Revision)
-	expectAccess(t, admin, "POST", path+"/check-update", `{}`, http.StatusBadRequest)
-	expectAccess(t, withPluginRevision(admin, "stale"), "POST", path+"/check-update", `{}`, http.StatusConflict)
+	expectAccess(t, admin, "POST", path+"/check-update", `{}`, http.StatusPreconditionRequired)
+	expectAccess(t, withPluginRevision(admin, "stale"), "POST", path+"/check-update", `{}`, http.StatusPreconditionFailed)
+	expectAccess(t, withPluginRevision(admin, "stale"), "PUT", path+"/update-checks", `{"automatic":true}`, http.StatusPreconditionFailed)
 	expectAccess(t, reviewed, "POST", path+"/check-update", `{"url":"https://another.example.com"}`, http.StatusBadRequest)
 	expectAccess(t, reviewed, "PUT", path+"/update-checks", `{}`, http.StatusBadRequest)
 	expectAccess(t, reviewed, "PUT", path+"/update-checks", `{"automatic":true}`, http.StatusOK)

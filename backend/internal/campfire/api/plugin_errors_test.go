@@ -24,6 +24,7 @@ func TestPluginErrorResponses(t *testing.T) {
 		{plugins.ErrScope, http.StatusBadRequest, "plugin.scope_unavailable"},
 		{plugins.ErrQueueFull, http.StatusConflict, "plugin.queue_full"},
 		{plugins.ErrManualLimit, http.StatusTooManyRequests, "plugin.manual_limit"},
+		{plugins.ErrRevision, http.StatusPreconditionFailed, "plugin.conflict"},
 		{plugins.ErrConflict, http.StatusConflict, "plugin.conflict"},
 		{plugins.ErrNotFound, http.StatusNotFound, "plugin.not_found"},
 		{plugins.ErrModuleUnavailable, http.StatusServiceUnavailable, "plugin.module_unavailable"},

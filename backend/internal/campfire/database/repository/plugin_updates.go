@@ -72,7 +72,7 @@ func (r *PluginRepository) SaveUpdate(ctx context.Context, source PluginUpdateSo
 	}
 
 	if result.RowsAffected != 1 {
-		return plugins.UpdateStatus{}, plugins.ErrConflict
+		return plugins.UpdateStatus{}, plugins.ErrRevision
 	}
 
 	source.Automatic = row.UpdateAutomatic
@@ -91,7 +91,7 @@ func (r *PluginRepository) SetUpdateChecks(ctx context.Context, id, revision str
 		}
 
 		if source.Revision != revision {
-			return plugins.ErrConflict
+			return plugins.ErrRevision
 		}
 
 		status = source.UpdateStatus

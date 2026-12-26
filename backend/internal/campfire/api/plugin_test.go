@@ -58,7 +58,12 @@ func TestPluginRoutesRequireAdministratorSession(t *testing.T) {
 
 func withPluginRevision(handler http.Handler, revision string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("X-Plugin-Revision", revision)
+		if r.Method == http.MethodGet {
+			r.Header.Set("X-Plugin-Revision", revision)
+		} else {
+			r.Header.Set("If-Match", `"`+revision+`"`)
+		}
+
 		handler.ServeHTTP(w, r)
 	})
 }
@@ -237,8 +242,8 @@ func TestServerPluginActions(t *testing.T) {
 		t.Fatal("expected only public manual action fields", response.Code, err, options)
 	}
 
-	expectAccess(t, member, "POST", path+run, "", http.StatusBadRequest)
-	expectAccess(t, withPluginRevision(member, stale), "POST", path+run, "", http.StatusConflict)
+	expectAccess(t, member, "POST", path+run, "", http.StatusPreconditionRequired)
+	expectAccess(t, withPluginRevision(member, stale), "POST", path+run, "", http.StatusPreconditionFailed)
 	expectAccess(t, reviewed, "POST", path+"/plugins/test.events/actions/daily", "", http.StatusConflict)
 	expectAccess(t, reviewed, "POST", path+"/plugins/test.events/actions/hook", "", http.StatusConflict)
 
@@ -269,7 +274,7 @@ func TestServerPluginActions(t *testing.T) {
 		t.Fatal("audit record did not identify the delegated caller and invocation")
 	}
 
-	assertRejected(http.StatusConflict)
+	assertRejected(http.StatusPreconditionFailed)
 
 	for range 9 {
 		expectAccess(t, reviewed, "POST", path+run, "", http.StatusAccepted)
@@ -398,7 +403,19 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 
 	config := fmt.Sprintf(`{"digest":%q,"settings":{"token":"%s%s"},"server_ids":[%q]}`, view.Digest, secret, suffix, server.ID)
 
-	expectAccess(t, admin, "PUT", path+"/configuration", config, http.StatusBadRequest)
+	expectAccess(t, admin, "PUT", path+"/configuration", config, http.StatusPreconditionRequired)
+
+	tag := `"` + view.Revision + `"`
+	for _, tags := range [][]string{{""}, {`""`}, {"*"}, {view.Revision}, {"W/" + tag}, {tag + ", " + tag}, {tag, tag}} {
+		invalid := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for _, value := range tags {
+				r.Header.Add("If-Match", value)
+			}
+
+			admin.ServeHTTP(w, r)
+		})
+		expectAccess(t, invalid, "PUT", path+"/configuration", config, http.StatusBadRequest)
+	}
 
 	// A newly selected server can disappear without changing the plugin revision.
 	input.Name, input.Ports[0].HostPort = "Retiring", 25566
@@ -476,9 +493,9 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expectAccess(t, reviewed, "PUT", path+"/configuration", config, http.StatusConflict)
-	expectAccess(t, reviewed, "POST", path+"/enable", approval, http.StatusConflict)
-	expectAccess(t, reviewed, "DELETE", path, "", http.StatusConflict)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", config, http.StatusPreconditionFailed)
+	expectAccess(t, reviewed, "POST", path+"/enable", approval, http.StatusPreconditionFailed)
+	expectAccess(t, reviewed, "DELETE", path, "", http.StatusPreconditionFailed)
 
 	response = request(withPluginRevision(admin, changed.Revision), "POST", path+"/enable", approval)
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.State != "enabled" {
@@ -506,8 +523,8 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 		t.Fatal("rejected action retained unverified request details")
 	}
 
-	expectAccess(t, admin, "POST", path+"/actions/report", body, http.StatusBadRequest)
-	expectAccess(t, reviewed, "POST", path+"/actions/report", body, http.StatusConflict)
+	expectAccess(t, admin, "POST", path+"/actions/report", body, http.StatusPreconditionRequired)
+	expectAccess(t, reviewed, "POST", path+"/actions/report", body, http.StatusPreconditionFailed)
 	expectAccess(t, enabled, "POST", path+"/actions/report", `{"server_id":"unassigned"}`, http.StatusConflict)
 	expectAccess(t, enabled, "POST", path+"/actions/report", body, http.StatusAccepted)
 
@@ -516,6 +533,27 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 		queued.Type != "manual.report" || queued.State != plugins.RunPending || queued.ActionUserID == 0 || queued.ScheduleRunID != "" {
 		t.Fatal("manual action did not queue under the administrator", err)
 	}
+
+	store := repository.NewPluginRepository(f.db.ORM())
+
+	work, _, err := store.Claim(t.Context())
+	if err != nil || work == nil || work.ID != queued.ID {
+		t.Fatal("could not claim manual action", err)
+	}
+
+	if err := store.BeforeSend(t.Context(), *work); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.Finish(t.Context(), *work, repository.PluginResult{State: plugins.RunFailed, Message: "plugin.execution_failed"}); err != nil {
+		t.Fatal(err)
+	}
+
+	retry := fmt.Sprintf("%s/activity/%d/retry", path, queued.ID)
+	expectAccess(t, admin, "POST", retry, `{}`, http.StatusPreconditionRequired)
+	expectAccess(t, enabled, "POST", retry, `{}`, http.StatusPreconditionFailed)
+	expectAccess(t, withPluginRevision(admin, work.Revision), "POST", retry, `{}`, http.StatusNoContent)
+	expectAccess(t, withPluginRevision(admin, work.Revision), "POST", retry, `{}`, http.StatusConflict)
 
 	// A live edit preserves a concurrent delivery failure. The response must
 	// contain the caller's translation, not the stored diagnostic key.
@@ -560,7 +598,8 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 
 	var detail plugins.View
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &detail) != nil ||
-		detail.Revision != summary.Revision || !slices.Equal(detail.ServerIDs, view.ServerIDs) || !slices.Equal(detail.ConfiguredSecrets, []string{"token"}) || strings.Contains(response.Body.String(), secret) {
+		detail.Revision != summary.Revision ||
+		!slices.Equal(detail.ServerIDs, view.ServerIDs) || !slices.Equal(detail.ConfiguredSecrets, []string{"token"}) || strings.Contains(response.Body.String(), secret) {
 		t.Fatal("detail did not preserve the reviewed configuration safely", response.Code)
 	}
 

@@ -239,7 +239,7 @@ export async function listPluginServers(signal: AbortSignal) {
 }
 
 function revisionHeaders({ revision }: { revision: string }) {
-  return { "X-Plugin-Revision": revision };
+  return { "If-Match": `"${revision}"` };
 }
 
 export async function listPluginUpdates(signal: AbortSignal) {

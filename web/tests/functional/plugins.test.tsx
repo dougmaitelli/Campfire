@@ -301,11 +301,16 @@ test("inventory checks only sources, one at a time, regardless of consent or sta
       url,
       request.method,
       request.body,
-      new Headers(request.headers).get("X-Plugin-Revision"),
+      new Headers(request.headers).get("If-Match"),
     ]),
   ).toEqual([
-    ["/api/v1/plugins/relay/check-update", "POST", "{}", sourced.revision],
-    ["/api/v1/plugins/other/check-update", "POST", "{}", other.revision],
+    [
+      "/api/v1/plugins/relay/check-update",
+      "POST",
+      "{}",
+      `"${sourced.revision}"`,
+    ],
+    ["/api/v1/plugins/other/check-update", "POST", "{}", `"${other.revision}"`],
   ]);
   expect(table.getByRole("row", { name: /Other/ }).textContent).toContain(
     "Up to date",
@@ -330,16 +335,16 @@ test("batch checks use the inventory revision even with stale or missing update 
   expect(screen.queryByText("No update source")).toBeNull();
   api.write
     .mockReturnValueOnce(Response.json(available))
-    .mockReturnValueOnce(Response.json({ error: "Changed" }, { status: 409 }));
+    .mockReturnValueOnce(Response.json({ error: "Changed" }, { status: 412 }));
   await click(button("Check updates"));
   expect(
     api.write.mock.calls.map(([url, request]) => [
       url,
-      new Headers(request.headers).get("X-Plugin-Revision"),
+      new Headers(request.headers).get("If-Match"),
     ]),
   ).toEqual([
-    ["/api/v1/plugins/relay/check-update", sourced.revision],
-    ["/api/v1/plugins/other/check-update", "new"],
+    ["/api/v1/plugins/relay/check-update", `"${sourced.revision}"`],
+    ["/api/v1/plugins/other/check-update", '"new"'],
   ]);
   screen.getByText("Could not check for updates: Other.");
 });
@@ -363,8 +368,8 @@ test("manual checks do not opt in, and daily checks or new results leave setting
   expect(url).toBe("/api/v1/plugins/relay/update-checks");
   expect(request.method).toBe("PUT");
   expect(JSON.parse(String(request.body))).toEqual({ automatic: true });
-  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
-    sourced.revision,
+  expect(new Headers(request.headers).get("If-Match")).toBe(
+    `"${sourced.revision}"`,
   );
   draft();
   api.updates = [{ ...unchecked, checked_at: 101, automatic: true }];
@@ -394,8 +399,8 @@ test("a downloaded update uses exactly the reviewed bytes and requires a separat
   expect(JSON.parse(String(request.body))).toEqual({
     digest: available.digest,
   });
-  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
-    sourced.revision,
+  expect(new Headers(request.headers).get("If-Match")).toBe(
+    `"${sourced.revision}"`,
   );
   const [previewURL, preview] = api.write.mock.calls[1]!;
   expect(previewURL).toBe("/api/v1/plugins/preview");
@@ -437,7 +442,7 @@ test("a downloaded update uses exactly the reviewed bytes and requires a separat
   const [packageURL, apply] = api.write.mock.calls[3]!;
   expect(packageURL).toBe("/api/v1/plugins/relay/package");
   expect(apply.body).toBe(preview.body);
-  expect(new Headers(apply.headers).get("X-Plugin-Revision")).toBe("off");
+  expect(new Headers(apply.headers).get("If-Match")).toBe('"off"');
   expect(button("Review access").disabled).toBe(false);
   expect(screen.queryByRole("button", { name: "Review update" })).toBeNull();
   expect(api.write).toHaveBeenCalledTimes(4);
@@ -684,8 +689,8 @@ test("reload waits for a fresh server list and preserves grants added by another
   );
   await click(button("Save changes"));
   const request = api.write.mock.calls[0]![1];
-  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
-    current.revision,
+  expect(new Headers(request.headers).get("If-Match")).toBe(
+    `"${current.revision}"`,
   );
   expect(JSON.parse(String(request.body)).server_ids).toEqual(["one", "three"]);
 });
@@ -1295,7 +1300,7 @@ test.each(["installed", "disabled", "faulted"] as const)(
   },
 );
 
-test.each([404, 409])(
+test.each([404, 409, 412])(
   "a stalled refresh after a %i releases the drawer without losing edits",
   async (status) => {
     const api = await open();
@@ -1330,8 +1335,8 @@ test("saving scope preserves raw values and leaves unset switches and saved secr
   fireEvent.click(screen.getByRole("checkbox", { name: /Creative/ }));
   await click(button("Save changes"));
   const request = api.write.mock.calls[0]![1];
-  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
-    installed.revision,
+  expect(new Headers(request.headers).get("If-Match")).toBe(
+    `"${installed.revision}"`,
   );
   expect(JSON.parse(String(request.body))).toEqual({
     digest: installed.digest,
@@ -1344,11 +1349,11 @@ test("saving scope preserves raw values and leaves unset switches and saved secr
   fireEvent.click(toggle);
   api.inventory = [{ ...installed, revision: "concurrent" }];
   api.write.mockReturnValueOnce(
-    Response.json({ error: "Conflict" }, { status: 409 }),
+    Response.json({ error: "Conflict" }, { status: 412 }),
   );
   await click(button("Save changes"));
   const stale = api.write.mock.calls[1]![1];
-  expect(new Headers(stale.headers).get("X-Plugin-Revision")).toBe("saved");
+  expect(new Headers(stale.headers).get("If-Match")).toBe('"saved"');
   expect(JSON.parse(String(stale.body)).settings).toEqual({
     ...installed.settings,
     optional: "false",
@@ -1385,9 +1390,7 @@ test("approval describes field presence and cannot follow a changed revision wit
   );
   await click(button("Approve and enable"));
   const request = api.write.mock.calls[0]![1];
-  expect(new Headers(request.headers).get("X-Plugin-Revision")).toBe(
-    "reconfigured",
-  );
+  expect(new Headers(request.headers).get("If-Match")).toBe('"reconfigured"');
   expect(JSON.parse(String(request.body))).toEqual({
     digest: installed.digest,
     permissions: installed.manifest.permissions,
@@ -1600,10 +1603,8 @@ test.each(["Update plugin", "Roll back"])(
     );
     await click(button(action));
     expect(
-      new Headers(api.write.mock.calls.at(-1)![1].headers).get(
-        "X-Plugin-Revision",
-      ),
-    ).toBe(installed.revision);
+      new Headers(api.write.mock.calls.at(-1)![1].headers).get("If-Match"),
+    ).toBe(`"${installed.revision}"`);
   },
 );
 
@@ -1804,7 +1805,7 @@ test("retry uses the reviewed revision and stops after a partial failure", async
   screen.getByText(error);
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   expect(api.write).toHaveBeenCalledTimes(1);
-  expect(
-    new Headers(api.write.mock.calls[0]![1].headers).get("X-Plugin-Revision"),
-  ).toBe("failed-run");
+  expect(new Headers(api.write.mock.calls[0]![1].headers).get("If-Match")).toBe(
+    '"failed-run"',
+  );
 });

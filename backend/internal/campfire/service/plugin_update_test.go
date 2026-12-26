@@ -197,7 +197,7 @@ func TestPluginUpdateChangedDuringFetch(t *testing.T) {
 		return data, nil
 	})
 
-	if _, err := s.Updates.Check(t.Context(), m.ID, view.Revision); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := s.Updates.Check(t.Context(), m.ID, view.Revision); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("old check overwrote new release", err)
 	}
 

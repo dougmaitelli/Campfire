@@ -21,7 +21,7 @@ export function usePluginAction(onConflict?: () => void | Promise<void>) {
       if (
         cause instanceof APIError &&
         cause.code !== "plugin.queue_full" &&
-        (cause.status === 409 || cause.status === 404)
+        (cause.status === 404 || cause.status === 409 || cause.status === 412)
       )
         await onConflict?.();
     } finally {

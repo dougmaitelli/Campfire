@@ -171,8 +171,12 @@ func (r *PluginRepository) RunAction(ctx context.Context, id, revision, server, 
 			return err
 		}
 
-		if target.CallerRole == 0 || target.Generation != revision {
+		if target.CallerRole == 0 {
 			return plugins.ErrConflict
+		}
+
+		if target.Generation != revision {
+			return plugins.ErrRevision
 		}
 
 		runID = rand.Text()

@@ -172,7 +172,7 @@ func (s *PluginService) reviewed(ctx context.Context, id, revision string) (plug
 	}
 
 	if item.Generation != revision {
-		return plugins.Installation{}, plugins.ErrConflict
+		return plugins.Installation{}, plugins.ErrRevision
 	}
 
 	return item, nil

@@ -17,8 +17,6 @@ import (
 	"campfire/internal/campfire/service"
 )
 
-const pluginRevision = "X-Plugin-Revision"
-
 // Panel errors are matched in order, including for joined causes. The module
 // error wraps ErrUnavailable and must win. Public webhooks use bare statuses
 // with a different conflict and queue policy.
@@ -36,6 +34,7 @@ var pluginErrors = []struct {
 	{plugins.ErrScope, http.StatusBadRequest, localizedError("plugin.scope_unavailable")},
 	{plugins.ErrQueueFull, http.StatusConflict, localizedError("plugin.queue_full")},
 	{plugins.ErrManualLimit, http.StatusTooManyRequests, localizedError("plugin.manual_limit")},
+	{plugins.ErrRevision, http.StatusPreconditionFailed, localizedError("plugin.conflict")},
 	{plugins.ErrConflict, http.StatusConflict, localizedError("plugin.conflict")},
 	{plugins.ErrNotFound, http.StatusNotFound, localizedError("plugin.not_found")},
 	{plugins.ErrModuleUnavailable, http.StatusServiceUnavailable, localizedError("plugin.module_unavailable")},
@@ -76,13 +75,27 @@ func (a *API) pluginRequest(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		if r.PathValue("id") != "" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(pluginRevision) == "" {
-			writeError(w, plugins.ErrInvalid)
-			return
+		if r.PathValue("id") != "" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			revision, ok := ifMatchRevision(r)
+			if !ok {
+				writeMessage(w, http.StatusBadRequest, localizedError("request.invalid_if_match"), nil)
+				return
+			}
+
+			if revision == "" {
+				writeMessage(w, http.StatusPreconditionRequired, localizedError("request.if_match_required"), nil)
+				return
+			}
 		}
 
 		next(w, r)
 	}
+}
+
+// pluginRequest validates the tag before any mutation handler reads the body.
+func pluginMatch(r *http.Request) string {
+	tag := r.Header.Get("If-Match")
+	return tag[1 : len(tag)-1]
 }
 
 func pluginDiagnostic(w http.ResponseWriter, key string) string {
@@ -160,7 +173,7 @@ func (a *API) runPluginAction(w http.ResponseWriter, r *http.Request) {
 func (a *API) queuePluginAction(w http.ResponseWriter, r *http.Request, id, serverID string) {
 	action := r.PathValue("actionID")
 
-	runID, err := a.plugins.RunAction(r.Context(), currentUser(r), id, r.Header.Get(pluginRevision), serverID, action)
+	runID, err := a.plugins.RunAction(r.Context(), currentUser(r), id, pluginMatch(r), serverID, action)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -275,7 +288,7 @@ func (a *API) installPlugin(w http.ResponseWriter, r *http.Request, data []byte)
 }
 
 func (a *API) updatePlugin(w http.ResponseWriter, r *http.Request, data []byte) {
-	item, err := a.plugins.Update(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision), data)
+	item, err := a.plugins.Update(r.Context(), r.PathValue("id"), pluginMatch(r), data)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -359,7 +372,7 @@ func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
 		settings[key] = *value
 	}
 
-	item, err := a.plugins.Configure(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision), plugins.Config{Digest: input.Digest, Settings: settings, ServerIDs: input.ServerIDs})
+	item, err := a.plugins.Configure(r.Context(), r.PathValue("id"), pluginMatch(r), plugins.Config{Digest: input.Digest, Settings: settings, ServerIDs: input.ServerIDs})
 	if err != nil {
 		writeError(w, err)
 		return
@@ -379,7 +392,7 @@ func (a *API) enablePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := a.plugins.Enable(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision), input)
+	item, err := a.plugins.Enable(r.Context(), r.PathValue("id"), pluginMatch(r), input)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -407,7 +420,7 @@ func (a *API) rollbackPlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := a.plugins.Rollback(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision))
+	item, err := a.plugins.Rollback(r.Context(), r.PathValue("id"), pluginMatch(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -421,7 +434,7 @@ func (a *API) disablePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := a.plugins.Disable(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision))
+	item, err := a.plugins.Disable(r.Context(), r.PathValue("id"), pluginMatch(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -431,7 +444,7 @@ func (a *API) disablePlugin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) removePlugin(w http.ResponseWriter, r *http.Request) {
-	if err := a.plugins.Remove(r.Context(), r.PathValue("id"), r.Header.Get(pluginRevision)); err != nil {
+	if err := a.plugins.Remove(r.Context(), r.PathValue("id"), pluginMatch(r)); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -477,7 +490,7 @@ func (a *API) retryPluginRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.plugins.Retry(r.Context(), r.PathValue("id"), id, r.Header.Get(pluginRevision)); err != nil {
+	if err := a.plugins.Retry(r.Context(), r.PathValue("id"), id, pluginMatch(r)); err != nil {
 		writeError(w, err)
 		return
 	}

@@ -426,7 +426,7 @@ func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *test
 	}
 
 	config.Settings = map[string]string{"token": "rotated", "channel": "latest"}
-	if _, err := s.Configure(ctx, m.ID, enabled.Revision, config); !errors.Is(err, plugins.ErrConflict) {
+	if _, err := s.Configure(ctx, m.ID, enabled.Revision, config); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("stale configuration changed a live plugin", err)
 	}
 
@@ -481,7 +481,7 @@ func TestPluginStaleRemovalCannotDeleteReinstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.Remove(ctx, m.ID, old.Revision); !errors.Is(err, plugins.ErrConflict) {
+	if err := s.Remove(ctx, m.ID, old.Revision); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("deleted a new installation of the same package", err)
 	}
 

@@ -180,7 +180,7 @@ test("a viewer can intentionally queue only the selected plugin's action, once",
   expect(init?.method).toBe("POST");
   expect(init?.body).toBeUndefined();
   const headers = new Headers(init?.headers);
-  expect(headers.get("X-Plugin-Revision")).toBe("other-rev");
+  expect(headers.get("If-Match")).toBe('"other-rev"');
   expect(screen.queryByText("Action queued.")).toBeNull();
   await screen.findByText("Action queued.");
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -192,7 +192,7 @@ test("conflict requires choosing the action again even if both IDs still match",
     .mockResolvedValueOnce(Response.json([relay]))
     .mockResolvedValueOnce(Response.json([relay]))
     .mockResolvedValueOnce(
-      Response.json({ error: "Plugin changed." }, { status: 409 }),
+      Response.json({ error: "Plugin changed." }, { status: 412 }),
     )
     .mockResolvedValueOnce(Response.json([{ ...relay, revision: "rev-2" }]))
     .mockResolvedValueOnce(
@@ -209,6 +209,6 @@ test("conflict requires choosing the action again even if both IDs still match",
   fireEvent.click(run);
   await screen.findByText("Access denied.");
   const headers = new Headers(fetch.mock.calls[4]?.[1]?.headers);
-  expect(headers.get("X-Plugin-Revision")).toBe("rev-2");
+  expect(headers.get("If-Match")).toBe('"rev-2"');
   expect(screen.queryByText("Action queued.")).toBeNull();
 });
