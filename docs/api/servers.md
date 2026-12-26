@@ -47,7 +47,7 @@ unenforced allocation.
 | `GET /servers/{id}/editor`         | `server.configure`                          | Returns Spark and Ember choices, S3 availability, and the proposed Ember configuration when available.                               |
 | `PUT /servers/{id}`                | `server.configure`                          | Send the full editable server configuration. Returns the updated server.                                                             |
 | `POST /servers/{id}/configuration` | `server.operate`                            | Send `{}` to deliver saved configuration to Spark. Returns a deployment receipt.                                                     |
-| `POST /servers/{id}/ember`         | `servers.manage_all`                        | Apply a reviewed server configuration with `expected_ember_id` and `expected_ember_revision`. Returns the server.                    |
+| `POST /servers/{id}/ember`         | `servers.manage_all`                        | Apply the reviewed server configuration. Returns the updated server.                                                                 |
 | `POST /servers/{id}/actions`       | Depends on action below                     | Send an action object. Returns `202` with runtime status.                                                                            |
 | `DELETE /servers/{id}`             | `server.delete`                             | Delete the server and its game data. Returns `204`.                                                                                  |
 
@@ -59,6 +59,8 @@ Send configuration fields at the top level, without read-only properties such as
 - **Custom startup:** `startup_override` supplies replacement command text. It does not replace the required choice. On `PUT`, include the existing override to keep it; omitting it clears it.
 - **Restart policy:** `restart_policy` accepts `unless-stopped`, `on-failure`, or `no`. Omitting it defaults to `unless-stopped` on creation and preserves the current policy on edit.
 - **Resources:** `cpu_limit`, `memory_mb`, `disk_mb`, and `ports`. Each port has `bind_ip`, `host_port`, `container_port`, and `protocol`.
+
+When applying an Ember, send the reviewed configuration, including its `ember_id`. To require the **Ember definition** you reviewed, send its JSON `revision` from `GET /embers/{id}` or the server editor in double quotes as `If-Match`. This is not a server revision. An omitted header uses the latest definition. A malformed tag returns `400`; a stale tag returns `412`. Reload the editor and review the new proposal before retrying.
 
 Provisioning and the server editor return only selectable ranges in `port_allocations`, excluding other servers' reservations and pending transfers. The editor includes bindings held by the server being edited. Availability is checked again on save.
 

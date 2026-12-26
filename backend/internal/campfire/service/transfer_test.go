@@ -528,7 +528,7 @@ func TestTransferPreservesDataOwnershipAndReservations(t *testing.T) {
 		}
 	}
 
-	if _, err := f.service.Lifecycle.Servers.ApplyEmber(ctx, f.server.ID, f.server.EmberID, f.server.ServerConfiguration); !errors.Is(err, repository.ErrJobActive) {
+	if _, err := f.service.Lifecycle.Servers.ApplyEmber(ctx, f.server.ID, f.server.ServerConfiguration, ""); !errors.Is(err, repository.ErrJobActive) {
 		t.Fatal("transfer did not fence Ember changes", err)
 	}
 

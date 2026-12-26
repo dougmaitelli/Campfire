@@ -218,7 +218,7 @@ func writeError(w http.ResponseWriter, err error) {
 		status, message = http.StatusConflict, err.Error()
 	case errors.Is(err, repository.ErrAccessInput), errors.Is(err, service.ErrAuthInput):
 		status, message = http.StatusBadRequest, err.Error()
-	case errors.Is(err, repository.ErrScheduleChanged):
+	case errors.Is(err, repository.ErrScheduleChanged), errors.Is(err, service.ErrEmberChanged):
 		status, message = http.StatusPreconditionFailed, err.Error()
 	case errors.Is(err, repository.ErrAccessConflict), errors.Is(err, repository.ErrLastAdmin):
 		status, message = http.StatusConflict, err.Error()

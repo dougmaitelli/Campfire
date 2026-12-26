@@ -368,15 +368,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 				expectAccess(t, handler, "POST", endpoint+"/actions", fmt.Sprintf(`{"action":%q}`, installerAction), http.StatusConflict)
 			}
 
-			application, err := json.Marshal(struct {
-				model.ServerConfiguration
-				ExpectedEmberID string `json:"expected_ember_id"`
-			}{input, input.EmberID})
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			expectAccess(t, handler, "POST", endpoint+"/ember", string(application), http.StatusConflict)
+			expectAccess(t, handler, "POST", endpoint+"/ember", configJSON(t, input), http.StatusConflict)
 
 			response = request(handler, "POST", endpoint+"/files", `{"operation":"write","path":"running.txt","data":"aGVsbG8=","revision":"absent"}`)
 			if response.Code != http.StatusOK {

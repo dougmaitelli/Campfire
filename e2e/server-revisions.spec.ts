@@ -179,6 +179,59 @@ test("reviewing an Ember can publish one or both newly declared UDP ports", asyn
   expect(new Set(saved.ports.map((p) => p.host_port)).size).toBe(2);
 });
 
+test("an open server review cannot apply a newer Ember definition", async ({
+  page,
+  baseURL,
+}) => {
+  await login(page);
+  await openServerTab(page, "console", "Console");
+  const { csrf_token } = await readAuthenticatedSession(
+    await page.request.get("/api/v1/auth/session"),
+  );
+  const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
+  const server = (await (await page.request.get(serverURL)).json()) as Server;
+  const url = `/api/v1/embers/${server.ember_id}`;
+  const ember = (await (await page.request.get(url)).json()) as Ember;
+  const data = { ...ember, images: { Updated: "example/game:updated" } };
+  const updated = await page.request.put(url, { headers, data });
+  expect(updated.ok(), await updated.text()).toBeTruthy();
+  const reviewed: Ember = await (await page.request.get(url)).json();
+
+  await page.reload();
+  await expandServerUpdates(page);
+  await page
+    .getByRole("button", { name: "Review Ember update", exact: true })
+    .click();
+  const editor = page.getByRole("dialog", {
+    name: "Update Ember",
+    exact: true,
+  });
+  await editor.getByRole("button", { name: "Review", exact: true }).click();
+  const changed = await page.request.put(url, {
+    headers,
+    data: { ...data, startup: `${ember.startup} # unreviewed` },
+  });
+  expect(changed.ok(), await changed.text()).toBeTruthy();
+  const applied = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`${serverURL}/ember`) &&
+      response.request().method() === "POST",
+  );
+  await editor
+    .getByRole("button", { name: "Update Ember", exact: true })
+    .click();
+  const response = await applied;
+  expect(response.request().headers()["if-match"]).toBe(
+    `"${reviewed.revision}"`,
+  );
+  expect(response.status()).toBe(412);
+  await expect(editor).toContainText("Reopen the server review");
+  expect(await (await page.request.get(serverURL)).json()).toMatchObject({
+    image: server.image,
+    ember_review_required: true,
+  });
+});
+
 test("an older metadata poll cannot overwrite a newly saved server", async ({
   page,
 }) => {

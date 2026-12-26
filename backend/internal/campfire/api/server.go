@@ -116,21 +116,23 @@ func (a *API) updateServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) applyServerEmber(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		model.ServerConfiguration
-		ExpectedEmberID       string `json:"expected_ember_id"`
-		ExpectedEmberRevision string `json:"expected_ember_revision"`
-	}
+	var input model.ServerConfiguration
 	if !decodeRequest(w, r, &input, 1<<20) {
 		return
 	}
 
-	if err := a.checkHiddenVariables(r, input.ServerConfiguration, ""); err != nil {
+	revision, ok := ifMatchRevision(r)
+	if !ok {
+		writeMessage(w, http.StatusBadRequest, localizedError("request.invalid_if_match"), nil)
+		return
+	}
+
+	if err := a.checkHiddenVariables(r, input, ""); err != nil {
 		writeError(w, err)
 		return
 	}
 
-	server, err := a.servers.ApplyEmber(r.Context(), r.PathValue("id"), input.ExpectedEmberID, input.ServerConfiguration, input.ExpectedEmberRevision)
+	server, err := a.servers.ApplyEmber(r.Context(), r.PathValue("id"), input, revision)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -142,7 +144,7 @@ func (a *API) applyServerEmber(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auditTarget(r, "server:"+server.ID+" ember:"+input.ExpectedEmberID+" -> "+server.EmberID)
+	auditTarget(r, "server:"+server.ID+" ember:"+server.EmberID)
 	a.writeServer(w, r, http.StatusOK, server)
 }
 

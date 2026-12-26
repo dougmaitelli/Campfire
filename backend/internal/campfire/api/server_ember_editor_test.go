@@ -12,6 +12,16 @@ import (
 	"gorm.io/gorm"
 )
 
+func withEmberIfMatch(handler http.Handler, tags ...string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, tag := range tags {
+			r.Header.Add("If-Match", tag)
+		}
+
+		handler.ServeHTTP(w, r)
+	})
+}
+
 func TestEmberEditorKeepsProposalAndRevisionConsistentDuringAnUpdate(t *testing.T) {
 	f := newAccessFixture(t)
 	_, ember, input := serverFixture(t, f.admin)
@@ -64,16 +74,8 @@ func TestEmberEditorKeepsProposalAndRevisionConsistentDuringAnUpdate(t *testing.
 		t.Fatal("editor did not retain the proposal from its selected revision", editor.Proposal.Variables)
 	}
 
-	body, err := json.Marshal(struct {
-		model.ServerConfiguration
-		ExpectedID       string `json:"expected_ember_id"`
-		ExpectedRevision string `json:"expected_ember_revision"`
-	}{editor.Proposal, ember.ID, editor.Embers[0].Revision})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	expectAccess(t, f.admin, "POST", endpoint+"/ember", string(body), http.StatusConflict)
+	reviewed := withEmberIfMatch(f.admin, `"`+editor.Embers[0].Revision+`"`)
+	expectAccess(t, reviewed, "POST", endpoint+"/ember", configJSON(t, editor.Proposal), http.StatusPreconditionFailed)
 
 	response = request(f.admin, "GET", endpoint, "")
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &server) != nil {

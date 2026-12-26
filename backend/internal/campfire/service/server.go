@@ -29,6 +29,7 @@ var (
 	ErrServerNotFound = errors.New("server not found")
 	ErrServerConflict = repository.ErrServerConflict
 	ErrServerActive   = errors.New("stop the server before changing its configuration")
+	ErrEmberChanged   = errors.New("the Ember changed; reopen the server review")
 )
 
 // ServerStore persists server configurations and their reservations.
@@ -172,9 +173,10 @@ func (s *ServerService) preserveHiddenVariables(ctx context.Context, current mod
 	return input, nil
 }
 
-// ApplyEmber reviews saved server values against the latest Ember. Execution
-// changes are delivered separately, without implicitly restarting or installing.
-func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, input model.ServerConfiguration, expectedRevision ...string) (model.Server, error) {
+// ApplyEmber reviews saved server values against the latest Ember. A nonempty
+// revision pins the reviewed definition, not the server's deployed configuration.
+// Execution changes are delivered separately, without restarting or installing.
+func (s *ServerService) ApplyEmber(ctx context.Context, id string, input model.ServerConfiguration, revision string) (model.Server, error) {
 	if s.runtime == nil {
 		return model.Server{}, ErrDeploymentUnavailable
 	}
@@ -190,11 +192,15 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 		return model.Server{}, err
 	}
 
-	if server.EmberID != expected {
-		return model.Server{}, validation.Detail(ErrServerConflict, "server.config.ember_changed")
+	if input.EmberID != server.EmberID {
+		if revision != "" {
+			return model.Server{}, ErrEmberChanged
+		}
+
+		return model.Server{}, validation.Failure(ErrServerConflict, "server.config.ember_changed")
 	}
 
-	if input.SparkID != server.SparkID || input.EmberID != server.EmberID {
+	if input.SparkID != server.SparkID {
 		return model.Server{}, validation.Detail(ErrInvalidServer, "server.config.placement_mismatch")
 	}
 
@@ -209,8 +215,8 @@ func (s *ServerService) ApplyEmber(ctx context.Context, id, expected string, inp
 		return model.Server{}, err
 	}
 
-	if len(expectedRevision) > 0 && expectedRevision[0] != "" && expectedRevision[0] != latest.Revision {
-		return model.Server{}, validation.Detail(ErrServerConflict, "server.config.ember_revision_changed")
+	if revision != "" && revision != latest.Revision {
+		return model.Server{}, ErrEmberChanged
 	}
 
 	if !latest.ServerNeedsEmberReview(server) {

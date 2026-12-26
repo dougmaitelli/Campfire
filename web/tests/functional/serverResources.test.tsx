@@ -14,6 +14,7 @@ import {
 import { Permission } from "../../src/contracts/permissions";
 import { ServerResourcesStep } from "../../src/components/servers/ServerResourcesStep";
 import { ServerDrawer } from "../../src/drawers/ServerDrawer";
+import { writableServerConfiguration } from "../../src/utils/serverConfiguration";
 import { serverFixture } from "../fixtures";
 
 vi.mock("../../src/hooks/useAuthentication", () => ({
@@ -217,6 +218,54 @@ test("a managed-only revision marks Variables and Review without exposing hidden
     ).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
   }
+});
+
+test("a stale Ember review keeps the draft open without retrying against a newer definition", async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  const onSaved = vi.fn();
+  const proposal = { ...server, cpu_limit: 3 };
+  const requests = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    Response.json(
+      {
+        error: "The Ember changed. Reopen the server review.",
+        code: "ember.changed",
+      },
+      { status: 412 },
+    ),
+  );
+  render(
+    <ServerDrawer
+      {...props}
+      server={{
+        ...server,
+        ember_hash: "deployed",
+        ember_review_required: true,
+      }}
+      embers={[{ ...ember, revision: "reviewed" }]}
+      applyRevision
+      emberConfiguration={proposal}
+      onClose={onClose}
+      onSaved={onSaved}
+    />,
+  );
+  await user.click(button("Review"));
+  await user.click(button("Update Ember"));
+  expect(await screen.findByText(/Reopen the server review/)).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(requests).toHaveBeenCalledOnce();
+  const [url, init] = requests.mock.calls[0]!;
+  expect(url).toBe(`/api/v1/servers/${server.id}/ember`);
+  expect(init?.method).toBe("POST");
+  expect(new Headers(init?.headers).get("If-Match")).toBe('"reviewed"');
+  expect(JSON.parse(String(init?.body))).toEqual(
+    writableServerConfiguration(proposal),
+  );
+  await user.click(button("Resources & ports"));
+  expect(screen.getByRole("spinbutton", { name: "CPU cores" })).toMatchObject({
+    value: "3",
+  });
 });
 
 test.each(["initial", "switch", "custom"])(

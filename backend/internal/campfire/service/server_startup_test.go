@@ -25,13 +25,13 @@ func TestServerStartupSelectionSurvivesUpdatesAndRejectsRemovedKeys(t *testing.T
 	}
 
 	input := f.server.ServerConfiguration
-	if _, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, ember.ID, input); err == nil {
+	if _, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, input, ""); err == nil {
 		t.Fatal("multiple commands did not require a selection")
 	}
 
 	input.StartupCommand = "Debug"
 
-	server, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, ember.ID, input)
+	server, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, input, "")
 	if err != nil || server.StartupCommand != "Debug" {
 		t.Fatal("selection was not persisted", server, err)
 	}
@@ -64,12 +64,12 @@ func TestServerStartupSelectionSurvivesUpdatesAndRejectsRemovedKeys(t *testing.T
 		t.Fatal(err)
 	}
 
-	if _, err := d.Servers.ApplyEmber(t.Context(), server.ID, ember.ID, input); err == nil {
+	if _, err := d.Servers.ApplyEmber(t.Context(), server.ID, input, ""); err == nil {
 		t.Fatal("removed command silently switched variants")
 	}
 
 	input.StartupCommand = "Normal"
-	if _, err := d.Servers.ApplyEmber(t.Context(), server.ID, ember.ID, input); err != nil {
+	if _, err := d.Servers.ApplyEmber(t.Context(), server.ID, input, ""); err != nil {
 		t.Fatal("explicit replacement selection failed", err)
 	}
 }

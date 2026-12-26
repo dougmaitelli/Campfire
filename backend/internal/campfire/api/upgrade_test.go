@@ -69,32 +69,27 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 	input.EmberID = revision.ID
 	input.Variables = map[string]string{"SECONDS": "7200"}
 
-	body, err := json.Marshal(struct {
-		model.ServerConfiguration
-		ExpectedEmberID string `json:"expected_ember_id"`
-	}{input, original.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	body := configJSON(t, input)
 	changedInput := input
 	changedInput.Image = "invalid:latest"
 	expectAccess(t, f.admin, "PUT", endpoint, configJSON(t, changedInput), http.StatusBadRequest)
-	expectAccess(t, owner, "POST", endpoint+"/ember", string(body), http.StatusForbidden)
+	expectAccess(t, owner, "POST", endpoint+"/ember", body, http.StatusForbidden)
+	expectAccess(t, f.admin, "POST", endpoint+"/ember", configJSON(t, changedInput), http.StatusBadRequest)
 
-	var invalid map[string]any
-	if err := json.Unmarshal(body, &invalid); err != nil {
-		t.Fatal(err)
+	tag := `"` + revision.Revision + `"`
+	reviewed := withEmberIfMatch(f.admin, tag)
+
+	for _, tags := range [][]string{{""}, {revision.Revision}, {"W/" + tag}, {"*"}, {`""`}, {tag + ", " + tag}, {tag, tag}} {
+		expectAccess(t, withEmberIfMatch(f.admin, tags...), "POST", endpoint+"/ember", body, http.StatusBadRequest)
 	}
 
-	invalid["image"] = "unapproved:latest"
-
-	invalidBody, err := json.Marshal(invalid)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	expectAccess(t, f.admin, "POST", endpoint+"/ember", string(invalidBody), http.StatusBadRequest)
+	other := input
+	other.EmberID = "another-ember"
+	expectAccess(t, reviewed, "POST", endpoint+"/ember", configJSON(t, other), http.StatusPreconditionFailed)
+	expectAccess(t, f.admin, "POST", endpoint+"/ember", configJSON(t, other), http.StatusConflict)
+	other = input
+	other.SparkID = "another-spark"
+	expectAccess(t, reviewed, "POST", endpoint+"/ember", configJSON(t, other), http.StatusBadRequest)
 	response = request(f.admin, "GET", endpoint, "")
 
 	var unchanged model.Server
@@ -119,7 +114,7 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 	expectAccess(t, owner, "POST", endpoint+"/actions", `{"action":"reinstall","mode":"invalid"}`, http.StatusBadRequest)
 	expectAccess(t, owner, "POST", endpoint+"/actions", `{"action":"start","mode":"clean"}`, http.StatusBadRequest)
 
-	response = request(f.admin, "POST", endpoint+"/ember", string(body))
+	response = request(reviewed, "POST", endpoint+"/ember", body)
 	if response.Code != http.StatusOK {
 		t.Fatal(response.Code, response.Body)
 	}
@@ -133,7 +128,8 @@ func TestExplicitEmberApplicationAndInstallerPermissions(t *testing.T) {
 		t.Fatal("revision application lost configuration or ownership", changed)
 	}
 
-	expectAccess(t, f.admin, "POST", endpoint+"/ember", string(body), http.StatusConflict)
+	expectAccess(t, reviewed, "POST", endpoint+"/ember", body, http.StatusConflict)
+
 	response = request(f.admin, "GET", "/api/v1/embers/"+original.ID, "")
 
 	var retained model.Ember

@@ -7,7 +7,6 @@ import type {
 } from "../contracts/domains";
 import i18n from "../i18n";
 import {
-  API_REQUEST_TIMEOUT_MS,
   APIError,
   apiDelete,
   apiFetch,
@@ -141,19 +140,16 @@ export async function deleteServer(id: string): Promise<void> {
 }
 export async function applyServerEmber(
   id: string,
-  expectedEmberID: string,
   input: ServerConfiguration,
-  expectedEmberRevision?: string,
+  revision?: string,
 ): Promise<Server> {
   return readServer(
     await apiJSON(
       `/api/v1/servers/${encodeURIComponent(id)}/ember`,
-      {
-        ...input,
-        expected_ember_id: expectedEmberID,
-        expected_ember_revision: expectedEmberRevision,
-      },
-      { method: "POST", signal: AbortSignal.timeout(API_REQUEST_TIMEOUT_MS) },
+      input,
+      revision === undefined
+        ? undefined
+        : { headers: { "If-Match": `"${revision}"` } },
     ),
     id,
   );

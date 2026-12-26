@@ -116,15 +116,7 @@ func TestHiddenVariablesArePrivateAndPreservedOnEdit(t *testing.T) {
 		}
 	}
 
-	data, err = json.Marshal(struct {
-		model.ServerConfiguration
-		ExpectedEmberID string `json:"expected_ember_id"`
-	}{input, ember.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	expectAccess(t, f.admin, "POST", endpoint+"/ember", string(data), http.StatusOK)
+	expectAccess(t, f.admin, "POST", endpoint+"/ember", configJSON(t, input), http.StatusOK)
 	expectAccess(t, regular, "POST", endpoint+"/configuration", "{}", http.StatusOK)
 
 	if applied.Configuration.Variables["INTERNAL_SETTING"] != "managed-private-value" || applied.Configuration.Variables["INTERNAL_LOCKED"] != "new-locked-default" {

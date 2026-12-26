@@ -86,12 +86,7 @@ async function persistConfiguration(
       target.ownerID,
     );
   if (target.kind === "revision")
-    return applyServerEmber(
-      target.server.id,
-      target.server.ember_id,
-      input,
-      target.revision,
-    );
+    return applyServerEmber(target.server.id, input, target.revision);
   return saveServer(
     input,
     target.kind === "edit" ? target.server.id : created?.id,

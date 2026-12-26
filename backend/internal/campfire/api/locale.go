@@ -113,6 +113,7 @@ var knownErrors = withPluginErrors(map[error]errorText{
 	service.ErrSparkNotFound:                     localizedError("spark.not_found"),
 	service.ErrServerNotFound:                    localizedError("server.not_found"),
 	service.ErrEmberNotFound:                     localizedError("ember.not_found"),
+	service.ErrEmberChanged:                      localizedError("ember.changed"),
 	repository.ErrNotificationNotFound:           localizedError("notification.not_found"),
 	repository.ErrIntegrationNotFound:            localizedError("integration.not_found"),
 	repository.ErrIntegrationDisabled:            localizedError("integration.disabled"),

@@ -35,7 +35,7 @@ func hiddenEditFixture(t *testing.T) (*ServerLifecycleService, model.Server) {
 		t.Fatal(err)
 	}
 
-	server, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, ember.ID, f.server.ServerConfiguration)
+	server, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, f.server.ServerConfiguration, "")
 	if err != nil {
 		t.Fatal(err)
 	}

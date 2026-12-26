@@ -231,7 +231,7 @@ func TestEmberReviewRetainsBusyAndReservationGuards(t *testing.T) {
 	d.actions = &activityRuntime{status: model.RuntimeStatus{ServerID: f.server.ID, State: model.RuntimeStateRunning, Busy: true}}
 
 	proposal := ember.ProposedServerConfiguration(f.server.ServerConfiguration)
-	if _, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, ember.ID, proposal); !errors.Is(err, ErrServerActive) {
+	if _, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, proposal, ""); !errors.Is(err, ErrServerActive) {
 		t.Fatal("server-value review bypassed busy guard", err)
 	}
 
@@ -241,7 +241,7 @@ func TestEmberReviewRetainsBusyAndReservationGuards(t *testing.T) {
 	input.Ports = append([]model.ServerPort(nil), input.Ports...)
 	input.Ports[0].HostPort++
 
-	saved, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, ember.ID, input)
+	saved, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, input, "")
 	if err != nil || saved.RetainedReservation == nil || saved.RetainedReservation.Ports[0].HostPort != f.server.Ports[0].HostPort {
 		t.Fatal("running Ember update did not retain active port", err)
 	}
@@ -404,7 +404,7 @@ func TestPendingCompatibleServerValuesDoNotBlockLatestBackupMetadata(t *testing.
 	}
 
 	proposal := ember.ProposedServerConfiguration(server.ServerConfiguration)
-	if _, err := d.Servers.ApplyEmber(t.Context(), server.ID, ember.ID, proposal); err != nil {
+	if _, err := d.Servers.ApplyEmber(t.Context(), server.ID, proposal, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -437,7 +437,7 @@ func TestServerReviewRejectsAnEmberChangedSinceOpeningTheWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, ember.ID, proposal, expected); !errors.Is(err, ErrServerConflict) {
+	if _, err := d.Servers.ApplyEmber(t.Context(), f.server.ID, proposal, expected); !errors.Is(err, ErrEmberChanged) {
 		t.Fatal("stale review was accepted", err)
 	}
 }
