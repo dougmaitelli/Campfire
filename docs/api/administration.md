@@ -50,6 +50,7 @@ have no effect. API tokens and **View as** cannot use either method.
 | `GET /provisioning/access`                     | `servers.create`                | Returns assignable server `roles`, `subject_users` and `subject_roles` for sharing a new server.                                                                                        |
 | `GET /servers/{id}/access`                     | Owner or administrator with `*` | Current `owner`, `members`, `grants`, assignable `roles`, and possible subjects.                                                                                                        |
 | `POST /servers/{id}/access/grants`             | Owner or administrator with `*` | Send `access_role_id` and exactly one subject, `username` or numeric platform `role_id`. Returns `204`.                                                                                 |
+| `PUT /servers/{id}/access/grants/{grantID}`    | Owner or administrator with `*` | Update the grant's `access_role_id`. Returns `204`.                                                                                                                                     |
 | `DELETE /servers/{id}/access/grants/{grantID}` | Owner or administrator with `*` | Remove the grant by its `id`. Returns `204`.                                                                                                                                            |
 | `POST /servers/{id}/members`                   | Owner or administrator with `*` | Assign one user by `username` and server `role_id`.                                                                                                                                     |
 | `DELETE /servers/{id}/members/{userID}`        | Owner or administrator with `*` | Remove an individual's membership.                                                                                                                                                      |
@@ -65,9 +66,11 @@ The selected `ember` lists `images`, `required_ports`, `startup_choices` and vis
 
 For example, to grant a user a server role, look up the role in the server's `/access` response. If its ID is `7`, send `{"username":"alex","access_role_id":7}` to `/access/grants`. When assigning the same server role to a group, replace `username` with the group's numeric `role_id`. See [accounts and access](/Campfire/authentication/) for how the resulting grants combine.
 
-For both servers and Sparks, include `expected_grant_id` in a grant POST to guard against concurrent changes. Use `0` to create only if absent, or the grant's positive ID to update only that grant for the same subject. A mismatch returns `409` without changing the grant. Omitting the field preserves unconditional upsert behavior.
+For servers and Sparks, POST creates a grant and returns `204` with its numeric ID in the `Campfire-Grant-ID` response header. If the subject already has a grant, POST returns `409` without changing it.
 
-A successful grant POST returns `204` with the numeric ID of the created or updated grant in the `Campfire-Grant-ID` response header. Older panels may omit it. In that case, review the current grants before removing one: another administrator may have replaced the grant for the same subject.
+Use the grant's `id` from `/access` or the creation response to update or remove it. PUT accepts only the new level, for example `{"access_role_id":7}`. It cannot change the subject or create a missing grant (`404`). DELETE returns `204` even if the grant is already absent.
+
+By default, PUT and DELETE apply regardless of the current access level. To act only if the level still matches the one you reviewed, send the previous `access_role_id` as a quoted `If-Match` header, for example `If-Match: "5"`. A changed or missing grant returns `412` without applying the request.
 
 ## Sparks
 
@@ -92,6 +95,7 @@ Only `GET /sparks/{id}` includes the read-only `capabilities` array with one ent
 | `GET /sparks/access-options`                  | Lists possible user and role subjects for Spark access.                                                                                                                                       |
 | `GET /sparks/{id}/access`                     | Returns current `grants`, `subject_users`, and `subject_roles`.                                                                                                                               |
 | `POST /sparks/{id}/access/grants`             | Grant provisioning access to one `username` or platform `role_id`. Returns `204`.                                                                                                             |
+| `PUT /sparks/{id}/access/grants/{grantID}`    | Set `access_role_id` on an existing grant. Only the server creator role (`2`) is supported. Returns `204`.                                                                                    |
 | `DELETE /sparks/{id}/access/grants/{grantID}` | Remove a provisioning grant.                                                                                                                                                                  |
 | `GET /sparks/{id}/roles`                      | Read the `role_ids` assigned to this Spark.                                                                                                                                                   |
 | `PUT /sparks/{id}/roles`                      | Replace the assigned role list with `{"role_ids":[…]}`.                                                                                                                                       |

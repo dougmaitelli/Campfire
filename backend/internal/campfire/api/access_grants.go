@@ -1,10 +1,13 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/database/repository"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
 )
@@ -157,28 +160,55 @@ func (a *API) grantServerAccess(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (a *API) updateServerAccess(w http.ResponseWriter, r *http.Request) {
+	updateAccessGrant(w, r, a.access.UpdateServerGrant)
+}
+
+func (a *API) updateSparkAccess(w http.ResponseWriter, r *http.Request) {
+	updateAccessGrant(w, r, a.access.UpdateSparkGrant)
+}
+
+func updateAccessGrant(w http.ResponseWriter, r *http.Request, update func(context.Context, string, int64, int64, int64) error) {
+	var input struct {
+		AccessRoleID int64 `json:"access_role_id"`
+	}
+	if !decodeRequest(w, r, &input, 8192) {
+		return
+	}
+
+	writeAccessGrant(w, r, func(ctx context.Context, resource string, id, match int64) error {
+		return update(ctx, resource, id, input.AccessRoleID, match)
+	})
+}
+
 func (a *API) removeServerAccess(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathNumber(w, r, "grantID")
-	if !ok {
-		return
-	}
-
-	if err := a.access.RemoveServerGrant(r.Context(), r.PathValue("id"), id); err != nil {
-		writeError(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	writeAccessGrant(w, r, a.access.RemoveServerGrant)
 }
 
 func (a *API) removeSparkAccess(w http.ResponseWriter, r *http.Request) {
+	writeAccessGrant(w, r, a.access.RemoveSparkGrant)
+}
+
+func writeAccessGrant(w http.ResponseWriter, r *http.Request, write func(context.Context, string, int64, int64) error) {
 	id, ok := pathNumber(w, r, "grantID")
 	if !ok {
 		return
 	}
 
-	if err := a.access.RemoveSparkGrant(r.Context(), r.PathValue("id"), id); err != nil {
+	match, ok := numericIfMatch(r)
+	if !ok {
+		writeError(w, repository.ErrAccessInput)
+		return
+	}
+
+	if err := write(r.Context(), r.PathValue("id"), id, match); err != nil {
+		if match != 0 && errors.Is(err, repository.ErrAccessConflict) {
+			writeMessage(w, http.StatusPreconditionFailed, localizedError("access.conflict"), nil)
+			return
+		}
+
 		writeError(w, err)
+
 		return
 	}
 

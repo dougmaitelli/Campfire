@@ -9,6 +9,7 @@ import (
 	"campfire/internal/shared/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Account and access errors distinguish invalid requests from permission failures.
@@ -489,63 +490,53 @@ func validateGrantSubject(tx *gorm.DB, userID, roleID *int64) error {
 	return nil
 }
 
-// Check the reviewed identity under the same serialized transaction as the
-// write. Zero means create only; nil preserves unconditional legacy upserts.
-func currentGrantID(query *gorm.DB, userID, roleID, expectedID *int64) (int64, error) {
-	if userID != nil {
-		query = query.Where("user_id = ?", *userID)
-	} else {
-		query = query.Where("role_id = ?", *roleID)
+func validateServerGrant(tx *gorm.DB, grant database.ServerAccessGrant) error {
+	if err := validateGrantSubject(tx, grant.UserID, grant.RoleID); err != nil {
+		return err
 	}
 
-	var current struct{ ID int64 }
-	if err := query.Select("id").Take(&current).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return 0, err
+	var level database.Role
+	if err := tx.Where("id = ? AND scope = 'server'", grant.AccessRoleID).Take(&level).Error; err != nil || level.ID == database.OwnerRole {
+		return ErrAccessInput
 	}
 
-	if expectedID != nil && *expectedID != current.ID {
-		return 0, ErrAccessConflict
-	}
-
-	return current.ID, nil
-}
-
-// SetMember upserts one subject's server access level and returns the committed grant ID.
-func (r *AccessRepository) SetMember(ctx context.Context, grant database.ServerAccessGrant, expectedID *int64) (int64, error) {
-	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
-		if err := validateGrantSubject(tx, grant.UserID, grant.RoleID); err != nil {
+	if grant.UserID != nil {
+		var count int64
+		if err := tx.Model(&database.Server{}).Where("id = ? AND owner_user_id = ?", grant.ServerID, *grant.UserID).Count(&count).Error; err != nil {
 			return err
 		}
 
-		var level database.Role
-		if err := tx.Where("id = ? AND scope = 'server'", grant.AccessRoleID).Take(&level).Error; err != nil || level.ID == database.OwnerRole {
+		if count > 0 {
 			return ErrAccessInput
 		}
+	}
 
-		if grant.UserID != nil {
-			var count int64
-			if err := tx.Model(&database.Server{}).Where("id = ? AND owner_user_id = ?", grant.ServerID, *grant.UserID).Count(&count).Error; err != nil {
-				return err
-			}
+	return nil
+}
 
-			if count > 0 {
-				return ErrAccessInput
-			}
-		}
+// SetMember preserves the legacy /members upsert for direct users.
+func (r *AccessRepository) SetMember(ctx context.Context, serverID string, userID, level int64) error {
+	grant := database.ServerAccessGrant{ServerID: serverID, UserID: &userID, AccessRoleID: level}
+	_, err := r.insertServerGrant(ctx, grant, clause.OnConflict{
+		Columns:   []clause.Column{{Name: "server_id"}, {Name: "user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"access_role_id"}),
+	})
 
-		query := tx.Model(&grant).Where("server_id = ?", grant.ServerID)
+	return err
+}
 
-		id, err := currentGrantID(query, grant.UserID, grant.RoleID, expectedID)
-		if err != nil {
+// CreateServerGrant adds a new subject without replacing existing access.
+func (r *AccessRepository) CreateServerGrant(ctx context.Context, grant database.ServerAccessGrant) (int64, error) {
+	return r.insertServerGrant(ctx, grant)
+}
+
+func (r *AccessRepository) insertServerGrant(ctx context.Context, grant database.ServerAccessGrant, options ...clause.Expression) (int64, error) {
+	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		if err := validateServerGrant(tx, grant); err != nil {
 			return err
 		}
 
-		grant.ID = id
-		if id != 0 {
-			return tx.Model(&grant).Update("access_role_id", grant.AccessRoleID).Error
-		}
-
-		return tx.Omit("Server", "User", "Role", "AccessRole").Create(&grant).Error
+		return tx.Clauses(options...).Omit("Server", "User", "Role", "AccessRole").Create(&grant).Error
 	})
 	if err != nil {
 		return 0, accessError(err)
@@ -559,9 +550,63 @@ func (r *AccessRepository) RemoveMember(ctx context.Context, id string, userID i
 	return r.db.WithContext(ctx).Where("server_id = ? AND user_id = ?", id, userID).Delete(&database.ServerAccessGrant{}).Error
 }
 
+func grantAtLevel(query *gorm.DB, match int64) *gorm.DB {
+	if match != 0 {
+		return query.Where("access_role_id = ?", match)
+	}
+
+	return query
+}
+
+func grantWriteResult(result *gorm.DB, match int64) error {
+	if result.Error != nil {
+		return accessError(result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		if match != 0 {
+			return ErrAccessConflict
+		}
+
+		return ErrAccessNotFound
+	}
+
+	return nil
+}
+
+// UpdateServerGrant changes only the level of an existing grant on this server.
+func (r *AccessRepository) UpdateServerGrant(ctx context.Context, id string, grantID, level, match int64) error {
+	return database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		var grant database.ServerAccessGrant
+
+		query := tx.Where("server_id = ? AND id = ?", id, grantID)
+		if err := grantWriteResult(grantAtLevel(query, match).Find(&grant), match); err != nil {
+			return err
+		}
+
+		grant.AccessRoleID = level
+		if err := validateServerGrant(tx, grant); err != nil {
+			return err
+		}
+
+		return grantWriteResult(grantAtLevel(tx.Model(&grant), match).Update("access_role_id", level), match)
+	})
+}
+
+func removeGrant(query *gorm.DB, grant any, match int64) error {
+	result := grantAtLevel(query, match).Delete(grant)
+	if match == 0 {
+		return result.Error
+	}
+
+	return grantWriteResult(result, match)
+}
+
 // RemoveServerGrant removes one server access grant.
-func (r *AccessRepository) RemoveServerGrant(ctx context.Context, id string, grantID int64) error {
-	return r.db.WithContext(ctx).Where("server_id = ? AND id = ?", id, grantID).Delete(&database.ServerAccessGrant{}).Error
+func (r *AccessRepository) RemoveServerGrant(ctx context.Context, id string, grantID, match int64) error {
+	query := r.db.WithContext(ctx).Where("server_id = ? AND id = ?", id, grantID)
+
+	return removeGrant(query, &database.ServerAccessGrant{}, match)
 }
 
 // TransferOwner changes ownership and clears the new owner's redundant grant.
@@ -637,26 +682,14 @@ func (r *AccessRepository) SparkGrants(ctx context.Context, id string) ([]databa
 	return items, err
 }
 
-// SetSparkGrant grants server creation on a Spark and returns the committed grant ID.
-func (r *AccessRepository) SetSparkGrant(ctx context.Context, grant database.SparkAccessGrant, expectedID *int64) (int64, error) {
+// CreateSparkGrant grants server creation to a new subject on a Spark.
+func (r *AccessRepository) CreateSparkGrant(ctx context.Context, grant database.SparkAccessGrant) (int64, error) {
 	err := database.Transaction(r.db.WithContext(ctx), func(tx *gorm.DB) error {
 		if err := validateGrantSubject(tx, grant.UserID, grant.RoleID); err != nil {
 			return err
 		}
 
 		grant.AccessRoleID = database.CreatorRole
-
-		query := tx.Model(&grant).Where("spark_id = ?", grant.SparkID)
-
-		id, err := currentGrantID(query, grant.UserID, grant.RoleID, expectedID)
-		if err != nil {
-			return err
-		}
-
-		grant.ID = id
-		if id != 0 {
-			return tx.Model(&grant).Update("access_role_id", grant.AccessRoleID).Error
-		}
 
 		return tx.Omit("Spark", "User", "Role", "AccessRole").Create(&grant).Error
 	})
@@ -667,9 +700,22 @@ func (r *AccessRepository) SetSparkGrant(ctx context.Context, grant database.Spa
 	return grant.ID, nil
 }
 
+// UpdateSparkGrant sets the provisioning level without creating a missing grant.
+func (r *AccessRepository) UpdateSparkGrant(ctx context.Context, id string, grantID, level, match int64) error {
+	if level != database.CreatorRole {
+		return ErrAccessInput
+	}
+
+	query := r.db.WithContext(ctx).Model(&database.SparkAccessGrant{}).Where("spark_id = ? AND id = ?", id, grantID)
+
+	return grantWriteResult(grantAtLevel(query, match).Update("access_role_id", level), match)
+}
+
 // RemoveSparkGrant revokes one Spark provisioning grant.
-func (r *AccessRepository) RemoveSparkGrant(ctx context.Context, id string, grantID int64) error {
-	return r.db.WithContext(ctx).Where("spark_id = ? AND id = ?", id, grantID).Delete(&database.SparkAccessGrant{}).Error
+func (r *AccessRepository) RemoveSparkGrant(ctx context.Context, id string, grantID, match int64) error {
+	query := r.db.WithContext(ctx).Where("spark_id = ? AND id = ?", id, grantID)
+
+	return removeGrant(query, &database.SparkAccessGrant{}, match)
 }
 
 // HasSparkGrant checks current assignments; an empty Spark ID checks any eligible Spark.

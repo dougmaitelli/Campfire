@@ -45,7 +45,7 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
   const [created, setCreated] = useState<Spark | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [users, setUsers] = useState<AccessUser[]>([]);
-  const { grants, removedGrantIDs, resetGrants, changeGrants, onGrantSaved } =
+  const { grants, removedGrants, resetGrants, changeGrants, onGrantSaved } =
     useGrantDraft();
   const [rolesLoading, setRolesLoading] = useState(true);
   const [accessSignal, setAccessSignal] = useState<AbortSignal>();
@@ -129,7 +129,7 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
       await saveAccessGrants(
         `/api/v1/sparks/${encodeURIComponent(result.id)}/access`,
         grants,
-        removedGrantIDs,
+        removedGrants,
         accessSignal,
         onGrantSaved,
       );

@@ -61,7 +61,7 @@ interface SaveRequest {
     signal: AbortSignal | undefined;
     grants: DraftGrant[];
     onReviewRequired: () => void;
-    removedGrantIDs: number[];
+    removedGrants: DraftGrant[];
     onGrantSaved: GrantSaved;
     transferTo: number | undefined;
     onSaved: (transferred?: ServerAccess) => void;
@@ -223,7 +223,7 @@ export function useServerWizardSave(
         await saveAccessGrants(
           `/api/v1/servers/${encodeURIComponent(saved.id)}/access`,
           access.grants,
-          access.removedGrantIDs,
+          access.removedGrants,
           access.signal,
           access.onGrantSaved,
         );

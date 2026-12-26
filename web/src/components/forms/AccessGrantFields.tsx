@@ -15,7 +15,7 @@ interface Props {
   subjectRoles: Role[];
   accessRoles: { id: number; name: string }[];
   accessRoleLabel?: string;
-  onChange: (grants: DraftGrant[], removedID?: number) => void;
+  onChange: (grants: DraftGrant[], removed?: DraftGrant) => void;
 }
 
 export function AccessGrantFields({
@@ -67,7 +67,7 @@ export function AccessGrantFields({
             onClick={() =>
               onChange(
                 grants.filter((item) => item !== grant),
-                grant.id > 0 ? grant.id : undefined,
+                grant,
               )
             }
           >
@@ -140,6 +140,10 @@ export function AccessGrantFields({
           );
           const next: DraftGrant = {
             id: previous?.id ?? 0,
+            ...(previous?.id && {
+              originalAccessRoleID:
+                previous.originalAccessRoleID ?? previous.access_role_id,
+            }),
             removalNeedsReview: previous?.removalNeedsReview ?? false,
             user_id: targetRole === null ? (user?.id ?? null) : null,
             username: targetRole === null ? name : "",

@@ -47,4 +47,7 @@ export async function grantServerAccess(
     },
   );
   await expect(response).toBeOK();
+  const id = response.headers()["campfire-grant-id"];
+  expect(id).toMatch(/^[1-9]\d*$/);
+  return id;
 }

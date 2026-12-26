@@ -139,7 +139,7 @@ test("an ambiguous grant addition requires review before removing old access", a
     saveAccessGrants(
       "/api/v1/servers/game/access",
       [{ ...oldGrant, id: 0, role_id: 3, role_name: "User" }],
-      [oldGrant.id],
+      [oldGrant],
     ),
   ).rejects.toThrow(/review the current grants/i);
   expect(fetch.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual([

@@ -58,7 +58,7 @@ func seedMemberGrants(t *testing.T, db *gorm.DB) database.User {
 		{ServerID: "unrelated", UserID: &other.ID, AccessRoleID: direct},
 		{ServerID: "unrelated", RoleID: &other.RoleID, AccessRoleID: inherited},
 	} {
-		if _, err := access.SetMember(ctx, grant, nil); err != nil {
+		if _, err := access.CreateServerGrant(ctx, grant); err != nil {
 			t.Fatal(err)
 		}
 	}

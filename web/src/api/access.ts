@@ -109,7 +109,12 @@ async function readSparkAccessOptions(
   );
 }
 
-export type DraftGrant = AccessGrant & { removalNeedsReview?: boolean };
+export type DraftGrant = AccessGrant & {
+  // Only edits of persisted rows need a baseline. Never infer intent from a
+  // difference between an untouched draft and another administrator's write.
+  originalAccessRoleID?: number;
+  removalNeedsReview?: boolean;
+};
 export type GrantSaved = (grant: AccessGrant, id: number | null) => void;
 
 class GrantReviewRequired extends Error {
@@ -164,7 +169,7 @@ async function expectAccessWrite(
   const { status } = response;
   if (status === expectedStatus) return response;
   // Preserve API errors for definite rejections, including authorization codes.
-  if (status >= 400 && status < 500 && status !== 408 && status !== 409)
+  if (status >= 400 && status < 500 && ![408, 409, 412].includes(status))
     return expectStatus(response, expectedStatus).catch(
       accessResponseError(status, signal),
     );
@@ -175,7 +180,7 @@ async function expectAccessWrite(
 export async function saveAccessGrants(
   endpoint: string,
   grants: DraftGrant[],
-  removedIDs: number[],
+  removedGrants: DraftGrant[],
   signal?: AbortSignal,
   onGrantSaved?: GrantSaved,
 ): Promise<void> {
@@ -194,45 +199,75 @@ export async function saveAccessGrants(
   signal?.throwIfAborted();
   const pending = grants.filter((grant) => {
     const match = current.find((item) => sameSubject(item, grant));
-    if (grant.id && grant.id !== match?.id) throw new GrantReviewRequired();
+    if (grant.id) {
+      if (grant.id !== match?.id) throw new GrantReviewRequired();
+      const original = grant.originalAccessRoleID;
+      if (original === undefined || original === grant.access_role_id)
+        return false;
+      if (match.access_role_id !== original) throw new GrantReviewRequired();
+      return true;
+    }
     if (match?.access_role_id === grant.access_role_id) return false;
-    if (grant.removalNeedsReview || (match && !grant.id))
-      throw new GrantReviewRequired();
+    if (grant.removalNeedsReview || match) throw new GrantReviewRequired();
+    return true;
+  });
+  const removals = removedGrants.filter((grant) => {
+    const match = current.find((item) => item.id === grant.id);
+    if (!match) return false;
+    const level = grant.originalAccessRoleID ?? grant.access_role_id;
+    if (match.access_role_id !== level) throw new GrantReviewRequired();
     return true;
   });
   for (const grant of pending) {
     signal?.throwIfAborted();
+    if (grant.id) {
+      await expectAccessWrite(
+        apiJSON(
+          `${endpoint}/grants/${grant.id}`,
+          { access_role_id: grant.access_role_id },
+          {
+            method: "PUT",
+            headers: { "If-Match": `"${grant.originalAccessRoleID}"` },
+          },
+        ),
+        204,
+        signal,
+      );
+      signal?.throwIfAborted();
+      onGrantSaved?.(grant, grant.id);
+      continue;
+    }
     const saved = await expectAccessWrite(
       apiJSON(`${endpoint}/grants`, {
         ...(grant.role_id === null
           ? { username: grant.username }
           : { role_id: grant.role_id }),
         access_role_id: grant.access_role_id,
-        expected_grant_id: grant.id,
       }),
       204,
       signal,
     );
     signal?.throwIfAborted();
     // A later GET can already contain another writer's identical replacement.
-    // Only the upsert can identify the row we actually saved.
+    // Only the create response identifies the row we actually saved.
     const header = saved.headers.get("Campfire-Grant-ID");
     const id = Number(header);
-    if (grant.id && id !== grant.id) throw new GrantReviewRequired();
     onGrantSaved?.(
       grant,
       Number.isSafeInteger(id) && id > 0 && String(id) === header ? id : null,
     );
   }
-  for (const grantID of removedIDs) {
+  for (const grant of removals) {
     signal?.throwIfAborted();
-    const removed = current.find((item) => item.id === grantID);
-    if (removed && !grants.some((item) => sameSubject(item, removed)))
-      await expectAccessWrite(
-        apiFetch(`${endpoint}/grants/${grantID}`, { method: "DELETE" }),
-        204,
-        signal,
-      );
+    const level = grant.originalAccessRoleID ?? grant.access_role_id;
+    await expectAccessWrite(
+      apiFetch(`${endpoint}/grants/${grant.id}`, {
+        method: "DELETE",
+        headers: { "If-Match": `"${level}"` },
+      }),
+      204,
+      signal,
+    );
   }
 }
 

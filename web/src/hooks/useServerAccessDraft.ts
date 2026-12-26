@@ -49,7 +49,7 @@ export function useServerAccessDraft({
   const accessID = serverID ?? attempt?.id;
   const [selection, setSelection] = useState<number | null>(null);
   const [grantsDirty, setGrantsDirty] = useState(false);
-  const { grants, removedGrantIDs, resetGrants, changeGrants, onGrantSaved } =
+  const { grants, removedGrants, resetGrants, changeGrants, onGrantSaved } =
     useGrantDraft();
 
   // A new grant of authority must not revive the previous draft or removals.
@@ -173,10 +173,10 @@ export function useServerAccessDraft({
           ? undefined
           : access?.subject_users.find((user) => user.id === baseline),
       grants: effectiveGrants,
-      onGrantsChange(next: DraftGrant[], removedID?: number) {
+      onGrantsChange(next: DraftGrant[], removed?: DraftGrant) {
         // Keep hidden rows in the raw draft in case the transfer is reversed.
         const hidden = grants.filter((grant) => !canGrant(grant.user_id));
-        changeGrants([...hidden, ...next], removedID);
+        changeGrants([...hidden, ...next], removed);
         setGrantsDirty(true);
       },
     },
@@ -191,7 +191,7 @@ export function useServerAccessDraft({
             signal: stagedImport ? undefined : loaded.signal,
             onReviewRequired,
             grants: effectiveGrants,
-            removedGrantIDs,
+            removedGrants,
             onGrantSaved,
             transferTo,
             onSaved,

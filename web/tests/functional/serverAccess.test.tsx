@@ -193,11 +193,11 @@ async function createDraft(
 
 const grant = [
   "POST /api/v1/servers/game/access/grants",
-  { username: "player", access_role_id: 5, expected_grant_id: 0 },
+  { username: "player", access_role_id: 5 },
 ];
 const guestGrant = [
   "POST /api/v1/servers/game/access/grants",
-  { username: "guest", access_role_id: 5, expected_grant_id: 0 },
+  { username: "guest", access_role_id: 5 },
 ];
 
 test("grant-only creation saves the reviewed grant without transferring ownership to the creator", async () => {

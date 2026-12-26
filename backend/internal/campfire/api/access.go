@@ -12,6 +12,23 @@ import (
 	"campfire/internal/shared/model"
 )
 
+// numericIfMatch accepts a single quoted positive ID. Zero means no condition.
+func numericIfMatch(r *http.Request) (int64, bool) {
+	tags := r.Header.Values("If-Match")
+	if len(tags) == 0 {
+		return 0, true
+	}
+
+	tag := tags[0]
+	if len(tags) != 1 || len(tag) < 3 || tag[0] != '"' || tag[len(tag)-1] != '"' || tag[1] < '1' || tag[1] > '9' {
+		return 0, false
+	}
+
+	id, err := strconv.ParseInt(tag[1:len(tag)-1], 10, 64)
+
+	return id, err == nil
+}
+
 func pathNumber(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
 	if err != nil || id <= 0 {

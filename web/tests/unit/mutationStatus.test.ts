@@ -22,6 +22,15 @@ import { beginTransfer } from "../../src/api/transfers";
 import { JobAction, ScheduleAction } from "../../src/contracts/domains";
 
 const access = "/api/v1/servers/game/access";
+const grant = {
+  id: 4,
+  role_id: 2,
+  role_name: "Builders",
+  user_id: null,
+  username: "",
+  access_role_id: 5,
+  access_role: "Operator",
+};
 const nightly = { id: "nightly", revision: 19 };
 const once = { id: "once", revision: 3 };
 const receipt = {
@@ -33,9 +42,7 @@ const receipt = {
 
 function respond(response: Response) {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
-    url === access
-      ? Response.json({ grants: [{ id: 4, role_id: 2 }] })
-      : response,
+    url === access ? Response.json({ grants: [grant] }) : response,
   );
 }
 
@@ -51,7 +58,7 @@ describe.each([
   { name: "role", remove: () => deleteRole(2) },
   {
     name: "grant",
-    remove: () => saveAccessGrants(access, [], [4]),
+    remove: () => saveAccessGrants(access, [], [grant]),
     expectedError: /review the current grants/i,
   },
   { name: "schedule", remove: () => deleteSchedule(nightly) },

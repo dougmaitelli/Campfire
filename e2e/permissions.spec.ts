@@ -1,16 +1,95 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect, screenshot, seedServerIDs } from "./fixtures";
 import { loginWithApi } from "./auth";
-import { addServerMember, createServerRole } from "./roles";
+import { addServerMember, createServerRole, grantServerAccess } from "./roles";
 import { Permission } from "../web/src/contracts/permissions";
-import type { Role } from "../web/src/api/access";
+import type { Role, ServerAccess } from "../web/src/api/access";
 import type { PermissionDefinition } from "../web/src/api/permissions";
 import {
   login,
   openFileActions,
   openScreen,
+  openServerActions,
   waitForRootFolderSizes,
 } from "./screens";
+
+test("adding a collaborator preserves a concurrent downgrade", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await login(page);
+  const { csrf_token } = await loginWithApi(request);
+  const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
+  const serverID = seedServerIDs.survival;
+  const operator = await createServerRole(request, headers, {
+    name: "Game operator",
+    permissions: [Permission.ServerView, Permission.ServerOperate],
+  });
+  const reader = await createServerRole(request, headers, {
+    name: "Game reader",
+    permissions: [Permission.ServerView],
+  });
+  const grantID = await grantServerAccess(request, headers, {
+    serverID,
+    username: "alex",
+    roleID: operator.id,
+  });
+
+  const drawer = page.getByRole("dialog", { name: "Edit server" });
+  async function openAccess() {
+    const menu = await openServerActions(page, "Survival");
+    await menu.getByRole("menuitem", { name: "Edit server" }).click();
+    await drawer.getByRole("button", { name: "Access", exact: true }).click();
+    await expect(drawer.getByText("alex", { exact: true })).toBeVisible();
+  }
+  async function saveAccess() {
+    await drawer.getByRole("button", { name: "Next: Review" }).click();
+    await drawer.getByRole("button", { name: "Save changes" }).click();
+    await expect(drawer).toHaveCount(0);
+  }
+  async function readGrants() {
+    const response = await request.get(`/api/v1/servers/${serverID}/access`);
+    return ((await response.json()) as ServerAccess).grants;
+  }
+
+  await openAccess();
+  const downgrade = await request.put(
+    `/api/v1/servers/${serverID}/access/grants/${grantID}`,
+    { headers, data: { access_role_id: reader.id } },
+  );
+  await expect(downgrade).toBeOK();
+
+  await drawer.getByRole("combobox", { name: "User", exact: true }).click();
+  await page.getByRole("option", { name: "Sam Chen (sam)" }).click();
+  await drawer.getByRole("button", { name: "Add access" }).click();
+  await saveAccess();
+  const grants = await readGrants();
+  expect(grants.find((grant) => grant.username === "alex")).toMatchObject({
+    access_role_id: reader.id,
+  });
+  expect(grants.some((grant) => grant.username === "sam")).toBe(true);
+
+  // Only an explicit edit after reviewing the downgrade should restore access.
+  await openAccess();
+  await drawer.getByRole("combobox", { name: "User", exact: true }).click();
+  await page.getByRole("option", { name: "Alex Rivera (alex)" }).click();
+  await drawer.getByRole("combobox", { name: "Server access role" }).click();
+  await page.getByRole("option", { name: operator.name, exact: true }).click();
+  await drawer.getByRole("button", { name: "Add access" }).click();
+  await drawer
+    .locator(".access-member")
+    .filter({ hasText: "sam" })
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await saveAccess();
+  const updated = await readGrants();
+  expect(updated.find((grant) => grant.username === "alex")).toMatchObject({
+    id: Number(grantID),
+    access_role_id: operator.id,
+  });
+  expect(updated.some((grant) => grant.username === "sam")).toBe(false);
+});
 
 test("server permission presets replace the selection with their complete grants", async ({
   page,

@@ -28,7 +28,7 @@ interface Props {
   grantUsers: AccessUser[];
   previousOwner: AccessUser | undefined;
   grants: DraftGrant[];
-  onGrantsChange: (grants: DraftGrant[], removedID?: number) => void;
+  onGrantsChange: (grants: DraftGrant[], removed?: DraftGrant) => void;
 }
 
 export function ServerAccessStep({

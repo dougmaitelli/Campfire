@@ -22,20 +22,15 @@ func TestAccessGrantWriteIdentity(t *testing.T) {
 	check := func(handler http.Handler, endpoint, subject string, level, replacementLevel int64) {
 		t.Helper()
 
-		post := func(level int64, expected string, status int) string {
+		post := func(level int64, status int) string {
 			t.Helper()
 
-			guard := ""
-			if expected != "" {
-				guard = `,"expected_grant_id":` + expected
-			}
-
-			body := fmt.Sprintf(`{%s,"access_role_id":%d%s}`, subject, level, guard)
+			body := fmt.Sprintf(`{%s,"access_role_id":%d}`, subject, level)
 			response := request(handler, "POST", endpoint+"/grants", body)
 
 			id := response.Header().Get("Campfire-Grant-ID")
 			if response.Code != status || (status == http.StatusConflict && id != "") || (status == http.StatusNoContent && response.Body.Len() != 0) {
-				t.Fatalf("%s expected ID %s: got %d, ID %q, %s", endpoint, expected, response.Code, id, response.Body)
+				t.Fatalf("%s POST: got %d, ID %q, %s", endpoint, response.Code, id, response.Body)
 			}
 
 			return id
@@ -60,25 +55,47 @@ func TestAccessGrantWriteIdentity(t *testing.T) {
 			}
 		}
 
-		id := post(level, "", http.StatusNoContent)
-		assertStored(id, level)
+		guarded := func(match int64) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Header.Set("If-Match", fmt.Sprintf(`"%d"`, match))
+				handler.ServeHTTP(w, r)
+			})
+		}
+		update := fmt.Sprintf(`{"access_role_id":%d}`, replacementLevel)
+		restore := fmt.Sprintf(`{"access_role_id":%d}`, level)
+		id := post(level, http.StatusNoContent)
+		path := endpoint + "/grants/" + id
 
-		if post(level, "", http.StatusNoContent) != id || post(replacementLevel, id, http.StatusNoContent) != id {
-			t.Fatal("upsert changed grant identity")
+		post(replacementLevel, http.StatusConflict)
+		assertStored(id, level)
+		expectAccess(t, handler, "PUT", path, `{"access_role_id":1}`, http.StatusBadRequest)
+		expectAccess(t, handler, "PUT", path, fmt.Sprintf(`{%s,"access_role_id":%d}`, subject, level), http.StatusBadRequest)
+		expectAccess(t, guarded(0), "PUT", path, update, http.StatusBadRequest)
+		expectAccess(t, guarded(level), "PUT", path, update, http.StatusNoContent)
+
+		stale := level
+		if stale == replacementLevel {
+			stale++ // Sparks have only one valid level.
 		}
 
-		post(level, "0", http.StatusConflict)
+		expectAccess(t, guarded(stale), "PUT", path, restore, http.StatusPreconditionFailed)
+		expectAccess(t, guarded(stale), "DELETE", path, "", http.StatusPreconditionFailed)
+		expectAccess(t, guarded(0), "DELETE", path, "", http.StatusBadRequest)
 		assertStored(id, replacementLevel)
+		expectAccess(t, handler, "PUT", path, restore, http.StatusNoContent)
+		assertStored(id, level)
+		expectAccess(t, guarded(level), "DELETE", path, "", http.StatusNoContent)
+		expectAccess(t, guarded(level), "DELETE", path, "", http.StatusPreconditionFailed)
+		expectAccess(t, guarded(level), "PUT", path, update, http.StatusPreconditionFailed)
+		expectAccess(t, handler, "PUT", path, update, http.StatusNotFound)
 
-		expectAccess(t, handler, "DELETE", endpoint+"/grants/"+id, "", http.StatusNoContent)
-		post(level, id, http.StatusConflict)
-
-		replacement := post(replacementLevel, "0", http.StatusNoContent)
+		replacement := post(replacementLevel, http.StatusNoContent)
 		if replacement == id {
 			t.Fatal("replacement reused the removed grant ID")
 		}
 
-		post(level, id, http.StatusConflict)
+		expectAccess(t, handler, "PUT", path, restore, http.StatusNotFound)
+		expectAccess(t, handler, "DELETE", path, "", http.StatusNoContent)
 		assertStored(replacement, replacementLevel)
 	}
 
@@ -153,7 +170,9 @@ func TestUserAndRoleAccessGrants(t *testing.T) {
 
 	for _, grant := range access.Grants {
 		if grant.RoleID != nil {
-			expectAccess(t, creator, "DELETE", fmt.Sprintf("%s/access/grants/%d", endpoint, grant.ID), "", http.StatusNoContent)
+			path := fmt.Sprintf("%s/access/grants/%d", endpoint, grant.ID)
+			expectAccess(t, viewer, "PUT", path, `{"access_role_id":5}`, http.StatusForbidden)
+			expectAccess(t, creator, "DELETE", path, "", http.StatusNoContent)
 		}
 	}
 

@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { act, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { BackupStorage, RuntimeState } from "../../src/contracts/domains";
 import { Permission } from "../../src/contracts/permissions";
@@ -131,12 +131,14 @@ async function partialSave(
     firstID = "11",
     firstFailure,
     currentID = 11,
+    initialGrant = false,
     currentLevel,
     retry,
   }: {
     firstID?: string | null;
     firstFailure?: Error | Response;
     currentID?: number;
+    initialGrant?: boolean;
     currentLevel?: number;
     retry?: Promise<Response> | Error;
   } = {},
@@ -170,7 +172,6 @@ async function partialSave(
     if (retry instanceof Error) throw retry;
     return retry;
   }
-  const expectations: number[] = [];
   const fetch = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (url, init) => {
@@ -200,24 +201,31 @@ async function partialSave(
             url === endpoint
               ? { id: 1, username: "owner", name: "Owner" }
               : null,
-          roles: [{ id: 5, name: "Operator" }],
+          roles: [
+            { id: 5, name: "Operator" },
+            { id: 6, name: "Viewer" },
+            { id: 7, name: "Maintainer" },
+          ],
           subject_users: subjects,
           subject_roles: [],
           grants:
             writes.length === 0 || url !== endpoint
-              ? []
+              ? initialGrant
+                ? [{ ...alpha, access_role_id: 6, access_role: "Viewer" }]
+                : []
               : [
                   ...(currentID ? [alpha] : []),
                   { ...alpha, id: 20, user_id: 10, username: "charlie" },
                 ],
         });
-      if (url === `${endpoint}/grants` && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as {
-          username: string;
-          expected_grant_id: number;
-        };
-        expectations.push(body.expected_grant_id);
-        writes.push(`POST ${body.username}`);
+      if (
+        (url === `${endpoint}/grants` && init?.method === "POST") ||
+        (url === `${endpoint}/grants/11` && init?.method === "PUT")
+      ) {
+        const body = JSON.parse(String(init.body)) as { username?: string };
+        writes.push(
+          init.method === "PUT" ? `PUT ${url}` : `POST ${body.username}`,
+        );
         if (firstFailure && writes.length === 1) {
           if (firstFailure instanceof Error) throw firstFailure;
           return firstFailure;
@@ -226,6 +234,7 @@ async function partialSave(
           return Response.json({ error: "retry later" }, { status: 400 });
         const response = retryResponse();
         if (response) return response;
+        if (init.method === "PUT") return new Response(null, { status: 204 });
         const id = body.username === "alpha" ? firstID : "12";
         return new Response(null, {
           status: 204,
@@ -254,7 +263,12 @@ async function partialSave(
   if (!firstFailure) await screen.findByText(/retry later/i);
   expect(onClose).not.toHaveBeenCalled();
   expect(writes).toEqual(
-    firstFailure ? ["POST alpha"] : ["POST alpha", "POST bravo"],
+    firstFailure
+      ? ["POST alpha"]
+      : [
+          initialGrant ? `PUT ${endpoint}/grants/11` : "POST alpha",
+          "POST bravo",
+        ],
   );
   if (kind !== "copy") await user.click(button("Access"));
   const remove = () =>
@@ -266,10 +280,18 @@ async function partialSave(
     remove,
     onClose,
     writes,
-    expectations,
     endpoint,
     unmount: view.unmount,
   };
+}
+
+async function editAlpha(user: UserEvent, level: string) {
+  await user.selectOptions(screen.getByRole("combobox", { name: "User" }), "8");
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Server access role" }),
+    level,
+  );
+  await user.click(button("Add access"));
 }
 
 async function reloadForReview(
@@ -304,11 +326,10 @@ async function reviewAfterAmbiguousCreate(
 for (const kind of ["server", "spark"] as const) {
   const operations = kind === "server" ? ["update", "delete"] : ["delete"];
   for (const operation of operations) {
-    test.each(["lost response", 200, 408, 503] as const)(
-      `${kind} requires fresh review after an ambiguous existing grant ${operation} (%s)`,
+    test.each(["lost response", 200, 408, 412, 503] as const)(
+      `${kind} requires fresh review after an ambiguous or stale grant ${operation} (%s)`,
       async (status) => {
         const drawer = await partialSave(kind, {
-          ...(operation === "update" && { currentLevel: 6 }),
           retry:
             status === "lost response"
               ? new TypeError("Failed to fetch")
@@ -320,15 +341,16 @@ for (const kind of ["server", "spark"] as const) {
         if (operation === "delete") {
           await user.click(remove()); // persisted alpha
           await user.click(remove()); // unsaved bravo
+        } else {
+          await editAlpha(user, "6");
+          await user.click(remove()); // unsaved bravo
         }
         await save();
         expect(writes.slice(2)).toEqual([
           operation === "delete"
             ? `DELETE ${drawer.endpoint}/grants/11`
-            : "POST alpha",
+            : `PUT ${drawer.endpoint}/grants/11`,
         ]);
-        if (operation === "update")
-          expect(drawer.expectations).toEqual([0, 0, 11]);
         fetch.mockClear();
         await user.click(button(finishLabels[kind]));
         expect(fetch).not.toHaveBeenCalled();
@@ -429,12 +451,11 @@ for (const kind of ["server", "spark"] as const) {
     expect(screen.getByRole("alert").textContent).toMatch(/review/i);
   });
   test(`${kind} retry adds the outstanding grant before removing only the committed grant`, async () => {
-    const { user, remove, save, onClose, writes, endpoint, expectations } =
+    const { user, remove, save, onClose, writes, endpoint } =
       await partialSave(kind);
     await user.click(remove());
     await save();
     expect(onClose).toHaveBeenCalledOnce();
-    expect(expectations).toEqual([0, 0, 0]);
     expect(writes.slice(2)).toEqual([
       "POST bravo",
       `DELETE ${endpoint}/grants/11`,
@@ -451,12 +472,67 @@ for (const kind of ["server", "spark"] as const) {
   });
 }
 
-test("server pins new and existing grant writes to their reviewed IDs", async () => {
-  const { save, expectations } = await partialSave("server", {
-    currentLevel: 6,
-  });
+test.each([false, true])(
+  "retry preserves a downgrade after a confirmed write (existing grant: %s)",
+  async (initialGrant) => {
+    const { save, writes, onClose } = await partialSave("server", {
+      currentLevel: 6,
+      initialGrant,
+    });
+    await save();
+    expect(writes.slice(2)).toEqual(["POST bravo"]);
+    expect(onClose).toHaveBeenCalledOnce();
+  },
+);
+
+test.each(["edit", "remove"] as const)(
+  "a concurrent downgrade blocks a stale %s before any further writes",
+  async (operation) => {
+    const { user, remove, save, writes, onClose } = await partialSave(
+      "server",
+      {
+        currentLevel: 6,
+      },
+    );
+    if (operation === "remove") await user.click(remove());
+    else await editAlpha(user, "7");
+    await save();
+    expect(writes.slice(2)).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/review/i);
+  },
+);
+
+test.each([false, true])(
+  "editing a confirmed grant keeps the original level across edits (remove first: %s)",
+  async (removeFirst) => {
+    const { user, remove, fetch, save, onClose } = await partialSave("server");
+    if (removeFirst) await user.click(remove());
+    await editAlpha(user, "6");
+    await editAlpha(user, "7");
+    await save();
+    expect(onClose).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls.at(-1)!;
+    expect(url).toBe("/api/v1/servers/game/access/grants/11");
+    expect(init?.method).toBe("PUT");
+    expect(new Headers(init?.headers).get("If-Match")).toBe('"5"');
+    expect(JSON.parse(String(init?.body))).toEqual({ access_role_id: 7 });
+  },
+);
+
+test("a removal checks the original level even after an unsaved edit", async () => {
+  const { user, fetch, remove, save, writes, endpoint } = await partialSave(
+    "server",
+    { retry: Promise.resolve(new Response(null, { status: 412 })) },
+  );
+  await editAlpha(user, "6");
+  await user.click(remove()); // unsaved bravo
+  await user.click(remove()); // edited alpha
   await save();
-  expect(expectations).toEqual([0, 0, 11, 0]);
+  expect(writes.slice(2)).toEqual([`DELETE ${endpoint}/grants/11`]);
+  const headers = new Headers(fetch.mock.calls.at(-1)?.[1]?.headers);
+  expect(headers.get("If-Match")).toBe('"5"');
+  expect(screen.getByRole("alert").textContent).toMatch(/review/i);
 });
 
 test.each([

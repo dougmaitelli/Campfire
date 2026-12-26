@@ -559,9 +559,7 @@ func (s *AccessService) Share(ctx context.Context, principal Principal, id, user
 		return repository.ErrAccessInput
 	}
 
-	_, err = s.store.SetMember(ctx, database.ServerAccessGrant{ServerID: id, UserID: &user.ID, AccessRoleID: roleID}, nil)
-
-	return err
+	return s.store.SetMember(ctx, id, user.ID, roleID)
 }
 
 // RemoveMember revokes a collaborator without deleting the account.
@@ -613,10 +611,9 @@ func (s *AccessService) EffectivePrincipal(ctx context.Context, principal Princi
 
 // AccessGrantInput targets exactly one user or account role and specifies the access level.
 type AccessGrantInput struct {
-	ExpectedGrantID *int64 `json:"expected_grant_id"`
-	Username        string `json:"username"`
-	RoleID          *int64 `json:"role_id"`
-	AccessRoleID    int64  `json:"access_role_id"`
+	Username     string `json:"username"`
+	RoleID       *int64 `json:"role_id"`
+	AccessRoleID int64  `json:"access_role_id"`
 }
 
 func (s *AccessService) grantSubject(ctx context.Context, input AccessGrantInput) (*int64, error) {
@@ -656,7 +653,9 @@ func (s *AccessService) GrantServer(ctx context.Context, principal Principal, id
 		return 0, err
 	}
 
-	return s.store.SetMember(ctx, database.ServerAccessGrant{ServerID: id, UserID: userID, RoleID: input.RoleID, AccessRoleID: input.AccessRoleID}, input.ExpectedGrantID)
+	return s.store.CreateServerGrant(ctx, database.ServerAccessGrant{
+		ServerID: id, UserID: userID, RoleID: input.RoleID, AccessRoleID: input.AccessRoleID,
+	})
 }
 
 // GrantSpark validates and saves a Spark creation grant.
@@ -670,7 +669,9 @@ func (s *AccessService) GrantSpark(ctx context.Context, id string, input AccessG
 		return 0, err
 	}
 
-	return s.store.SetSparkGrant(ctx, database.SparkAccessGrant{SparkID: id, UserID: userID, RoleID: input.RoleID, AccessRoleID: database.CreatorRole}, input.ExpectedGrantID)
+	return s.store.CreateSparkGrant(ctx, database.SparkAccessGrant{
+		SparkID: id, UserID: userID, RoleID: input.RoleID, AccessRoleID: database.CreatorRole,
+	})
 }
 
 // SparkGrants lists explicit Spark provisioning grants.
@@ -678,12 +679,22 @@ func (s *AccessService) SparkGrants(ctx context.Context, id string) ([]database.
 	return s.store.SparkGrants(ctx, id)
 }
 
+// UpdateServerGrant changes the access level of one server grant.
+func (s *AccessService) UpdateServerGrant(ctx context.Context, id string, grantID, level, match int64) error {
+	return s.store.UpdateServerGrant(ctx, id, grantID, level, match)
+}
+
+// UpdateSparkGrant changes the access level of one provisioning grant.
+func (s *AccessService) UpdateSparkGrant(ctx context.Context, id string, grantID, level, match int64) error {
+	return s.store.UpdateSparkGrant(ctx, id, grantID, level, match)
+}
+
 // RemoveServerGrant removes one server access grant.
-func (s *AccessService) RemoveServerGrant(ctx context.Context, id string, grantID int64) error {
-	return s.store.RemoveServerGrant(ctx, id, grantID)
+func (s *AccessService) RemoveServerGrant(ctx context.Context, id string, grantID, match int64) error {
+	return s.store.RemoveServerGrant(ctx, id, grantID, match)
 }
 
 // RemoveSparkGrant revokes one Spark provisioning grant.
-func (s *AccessService) RemoveSparkGrant(ctx context.Context, id string, grantID int64) error {
-	return s.store.RemoveSparkGrant(ctx, id, grantID)
+func (s *AccessService) RemoveSparkGrant(ctx context.Context, id string, grantID, match int64) error {
+	return s.store.RemoveSparkGrant(ctx, id, grantID, match)
 }

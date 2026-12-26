@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"strconv"
 
 	"campfire/internal/campfire/database"
 	"campfire/internal/campfire/database/repository"
@@ -43,16 +42,12 @@ func (a *API) previewSchedule(w http.ResponseWriter, r *http.Request) {
 // Zero selects the latest definition. A supplied precondition must be one
 // quoted positive revision; never treat an invalid tag as an unconditional write.
 func scheduleRevision(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	tags := r.Header.Values("If-Match")
-	if len(tags) == 0 || r.PathValue("scheduleID") == "" {
+	if r.PathValue("scheduleID") == "" {
 		return 0, true
 	}
 
-	tag := tags[0]
-	if len(tags) == 1 && len(tag) >= 3 && tag[0] == '"' && tag[len(tag)-1] == '"' && tag[1] >= '1' && tag[1] <= '9' {
-		if revision, err := strconv.ParseInt(tag[1:len(tag)-1], 10, 64); err == nil {
-			return revision, true
-		}
+	if revision, ok := numericIfMatch(r); ok {
+		return revision, true
 	}
 
 	writeMessage(w, http.StatusBadRequest, localizedError("schedule.invalid_revision"), nil)
