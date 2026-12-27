@@ -350,7 +350,7 @@ func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if input.Settings == nil || input.ServerIDs == nil || input.Digest == "" {
+	if input.Settings == nil || input.ServerIDs == nil {
 		writeError(w, plugins.ErrInvalid)
 		return
 	}

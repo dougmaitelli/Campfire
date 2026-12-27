@@ -395,7 +395,6 @@ test("manual checks never opt in and daily checks require saving Settings", asyn
   expect(url).toBe("/api/v1/plugins/relay/configuration");
   expect(request.method).toBe("PUT");
   expect(JSON.parse(String(request.body))).toEqual({
-    digest: sourced.digest,
     settings: sourced.settings,
     server_ids: sourced.server_ids,
     automatic: true,
@@ -466,7 +465,6 @@ test("consent and configuration save together and a failed save keeps both edits
   const [url, request] = api.write.mock.calls[0]!;
   expect(url).toBe("/api/v1/plugins/relay/configuration");
   expect(JSON.parse(String(request.body))).toEqual({
-    digest: sourced.digest,
     server_ids: ["one"],
     settings: {
       ...sourced.settings,
@@ -772,7 +770,6 @@ test("a rejected assignment refreshes eligibility without losing the draft or re
   );
   await click(button("Save changes"));
   expect(JSON.parse(String(api.write.mock.calls[1]![1].body))).toEqual({
-    digest: installed.digest,
     server_ids: ["one"],
     settings: {
       ...installed.settings,
@@ -1426,7 +1423,6 @@ test.each(["installed", "disabled", "faulted"] as const)(
     fireEvent.click(screen.getByRole("checkbox", { name: /Survival/ }));
     await click(button("Save changes"));
     expect(JSON.parse(String(api.write.mock.calls[0]![1].body))).toEqual({
-      digest: plugin.digest,
       settings: {},
       server_ids: [],
     });
@@ -1473,7 +1469,6 @@ test("saving scope preserves raw values and leaves unset switches and saved secr
     `"${installed.revision}"`,
   );
   expect(JSON.parse(String(request.body))).toEqual({
-    digest: installed.digest,
     settings: installed.settings,
     server_ids: ["one", "two"],
   });
@@ -1566,7 +1561,6 @@ test("a sidebar-only plugin with an update URL can opt out without configuring s
   await click(button("Save changes"));
   expect(api.servers).not.toHaveBeenCalled();
   expect(JSON.parse(String(api.write.mock.calls[0]![1].body))).toEqual({
-    digest: sidebar.digest,
     settings: {},
     server_ids: [],
     automatic: false,

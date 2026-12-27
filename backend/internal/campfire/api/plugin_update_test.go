@@ -41,7 +41,7 @@ func TestPluginConfigurationUpdateConsent(t *testing.T) {
 		}
 	}
 
-	config := `{"digest":"` + view.Digest + `","settings":{"channel":"game"},"server_ids":[]`
+	config := `{"settings":{"channel":"game"},"server_ids":[]`
 	reviewed := withPluginRevision(admin, view.Revision)
 	expectAccess(t, reviewed, "PUT", path, strings.Replace(config, `[]`, `["missing"]`, 1)+`,"automatic":true}`, http.StatusBadRequest)
 	check(false)
@@ -101,7 +101,7 @@ func TestPluginUpdateAPI(t *testing.T) {
 
 		if calls == 1 {
 			// Consent changes after discovery read the installation.
-			if _, err := s.Configure(ctx, view.Manifest.ID, view.Revision, plugins.Config{Digest: view.Digest, Automatic: new(false)}); err != nil {
+			if _, err := s.Configure(ctx, view.Manifest.ID, view.Revision, plugins.Config{Automatic: new(false)}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -117,7 +117,7 @@ func TestPluginUpdateAPI(t *testing.T) {
 	expectAccess(t, admin, "POST", path+"/check-update", `{}`, http.StatusPreconditionRequired)
 	expectAccess(t, withPluginRevision(admin, "stale"), "POST", path+"/check-update", `{}`, http.StatusPreconditionFailed)
 	expectAccess(t, reviewed, "POST", path+"/check-update", `{"url":"https://another.example.com"}`, http.StatusBadRequest)
-	expectAccess(t, reviewed, "PUT", path+"/configuration", `{"digest":"`+view.Digest+`","settings":{},"server_ids":[],"automatic":true}`, http.StatusOK)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", `{"settings":{},"server_ids":[],"automatic":true}`, http.StatusOK)
 	expectAccess(t, reviewed, "POST", path+"/download-update", `{"digest":"unknown"}`, http.StatusConflict)
 
 	if calls != 0 {

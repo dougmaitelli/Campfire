@@ -50,7 +50,7 @@ func pluginOperationFixture(t *testing.T, action model.ServerAction) (*PluginSer
 		t.Fatal(err)
 	}
 
-	configured, err := s.Configure(ctx, m.ID, pkg.Revision, plugins.Config{Digest: pkg.Digest, ServerIDs: []string{"game"}})
+	configured, err := s.Configure(ctx, m.ID, pkg.Revision, plugins.Config{ServerIDs: []string{"game"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestOfflinePluginOperationsLeaveRoomForDueSchedules(t *testing.T) {
 		}
 	}
 
-	configured, err := s.Configure(ctx, item.Manifest.ID, item.Revision, plugins.Config{Digest: item.Digest, ServerIDs: servers})
+	configured, err := s.Configure(ctx, item.Manifest.ID, item.Revision, plugins.Config{ServerIDs: servers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestPluginOperationRevokedDuringStatus(t *testing.T) {
 				case "disable":
 					_, err = s.Disable(ctx, item.Manifest.ID, item.Revision)
 				case "revoke server":
-					_, err = s.Configure(ctx, item.Manifest.ID, item.Revision, plugins.Config{Digest: item.Digest})
+					_, err = s.Configure(ctx, item.Manifest.ID, item.Revision, plugins.Config{})
 				case "demote approver":
 					err = db.ORM().Model(&database.User{}).Where("id = ?", admin.UserID).Update("role_id", database.UserRole).Error
 				}

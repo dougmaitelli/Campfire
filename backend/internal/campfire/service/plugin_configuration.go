@@ -91,10 +91,6 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 		return plugins.View{}, err
 	}
 
-	if item.Digest != c.Digest {
-		return plugins.View{}, plugins.ErrConflict
-	}
-
 	if c.Automatic != nil && item.Manifest.UpdateURL == "" {
 		return plugins.View{}, plugins.ErrInvalid
 	}

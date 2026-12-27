@@ -200,7 +200,7 @@ Checks and downloads can return `503` (`plugin.update_busy`) if another check is
 
 ### Plugin configuration
 
-Send the current `digest`, `settings` and `server_ids` to `PUT /plugins/{id}/configuration`. You can assign up to 256 distinct servers. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
+Send `settings` and `server_ids` to `PUT /plugins/{id}/configuration` with the reviewed revision in `If-Match`. You can assign up to 256 distinct servers. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
 
 For a plugin with an update URL, include `automatic` to save [daily check consent](#plugin-update-checks). Omitting it preserves current consent. A rejected configuration changes neither settings nor consent. Changing only consent leaves the installation revision and running work intact.
 
@@ -216,7 +216,6 @@ Saving while enabled applies the configuration immediately without another appro
 
 ```json
 {
-  "digest": "<current digest>",
   "settings": {
     "channel": "game",
     "details": false,

@@ -47,7 +47,7 @@ func TestPluginSettingMigrations(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			config := plugins.Config{Digest: installed.Digest, Settings: maps.Clone(ex.Settings)}
+			config := plugins.Config{Settings: maps.Clone(ex.Settings)}
 			for _, key := range ex.ConfiguredSecrets {
 				config.Settings[key] = strings.Repeat("x", 32)
 			}

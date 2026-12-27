@@ -41,7 +41,7 @@ func queuePluginStorageWrite(t *testing.T) (*PluginService, *database.Database, 
 		t.Fatal(err)
 	}
 
-	configured, err := s.Configure(ctx, m.ID, installed.Revision, plugins.Config{Digest: installed.Digest, ServerIDs: []string{"game"}})
+	configured, err := s.Configure(ctx, m.ID, installed.Revision, plugins.Config{ServerIDs: []string{"game"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestPluginWorkerConsentSaveKeepsLease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: item.Digest, Settings: item.Settings, ServerIDs: item.ServerIDs, Automatic: new(true)}
+	config := plugins.Config{Settings: item.Settings, ServerIDs: item.ServerIDs, Automatic: new(true)}
 
 	saved, err := s.Configure(ctx, id, item.Revision, config)
 	if err != nil || saved.Revision != item.Revision {

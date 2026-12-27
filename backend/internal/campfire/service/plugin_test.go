@@ -80,7 +80,7 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: first.Digest, ServerIDs: []string{"game"}, Settings: plugins.Settings{"token": "never-public", "chat": "-10"}}
+	config := plugins.Config{ServerIDs: []string{"game"}, Settings: plugins.Settings{"token": "never-public", "chat": "-10"}}
 	if _, err := s.Configure(ctx, m.ID, first.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
 		t.Fatal("invalid setting was accepted", err)
 	}
@@ -216,7 +216,7 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: p.Digest, ServerIDs: []string{"missing"}, Settings: plugins.Settings{"token": "rejected"}}
+	config := plugins.Config{ServerIDs: []string{"missing"}, Settings: plugins.Settings{"token": "rejected"}}
 	if _, err := s.Configure(ctx, m.ID, p.Revision, config); !errors.Is(err, plugins.ErrScope) {
 		t.Fatal("invalid server scope accepted", err)
 	}
@@ -301,7 +301,7 @@ func TestPluginCredentialRecoveryAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: p.Digest, Settings: plugins.Settings{"token": "initial"}}
+	config := plugins.Config{Settings: plugins.Settings{"token": "initial"}}
 	if _, err := s.Configure(ctx, m.ID, p.Revision, config); err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestPluginTypedSettingsPreserveGuestInput(t *testing.T) {
 		t.Fatal("could not read the stored settings", saved.Settings, err)
 	}
 
-	config := plugins.Config{Digest: view.Digest, Settings: saved.Settings, Automatic: new(true)}
+	config := plugins.Config{Settings: saved.Settings, Automatic: new(true)}
 
 	updated, err := s.Configure(ctx, m.ID, saved.Revision, config)
 	if err != nil || updated.Revision != saved.Revision {
@@ -457,7 +457,7 @@ func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *test
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: installed.Digest, Settings: plugins.Settings{"token": "original", "channel": "old"}}
+	config := plugins.Config{Settings: plugins.Settings{"token": "original", "channel": "old"}}
 
 	configured, err := s.Configure(ctx, m.ID, installed.Revision, config)
 	if err != nil {
@@ -561,7 +561,7 @@ func TestPluginWorkerSuspendsFailuresAndNotifiesOnlyAdministrators(t *testing.T)
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: p.Digest, ServerIDs: []string{"game"}}
+	config := plugins.Config{ServerIDs: []string{"game"}}
 
 	configured, err := s.Configure(ctx, m.ID, p.Revision, config)
 	if err != nil {

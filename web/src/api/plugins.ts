@@ -361,7 +361,9 @@ export async function configurePlugin(
   return readPlugin(
     await apiJSON(
       `${pluginURL(plugin.manifest.id)}/configuration`,
-      { digest: plugin.digest, ...configuration, settings },
+      settings === configuration.settings
+        ? configuration
+        : { ...configuration, settings },
       { method: "PUT", headers: revisionHeaders(plugin) },
     ),
   );

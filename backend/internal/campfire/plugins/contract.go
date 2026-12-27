@@ -173,9 +173,8 @@ type View struct {
 	UpdatedAt         int64             `json:"updated_at"`
 }
 
-// Config replaces settings and server scope for a reviewed package digest.
+// Config replaces settings and server scope for a reviewed installation.
 type Config struct {
-	Digest    string   `json:"digest"`
 	Settings  Settings `json:"settings"`
 	ServerIDs []string `json:"server_ids"`
 	Automatic *bool    `json:"automatic,omitempty"`

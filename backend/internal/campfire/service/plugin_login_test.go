@@ -213,7 +213,7 @@ func TestPluginLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pkg, err = manager.Configure(ctx, m.ID, pkg.Revision, plugins.Config{Digest: pkg.Digest, Settings: plugins.Settings{plugins.AuthClientIDKey: cfg.ClientID, plugins.AuthClientSecretKey: cfg.ClientSecret}})
+	pkg, err = manager.Configure(ctx, m.ID, pkg.Revision, plugins.Config{Settings: plugins.Settings{plugins.AuthClientIDKey: cfg.ClientID, plugins.AuthClientSecretKey: cfg.ClientSecret}})
 	if err != nil {
 		t.Fatal(err)
 	}

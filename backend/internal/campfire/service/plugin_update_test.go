@@ -61,7 +61,7 @@ func TestPluginUpdateDailyConsentAndReview(t *testing.T) {
 		t.Fatal("package declaration granted publisher access", err, calls)
 	}
 
-	if _, err := s.Configure(ctx, m.ID, view.Revision, plugins.Config{Digest: view.Digest, Automatic: new(true)}); err != nil {
+	if _, err := s.Configure(ctx, m.ID, view.Revision, plugins.Config{Automatic: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 

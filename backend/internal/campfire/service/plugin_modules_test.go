@@ -227,7 +227,7 @@ func TestPluginModuleIntegrityAcrossApprovalExecutionAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: first.Digest, ServerIDs: []string{"game"}}
+	config := plugins.Config{ServerIDs: []string{"game"}}
 
 	configured, err := s.Configure(ctx, m.ID, first.Revision, config)
 	if err != nil {

@@ -612,7 +612,7 @@ func TestOfflinePluginScheduleIsOwnedByPanelWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	configured, err := service.Configure(ctx, m.ID, pkg.Revision, plugins.Config{Digest: pkg.Digest, ServerIDs: []string{"game"}})
+	configured, err := service.Configure(ctx, m.ID, pkg.Revision, plugins.Config{ServerIDs: []string{"game"}})
 	if err != nil {
 		t.Fatal(err)
 	}

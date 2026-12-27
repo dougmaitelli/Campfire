@@ -121,7 +121,7 @@ func TestPluginPagesRespectViewerAssignmentAndRevision(t *testing.T) {
 
 	expectAccess(t, f.admin, "POST", base+"/access/grants", fmt.Sprintf(`{"username":%q,"access_role_id":%d}`, user.Username, role.ID), http.StatusNoContent)
 
-	item, err = setup.Configure(ctx, item.Manifest.ID, item.Revision, plugins.Config{Digest: item.Digest, ServerIDs: []string{server.ID}, Settings: plugins.Settings{"token": "private-setting"}})
+	item, err = setup.Configure(ctx, item.Manifest.ID, item.Revision, plugins.Config{ServerIDs: []string{server.ID}, Settings: plugins.Settings{"token": "private-setting"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestPluginPagesRespectViewerAssignmentAndRevision(t *testing.T) {
 		t.Fatal("unexpected viewer projection", response.Code, info)
 	}
 
-	item, err = setup.Configure(ctx, item.Manifest.ID, item.Revision, plugins.Config{Digest: item.Digest, Settings: plugins.Settings{}})
+	item, err = setup.Configure(ctx, item.Manifest.ID, item.Revision, plugins.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

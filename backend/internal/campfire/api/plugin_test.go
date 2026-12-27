@@ -153,8 +153,8 @@ func TestServerPluginActions(t *testing.T) {
 	}
 
 	view, err = setup.Configure(ctx, view.Manifest.ID, view.Revision, plugins.Config{
-		Digest: view.Digest, ServerIDs: []string{server, other},
-		Settings: plugins.Settings{plugins.WebhookSecretKey: "private-webhook-key-with-32-bytes"},
+		ServerIDs: []string{server, other},
+		Settings:  plugins.Settings{plugins.WebhookSecretKey: "private-webhook-key-with-32-bytes"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -337,7 +337,7 @@ func TestPluginLoginCallbackOrigin(t *testing.T) {
 				return result.Revision
 			}
 			revision := view(request(admin, "GET", path, ""))
-			config := fmt.Sprintf(`{"digest":%q,"settings":{"_auth_client_id":"campfire"},"server_ids":[]}`, installed.Digest)
+			config := `{"settings":{"_auth_client_id":"campfire"},"server_ids":[]}`
 			revision = view(request(withPluginRevision(admin, revision), "PUT", path+"/configuration", config))
 			approval := fmt.Sprintf(`{"digest":%q,"permissions":["auth.provider","events.power"],"hosts":[]}`, installed.Digest)
 			view(request(withPluginRevision(admin, revision), "POST", path+"/enable", approval))
@@ -380,7 +380,7 @@ func TestPluginConfigurationJSONTypes(t *testing.T) {
 	}
 
 	body := func(settings string) string {
-		return `{"digest":"` + view.Digest + `","settings":{` + settings + `},"server_ids":[]}`
+		return `{"settings":{` + settings + `},"server_ids":[]}`
 	}
 
 	reviewed := withPluginRevision(admin, view.Revision)
@@ -465,7 +465,7 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 
 	const suffix = "-雪-\uFFFD" + `-\uFFFD-\uD834\uDd1E-\\uD800`
 
-	config := fmt.Sprintf(`{"digest":%q,"settings":{"token":"%s%s"},"server_ids":[%q]}`, view.Digest, secret, suffix, server.ID)
+	config := fmt.Sprintf(`{"settings":{"token":"%s%s"},"server_ids":[%q]}`, secret, suffix, server.ID)
 
 	expectAccess(t, admin, "PUT", path+"/configuration", config, http.StatusPreconditionRequired)
 
@@ -552,7 +552,7 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	// Another administrator rotates only the credential; every visible
 	// package, scope and permission field in the pending approval still matches.
 	changed, err := setup.Configure(t.Context(), view.Manifest.ID, view.Revision, plugins.Config{
-		Digest: view.Digest, Settings: plugins.Settings{"token": "replacement"}, ServerIDs: view.ServerIDs,
+		Settings: plugins.Settings{"token": "replacement"}, ServerIDs: view.ServerIDs,
 	})
 	if err != nil {
 		t.Fatal(err)
