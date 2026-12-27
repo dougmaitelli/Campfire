@@ -80,14 +80,15 @@ JSON body and a dedicated key instead of a token or browser session.
 
 API errors generally include a JSON `error` string for display. Branch on the HTTP status. For example, a reverse proxy can return a non-JSON error before the request reaches Campfire.
 
-| HTTP status         | What the client should do                                                                                                     |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `400`, `413`, `415` | Check the request fields, size limit, and content type respectively.                                                          |
-| `401`               | Supply a valid credential. Check expiry or revocation before trying again.                                                    |
-| `403`, `404`        | Check the token's scopes, current grants, and resource ID. A server outside the account's visibility can return `404`.        |
-| `409`               | Read current state before acting again. Another job, a stale file revision, or a conflicting allocation can prevent a change. |
-| `429`               | Honor `Retry-After` when present.                                                                                             |
-| `5xx`               | Retry reads with bounded backoff. If a write timed out, inspect the resource, job, or execution before repeating it.          |
+| HTTP status         | What the client should do                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `400`, `413`, `415` | Check the request fields, size limit, and content type respectively.                                                   |
+| `401`               | Supply a valid credential. Check expiry or revocation before trying again.                                             |
+| `403`, `404`        | Check the token's scopes, current grants, and resource ID. A server outside the account's visibility can return `404`. |
+| `409`               | Check for a busy resource, conflicting allocation, or a file that changed during a download or staged upload.          |
+| `412`               | A precondition failed. For `write` or `upload.begin`, check the destination again before retrying.                     |
+| `429`               | Honor `Retry-After` when present.                                                                                      |
+| `5xx`               | Retry reads with bounded backoff. If a write timed out, inspect the resource, job, or execution before repeating it.   |
 
 ## Find an endpoint
 

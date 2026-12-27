@@ -56,6 +56,18 @@ func ContainedPath(root *os.Root, value string, allowMissing bool) error {
 	return nil
 }
 
+func validateEditorFile(info os.FileInfo) error {
+	if !info.Mode().IsRegular() {
+		return Failure(model.FileInvalid, "Select a regular file.")
+	}
+
+	if info.Size() > model.FileLimit {
+		return Failure(model.FileLimitExceeded, "Text reads are limited to 1 MiB; use a chunked download for larger files.")
+	}
+
+	return nil
+}
+
 // ReadFile reads a bounded regular editor file without following links.
 func ReadFile(root *os.Root, name string) ([]byte, os.FileInfo, error) {
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
@@ -65,12 +77,12 @@ func ReadFile(root *os.Root, name string) ([]byte, os.FileInfo, error) {
 	defer func() { _ = file.Close() }()
 
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil {
 		return nil, nil, Failure(model.FileInvalid, "Select a regular file.")
 	}
 
-	if info.Size() > model.FileLimit {
-		return nil, nil, Failure(model.FileLimitExceeded, "Text reads are limited to 1 MiB; use a chunked download for larger files.")
+	if err := validateEditorFile(info); err != nil {
+		return nil, nil, err
 	}
 
 	data, err := io.ReadAll(io.LimitReader(file, model.FileLimit+1))
@@ -91,7 +103,33 @@ func FileRevision(data []byte) string {
 	return hex.EncodeToString(digest[:])
 }
 
-// Files executes contained file operations serialized against server lifecycle work.
+// Only a content precondition needs the previous bytes. All writes snapshot
+// the destination so a change during staging still prevents publication.
+func editorDestination(root *os.Root, q model.FileRequest) (os.FileInfo, error) {
+	info, err := root.Lstat(q.Path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if q.Revision == "" || q.Revision == "absent" {
+			return nil, nil
+		}
+	case err != nil:
+		return nil, Failure(model.FileIO, "Could not inspect file.")
+	case q.Revision == "":
+		return info, validateEditorFile(info)
+	case q.Revision != "absent":
+		data, current, err := ReadFile(root, q.Path)
+		if err != nil {
+			return nil, err
+		}
+
+		if FileRevision(data) == q.Revision {
+			return current, nil
+		}
+	}
+
+	return nil, Failure(model.FileConflict, "File changed or already exists. Reload before saving.")
+}
+
 // Files dispatches bounded server-file requests within the game-data root.
 func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, e *State, q model.FileRequest) (model.FileResult, error) {
 	if err := ctx.Err(); err != nil {
@@ -256,25 +294,14 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 		result.Data = data
 		result.Revision = FileRevision(data)
 	case model.FileOperationWrite:
-		revision := "absent"
-		mode := fs.FileMode(0600)
-		oldSize := int64(0)
-
-		if _, err := root.Lstat(q.Path); err == nil {
-			data, info, err := ReadFile(root, q.Path)
-			if err != nil {
-				return result, err
-			}
-
-			revision = FileRevision(data)
-			mode = info.Mode().Perm()
-			oldSize = info.Size()
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return result, Failure(model.FileIO, "Could not inspect file.")
+		info, err := editorDestination(root, q)
+		if err != nil {
+			return result, err
 		}
 
-		if q.Revision != revision {
-			return result, Failure(model.FileConflict, "File changed or already exists. Reload before saving.")
+		revision, mode, oldSize := "absent", fs.FileMode(0600), int64(0)
+		if info != nil {
+			revision, mode, oldSize = StatRevision(info), info.Mode().Perm(), info.Size()
 		}
 
 		if err := CheckWriteCapacity(ctx, volume, m.LogicalDiskLimitMB(d.Configuration.DiskMB), oldSize, int64(len(q.Data))); err != nil {
@@ -302,12 +329,8 @@ func (m *Manager) Files(ctx context.Context, d model.Deployment, volume string, 
 			return result, Failure(model.FileIO, "Could not save file or assign game ownership.")
 		}
 
-		if err := ctx.Err(); err != nil {
+		if err := PublishStagedFile(ctx, root, temporary, q.Path, revision); err != nil {
 			return result, err
-		}
-
-		if err := root.Rename(temporary, q.Path); err != nil {
-			return result, Failure(model.FileIO, "Could not replace file.")
 		}
 
 		result.Revision = FileRevision(q.Data)

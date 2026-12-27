@@ -61,12 +61,11 @@ test("transfer preserves game files and downloadable backups on the new Spark", 
   expect(source.spark_id).toBe(seedSparkIDs.europe);
   const world = Buffer.from([0xff, 0x00, 0xfe, 0x42]);
   const write = await page.request.post(`${endpoint}/files`, {
-    headers,
+    headers: { ...headers, "If-None-Match": "*" },
     data: {
       operation: "write",
       path: "/migration.bin",
       data: world.toString("base64"),
-      revision: "absent",
     },
   });
   expect(write.ok(), await write.text()).toBeTruthy();

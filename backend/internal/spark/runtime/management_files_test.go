@@ -79,6 +79,35 @@ func TestManagedFileLifecycleAndRevisions(t *testing.T) {
 	}
 }
 
+func TestEditorWritePreservesChangesDuringStaging(t *testing.T) {
+	for _, revision := range []string{"absent", ""} {
+		m, d := fileTestManager(t)
+
+		target := filepath.Join(m.root(d.ServerID), "data", "config.txt")
+		if revision == "" {
+			if err := os.WriteFile(target, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		m.FileOwner = func(*os.File, string) error {
+			return os.WriteFile(target, []byte("concurrent edit"), 0600)
+		}
+		_, err := m.Files(t.Context(), d, model.FileRequest{
+			ServerID: d.ServerID, Operation: model.FileOperationWrite, Path: "config.txt", Revision: revision, Data: []byte("replacement"),
+		})
+
+		var failure *model.FileError
+		if !errors.As(err, &failure) || failure.Code != model.FileConflict {
+			t.Fatalf("revision %q: expected a publication conflict, got %v", revision, err)
+		}
+
+		if data, err := os.ReadFile(target); err != nil || string(data) != "concurrent edit" {
+			t.Fatalf("revision %q: lost concurrent edit: %q, %v", revision, data, err)
+		}
+	}
+}
+
 func TestManagedDeleteNonEmptyFolderDoesNotFollowSymlinks(t *testing.T) {
 	m, d := fileTestManager(t)
 
@@ -214,6 +243,11 @@ func TestManagedFileContainmentAndLimits(t *testing.T) {
 	var failure *model.FileError
 	if !errors.As(err, &failure) || failure.Code != "file_limit" {
 		t.Fatalf("oversized read: %v", err)
+	}
+
+	_, err = m.Files(t.Context(), d, model.FileRequest{ServerID: d.ServerID, Operation: "write", Path: "large", Data: []byte("x")})
+	if !errors.As(err, &failure) || failure.Code != model.FileLimitExceeded {
+		t.Fatalf("unconditional edit bypassed editor size limit: %v", err)
 	}
 
 	d.Configuration.DiskMB = 1

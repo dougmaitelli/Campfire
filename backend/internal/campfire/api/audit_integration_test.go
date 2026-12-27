@@ -88,7 +88,7 @@ func TestAuditLogicalFileActionsAndSensitiveMetadata(t *testing.T) {
 
 	// Raw API chunk reads do not have an enclosing audited download; keep
 	// them visible so clients cannot bypass auditing by choosing this endpoint.
-	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"read.chunk","path":"world.dat"}`, http.StatusOK)
+	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"read.chunk","path":"world.dat","revision":"metadata"}`, http.StatusOK)
 	assertAuditOutcome(t, f, "server.files.read.chunk", audit.Succeeded, "server:"+server.ID)
 	expectAccess(t, f.admin, "POST", endpoint+"/files", `{"operation":"upload.commit","path":"world.dat"}`, http.StatusOK)
 	assertAuditOutcome(t, f, "server.files.upload.commit", audit.Succeeded, "server:"+server.ID)

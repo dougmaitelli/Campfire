@@ -1,6 +1,11 @@
 import { useCallback, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { decodeBytes, encodeBytes, manageFiles } from "../../api/files";
+import {
+  decodeBytes,
+  encodeBytes,
+  manageFiles,
+  requestFileWrite,
+} from "../../api/files";
 import { FileOperation } from "../../contracts/domains";
 import { useConfirmation } from "../../hooks/useConfirmation";
 import { useNavigationGuard } from "../../hooks/useNavigationGuard";
@@ -10,7 +15,7 @@ interface Editor {
   path: string;
   text: string;
   initial: string;
-  revision: string;
+  revision: string | null;
 }
 
 export function useFileEditor(
@@ -68,7 +73,7 @@ export function useFileEditor(
   );
 
   function createFile(path: string) {
-    setEditor({ path, text: "", initial: "", revision: "absent" });
+    setEditor({ path, text: "", initial: "", revision: null });
   }
 
   function editText(text: string) {
@@ -77,12 +82,15 @@ export function useFileEditor(
 
   async function save() {
     if (!editor) return;
-    const result = await manageFiles(serverID, {
-      operation: FileOperation.Write,
-      path: editor.path,
-      data: encodeBytes(new TextEncoder().encode(editor.text)),
-      revision: editor.revision,
-    });
+    const result = await requestFileWrite(
+      serverID,
+      {
+        operation: FileOperation.Write,
+        path: editor.path,
+        data: encodeBytes(new TextEncoder().encode(editor.text)),
+      },
+      editor.revision,
+    );
     if (!result.revision)
       throw new Error(i18n.t("serverFileBrowser.fileRevisionIsMissing"));
     setEditor({ ...editor, initial: editor.text, revision: result.revision });

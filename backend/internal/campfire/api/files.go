@@ -1,7 +1,7 @@
 package api
 
 import (
-	"campfire/internal/shared/validation"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
@@ -13,6 +13,7 @@ import (
 	accessperm "campfire/internal/campfire/permissions"
 	"campfire/internal/campfire/service"
 	"campfire/internal/shared/model"
+	"campfire/internal/shared/validation"
 )
 
 // fileRequestInput is the browser contract, not the authenticated Spark command.
@@ -28,7 +29,7 @@ type fileRequestInput struct {
 	Recursive      bool                      `json:"recursive"`
 	Mode           *uint32                   `json:"mode"`
 	Data           []byte                    `json:"data"`
-	Revision       string                    `json:"revision"`
+	Revision       json.RawMessage           `json:"revision"`
 	UploadID       string                    `json:"upload_id"`
 	Offset         int64                     `json:"offset"`
 	Size           int64                     `json:"size"`
@@ -41,7 +42,7 @@ func (body fileRequestInput) command() model.FileRequest {
 		Operation: body.Operation, Path: body.Path, Paths: body.Paths, Destination: body.Destination,
 		ExpectedKind: body.ExpectedKind, Browse: body.Browse,
 		Query: body.Query, SearchContents: body.SearchContents, Recursive: body.Recursive,
-		Data: body.Data, Revision: body.Revision, UploadID: body.UploadID, Offset: body.Offset, Size: body.Size,
+		Data: body.Data, UploadID: body.UploadID, Offset: body.Offset, Size: body.Size,
 		Compression: body.Compression, Extraction: body.Extraction,
 	}
 	if body.Mode != nil {
@@ -49,6 +50,20 @@ func (body fileRequestInput) command() model.FileRequest {
 	}
 
 	return cmd
+}
+
+// "absent" is Spark's create-only sentinel, never a matching entity tag.
+func fileWriteRevision(r *http.Request) (string, bool) {
+	revision, ok := ifMatchRevision(r)
+	if !ok || revision == "absent" {
+		return "", false
+	}
+
+	if tags := r.Header.Values("If-None-Match"); len(tags) != 0 {
+		return "absent", revision == "" && len(tags) == 1 && tags[0] == "*"
+	}
+
+	return revision, true
 }
 
 func (a *API) fileLimits(w http.ResponseWriter, _ *http.Request) {
@@ -90,6 +105,21 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 
 	input := body.command()
 
+	write := input.Operation == model.FileOperationWrite || input.Operation == model.FileOperationUploadBegin
+	if write {
+		revision, ok := fileWriteRevision(r)
+		// Never silently turn an old client's conditional write into a blind overwrite.
+		if !ok || body.Revision != nil {
+			writeFileError(w, model.FileProblem(model.FileInvalid, validation.New("file.operation.precondition")))
+			return
+		}
+
+		input.Revision = revision
+	} else if body.Revision != nil && json.Unmarshal(body.Revision, &input.Revision) != nil {
+		writeMessage(w, http.StatusBadRequest, invalidJSON, nil)
+		return
+	}
+
 	if err := normalizeFileRequest(&input); err != nil {
 		writeFileError(w, err)
 		return
@@ -125,7 +155,7 @@ func (a *API) serverFiles(w http.ResponseWriter, r *http.Request) {
 
 	result, err := a.lifecycle.Files(r.Context(), r.PathValue("id"), input)
 	if err != nil {
-		writeFileError(w, err)
+		writeFileOperationError(w, err, write && input.Revision != "")
 		return
 	}
 
@@ -210,6 +240,10 @@ func (a *API) downloadFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeFileError(w http.ResponseWriter, err error) {
+	writeFileOperationError(w, err, false)
+}
+
+func writeFileOperationError(w http.ResponseWriter, err error, conditional bool) {
 	var failure *model.FileError
 	if !errors.As(err, &failure) {
 		writeError(w, err)
@@ -223,7 +257,12 @@ func writeFileError(w http.ResponseWriter, err error) {
 		status = http.StatusBadRequest
 	case model.FileNotFound:
 		status = http.StatusNotFound
-	case model.FileConflict, model.FileBusy, model.FileUnsupportedCapability:
+	case model.FileConflict:
+		status = http.StatusConflict
+		if conditional {
+			status = http.StatusPreconditionFailed
+		}
+	case model.FileBusy, model.FileUnsupportedCapability:
 		status = http.StatusConflict
 	case model.FileLimitExceeded:
 		status = http.StatusRequestEntityTooLarge

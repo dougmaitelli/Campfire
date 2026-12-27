@@ -354,6 +354,7 @@
     "ember.url.redirect_limit": "A URL tem redirecionamentos demais.",
     "ember.url.size_limit": "As definições não podem exceder 1 MiB.",
     "file.operation.invalid": "Operação de arquivo do jogo inválida.",
+    "file.operation.precondition": "Para uma gravação condicional, envie If-Match com a revisão entre aspas ou If-None-Match: * em vez de uma revisão no corpo da solicitação.",
     "file.operation.recursive_permissions": "As permissões recursivas exigem chmod e um modo explícito entre 000 e 777 (octal).",
     "file.operation.upload_size": "Selecione um arquivo de no máximo 100 GiB.",
     "file.search.filename_invalid": "Insira um nome de arquivo ou parte dele (até 255 bytes), não um caminho.",

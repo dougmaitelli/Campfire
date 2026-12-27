@@ -5,7 +5,7 @@ import { isCompressionTerminal } from "../../src/api/fileTypes";
 import { compressArchive } from "../../src/components/files/compressArchive";
 
 const request = {
-  operation: FileOperation.CompressStatus,
+  operation: FileOperation.CompressStatus as const,
   path: "/source",
   destination: "/archive.tar.gz",
   compression: { id: "operation" },

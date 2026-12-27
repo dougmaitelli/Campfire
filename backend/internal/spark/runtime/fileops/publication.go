@@ -56,7 +56,7 @@ func DestinationSnapshot(root *os.Root, name string) (*model.FileEntry, string, 
 	return nil, "", Failure(model.FileInvalid, "Invalid destination.")
 }
 
-// PublishStagedFile publishes a revision-checked upload without following links.
+// PublishStagedFile publishes a revision-checked write or upload without following links.
 // Extraction intentionally writes directly instead of using staged publication.
 func PublishStagedFile(ctx context.Context, root *os.Root, source, destination, revision string) error {
 	if err := ContainedPath(root, source, false); err != nil {

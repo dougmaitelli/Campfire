@@ -1,4 +1,4 @@
-import { manageFiles, type FileRequest } from "../../api/files";
+import { manageFiles } from "../../api/files";
 import {
   isCompressionTerminal,
   type CompressionStatus,
@@ -42,7 +42,10 @@ export async function compressArchive({
   };
   let latest: CompressionStatus | undefined;
   async function request(
-    operation: FileRequest["operation"],
+    operation:
+      | FileOperation.CompressStart
+      | FileOperation.CompressStatus
+      | FileOperation.CompressCancel,
     requestSignal: AbortSignal,
   ) {
     const result = await manageFiles(

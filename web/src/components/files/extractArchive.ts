@@ -100,7 +100,11 @@ export async function extractArchive({
   let finished = false;
   let sent = false;
   async function request(
-    operation: FileRequest["operation"],
+    operation:
+      | FileOperation.ExtractStart
+      | FileOperation.ExtractStatus
+      | FileOperation.ExtractResolve
+      | FileOperation.ExtractCancel,
     extraction: FileRequest["extraction"] = input.extraction,
     requestSignal = signal,
   ) {

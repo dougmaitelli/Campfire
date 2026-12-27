@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect, seedServerIDs } from "./fixtures";
 import { loginWithApi } from "./auth";
 import { mockServerStatus } from "./screens";
+import type { FileRequest, FileResult } from "../web/src/api/files";
 import { RuntimeState, ServerAction } from "../web/src/contracts/domains";
 
 async function openProperties(page: Page) {
@@ -32,14 +33,30 @@ test("files can be edited and saved while a server starts", async ({
     operation: ServerAction.Start,
     operation_state: "running",
   }));
+  const read = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/servers/survival/files") &&
+      (response.request().postDataJSON() as FileRequest).operation === "read",
+  );
   const editor = await openProperties(page);
   await expect(editor).toBeEditable();
+  const { revision } = (await (await read).json()) as FileResult;
+  expect(revision).toBeTruthy();
   await editor.fill("motd=Community server maintenance\n");
   const unsaved = page
     .getByRole("status")
     .filter({ hasText: "Unsaved changes" });
   await expect(unsaved).toBeVisible();
+  const write = page.waitForRequest(
+    (request) =>
+      request.url().endsWith("/servers/survival/files") &&
+      (request.postDataJSON() as FileRequest).operation === "write",
+  );
   await page.getByRole("button", { name: "Save file", exact: true }).click();
+  const request = await write;
+  expect(request.headers()["if-match"]).toBe(`"${revision}"`);
+  expect(request.headers()["if-none-match"]).toBeUndefined();
+  expect(request.postDataJSON()).not.toHaveProperty("revision");
   await expect(unsaved).toBeHidden();
   await page.reload();
   await page

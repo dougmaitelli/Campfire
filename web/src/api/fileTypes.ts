@@ -103,7 +103,6 @@ export interface FileRequest {
   paths?: string[];
   destination?: string;
   data?: string;
-  revision?: string;
   upload_id?: string;
   offset?: number;
   size?: number;

@@ -276,6 +276,110 @@ func TestRuntimeImageUpdateActivityAndGameState(t *testing.T) {
 	}
 }
 
+func checkFilePreconditions(t *testing.T, handler http.Handler, endpoint string) {
+	t.Helper()
+
+	post := func(body string, headers http.Header, want int) model.FileResult {
+		t.Helper()
+
+		response := request(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for key, values := range headers {
+				for _, value := range values {
+					r.Header.Add(key, value)
+				}
+			}
+
+			handler.ServeHTTP(w, r)
+		}), "POST", endpoint, body)
+		if response.Code != want {
+			t.Fatalf("%s %v: want %d, got %d %s", body, headers, want, response.Code, response.Body)
+		}
+
+		var result model.FileResult
+		if want == http.StatusOK {
+			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+		} else if want == http.StatusPreconditionFailed && !strings.Contains(response.Body.String(), `"code":"file_conflict"`) {
+			t.Fatal(response.Body)
+		}
+
+		return result
+	}
+
+	const (
+		write = `{"operation":"write","path":"edit.txt","data":"aGVsbG8="}`
+		begin = `{"operation":"upload.begin","path":"edit.txt","size":0}`
+		read  = `{"operation":"read","path":"edit.txt"}`
+		stat  = `{"operation":"stat","path":"edit.txt"}`
+		chunk = `{"operation":"read.chunk","path":"edit.txt","offset":0}`
+	)
+
+	match := func(revision string) http.Header {
+		return http.Header{"If-Match": {`"` + revision + `"`}}
+	}
+	create := http.Header{"If-None-Match": {"*"}}
+	commit := func(upload model.FileResult, want int) {
+		t.Helper()
+		post(fmt.Sprintf(`{"operation":"upload.commit","path":"edit.txt","upload_id":%q}`, upload.UploadID), nil, want)
+	}
+
+	for _, body := range []string{write, begin} {
+		for _, headers := range []http.Header{
+			{"If-Match": {""}},
+			{"If-Match": {"*"}},
+			{"If-Match": {"unquoted"}},
+			{"If-Match": {`"absent"`}},
+			{"If-Match": {`""`}},
+			{"If-Match": {`W/"weak"`}},
+			{"If-Match": {`"one", "two"`}},
+			{"If-Match": {`"one"`, `"one"`}},
+			{"If-None-Match": {""}},
+			{"If-None-Match": {`"one"`}},
+			{"If-None-Match": {"*", "*"}},
+			{"If-Match": {`"one"`}, "If-None-Match": {"*"}},
+		} {
+			post(body, headers, http.StatusBadRequest)
+		}
+
+		for _, legacy := range []string{`"absent"`, `""`, `null`} {
+			post(strings.TrimSuffix(body, "}")+`,"revision":`+legacy+`}`, nil, http.StatusBadRequest)
+		}
+
+		post(body, match("missing"), http.StatusPreconditionFailed)
+	}
+
+	post(`{"operation":"write","path":"new.txt","data":"YQ=="}`, create, http.StatusOK)
+	commit(post(begin, create, http.StatusOK), http.StatusOK)
+	post(write, nil, http.StatusOK)
+	content := post(read, nil, http.StatusOK).Revision
+	metadata := post(stat, nil, http.StatusOK).Revision
+	post(chunk, match(metadata), http.StatusConflict)
+
+	part := post(strings.TrimSuffix(chunk, "}")+`,"revision":"`+metadata+`"}`, nil, http.StatusOK)
+	if string(part.Data) != "hello" {
+		t.Fatal("wrong download contents", part.Data)
+	}
+
+	commit(post(begin, match(metadata), http.StatusOK), http.StatusOK)
+
+	for _, body := range []string{write, begin} {
+		post(body, create, http.StatusPreconditionFailed)
+	}
+
+	post(write, match(content), http.StatusPreconditionFailed)
+	post(begin, match(metadata), http.StatusPreconditionFailed)
+
+	upload := post(begin, nil, http.StatusOK)
+	post(write, match(post(read, nil, http.StatusOK).Revision), http.StatusOK)
+	commit(upload, http.StatusConflict)
+	post(fmt.Sprintf(`{"operation":"upload.cancel","path":"edit.txt","upload_id":%q}`, upload.UploadID), nil, http.StatusOK)
+
+	if got := post(read, nil, http.StatusOK); string(got.Data) != "hello" {
+		t.Fatal("commit overwrote concurrent edit")
+	}
+}
+
 func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 	directory := t.TempDir()
 
@@ -370,7 +474,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 
 			expectAccess(t, handler, "POST", endpoint+"/ember", configJSON(t, input), http.StatusConflict)
 
-			response = request(handler, "POST", endpoint+"/files", `{"operation":"write","path":"running.txt","data":"aGVsbG8=","revision":"absent"}`)
+			response = request(handler, "POST", endpoint+"/files", `{"operation":"write","path":"running.txt","data":"aGVsbG8="}`)
 			if response.Code != http.StatusOK {
 				t.Fatalf("running file mutation: %d %s", response.Code, response.Body)
 			}
@@ -462,7 +566,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 		}
 
 		if action == "install" {
-			response = request(handler, "POST", endpoint+"/files", `{"operation":"write","path":"test.txt","data":"aGVsbG8=","revision":"absent"}`)
+			response = request(handler, "POST", endpoint+"/files", `{"operation":"write","path":"test.txt","data":"aGVsbG8="}`)
 			if response.Code != http.StatusOK {
 				t.Fatalf("upload: %d %s", response.Code, response.Body)
 			}
@@ -486,10 +590,7 @@ func TestLifecycleAPIAndDeletionReservations(t *testing.T) {
 				t.Fatal("file request changed assigned server")
 			}
 
-			response = request(handler, "POST", endpoint+"/files", `{"operation":"write","path":"test.txt","data":"aGVsbG8=","revision":"stale"}`)
-			if response.Code != http.StatusConflict {
-				t.Fatalf("stale edit: %d", response.Code)
-			}
+			checkFilePreconditions(t, handler, endpoint+"/files")
 
 			response = request(handler, "POST", endpoint+"/files", `{"operation":"read","path":"../state.json"}`)
 			if response.Code != http.StatusBadRequest {

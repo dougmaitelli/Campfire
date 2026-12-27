@@ -89,8 +89,8 @@ const entry = (
   mode: 0o600,
 });
 let files: Map<string, { entry: FileEntry; revision: string }>;
-let calls: FileRequest[];
-let stages: Map<string, FileRequest>;
+let calls: (FileRequest & { headers?: Headers })[];
+let stages: Map<string, string | null>;
 let serial: number;
 let commitError: Error | null;
 let statError: APIError | null;
@@ -111,6 +111,44 @@ beforeEach(() => {
   extractionAfterAnswer = null;
   extractionOnStatus = null;
   vi.mocked(uploadLimit).mockResolvedValue(1024 ** 3);
+  // Exercise the real write client so the fixture sees the JSON and headers
+  // independently, just as the file endpoint does.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+    const input: FileRequest = JSON.parse(String(init?.body));
+    const headers = new Headers(init?.headers);
+    calls.push({ ...input, headers });
+    if ("revision" in input)
+      return Response.json({ error: "Unexpected revision." }, { status: 400 });
+    const name = input.path.slice(1);
+    const current = files.get(name)?.revision ?? null;
+    const match = headers.get("If-Match");
+    const none = headers.get("If-None-Match");
+    if (none !== null && (none !== "*" || match !== null))
+      return Response.json({ error: "Invalid precondition." }, { status: 400 });
+    if (
+      (match !== null && (current === null || match !== `"${current}"`)) ||
+      (none === "*" && current !== null)
+    )
+      return Response.json(
+        {
+          code: "file_conflict",
+          error: "Destination changed or already exists.",
+        },
+        { status: 412 },
+      );
+    const result = { server_id: server.id, path: input.path };
+    if (input.operation === FileOperation.UploadBegin) {
+      const upload_id = `upload-${++serial}`;
+      stages.set(upload_id, current);
+      return Response.json({ ...result, upload_id });
+    }
+    if (input.operation === FileOperation.Write) {
+      const revision = `revision-${++serial}`;
+      files.set(name, { entry: entry(name), revision });
+      return Response.json({ ...result, revision });
+    }
+    throw new Error(`Unexpected request: ${input.operation}`);
+  });
   vi.mocked(manageFiles)
     .mockReset()
     .mockImplementation(async (id, input) => {
@@ -204,17 +242,10 @@ beforeEach(() => {
         if (!found) throw new APIError("File not found.", 404);
         return { ...result, revision: found.revision, entries: [found.entry] };
       }
-      if (input.operation === FileOperation.UploadBegin) {
-        if (input.revision !== (files.get(name)?.revision ?? "absent"))
-          throw new APIError("Destination changed or already exists.", 409);
-        const upload_id = `upload-${++serial}`;
-        stages.set(upload_id, input);
-        return { ...result, upload_id };
-      }
       if (input.operation === FileOperation.UploadCommit) {
         if (commitError) throw commitError;
         const stage = stages.get(input.upload_id!);
-        if (stage?.revision !== (files.get(name)?.revision ?? "absent"))
+        if (stage !== (files.get(name)?.revision ?? null))
           throw new APIError("Destination changed during upload.", 409);
         files.set(name, { entry: entry(name), revision: `revision-${serial}` });
         stages.delete(input.upload_id!);
@@ -326,7 +357,7 @@ async function openSettings() {
   const file = { server_id: server.id, path: "/settings.txt" };
   vi.mocked(manageFiles).mockResolvedValueOnce({
     ...file,
-    revision: "v1",
+    revision: files.get("settings.txt")!.revision,
     data: btoa("initial"),
   });
   await user.click(screen.getByRole("button", { name: "settings.txt" }));
@@ -360,25 +391,60 @@ test("back to files keeps a dirty draft until discard is confirmed", async () =>
 test("file saves use the last acknowledged revision and reset the dirty guard", async () => {
   const { user, file } = await openSettings();
   const input = await screen.findByDisplayValue("initial");
-  for (const [revision, next] of [
-    ["v1", "v2"],
-    ["v2", "v3"],
-  ] as const) {
+  for (const next of ["first", "second"]) {
+    const revision = files.get("settings.txt")!.revision;
     await user.clear(input);
     await user.type(input, next);
-    vi.mocked(manageFiles).mockResolvedValueOnce({ ...file, revision: next });
     await user.click(screen.getByRole("button", { name: "Save file" }));
-    expect(manageFiles).toHaveBeenLastCalledWith(server.id, {
+    const saved = calls.at(-1)!;
+    expect(saved).toEqual({
       operation: FileOperation.Write,
       path: file.path,
-      revision,
       data: btoa(next),
+      headers: expect.any(Headers),
     });
+    expect(saved.headers?.get("If-Match")).toBe(`"${revision}"`);
+    expect(saved.headers?.has("If-None-Match")).toBe(false);
     expect(screen.queryByText("Unsaved changes")).toBeNull();
     expect(
       fireEvent(window, new Event("beforeunload", { cancelable: true })),
     ).toBe(true);
   }
+});
+
+test("a stale save keeps the draft and never retries without the read revision", async () => {
+  const { user } = await openSettings();
+  await user.type(await screen.findByDisplayValue("initial"), " draft");
+  files.get("settings.txt")!.revision = "concurrent";
+  await user.click(screen.getByRole("button", { name: "Save file" }));
+  await screen.findByText("Destination changed or already exists.");
+  expect(screen.getByDisplayValue("initial draft")).toBeDefined();
+  expect(screen.getByText("Unsaved changes")).toBeDefined();
+  expect(files.get("settings.txt")?.revision).toBe("concurrent");
+  const writes = calls.filter((call) => call.operation === FileOperation.Write);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.headers?.get("If-Match")).toBe('"original-settings.txt"');
+});
+
+test("a new file requires an unused name and keeps the draft on collision", async () => {
+  const { user } = await start([]);
+  await user.click(screen.getByRole("button", { name: "Create file" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "New file" }),
+  );
+  await user.type(dialog.getByRole("textbox"), "new.txt");
+  await user.click(dialog.getByRole("button", { name: "Create file" }));
+  const editor = await screen.findByRole("textbox", { name: "/new.txt" });
+  await user.type(editor, "draft");
+  existing("new.txt");
+  await user.click(screen.getByRole("button", { name: "Save file" }));
+  await screen.findByText("Destination changed or already exists.");
+  expect(screen.getByDisplayValue("draft")).toBeDefined();
+  expect(files.get("new.txt")?.revision).toBe("original-new.txt");
+  const write = calls.find((call) => call.operation === FileOperation.Write);
+  expect(write?.headers?.get("If-None-Match")).toBe("*");
+  expect(write?.headers?.has("If-Match")).toBe(false);
+  expect(write).not.toHaveProperty("revision");
 });
 
 test("search reveals the matching row in its directory even with read-only access", async () => {
@@ -432,6 +498,11 @@ test("uploads new files without prompting and reports every completed file", asy
   ).toBeDefined();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(files.has("two.txt")).toBe(true);
+  expect(
+    calls
+      .filter((c) => c.operation === FileOperation.UploadBegin)
+      .map((c) => c.headers?.get("If-None-Match")),
+  ).toEqual(["*", "*"]);
 });
 test("skip-all conflicts preserves existing files and still uploads nonconflicting files", async () => {
   existing("one.txt");
@@ -457,8 +528,10 @@ test("overwrite uses the observed revision, never an unconditional overwrite fla
   await choose(user, "Overwrite");
   await screen.findByText("1 file uploaded.");
   expect(
-    calls.find((c) => c.operation === FileOperation.UploadBegin)?.revision,
-  ).toBe("original-one.txt");
+    calls
+      .find((c) => c.operation === FileOperation.UploadBegin)
+      ?.headers?.get("If-Match"),
+  ).toBe('"original-one.txt"');
   expect(files.get("one.txt")?.revision).not.toBe("original-one.txt");
   expect(screen.getByText(/Existing file replaced/)).toBeDefined();
 });
@@ -480,6 +553,11 @@ test("rename-all generates distinct names and does not replace existing files", 
   expect(files.has("one copy 2.txt")).toBe(true);
   expect(files.has("two copy.txt")).toBe(true);
   expect(files.get("one.txt")?.revision).toBe("original-one.txt");
+  expect(
+    calls
+      .filter((c) => c.operation === FileOperation.UploadBegin)
+      .map((c) => c.headers?.get("If-None-Match")),
+  ).toEqual(["*", "*"]);
 });
 test("rename validates occupied names and path traversal before continuing", async () => {
   existing("one.txt");
@@ -639,8 +717,8 @@ test("overwrite-all makes explicit revision-checked replacements for every confl
   expect(
     calls
       .filter((c) => c.operation === FileOperation.UploadBegin)
-      .map((c) => c.revision),
-  ).toEqual(["original-one.txt", "original-two.txt"]);
+      .map((c) => c.headers?.get("If-Match")),
+  ).toEqual(['"original-one.txt"', '"original-two.txt"']);
 });
 test("large batches still check and report every duplicate rather than bypassing preflight", async () => {
   existing("one.txt");

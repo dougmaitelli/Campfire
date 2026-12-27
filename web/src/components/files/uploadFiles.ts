@@ -1,4 +1,9 @@
-import { encodeBytes, fileLimit, manageFiles } from "../../api/files";
+import {
+  encodeBytes,
+  fileLimit,
+  manageFiles,
+  requestFileWrite,
+} from "../../api/files";
 import {
   FileOperation,
   ExtractionAction,
@@ -72,7 +77,7 @@ export async function uploadFiles({
         signal.throwIfAborted();
         const info = await statDestination(id, `${directory}${name}`, signal);
         const existing = info?.entry ?? null;
-        let revision = info?.revision ?? "absent";
+        let revision = info?.revision ?? null;
         if (existing) occupied.add(name);
         else occupied.delete(name);
         if (existing || duplicate) {
@@ -100,7 +105,7 @@ export async function uploadFiles({
           }
           if (choice.action === ExtractionAction.Rename) {
             name = uploadName(choice.name);
-            revision = "absent";
+            revision = null;
             outcome = ExtractionOutcomeStatus.Renamed;
           } else {
             outcome = ExtractionOutcomeStatus.Overwritten;
@@ -186,7 +191,7 @@ async function uploadFile(
   id: string,
   target: string,
   file: File,
-  revision: string,
+  revision: string | null,
   signal: AbortSignal,
   onProgress: (
     uploaded: number,
@@ -197,14 +202,10 @@ async function uploadFile(
   let committed = false;
   let commitStarted = false;
   try {
-    const started = await manageFiles(
+    const started = await requestFileWrite(
       id,
-      {
-        operation: FileOperation.UploadBegin,
-        path: target,
-        revision,
-        size: file.size,
-      },
+      { operation: FileOperation.UploadBegin, path: target, size: file.size },
+      revision,
       signal,
     );
     uploadID = started.upload_id;

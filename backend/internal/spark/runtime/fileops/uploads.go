@@ -184,6 +184,10 @@ func (m *Manager) uploadFile(ctx context.Context, d model.Deployment, root *os.R
 		revision, mode := "absent", fs.FileMode(0600)
 
 		if info, err := root.Lstat(q.Path); err == nil {
+			if q.Revision == "absent" {
+				return result, Failure(model.FileConflict, "Destination changed or already exists.")
+			}
+
 			if !info.Mode().IsRegular() {
 				return result, Failure(model.FileInvalid, "Select a regular file.")
 			}
@@ -193,7 +197,8 @@ func (m *Manager) uploadFile(ctx context.Context, d model.Deployment, root *os.R
 			return result, Failure(model.FileIO, "Could not inspect upload destination.")
 		}
 
-		if q.Revision != revision {
+		// Pin the observed destination through commit, even for an unconditional begin.
+		if q.Revision != "" && q.Revision != revision {
 			return result, Failure(model.FileConflict, "Destination changed or already exists.")
 		}
 

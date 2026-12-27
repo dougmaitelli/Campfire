@@ -30,7 +30,7 @@ const operation: ExtractionStatus = {
   outcomes: [],
 };
 const request = {
-  operation: FileOperation.ExtractStatus,
+  operation: FileOperation.ExtractStatus as const,
   path: "/input.zip",
   destination: "/existing",
   extraction: { id: "operation" },

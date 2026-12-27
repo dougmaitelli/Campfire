@@ -82,7 +82,7 @@ func TestViewAsUsesUserPermissionsAndBlocksChanges(t *testing.T) {
 
 	for _, check := range []struct{ method, path, body string }{
 		{"POST", endpoint + "/actions", `{"action":"start"}`},
-		{"POST", endpoint + "/files", `{"operation":"write","path":"config.txt","data":"dGVzdA==","revision":"absent"}`},
+		{"POST", endpoint + "/files", `{"operation":"write","path":"config.txt","data":"dGVzdA=="}`},
 		{"POST", endpoint + "/files", `{"operation":"delete","path":"config.txt"}`},
 		{"PUT", endpoint, configJSON(t, input)},
 		{"DELETE", endpoint, ""},

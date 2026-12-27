@@ -105,10 +105,41 @@ export function canOpenFile(entry: FileEntry): boolean {
   ]).has(fileExtension(entry.name));
 }
 
-export async function manageFiles(
+type FileWrite =
+  | { operation: FileOperation.Write; path: string; data: string }
+  | { operation: FileOperation.UploadBegin; path: string; size: number };
+
+// The API allows blind writes, but the browser must match an observed revision
+// or explicitly require a new destination (null).
+export function requestFileWrite(
+  id: string,
+  input: FileWrite,
+  revision: string | null,
+  signal?: AbortSignal,
+): Promise<FileResult> {
+  return requestFiles(id, input, signal, {
+    headers:
+      revision === null
+        ? { "If-None-Match": "*" }
+        : { "If-Match": `"${revision}"` },
+  });
+}
+
+export function manageFiles(
+  id: string,
+  input: FileRequest & {
+    operation: Exclude<FileOperation, FileWrite["operation"]>;
+  },
+  signal?: AbortSignal,
+): Promise<FileResult> {
+  return requestFiles(id, input, signal);
+}
+
+async function requestFiles(
   id: string,
   input: FileRequest,
   signal?: AbortSignal,
+  options?: Pick<RequestInit, "headers">,
 ): Promise<FileResult> {
   const timeout =
     input.operation === FileOperation.Compress ||
@@ -121,7 +152,7 @@ export async function manageFiles(
         : RequestTimeout.Read;
   const body = await readJSON<FileResult | null>(
     await apiJSON(`/api/v1/servers/${encodeURIComponent(id)}/files`, input, {
-      method: "POST",
+      ...options,
       signal: signal
         ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
         : AbortSignal.timeout(timeout),

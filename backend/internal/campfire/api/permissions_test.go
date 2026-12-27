@@ -79,7 +79,7 @@ func TestServerFeaturePermissionsAndOwnerOnlyAccess(t *testing.T) {
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"disk.usage","path":"/"}`, check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"checksum","path":"/server.jar"}`, check.readFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"archive.browse","path":"/world.zip"}`, check.readFiles)
-			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"write","path":"config.txt","data":"dGVzdA==","revision":"absent"}`, check.writeFiles)
+			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"write","path":"config.txt","data":"dGVzdA=="}`, check.writeFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"chmod","path":"config.txt","mode":384}`, check.writeFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"chmod","path":"config","mode":0,"recursive":true}`, check.writeFiles)
 			expectAccess(t, handler, "POST", endpoint+"/files", `{"operation":"copy","path":"config.txt","destination":"copy.txt"}`, check.writeFiles)
@@ -276,5 +276,5 @@ func TestRestorePermissionIsIndependentOfFileAccess(t *testing.T) {
 	restorer := bearerAPI(f.panel, restoreToken)
 	expectAccess(t, restorer, "POST", "/api/v1/servers/"+server.ID+"/actions", `{"action":"restore","backup":"snapshot.tar.gz"}`, http.StatusAccepted)
 	expectAccess(t, restorer, "GET", "/api/v1/servers/"+server.ID+"/files", "", http.StatusForbidden)
-	expectAccess(t, restorer, "POST", "/api/v1/servers/"+server.ID+"/files", `{"operation":"write","path":"config.txt","data":"dGVzdA==","revision":"absent"}`, http.StatusForbidden)
+	expectAccess(t, restorer, "POST", "/api/v1/servers/"+server.ID+"/files", `{"operation":"write","path":"config.txt","data":"dGVzdA=="}`, http.StatusForbidden)
 }

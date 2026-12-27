@@ -1,5 +1,6 @@
+import type { Request } from "@playwright/test";
 import { test, expect, prepareScreenshot } from "./fixtures";
-import type { FileRequest } from "../web/src/api/files";
+import type { FileRequest, FileResult } from "../web/src/api/files";
 import { login, openServerTab } from "./screens";
 
 const payload = (name: string, text: string) => ({
@@ -71,7 +72,16 @@ test("upload overwrite and rename are explicit and preserve file contents", asyn
     ),
   ).toBeVisible();
   await renamedInput.fill("server copy.properties");
+  const rename = page.waitForRequest(
+    (request) =>
+      request.url().endsWith("/servers/survival/files") &&
+      (request.postDataJSON() as FileRequest).operation === "upload.begin",
+  );
   await conflict.getByRole("button", { name: "Continue", exact: true }).click();
+  const request = await rename;
+  expect(request.headers()["if-none-match"]).toBe("*");
+  expect(request.headers()["if-match"]).toBeUndefined();
+  expect(request.postDataJSON()).not.toHaveProperty("revision");
   await expect(conflict).toHaveCount(0);
   await browser
     .getByRole("button", { name: "server copy.properties", exact: true })
@@ -125,14 +135,22 @@ test("a destination change after conflict selection is not overwritten", async (
 }) => {
   await login(page);
   await openServerTab(page, "files", "Files");
-  const begins: FileRequest[] = [];
+  const begins: Request[] = [];
+  const stat = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/servers/survival/files") &&
+      (response.request().postDataJSON() as FileRequest).operation === "stat",
+  );
   await page.route("**/api/v1/servers/survival/files", async (route) => {
     const input = route.request().postDataJSON() as FileRequest;
     if (input.operation === "upload.begin") {
-      begins.push(input);
+      begins.push(route.request());
       await route.fulfill({
-        status: 409,
-        json: { error: "Destination changed or already exists." },
+        status: 412,
+        json: {
+          code: "file_conflict",
+          error: "Destination changed or already exists.",
+        },
       });
     } else await route.continue();
   });
@@ -151,8 +169,11 @@ test("a destination change after conflict selection is not overwritten", async (
     ),
   ).toBeVisible();
   expect(begins).toHaveLength(1);
-  expect(begins[0]?.revision).toBeTruthy();
-  expect(begins[0]!.revision).not.toBe("absent");
+  const { revision } = (await (await stat).json()) as FileResult;
+  expect(revision).toBeTruthy();
+  expect(begins[0]!.headers()["if-match"]).toBe(`"${revision}"`);
+  expect(begins[0]!.headers()["if-none-match"]).toBeUndefined();
+  expect(begins[0]!.postDataJSON()).not.toHaveProperty("revision");
   const browser = page.getByRole("region", {
     name: "File browser",
     exact: true,
