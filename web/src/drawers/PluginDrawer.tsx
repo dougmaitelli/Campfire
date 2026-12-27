@@ -8,6 +8,7 @@ import {
   listPluginServers,
   removePlugin,
   type Plugin,
+  type PluginConfiguration,
 } from "../api/plugins";
 import { APIError, API_READ_TIMEOUT_MS } from "../api/client";
 import type { Server } from "../api/servers";
@@ -27,14 +28,16 @@ import {
   usesServerScope,
 } from "../components/plugins/pluginFields";
 import { PluginManualRun } from "../components/plugins/PluginManualRun";
-import {
-  PluginOverview,
-  type PluginReview,
-  type PluginUpdateControls,
-} from "../components/plugins/PluginOverview";
+import { PluginOverview } from "../components/plugins/PluginOverview";
 import { PluginSettings } from "../components/plugins/PluginSettings";
+import { PluginCheckResult } from "../components/plugins/PluginStatus";
 import { PluginWebhooks } from "../components/plugins/PluginWebhooks";
+import {
+  usePluginUpdateActions,
+  type PluginUpdateControls,
+} from "../components/plugins/usePluginUpdateActions";
 import { InlineMessage } from "../components/status/InlineMessage";
+import { UpdateStatus } from "../components/status/UpdateStatus";
 import { useCollection } from "../hooks/useCollection";
 import { useConfirmation } from "../hooks/useConfirmation";
 import { useNavigationGuard } from "../hooks/useNavigationGuard";
@@ -74,7 +77,7 @@ export function PluginDrawer({
   const { manifest, state } = plugin;
   const scoped = usesServerScope(plugin);
   const configurable = scoped || !!manifest.auth_provider;
-  const visibleTabs = configurable ? tabs : noSettings;
+  const visibleTabs = configurable || manifest.update_url ? tabs : noSettings;
   const servers = useCollection(scoped ? listPluginServers : skipServers);
   const { confirm, dialog } = useConfirmation();
   const { busy, error, perform, clearError } = usePluginAction(onConflict);
@@ -85,10 +88,9 @@ export function PluginDrawer({
       ? servers.items
       : undefined;
   const blocked = busy || !!conflict;
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setActiveTab] = useState<Tab>("overview");
   const [dirty, setDirty] = useState(false);
   const [draftID, setDraftID] = useState(0);
-  const [review, setReview] = useState<PluginReview>();
   const [action, setAction] = useState<PluginLifecycleAction>();
   const enabled = state === "enabled";
   const manualActions =
@@ -125,6 +127,12 @@ export function PluginDrawer({
     return discard;
   }, [clearError, confirm, t]);
   useNavigationGuard(true, busy, dirty, confirmDiscard);
+
+  function setTab(next: Tab) {
+    clearCheckResult();
+    setActiveTab(next);
+  }
+
   async function leave(next?: Tab) {
     if (busy || next === tab || (dirty && !(await confirmDiscard()))) return;
     if (!next) return onClose();
@@ -142,17 +150,21 @@ export function PluginDrawer({
       // The new revision can grant access to servers created since we opened.
       const freshScope = usesServerScope(fresh);
       if (scoped && freshScope) void servers.refresh();
-      if (tab === "settings" && !freshScope && !fresh.manifest.auth_provider)
+      if (
+        tab === "settings" &&
+        !freshScope &&
+        !fresh.manifest.auth_provider &&
+        !fresh.manifest.update_url
+      )
         setTab("permissions");
       onSaved(fresh);
     });
   }
 
-  async function saveSettings(settings: Record<string, string>, ids: string[]) {
+  async function saveSettings(change: PluginConfiguration) {
     try {
-      const result = await configurePlugin(plugin, settings, ids);
+      onSaved(await configurePlugin(plugin, change));
       setDirty(false);
-      onSaved(result);
       setTab(enabled ? "overview" : "permissions");
     } catch (cause) {
       if (
@@ -179,6 +191,21 @@ export function PluginDrawer({
     setTab("overview");
   }
 
+  const {
+    actions,
+    available,
+    review,
+    closeReview,
+    progress,
+    checkResult,
+    clearCheckResult,
+  } = usePluginUpdateActions({
+    plugin,
+    updates,
+    disabled: blocked,
+    perform,
+    confirmDiscard: dirty ? confirmDiscard : undefined,
+  });
   const download = typeof review === "object" ? review : undefined;
   const reviewConflict =
     conflict ??
@@ -210,9 +237,10 @@ export function PluginDrawer({
           onDisable={() => setAction("disable")}
           conflict={reviewConflict}
           onConflict={onConflict}
-          onClose={() => setReview(undefined)}
+          onClose={closeReview}
           onSaved={(result) => {
-            setReview(undefined);
+            closeReview();
+            setTab("overview");
             onSaved(result);
           }}
         />
@@ -223,7 +251,18 @@ export function PluginDrawer({
   return (
     <>
       <Drawer
-        title={manifest.name}
+        title={
+          <>
+            {manifest.name}
+            {available && <UpdateStatus status={updates.status} />}
+            {progress && (
+              <span role="status" className="field-help">
+                {progress}
+              </span>
+            )}
+          </>
+        }
+        actions={actions}
         busy={busy}
         onClose={() => void leave()}
         footerLeft={
@@ -267,7 +306,9 @@ export function PluginDrawer({
                 variant="primary"
                 type="submit"
                 form={id}
-                disabled={!currentServers || !!conflict}
+                disabled={
+                  !currentServers || !!conflict || (!configurable && !dirty)
+                }
                 loading={busy}
               >
                 {t("common.saveChanges")}
@@ -331,19 +372,16 @@ export function PluginDrawer({
                 {error && !action && !conflict && (
                   <InlineMessage>{error}</InlineMessage>
                 )}
+                {tab !== "overview" && checkResult && !conflict && !error && (
+                  <PluginCheckResult status={checkResult} />
+                )}
                 {state === "faulted" && (
                   <InlineMessage tone="warning">
                     {t("plugins.faulted")}
                   </InlineMessage>
                 )}
                 {tab === "overview" && (
-                  <PluginOverview
-                    plugin={plugin}
-                    updates={updates}
-                    perform={perform}
-                    disabled={blocked}
-                    onReview={setReview}
-                  />
+                  <PluginOverview plugin={plugin} status={updates.status} />
                 )}
                 {tab === "overview" &&
                   manifest.actions?.some(({ triggers }) =>
@@ -386,12 +424,14 @@ export function PluginDrawer({
                     key={`${plugin.revision}:${draftID}`}
                     plugin={plugin}
                     servers={servers.items}
+                    automatic={updates.status?.automatic}
+                    checking={updates.checking}
                     formID={id}
                     busy={busy || !currentServers}
                     conflict={!!conflict}
                     onChange={() => setDirty(true)}
-                    onSave={(settings, ids) =>
-                      void perform(() => saveSettings(settings, ids))
+                    onSave={(change) =>
+                      void perform(() => saveSettings(change))
                     }
                   />
                 )}

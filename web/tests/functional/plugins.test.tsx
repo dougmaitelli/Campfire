@@ -110,6 +110,13 @@ async function click(target: HTMLElement) {
     fireEvent.click(target);
   });
 }
+async function chooseAction(name: string) {
+  const menu = within(screen.getByRole("dialog")).getByRole("menu", {
+    hidden: true,
+  });
+  Object.assign(menu, { hidePopover: vi.fn() });
+  await click(within(menu).getByRole("menuitem", { name, hidden: true }));
+}
 async function poll() {
   await act(() => vi.advanceTimersByTimeAsync(10000));
 }
@@ -349,40 +356,162 @@ test("batch checks use the inventory revision even with stale or missing update 
   screen.getByText("Could not check for updates: Other.");
 });
 
-test("manual checks do not opt in, and daily checks or new results leave settings drafts alone", async () => {
+function dailyChecks() {
+  return screen.getByRole<HTMLInputElement>("checkbox", {
+    name: "Check daily for updates",
+  });
+}
+
+test("manual checks never opt in and daily checks require saving Settings", async () => {
   const api = await open(sourced, [unchecked]);
-  const daily = () =>
-    screen.getByRole<HTMLInputElement>("checkbox", {
-      name: "Check daily for updates",
-    });
-  expect(daily().checked).toBe(false);
+  expect(screen.queryByLabelText("Check daily for updates")).toBeNull();
   api.write.mockReturnValueOnce(Response.json(available));
-  await click(button("Check now"));
-  expect(daily().checked).toBe(false);
-  expect(button("Review update").disabled).toBe(false);
+  await chooseAction("Check for updates");
+  const drawer = within(screen.getByRole("dialog"));
+  drawer.getByRole("heading", { name: /Event relay.*Update available/ });
+  expect(
+    drawer.getByRole<HTMLButtonElement>("menuitem", {
+      name: "Review update",
+      hidden: true,
+    }).disabled,
+  ).toBe(false);
+  tab("Settings");
+  expect(dailyChecks().checked).toBe(false);
+  await click(dailyChecks());
+  expect(api.write).toHaveBeenCalledTimes(1);
+  tab("Overview");
+  await click(button("Discard changes"));
+  tab("Settings");
+  expect(dailyChecks().checked).toBe(false);
+  await click(dailyChecks());
+  api.updates = [available];
+  await poll();
+  expect(dailyChecks().checked).toBe(true);
+  expect(api.write).toHaveBeenCalledTimes(1);
   api.updates = [{ ...available, automatic: true }];
-  api.write.mockReturnValueOnce(Response.json(api.updates[0]));
-  await click(daily());
-  expect(daily().checked).toBe(true);
+  api.write.mockReturnValueOnce(Response.json(sourced));
+  await click(button("Save changes"));
   const [url, request] = api.write.mock.calls[1]!;
-  expect(url).toBe("/api/v1/plugins/relay/update-checks");
+  expect(url).toBe("/api/v1/plugins/relay/configuration");
   expect(request.method).toBe("PUT");
-  expect(JSON.parse(String(request.body))).toEqual({ automatic: true });
+  expect(JSON.parse(String(request.body))).toEqual({
+    digest: sourced.digest,
+    settings: sourced.settings,
+    server_ids: sourced.server_ids,
+    automatic: true,
+  });
   expect(new Headers(request.headers).get("If-Match")).toBe(
     `"${sourced.revision}"`,
   );
   draft();
+  expect(dailyChecks().checked).toBe(true);
+  drawer.getByText("Update available");
   api.updates = [{ ...unchecked, checked_at: 101, automatic: true }];
   await poll();
+  expect(drawer.queryByText("Update available")).toBeNull();
   expectDraft();
   expect(button("Save changes").disabled).toBe(false);
   expect(api.write).toHaveBeenCalledTimes(2);
 });
 
+test.each(["Overview", "Settings", "Permissions", "Activity"])(
+  "manual checks show publisher failures and subsequent results on %s",
+  async (name) => {
+    const api = await open(sourced, [unchecked]);
+    if (name === "Settings") {
+      draft();
+      await click(dailyChecks());
+    } else if (name !== "Overview") tab(name);
+    const drawer = within(screen.getByRole("dialog"));
+    api.write
+      .mockReturnValueOnce(
+        Response.json({
+          ...unchecked,
+          checked_at: 101,
+          error: "Publisher unavailable.",
+        }),
+      )
+      .mockReturnValueOnce(Response.json({ ...unchecked, checked_at: 102 }))
+      .mockReturnValueOnce(Response.json(available));
+    await chooseAction("Check for updates");
+    expect(drawer.getByRole("alert").textContent).toContain(
+      "Publisher unavailable.",
+    );
+    await chooseAction("Check for updates");
+    expect(drawer.queryByText("Publisher unavailable.")).toBeNull();
+    drawer.getByText("Up to date");
+    await chooseAction("Check for updates");
+    drawer.getByText("2.0.0 available");
+    expect(drawer.queryByText("Up to date")).toBeNull();
+    drawer.getByRole("tab", { name, selected: true });
+    if (name === "Settings") {
+      expectDraft();
+      expect(dailyChecks().checked).toBe(true);
+    }
+  },
+);
+
+test("consent and configuration save together and a failed save keeps both edits", async () => {
+  const api = await open(sourced, [unchecked]);
+  draft();
+  await click(dailyChecks());
+  expect(api.write).not.toHaveBeenCalled();
+  api.write.mockReturnValueOnce(
+    Response.json({ error: "Save rejected" }, { status: 400 }),
+  );
+  await click(button("Save changes"));
+  expectDraft();
+  expect(dailyChecks().checked).toBe(true);
+  expect(api.write).toHaveBeenCalledTimes(1);
+  const [url, request] = api.write.mock.calls[0]!;
+  expect(url).toBe("/api/v1/plugins/relay/configuration");
+  expect(JSON.parse(String(request.body))).toEqual({
+    digest: sourced.digest,
+    server_ids: ["one"],
+    settings: {
+      ...sourced.settings,
+      message: "draft\nmessage",
+      credential: "replacement",
+    },
+    automatic: true,
+  });
+});
+
+test("saving unrelated settings leaves another administrator's consent alone", async () => {
+  const api = await open(sourced, [unchecked]);
+  draft();
+  api.updates = [{ ...unchecked, automatic: true }];
+  await poll();
+  expect(dailyChecks().checked).toBe(true);
+  api.write.mockReturnValueOnce(Response.json({ ...sourced, revision: "new" }));
+  await click(button("Save changes"));
+  const body = JSON.parse(String(api.write.mock.calls[0]![1].body));
+  expect(body).not.toHaveProperty("automatic");
+});
+
+test("opening package actions from Settings protects an unsaved draft", async () => {
+  const api = await open(sourced, [available]);
+  draft();
+  await chooseAction("Review update");
+  await click(button("Cancel"));
+  expectDraft();
+  expect(api.write).not.toHaveBeenCalled();
+  await chooseAction("Update from file");
+  await click(button("Discard changes"));
+  screen.getByLabelText("Plugin package");
+  await click(button("Cancel"));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe(
+    "first\nsecond",
+  );
+});
+
 test("a downloaded update uses exactly the reviewed bytes and requires a separate disable and fresh approval", async () => {
   const api = await open({ ...sourced, state: "enabled" }, [available]);
   await click(screen.getByText("Close"));
-  await click(button("View update"));
+  const row = screen.getByRole("row", { name: /Event relay/ });
+  within(row).getByRole("cell", { name: "1.0.0" });
+  within(row).getByRole("cell", { name: "Update available" });
+  await click(button("Event relay"));
   const manifest = {
     ...sourced.manifest,
     version: available.version,
@@ -393,7 +522,7 @@ test("a downloaded update uses exactly the reviewed bytes and requires a separat
   api.write
     .mockReturnValueOnce(release())
     .mockReturnValueOnce(Response.json(manifest));
-  await click(button("Review update"));
+  await chooseAction("Review update");
   const [url, request] = api.write.mock.calls[0]!;
   expect(url).toBe("/api/v1/plugins/relay/download-update");
   expect(JSON.parse(String(request.body))).toEqual({
@@ -444,7 +573,9 @@ test("a downloaded update uses exactly the reviewed bytes and requires a separat
   expect(apply.body).toBe(preview.body);
   expect(new Headers(apply.headers).get("If-Match")).toBe('"off"');
   expect(button("Review access").disabled).toBe(false);
-  expect(screen.queryByRole("button", { name: "Review update" })).toBeNull();
+  expect(
+    screen.queryByRole("menuitem", { name: "Review update", hidden: true }),
+  ).toBeNull();
   expect(api.write).toHaveBeenCalledTimes(4);
 });
 
@@ -473,7 +604,7 @@ test("review compares setting definitions without displaying saved values", asyn
       ],
     }),
   );
-  await click(button("Review update"));
+  await chooseAction("Review update");
   const changes = within(
     screen.getByRole("region", { name: "Settings changes" }),
   );
@@ -495,7 +626,7 @@ test("a changed candidate refreshes discovery and requires a new review", async 
   api.write.mockReturnValueOnce(
     Response.json({ error: "Publisher package changed" }, { status: 409 }),
   );
-  await click(button("Review update"));
+  await chooseAction("Review update");
   screen.getByText("Publisher package changed.");
   expect(screen.queryByRole("dialog", { name: "Update plugin" })).toBeNull();
   expect(api.write).toHaveBeenCalledTimes(1);
@@ -504,7 +635,7 @@ test("a changed candidate refreshes discovery and requires a new review", async 
     .mockReturnValueOnce(
       Response.json({ ...sourced.manifest, version: "3.0.0" }),
     );
-  await click(button("Review update"));
+  await chooseAction("Review update");
   expect(JSON.parse(String(api.write.mock.calls[1]![1].body))).toEqual({
     digest: "release-three",
   });
@@ -848,13 +979,14 @@ test.each(["Delete", "Roll back"])(
       [],
       { ...admin, login_providers: [provider] },
     );
-    await click(button(action));
     if (action === "Delete") {
+      await click(button("Delete"));
       api.write.mockReturnValueOnce(new Response(null, { status: 204 }));
       const dialog = screen.getByRole("dialog", { name: "Delete plugin?" });
       expect(dialog.textContent).toMatch(/permanently removes.*account links/i);
       await click(within(dialog).getByRole("button", { name: action }));
     } else {
+      await chooseAction(action);
       api.write.mockReturnValueOnce(
         Response.json({
           ...installed,
@@ -933,7 +1065,9 @@ test.each(["Update plugin", "Roll back"])(
       configured_secrets: ["_auth_client_secret"],
       previous_manifest: target,
     });
-    await click(button(action));
+    await chooseAction(
+      action === "Update plugin" ? "Update from file" : action,
+    );
     if (action === "Update plugin") {
       async function preview(nextIssuer: string) {
         api.write.mockReturnValueOnce(
@@ -974,7 +1108,7 @@ test("provider approval shows the full issuer and panel-wide trust without a ser
     },
   });
   screen.getByText(callbackURL);
-  await click(button("Roll back"));
+  await chooseAction("Roll back");
   expect(screen.queryByText(/\/api\/v1\/auth\/plugins\//)).toBeNull();
   const warning = screen.getByRole("alert").textContent;
   expect(warning).toContain("Client ID");
@@ -1413,6 +1547,34 @@ const sidebar: Plugin = {
   configured_secrets: [],
 };
 
+test("a sidebar-only plugin with an update URL can opt out without configuring servers", async () => {
+  const api = await open(
+    {
+      ...sidebar,
+      manifest: {
+        ...sidebar.manifest,
+        update_url: "https://publisher.example/relay.zip",
+      },
+    },
+    [{ ...unchecked, automatic: true }],
+  );
+  tab("Settings");
+  await click(dailyChecks());
+  expect(api.write).not.toHaveBeenCalled();
+  api.updates = [unchecked];
+  api.write.mockReturnValueOnce(Response.json(api.inventory[0]));
+  await click(button("Save changes"));
+  expect(api.servers).not.toHaveBeenCalled();
+  expect(JSON.parse(String(api.write.mock.calls[0]![1].body))).toEqual({
+    digest: sidebar.digest,
+    settings: {},
+    server_ids: [],
+    automatic: false,
+  });
+  tab("Settings");
+  expect(dailyChecks().checked).toBe(false);
+});
+
 test("sidebar-only approval discloses browser code and does not require server assignments", async () => {
   const api = await open(sidebar);
   expect(screen.getByText("Camp guide").closest("div")?.textContent).toContain(
@@ -1487,7 +1649,7 @@ test("moving a sidebar page to a server tab changes the reviewed audience and al
     },
     previous_manifest: { ...sidebar.manifest, version: "0.9.0" },
   });
-  await click(button("Roll back"));
+  await chooseAction("Roll back");
   const page = screen.getByText("Camp guide").closest("div");
   expect(page?.textContent).toContain("Changed");
   expect(page?.textContent).toContain("Sidebar page");
@@ -1566,7 +1728,9 @@ test.each(["Update plugin", "Roll back"])(
         settings: [...target],
       },
     });
-    await click(button(action));
+    await chooseAction(
+      action === "Update plugin" ? "Update from file" : action,
+    );
     if (action === "Update plugin") {
       api.write.mockReturnValueOnce(
         Response.json({

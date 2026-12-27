@@ -42,7 +42,7 @@ func TestPluginRoutesRequireAdministratorSession(t *testing.T) {
 	for _, route := range []struct{ method, suffix string }{
 		{"GET", ""}, {"GET", "/test.events"}, {"GET", "/test.events/activity"},
 		{"GET", "/updates"}, {"POST", "/test.events/check-update"},
-		{"PUT", "/test.events/update-checks"}, {"POST", "/test.events/download-update"},
+		{"POST", "/test.events/download-update"},
 		{"GET", "/actions/options?server_id=first"}, {"POST", "/test.events/actions/report"},
 		{"POST", "/preview"}, {"POST", ""}, {"PUT", "/test.events/package"},
 		{"PUT", "/test.events/configuration"}, {"POST", "/test.events/rollback"},
@@ -457,6 +457,7 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	reviewed := withPluginRevision(admin, view.Revision)
 	expectAccess(t, reviewed, "PUT", path+"/configuration", strings.Replace(config, `"`+secret+suffix+`"`, "null", 1), http.StatusBadRequest)
 	expectAccess(t, reviewed, "PUT", path+"/configuration", strings.Replace(config, `{`, `{"unknown":true,`, 1), http.StatusBadRequest)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", strings.Replace(config, `{`, `{"automatic":true,`, 1), http.StatusBadRequest)
 	expectAccess(t, reviewed, "PUT", path+"/configuration", config+` {}`, http.StatusBadRequest)
 	expectAccess(t, reviewed, "PUT", path+"/configuration", config+strings.Repeat(" ", 1<<20), http.StatusRequestEntityTooLarge)
 

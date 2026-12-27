@@ -16,6 +16,66 @@ import (
 	"campfire/internal/campfire/service"
 )
 
+func TestPluginConfigurationUpdateConsent(t *testing.T) {
+	f := newAccessFixture(t)
+	s := service.NewPluginService(f.db.ORM(), t.TempDir(), nil)
+	t.Cleanup(s.Close)
+	admin := authenticatedTestAPI(t, f.db, api.New(nil, nil, nil).WithPlugins(s))
+
+	const (
+		path     = "/api/v1/plugins/test.updates/configuration"
+		manifest = `{"schema":1,"api_version":1,"name":"Updates","id":"test.updates","update_url":"https://example.org/latest","permissions":["events.game"],"version":"1.0.0","settings":[{"key":"channel","type":"string"}]}`
+	)
+
+	view, err := s.Install(t.Context(), pluginArchive(t, manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(automatic bool) {
+		t.Helper()
+
+		status, err := s.Updates.List(t.Context())
+		if err != nil || len(status) != 1 || status[0].Revision != view.Revision || status[0].Automatic != automatic {
+			t.Fatal("unexpected update consent or revision", status, err)
+		}
+	}
+
+	config := `{"digest":"` + view.Digest + `","settings":{"channel":"game"},"server_ids":[]`
+	reviewed := withPluginRevision(admin, view.Revision)
+	expectAccess(t, reviewed, "PUT", path, strings.Replace(config, `[]`, `["missing"]`, 1)+`,"automatic":true}`, http.StatusBadRequest)
+	check(false)
+
+	save := func(body string) {
+		t.Helper()
+
+		response := request(withPluginRevision(admin, view.Revision), "PUT", path, body)
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil {
+			t.Fatal(response.Code, response.Body)
+		}
+	}
+
+	save(config + `,"automatic":true}`)
+	check(true)
+
+	if view.Settings["channel"] != "game" {
+		t.Fatal("consent saved without the configuration", view)
+	}
+
+	expectAccess(t, reviewed, "PUT", path, config+`,"automatic":false}`, http.StatusPreconditionFailed)
+	save(config + `}`)
+	check(true)
+
+	revision := view.Revision
+
+	save(config + `,"automatic":false}`)
+	check(false)
+
+	if view.Revision != revision {
+		t.Fatal("changing only consent replaced the installation revision")
+	}
+}
+
 func TestPluginUpdateAPI(t *testing.T) {
 	f := newAccessFixture(t)
 	s := service.NewPluginService(f.db.ORM(), t.TempDir(), nil)
@@ -41,7 +101,7 @@ func TestPluginUpdateAPI(t *testing.T) {
 
 		if calls == 1 {
 			// Consent changes after discovery read the installation.
-			if _, err := s.Updates.SetAutomatic(ctx, view.Manifest.ID, view.Revision, false); err != nil {
+			if _, err := s.Configure(ctx, view.Manifest.ID, view.Revision, plugins.Config{Digest: view.Digest, Automatic: new(false)}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -56,10 +116,8 @@ func TestPluginUpdateAPI(t *testing.T) {
 	reviewed := withPluginRevision(admin, view.Revision)
 	expectAccess(t, admin, "POST", path+"/check-update", `{}`, http.StatusPreconditionRequired)
 	expectAccess(t, withPluginRevision(admin, "stale"), "POST", path+"/check-update", `{}`, http.StatusPreconditionFailed)
-	expectAccess(t, withPluginRevision(admin, "stale"), "PUT", path+"/update-checks", `{"automatic":true}`, http.StatusPreconditionFailed)
 	expectAccess(t, reviewed, "POST", path+"/check-update", `{"url":"https://another.example.com"}`, http.StatusBadRequest)
-	expectAccess(t, reviewed, "PUT", path+"/update-checks", `{}`, http.StatusBadRequest)
-	expectAccess(t, reviewed, "PUT", path+"/update-checks", `{"automatic":true}`, http.StatusOK)
+	expectAccess(t, reviewed, "PUT", path+"/configuration", `{"digest":"`+view.Digest+`","settings":{},"server_ids":[],"automatic":true}`, http.StatusOK)
 	expectAccess(t, reviewed, "POST", path+"/download-update", `{"digest":"unknown"}`, http.StatusConflict)
 
 	if calls != 0 {

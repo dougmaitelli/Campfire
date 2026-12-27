@@ -45,6 +45,10 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 		return plugins.View{}, plugins.ErrConflict
 	}
 
+	if c.Automatic != nil && item.Manifest.UpdateURL == "" {
+		return plugins.View{}, plugins.ErrInvalid
+	}
+
 	fields := configurationFields(item.Manifest)
 	if len(c.ServerIDs) > 256 || len(c.Settings) > len(fields) {
 		return plugins.View{}, plugins.ErrInvalid
@@ -57,9 +61,11 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 	}
 
 	previous := item.Secrets
+	previousSettings, previousServers := item.Settings, item.ServerIDs
 	item.Settings = make(map[string]string)
 	item.Secrets = make(map[string]string)
 	item.ServerIDs = c.ServerIDs
+	item.UpdateChecks = c.Automatic
 	remaining := len(c.Settings)
 	changesSecrets := false
 
@@ -101,6 +107,18 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 	}
 
 	if !changesSecrets {
+		// Consent does not affect execution. Keep the live generation, leases
+		// and grant order when the form resubmits the same runtime settings.
+		if c.Automatic != nil && maps.Equal(previousSettings, item.Settings) && sameGrant(previousServers, item.ServerIDs) {
+			if _, err := s.store.SetUpdateChecks(ctx, id, revision, *c.Automatic); err != nil {
+				return plugins.View{}, err
+			}
+
+			item.ServerIDs = previousServers
+
+			return pluginView(item), nil
+		}
+
 		return s.save(ctx, item)
 	}
 

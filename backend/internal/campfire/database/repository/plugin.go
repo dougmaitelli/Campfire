@@ -267,7 +267,15 @@ func (r *PluginRepository) Save(ctx context.Context, item *plugins.Installation,
 
 			// Lifecycle and configuration edits own neither package metadata
 			// nor discovery results that may have changed since review.
-			write = write.Select("generation", "approved_by", "state", "settings", "secret_refs", "failures", "error", "updated_at")
+			columns := []string{"generation", "approved_by", "state", "settings", "secret_refs", "failures", "error", "updated_at"}
+
+			if item.UpdateChecks != nil {
+				row.UpdateAutomatic = *item.UpdateChecks
+
+				columns = append(columns, "update_automatic")
+			}
+
+			write = write.Select(columns)
 		} else {
 			if current.State == plugins.Enabled || row.State == plugins.Enabled || row.Digest == "" || row.ModuleDigest == "" {
 				return plugins.ErrConflict

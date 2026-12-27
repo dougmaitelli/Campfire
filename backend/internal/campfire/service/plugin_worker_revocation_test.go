@@ -23,6 +23,7 @@ func queuePluginStorageWrite(t *testing.T) (*PluginService, *database.Database, 
 	s := NewPluginService(db.ORM(), t.TempDir(), activity.lifecycle)
 	m := plugins.Manifest{
 		ID: "example.write", Schema: 1, APIVersion: 1, Name: "Write", Version: "1.0.0",
+		UpdateURL:   "https://releases.example.org/write.campfire-plugin",
 		Permissions: []string{plugins.PermissionStorage},
 		Actions:     []plugins.Action{{ID: "save", Name: "Save", Triggers: []plugins.ActionMode{plugins.ActionManual}}},
 	}
@@ -55,6 +56,44 @@ func queuePluginStorageWrite(t *testing.T) (*PluginService, *database.Database, 
 	}
 
 	return s, db, m.ID
+}
+
+func TestPluginWorkerConsentSaveKeepsLease(t *testing.T) {
+	ctx := t.Context()
+	s, _, id := queuePluginStorageWrite(t)
+	t.Cleanup(s.Close)
+
+	work, _, err := s.store.Claim(ctx)
+	if err != nil || work == nil {
+		t.Fatal("expected a live lease", err)
+	}
+
+	item, err := s.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := plugins.Config{Digest: item.Digest, Settings: item.Settings, ServerIDs: item.ServerIDs, Automatic: new(true)}
+
+	saved, err := s.Configure(ctx, id, item.Revision, config)
+	if err != nil || saved.Revision != item.Revision {
+		t.Fatal("consent changed the running configuration", saved, err)
+	}
+
+	if _, err := s.store.Invocation(ctx, *work); err != nil {
+		t.Fatal("consent revoked a live invocation", err)
+	}
+
+	config.ServerIDs = nil
+	config.Automatic = new(false)
+
+	if _, err := s.Configure(ctx, id, saved.Revision, config); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.store.Invocation(ctx, *work); err == nil {
+		t.Fatal("removing a grant with consent left a live invocation")
+	}
 }
 
 func TestPluginWorkerLostStorageAcknowledgementBlocksReplay(t *testing.T) {

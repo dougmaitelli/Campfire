@@ -302,6 +302,7 @@ type pluginConfiguration struct {
 	// A JSON null must not be decoded as an empty string: that deletes a secret.
 	Settings  map[string]*string `json:"settings"`
 	ServerIDs []string           `json:"server_ids"`
+	Automatic *bool              `json:"automatic,omitempty"`
 }
 
 // UnmarshalJSON receives syntactically valid JSON. Check the original bytes
@@ -372,7 +373,9 @@ func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
 		settings[key] = *value
 	}
 
-	item, err := a.plugins.Configure(r.Context(), r.PathValue("id"), pluginMatch(r), plugins.Config{Digest: input.Digest, Settings: settings, ServerIDs: input.ServerIDs})
+	item, err := a.plugins.Configure(r.Context(), r.PathValue("id"), pluginMatch(r), plugins.Config{
+		Digest: input.Digest, Settings: settings, ServerIDs: input.ServerIDs, Automatic: input.Automatic,
+	})
 	if err != nil {
 		writeError(w, err)
 		return

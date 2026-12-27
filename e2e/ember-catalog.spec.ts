@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, screenshot } from "./fixtures";
 import { login, openScreen } from "./screens";
 import { completeEmber } from "../web/tests/fixtures/ember";
 
@@ -127,6 +127,60 @@ test("official catalog previews a pinned file and imports only on confirmation",
   await expect(confirm).toBeDisabled();
 });
 
+test("deleting the last available update removes the Ember actions column", async ({
+  page,
+}) => {
+  const inventory = ["Pending", "Current", "Failed", "Unchecked"].map(
+    (name) => ({
+      ...completeEmber(),
+      id: name.toLowerCase(),
+      name,
+      artUrl: "",
+    }),
+  );
+  await page.route("**/api/v1/embers", (route) =>
+    route.fulfill({ json: inventory }),
+  );
+  await page.route("**/api/v1/embers/updates", (route) =>
+    route.fulfill({
+      json: [
+        { ember_id: "pending", available: true, checked_at: 1 },
+        { ember_id: "current", available: false, checked_at: 1 },
+        {
+          ember_id: "failed",
+          available: false,
+          checked_at: 1,
+          error: "Publisher unavailable.",
+        },
+      ],
+    }),
+  );
+  await page.route("**/api/v1/embers/pending", (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    inventory.shift();
+    return route.fulfill({ status: 204 });
+  });
+  await login(page);
+  await page.getByRole("link", { name: "Embers", exact: true }).click();
+  const table = page.getByRole("table", { name: "Imported Embers" });
+  const actions = table.getByRole("columnheader", { name: "Actions" });
+  await expect(actions).toHaveCount(1);
+  await expect(table.getByText("Up to date")).toBeVisible();
+  await expect(table.getByText("Never checked")).toBeVisible();
+  await expect(table.getByText("Check failed")).toBeVisible();
+  await expect(table.getByText("Publisher unavailable.")).toBeVisible();
+  await table.getByRole("button", { name: "Edit Ember Pending" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Delete Ember?" })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(table.getByText("Pending", { exact: true })).toHaveCount(0);
+  await expect(table.getByText("Current", { exact: true })).toBeVisible();
+  await expect(actions).toHaveCount(0);
+  await expect(table.getByRole("button", { name: "Update" })).toHaveCount(0);
+});
+
 test("reviewing an Ember update shows the installed definition and confirms the named Ember before deletion", async ({
   page,
 }) => {
@@ -157,8 +211,19 @@ test("reviewing an Ember update shows the installed definition and confirms the 
   );
   await login(page);
   await page.getByRole("link", { name: "Embers", exact: true }).click();
+  const table = page.getByRole("table", { name: "Imported Embers" });
+  const update = table.getByRole("button", { name: "Update", exact: true });
+  await expect(
+    table.getByRole("cell", { name: "Update available", exact: true }),
+  ).toBeVisible();
+  await expect(table.getByRole("columnheader").last()).toHaveAccessibleName(
+    "Actions",
+  );
+  await screenshot(page, "ember-update-row.png", table);
   await page.setViewportSize({ width: 375, height: 700 });
-  await page.getByRole("button", { name: "Update", exact: true }).click();
+  await expect(update).toBeInViewport({ ratio: 1 });
+  await screenshot(page, "ember-update-row-mobile.png", table);
+  await update.click();
   const drawer = page.getByRole("dialog", { name: "Review Ember update" });
   await drawer.getByText("Compare with the installed definition").click();
   const installed = drawer.locator("details[open] pre");

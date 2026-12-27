@@ -2,10 +2,11 @@ import i18n from "../i18n";
 import { useTranslation, Trans } from "react-i18next";
 import { ContentPanel } from "../components/layout/ContentPanel";
 import { Button } from "../components/forms/Button";
+import { ActionGroup } from "../components/layout/ActionGroup";
 import { ListToolbar } from "../components/layout/ListToolbar";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { PageHeader } from "../components/layout/PageHeader";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   listEmbers,
   listEmberUpdates,
@@ -19,11 +20,12 @@ import { EmberCatalogDialog } from "../components/embers/EmberCatalogDialog";
 import { ImportEmberDrawer } from "../drawers/ImportEmberDrawer";
 
 import { Table, TableRow } from "../components/table/Table";
-import { StatusPill } from "../components/status/StatusPill";
+import { UpdateStatus } from "../components/status/UpdateStatus";
 import { PortPill } from "../components/network/PortPill";
 import { GameArt } from "../components/media/GameArt";
 import { EMPTY_VALUE } from "../utils/formatDisplayValue";
 import { useResourceSelection } from "../routing/useResourceSelection";
+import "./embers.css";
 
 export function EmbersPage() {
   const { t } = useTranslation();
@@ -38,6 +40,19 @@ export function EmbersPage() {
     canConfirmMissing,
   );
   const checks = useCollection(listEmberUpdates);
+  const updates = useMemo(
+    () => new Map(checks.items.map((status) => [status.ember_id, status])),
+    [checks.items],
+  );
+  function canUpdate(ember: Ember) {
+    const status = updates.get(ember.id);
+    return (
+      !!(ember.updateUrl ?? ember.origin?.update_url) &&
+      !!status?.available &&
+      !status.error
+    );
+  }
+  const hasUpdates = items.some(canUpdate);
   const [busy, setBusy] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -156,6 +171,7 @@ export function EmbersPage() {
       )}
       <ContentPanel aria-busy={loading}>
         <Table
+          className={hasUpdates ? "embers-table table-stacked" : undefined}
           empty={items.length === 0}
           loading={loading}
           error={error}
@@ -191,13 +207,16 @@ export function EmbersPage() {
                 {t("embersPage.requiredPorts")}
               </th>
               <th scope="col">{t("embersPage.updates")}</th>
+              {hasUpdates && (
+                <th scope="col" className="table-actions">
+                  <span className="visually-hidden">{t("common.actions")}</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
             {items.map((ember) => {
-              const status = checks.items.find(
-                (item) => item.ember_id === ember.id,
-              );
+              const status = updates.get(ember.id);
               const updateURL = ember.updateUrl ?? ember.origin?.update_url;
               return (
                 <TableRow key={ember.id} onOpen={() => setEditing(ember)}>
@@ -206,7 +225,9 @@ export function EmbersPage() {
                       <GameArt src={ember.artUrl} />
                     </td>
                   )}
-                  <td className={hasGameArt ? "game-art-name" : undefined}>
+                  <td
+                    className={hasGameArt ? "game-art-name" : "table-primary"}
+                  >
                     <button
                       type="button"
                       className="table-row-trigger"
@@ -254,48 +275,37 @@ export function EmbersPage() {
                       EMPTY_VALUE
                     )}
                   </td>
-                  <td>
+                  <td className="ember-updates">
                     {updateURL ? (
-                      status?.available && !status.error ? (
-                        <Button
-                          variant="primary"
-                          disabled={busy !== null || checking}
-                          onClick={() => {
-                            void download(ember);
-                          }}
-                          loading={busy === ember.id}
-                          loadingLabel={i18n.t("embersPage.downloading")}
-                        >
-                          {i18n.t("common.update")}
-                        </Button>
-                      ) : (
-                        <>
-                          <StatusPill
-                            tone={
-                              status?.error
-                                ? "negative"
-                                : status
-                                  ? "positive"
-                                  : "neutral"
-                            }
-                          >
-                            {status?.error
-                              ? i18n.t("embersPage.checkFailed")
-                              : status
-                                ? i18n.t("embersPage.upToDate")
-                                : i18n.t("embersPage.notCheckedYet")}
-                          </StatusPill>
-                          {status?.error && (
-                            <span className="row-description">
-                              {status.error}
-                            </span>
-                          )}
-                        </>
-                      )
+                      <>
+                        <UpdateStatus status={status} />
+                        {status?.error && (
+                          <span className="row-description">
+                            {status.error}
+                          </span>
+                        )}
+                      </>
                     ) : (
-                      i18n.t("embersPage.noUpdateURL")
+                      t("embersPage.noUpdateURL")
                     )}
                   </td>
+                  {hasUpdates && (
+                    <td className="table-actions">
+                      {canUpdate(ember) && (
+                        <ActionGroup>
+                          <Button
+                            variant="primary"
+                            disabled={busy !== null || checking}
+                            onClick={() => void download(ember)}
+                            loading={busy === ember.id}
+                            loadingLabel={t("embersPage.downloading")}
+                          >
+                            {t("common.update")}
+                          </Button>
+                        </ActionGroup>
+                      )}
+                    </td>
+                  )}
                 </TableRow>
               );
             })}
@@ -339,6 +349,7 @@ export function EmbersPage() {
             void refreshChecks();
           }}
           onDeleted={() => {
+            if (editing) checks.remove(editing.id);
             void refresh();
           }}
         />

@@ -1,0 +1,33 @@
+@container (max-width: 42rem) {
+  .data-table.embers-table {
+    & tbody tr {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+
+      &:has(.game-art-cell) {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+      }
+    }
+
+    & .table-mobile-hidden {
+      display: none;
+    }
+
+    & .table-primary {
+      grid-column: 1 / -1;
+    }
+
+    & .game-art-name {
+      grid-column: 2 / -1;
+      padding-inline-start: 0;
+    }
+
+    & .ember-updates {
+      grid-column: 1 / -2;
+    }
+
+    & .table-row-caret > .table-actions {
+      padding-inline-end: var(--table-row-caret-space);
+    }
+  }
+}

@@ -16,8 +16,8 @@ import {
   PluginAccess,
   PluginMetadata,
 } from "../components/plugins/PluginAccess";
-import type { PluginDownload } from "../components/plugins/PluginOverview";
 import { PluginSettingChanges } from "../components/plugins/PluginSettingChanges";
+import type { PluginDownload } from "../components/plugins/usePluginUpdateActions";
 import { InlineMessage } from "../components/status/InlineMessage";
 import { usePluginAction } from "../hooks/usePluginAction";
 import { useNavigationGuard } from "../hooks/useNavigationGuard";

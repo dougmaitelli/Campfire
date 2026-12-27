@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Plugin, PluginRun, PluginUpdate } from "../../api/plugins";
+import { InlineMessage } from "../status/InlineMessage";
 import { StatusPill, type StatusTone } from "../status/StatusPill";
 
 type State = Plugin["state"] | PluginRun["state"];
@@ -23,13 +24,14 @@ export function PluginStatus({ state }: { state: State }) {
   );
 }
 
-export function PluginUpdateStatus({ status }: { status: PluginUpdate }) {
+export function PluginCheckResult({ status }: { status: PluginUpdate }) {
   const { t } = useTranslation();
-  if (status.error)
-    return <StatusPill tone="negative">{t("plugins.checkFailed")}</StatusPill>;
+  if (status.error) return <InlineMessage>{status.error}</InlineMessage>;
   if (status.available)
     return (
-      <strong>{t("plugins.available", { version: status.version })}</strong>
+      <InlineMessage tone="info">
+        {t("plugins.available", { version: status.version })}
+      </InlineMessage>
     );
-  return t(status.checked_at ? "plugins.upToDate" : "plugins.neverChecked");
+  return <InlineMessage tone="success">{t("common.upToDate")}</InlineMessage>;
 }

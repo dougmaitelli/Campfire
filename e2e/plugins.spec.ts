@@ -155,7 +155,7 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   page,
 }) => {
   await openInventory(page);
-  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  const drawer = page.getByRole("dialog", { name: /^Game feed\b/ });
   const tab = (name: string) => drawer.getByRole("tab", { name, exact: true });
   const action = (name: string) =>
     drawer.getByRole("button", { name, exact: true });
@@ -218,12 +218,19 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(approval).toContainText("events.example.com");
   await approval.getByRole("button", { name: "Approve and enable" }).click();
   await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
-  await expect(action("Update plugin")).toHaveCount(0);
+  await action("Actions").click();
+  await expect(drawer.getByRole("menuitem")).toHaveText(["Check for updates"]);
+  await action("Actions").click();
   await expect(action("Delete")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
   await page.getByRole("button", { name: "Check updates" }).click();
-  await expect(page.getByText("1.1.0 available")).toBeVisible();
+  await expect(
+    page.getByRole("columnheader", { name: "Updates" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "Update available", exact: true }),
+  ).toBeVisible();
   await screenshot(page, "plugins.png");
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot(page, "plugins-mobile.png");
@@ -280,7 +287,8 @@ test("review a package, configure scoped access, retry a failure, update, roll b
     await expect(drawer.getByText("Disabled", { exact: true })).toBeVisible();
   }
   await disable();
-  await action("Update plugin").click();
+  await action("Actions").click();
+  await drawer.getByRole("menuitem", { name: "Update from file" }).click();
   const update = page.getByRole("dialog", { name: "Update plugin" });
   await update.getByLabel("Plugin package").setInputFiles(pluginFile(true));
   await expect(update.getByText("Previous update URL")).toBeVisible();
@@ -381,7 +389,8 @@ test("review a package, configure scoped access, retry a failure, update, roll b
 
   await tab("Overview").click();
   await disable();
-  await action("Roll back").click();
+  await action("Actions").click();
+  await drawer.getByRole("menuitem", { name: "Roll back" }).click();
   const rollback = page.getByRole("dialog", { name: "Roll back" });
   await expect(
     rollback.getByRole("region", { name: "Settings changes" }),
@@ -511,12 +520,22 @@ test("review a publisher update before disabling, replacing and reapproving", as
   await install.getByLabel("Plugin package").setInputFiles(pluginFile());
   await install.getByRole("button", { name: "Install plugin" }).click();
 
-  const drawer = page.getByRole("dialog", { name: "Game feed", exact: true });
+  const drawer = page.getByRole("dialog", { name: /^Game feed\b/ });
+  const actions = drawer.getByRole("button", { name: "Actions", exact: true });
   const daily = drawer.getByLabel("Check daily for updates");
+  const settings = drawer.getByRole("tab", { name: "Settings" });
+  const overview = drawer.getByRole("tab", { name: "Overview" });
+  await expect(drawer.getByText(updateURL)).toBeVisible();
+  await expect(daily).toHaveCount(0);
+  await settings.click();
+  await expect(drawer.getByText(updateURL)).toBeVisible();
   await expect(daily).not.toBeChecked();
-  await daily.click();
-  await expect(daily).toBeChecked();
-  await drawer.getByRole("tab", { name: "Settings" }).click();
+  await daily.check();
+  await overview.click();
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await settings.click();
+  await expect(daily).not.toBeChecked();
+  await daily.check();
   await drawer.getByLabel("Channel", { exact: true }).fill("community");
   await drawer.getByLabel("Access token", { exact: true }).fill("test-token");
   await drawer.getByRole("checkbox", { name: /^Survival/ }).check();
@@ -524,13 +543,29 @@ test("review a publisher update before disabling, replacing and reapproving", as
   await drawer.getByRole("button", { name: "Enable plugin" }).click();
   await page.getByRole("button", { name: "Approve and enable" }).click();
   await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  await settings.click();
   await expect(daily).toBeChecked();
-  await drawer.getByRole("button", { name: "Check now" }).click();
+  await overview.click();
+  await actions.click();
+  await drawer.getByRole("menuitem", { name: "Check for updates" }).click();
   await expect(drawer.getByText("1.1.0 available")).toBeVisible();
+  await expect(drawer.getByText("Last checked")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "View update" }).click();
-  await drawer.getByRole("button", { name: "Review update" }).click();
+  await page.getByRole("button", { name: "Game feed" }).click();
+  for (const name of ["Overview", "Activity", "Permissions", "Settings"]) {
+    await drawer.getByRole("tab", { name, exact: true }).click();
+    await expect(
+      drawer.getByRole("heading", { name: /Game feed.*Update available/ }),
+    ).toBeVisible();
+  }
+  await actions.click();
+  await expect(drawer.getByRole("menuitem")).toHaveText([
+    "Review update",
+    "Check for updates",
+  ]);
+  await screenshot(page, "plugins-update-menu-mobile.png", drawer);
+  await drawer.getByRole("menuitem", { name: "Review update" }).click();
 
   const review = page.getByRole("dialog", { name: "Update plugin" });
   await expect(review.getByRole("list", { name: "Permissions" })).toContainText(
@@ -549,19 +584,41 @@ test("review a publisher update before disabling, replacing and reapproving", as
   await review.getByRole("button", { name: "Update plugin" }).click();
   await expect(drawer.getByText("1.1.0", { exact: true })).toBeVisible();
   await expect(drawer.getByText("Disabled", { exact: true })).toBeVisible();
+  await settings.click();
   await expect(daily).toBeChecked();
+  await overview.click();
   const updated = await installed();
   expect(updated.settings?.channel).toBe("community");
   expect(updated.configured_secrets).toContain("token");
   expect(updated.previous_manifest?.version).toBe("1.0.0");
-  await drawer.getByRole("button", { name: "Check now" }).click();
+  await actions.click();
+  await expect(drawer.getByRole("menuitem")).toHaveText([
+    "Check for updates",
+    "Update from file",
+    "Roll back",
+  ]);
+  await drawer.getByRole("menuitem", { name: "Check for updates" }).click();
   await expect(drawer.getByText("Up to date")).toBeVisible();
+  await expect(drawer.getByText("Update available")).toHaveCount(0);
   await drawer.getByRole("tab", { name: "Permissions" }).click();
   await drawer.getByRole("button", { name: "Enable plugin" }).click();
   const approval = page.getByRole("dialog", { name: "Enable plugin?" });
   await expect(approval).toContainText("storage");
   await approval.getByRole("button", { name: "Approve and enable" }).click();
   await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+
+  const running = await installed();
+  await settings.click();
+  await daily.uncheck();
+  await actions.click();
+  await drawer.getByRole("menuitem", { name: "Check for updates" }).click();
+  await expect(drawer.getByText("Up to date")).toBeVisible();
+  await expect(daily).not.toBeChecked();
+  await drawer.getByRole("button", { name: "Save changes" }).click();
+  await expect(drawer.getByText("Enabled", { exact: true })).toBeVisible();
+  expect((await installed()).revision).toBe(running.revision);
+  await settings.click();
+  await expect(daily).not.toBeChecked();
 });
 
 test("a partial failure offers no retry or manual status change", async ({

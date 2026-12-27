@@ -14,12 +14,10 @@ import { ContentState } from "../components/layout/ContentState";
 import { Drawer } from "../components/layout/Drawer";
 import { ListToolbar } from "../components/layout/ListToolbar";
 import { PageHeader } from "../components/layout/PageHeader";
-import type { PluginUpdateControls } from "../components/plugins/PluginOverview";
-import {
-  PluginStatus,
-  PluginUpdateStatus,
-} from "../components/plugins/PluginStatus";
+import { PluginStatus } from "../components/plugins/PluginStatus";
+import type { PluginUpdateControls } from "../components/plugins/usePluginUpdateActions";
 import { InlineMessage } from "../components/status/InlineMessage";
+import { UpdateStatus } from "../components/status/UpdateStatus";
 import { Table, TableRow } from "../components/table/Table";
 import { PluginDrawer } from "../drawers/PluginDrawer";
 import { PluginPackageDrawer } from "../drawers/PluginPackageDrawer";
@@ -236,11 +234,13 @@ export function PluginsPage() {
         >
           <thead>
             <tr>
-              <th>{t("plugins.plugin")}</th>
-              <th>{t("plugins.version")}</th>
-              <th>{t("common.status")}</th>
-              <th className="plugin-servers">{t("common.servers")}</th>
-              <th>{t("plugins.updates")}</th>
+              <th scope="col">{t("plugins.plugin")}</th>
+              <th scope="col">{t("plugins.version")}</th>
+              <th scope="col">{t("common.status")}</th>
+              <th scope="col" className="plugin-servers">
+                {t("common.servers")}
+              </th>
+              <th scope="col">{t("plugins.updates")}</th>
             </tr>
           </thead>
           <tbody>
@@ -264,27 +264,17 @@ export function PluginsPage() {
                   </td>
                   <td className="plugin-servers">{plugin.server_count}</td>
                   <td className="plugin-updates">
-                    <div className="form-inline">
-                      {status ? (
-                        <PluginUpdateStatus status={status} />
-                      ) : !plugin.has_update_url ? (
-                        t("plugins.noSource")
-                      ) : (
-                        t(
-                          updates.loading
-                            ? "common.loading"
-                            : "common.unavailable",
-                        )
-                      )}
-                      {status?.available && !status.error && (
-                        <Button
-                          size="small"
-                          onClick={() => setSelected(plugin)}
-                        >
-                          {t("plugins.viewUpdate")}
-                        </Button>
-                      )}
-                    </div>
+                    {status ? (
+                      <UpdateStatus status={status} />
+                    ) : !plugin.has_update_url ? (
+                      t("plugins.noSource")
+                    ) : (
+                      t(
+                        updates.loading
+                          ? "common.loading"
+                          : "common.unavailable",
+                      )
+                    )}
                   </td>
                 </TableRow>
               );

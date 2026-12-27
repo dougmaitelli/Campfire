@@ -85,7 +85,6 @@ func (a *API) Handler() http.Handler {
 	route("GET /api/v1/plugins", "", a.pluginAdmin(a.listPlugins))
 	route("GET /api/v1/plugins/updates", "", a.pluginAdmin(a.listPluginUpdates))
 	route("POST /api/v1/plugins/{id}/check-update", "plugin.check-update", a.pluginAdmin(a.checkPluginUpdate))
-	route("PUT /api/v1/plugins/{id}/update-checks", "plugin.update-checks", a.pluginAdmin(a.setPluginUpdateChecks))
 	route("POST /api/v1/plugins/{id}/download-update", "plugin.download-update", a.pluginAdmin(a.downloadPluginUpdate))
 	route("GET /api/v1/plugins/actions/options", "", a.pluginAdmin(a.pluginActions))
 	route("POST /api/v1/plugins/{id}/actions/{actionID}", "plugin.run", a.pluginAdmin(a.runPluginAction))

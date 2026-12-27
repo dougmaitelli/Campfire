@@ -159,7 +159,6 @@ Send exactly one strong, nonempty tag. A missing `If-Match` returns `428`; a mal
 | `GET /plugins`                            | —                                  | Array of plugin summaries.                                                  |
 | `GET /plugins/updates`                    | —                                  | Array of [update statuses](#plugin-update-checks).                          |
 | `POST /plugins/{id}/check-update`         | `{}`                               | Check the installed package's source and return its status.                 |
-| `PUT /plugins/{id}/update-checks`         | `{"automatic":true}`               | Change daily check consent and return the status.                           |
 | `POST /plugins/{id}/download-update`      | `{"digest":"…"}`                   | Download the checked release for review as `application/zip`.               |
 | `GET /plugins/actions/options`            | `server_id`                        | Enabled plugins with actions granted to this server.                        |
 | `POST /plugins/{id}/actions/{actionID}`   | `{"server_id":"example-survival"}` | `202`. Queue a manual action. No response body.                             |
@@ -193,7 +192,7 @@ Disable an enabled plugin before [replacement, rollback or removal](/Campfire/pl
 
 `GET /plugins/updates` lists only installations with an [update URL](/Campfire/plugins/manifest/#update-url). Each item contains `id`, the current installation `revision`, `automatic`, `checked_at` (Unix seconds, `0` before the first check) and `available`. A newer release includes the candidate `version` and `digest`. An optional localized `error` describes a failed check, not a plugin execution failure.
 
-`check-update` checks the installed source immediately, regardless of `automatic`. A completed check returns `200` even when the publisher cannot be reached or the package is invalid. Inspect `error` before treating `available: false` as up to date. Send `automatic: false` to stop daily checks. Checking and changing consent do not advance the installation revision.
+`check-update` checks the installed source immediately, regardless of `automatic`. A completed check returns `200` even when the publisher cannot be reached or the package is invalid. Inspect `error` before treating `available: false` as up to date. Checking does not advance the installation revision. To stop daily checks, send `automatic: false` in the [plugin configuration](#plugin-configuration).
 
 For `download-update`, send the **candidate digest** from the check, not the installed digest. The panel downloads and validates the archive again. A stale revision returns `412`; a changed candidate returns `409`. In either case, refresh the status and review again. Neither checking nor downloading installs code. Preview the returned bytes, disable the plugin if necessary and send the same bytes to `PUT /plugins/{id}/package` with the reviewed disabled revision. [Approve the replacement](/Campfire/plugins/#install-and-approve) separately.
 
@@ -203,7 +202,9 @@ Checks and downloads can return `503` (`plugin.update_busy`) if another check is
 
 `PUT /plugins/{id}/configuration` requires the current `digest`, a `settings` object and a `server_ids` array of up to 256 distinct IDs. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
 
-Use strings for all values, including booleans and integers. For secrets only, omit the key to keep its value, send a new string to replace it, or send `""` to delete it.
+For a plugin with an update URL, include the optional top-level boolean `automatic` to save [daily check consent](#plugin-update-checks). Omitting it preserves current consent. A rejected configuration changes neither settings nor consent. Changing only consent leaves the installation revision and running work intact.
+
+Use strings for all values inside `settings`, including booleans and integers. For secrets only, omit the key to keep its value, send a new string to replace it, or send `""` to delete it.
 
 For a plugin declaring `auth_provider`, set `settings._auth_client_id` and optionally the write-only `settings._auth_client_secret`. Both are reserved for Campfire. See [sign-in providers](/Campfire/plugins/#sign-in-providers).
 
@@ -217,7 +218,8 @@ Saving while enabled applies the configuration immediately without another appro
 {
   "digest": "<current digest>",
   "settings": { "chat_id": "-100123456", "bot_token": "<secret>" },
-  "server_ids": ["example-survival"]
+  "server_ids": ["example-survival"],
+  "automatic": false
 }
 ```
 

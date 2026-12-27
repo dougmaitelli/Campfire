@@ -37,29 +37,6 @@ func (a *API) checkPluginUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
-func (a *API) setPluginUpdateChecks(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Automatic *bool `json:"automatic"`
-	}
-	if !decodeRequest(w, r, &input, 1024) {
-		return
-	}
-
-	if input.Automatic == nil {
-		writeError(w, plugins.ErrInvalid)
-		return
-	}
-
-	status, err := a.plugins.Updates.SetAutomatic(r.Context(), r.PathValue("id"), pluginMatch(r), *input.Automatic)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-
-	status.Error = pluginDiagnostic(w, status.Error)
-	writeJSON(w, http.StatusOK, status)
-}
-
 func (a *API) downloadPluginUpdate(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Digest string `json:"digest"`

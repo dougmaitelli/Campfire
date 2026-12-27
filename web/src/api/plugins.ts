@@ -260,19 +260,6 @@ export async function checkPluginUpdate(
   );
 }
 
-export async function setPluginUpdateChecks(
-  update: PluginUpdate,
-  automatic: boolean,
-) {
-  return readJSON<PluginUpdate>(
-    await apiJSON(
-      `${pluginURL(update.id)}/update-checks`,
-      { automatic },
-      { method: "PUT", headers: revisionHeaders(update) },
-    ),
-  );
-}
-
 export async function downloadPluginUpdate(
   update: PluginUpdate,
   digest: string,
@@ -339,19 +326,20 @@ export async function updatePlugin(plugin: Plugin, file: Blob) {
   );
 }
 
+export interface PluginConfiguration {
+  settings: Record<string, string>;
+  server_ids: string[];
+  automatic?: boolean | undefined;
+}
+
 export async function configurePlugin(
   plugin: Plugin,
-  settings: Record<string, string>,
-  serverIDs: string[],
+  configuration: PluginConfiguration,
 ) {
   return readJSON<Plugin>(
     await apiJSON(
       `${pluginURL(plugin.manifest.id)}/configuration`,
-      {
-        digest: plugin.digest,
-        settings,
-        server_ids: serverIDs,
-      },
+      { digest: plugin.digest, ...configuration },
       { method: "PUT", headers: revisionHeaders(plugin) },
     ),
   );

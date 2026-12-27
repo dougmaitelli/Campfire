@@ -1,6 +1,10 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Plugin, PluginSetting } from "../../api/plugins";
+import type {
+  Plugin,
+  PluginConfiguration,
+  PluginSetting,
+} from "../../api/plugins";
 import type { Server } from "../../api/servers";
 import { CheckboxField } from "../forms/CheckboxField";
 import { Fieldset } from "../forms/Fieldset";
@@ -8,6 +12,7 @@ import { FormField } from "../forms/FormField";
 import { Textarea } from "../forms/Textarea";
 import { TextInput } from "../forms/TextInput";
 import { ToggleSwitch } from "../forms/ToggleSwitch";
+import { DetailsList, DetailItem } from "../layout/DetailsList";
 import { InlineMessage } from "../status/InlineMessage";
 import {
   PluginDelegationWarning,
@@ -160,6 +165,8 @@ function SettingField({
 export function PluginSettings({
   plugin,
   servers,
+  automatic,
+  checking,
   formID,
   busy,
   conflict,
@@ -168,11 +175,13 @@ export function PluginSettings({
 }: {
   plugin: Plugin;
   servers: Server[];
+  automatic: boolean | undefined;
+  checking: boolean;
   formID: string;
   busy: boolean;
   conflict: boolean;
   onChange: () => void;
-  onSave: (settings: Record<string, string>, ids: string[]) => void;
+  onSave: (change: PluginConfiguration) => void;
 }) {
   const { t } = useTranslation();
   const managed = campfireFields(plugin.manifest);
@@ -188,6 +197,7 @@ export function PluginSettings({
     />
   ));
   const edited = useRef(new Set<string>());
+  const [daily, setDaily] = useState<boolean>();
   // The rejected selection can include newly checked servers that were
   // never part of the saved grants.
   const [submitted, setSubmitted] = useState(plugin.server_ids);
@@ -214,7 +224,7 @@ export function PluginSettings({
     }
     const ids = data.getAll("server") as string[];
     setSubmitted(ids);
-    onSave(settings, ids);
+    onSave({ settings, server_ids: ids, automatic: daily });
   }
   return (
     <form
@@ -316,6 +326,36 @@ export function PluginSettings({
                 {t("plugins.missingServer", { id })}
               </InlineMessage>
             ))}
+          </Fieldset>
+        )}
+        {plugin.manifest.update_url && (
+          <Fieldset
+            className="form-stack form-stack-compact"
+            disabled={conflict || checking}
+          >
+            <legend>{t("plugins.updates")}</legend>
+            <DetailsList>
+              <DetailItem label={t("plugins.updateURL")} id={`${formID}-url`}>
+                {plugin.manifest.update_url}
+              </DetailItem>
+            </DetailsList>
+            {automatic !== undefined || daily !== undefined ? (
+              <>
+                <CheckboxField
+                  name="automatic"
+                  aria-describedby={`${formID}-daily-help ${formID}-url`}
+                  checked={daily ?? automatic}
+                  onChange={(event) => setDaily(event.currentTarget.checked)}
+                >
+                  {t("plugins.automatic")}
+                </CheckboxField>
+                <p id={`${formID}-daily-help`} className="field-help">
+                  {t("plugins.automaticHelp")}
+                </p>
+              </>
+            ) : (
+              <p className="field-help">{t("common.unavailable")}</p>
+            )}
           </Fieldset>
         )}
       </Fieldset>

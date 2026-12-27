@@ -105,7 +105,7 @@ The build targets `wasm-unknown` without WASI or a scheduler. Avoid libraries th
 To [update the test installation](/Campfire/plugins/#update-disable-or-remove):
 
 1. Keep the same `id`, increase `version` in `manifest.json` (for example, to `1.0.1`) and [rebuild the package](#build-and-preview-the-package).
-2. Disable the test plugin. Choose **Overview → Update plugin**, select the rebuilt file, review the changes and install the update.
+2. Disable the test plugin. Choose **Actions → Update from file**, select the rebuilt file, review the changes and install the update.
 3. Check the server assignment, test credentials and destinations. In **Permissions**, [approve and enable the plugin again](/Campfire/plugins/#install-and-approve).
 
 Trigger a new event or [run an action](/Campfire/plugins/#run-an-action) and check the actual result as well as the run status. A successful handler can request a server operation that Campfire later denies. For a page, open it with a user who has the intended access and check any actions it offers.

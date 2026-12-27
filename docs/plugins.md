@@ -273,14 +273,15 @@ but are not forwarded to Apprise, Discord or other plugins.
 
 In **Plugins**, choose **Check updates** to check every installed plugin with an
 [update URL](/Campfire/plugins/manifest/#update-url). To check a single plugin,
-open its **Overview** and choose **Check now**. You can check and review a
-release while the current plugin is running.
+open the plugin and choose **Actions → Check for updates** in the drawer header.
+You can check and review a release while the current plugin is running.
 
-**Check daily for updates** is off by default. Enable it only if you trust the
-publisher's address. The panel downloads packages directly from the publisher,
+**Check daily for updates** is off by default. In **Settings → Updates**, review
+the publisher's URL, select **Check daily for updates** and choose **Save changes**
+only if you trust the address. The panel downloads packages directly from the publisher,
 which can see the panel's IP address. This is independent of the plugin's own
 network permissions. Automatic checks continue even if the plugin is disabled.
-Turn them off separately to stop scheduled requests.
+To stop scheduled requests, clear the checkbox and choose **Save changes**.
 
 With automatic checks enabled, Campfire looks for due checks at startup and
 every ten minutes. A check is due if the **current package** has never been
@@ -293,9 +294,11 @@ A different URL requires fresh consent.
 You can check manually at any time. Checks never run the downloaded code,
 change the installation or enable new permissions.
 
-When a newer version is available:
+When a newer version is available, **Update available** appears in the
+**Updates** column and beside the plugin name in every tab.
+**Overview** shows the available version and when Campfire last checked.
 
-1. Choose **View update**, then **Review update**. Compare versions, permissions,
+1. Open the plugin and choose **Actions → Review update**. Compare versions, permissions,
    destinations and settings. **Settings changes** lists added, changed and
    removed fields, including newly required settings, without showing saved
    values. If the publisher changed the package after the check, review the
@@ -317,10 +320,11 @@ already in flight may still arrive. Events missed while disabled are not
 replayed. Disabling or suspending a plugin pauses its schedules. Re-enabling
 the plugin never automatically resumes them.
 
-You can still upload a newer version with the same ID manually, even without
-an update URL. Compare permissions and destinations,
-then recheck the settings and approve it before use. Campfire retains one previous
-version for rollback. Both updates and rollbacks preserve private storage and
+To upload a newer version with the same ID, disable the plugin and choose
+**Actions → Update from file**. This works even without an update URL. Compare
+permissions and destinations, then recheck the settings and approve it before use.
+Campfire retains one previous version. To restore it, disable the plugin and choose
+**Actions → Roll back**. Both updates and rollbacks preserve private storage and
 settings with matching keys and types, **except that changing or removing the
 sign-in issuer discards the client ID and secret**. Neither operation restores
 old settings or approval.

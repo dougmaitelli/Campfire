@@ -109,6 +109,8 @@ type Installation struct {
 	UpdatedAt                          int64
 	Generation                         string
 	ApprovedBy                         int64
+	// Set only for an explicit configuration edit, never from a read snapshot.
+	UpdateChecks *bool
 }
 
 // Summary is the polled inventory projection, without configuration or grants.
@@ -146,6 +148,7 @@ type Config struct {
 	Digest    string            `json:"digest"`
 	Settings  map[string]string `json:"settings"`
 	ServerIDs []string          `json:"server_ids"`
+	Automatic *bool             `json:"automatic,omitempty"`
 }
 
 // Approval binds trust to the exact package, permissions and destinations.

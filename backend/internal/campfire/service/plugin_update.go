@@ -33,11 +33,6 @@ func (s *PluginUpdateService) List(ctx context.Context) ([]plugins.UpdateStatus,
 	return s.store.ListUpdates(ctx)
 }
 
-// SetAutomatic changes daily checks for the reviewed installation's URL.
-func (s *PluginUpdateService) SetAutomatic(ctx context.Context, id, revision string, automatic bool) (plugins.UpdateStatus, error) {
-	return s.store.SetUpdateChecks(ctx, id, revision, automatic)
-}
-
 // Sweep never contacts a publisher just because a package declared its URL.
 func (s *PluginUpdateService) Sweep(ctx context.Context) error {
 	items, err := s.List(ctx)
