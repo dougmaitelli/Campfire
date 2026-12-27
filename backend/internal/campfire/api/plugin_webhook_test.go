@@ -64,7 +64,7 @@ func TestPluginWebhookAuthenticationAndBodyLimits(t *testing.T) {
 	}
 
 	id := view.Manifest.ID
-	config := plugins.Config{Digest: view.Digest, ServerIDs: []string{server.ID}, Settings: map[string]string{plugins.WebhookSecretKey: secret}}
+	config := plugins.Config{Digest: view.Digest, ServerIDs: []string{server.ID}, Settings: plugins.Settings{plugins.WebhookSecretKey: secret}}
 
 	view, err = setup.Configure(ctx, id, view.Revision, config)
 	if err != nil {

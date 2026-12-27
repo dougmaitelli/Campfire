@@ -200,11 +200,11 @@ Checks and downloads can return `503` (`plugin.update_busy`) if another check is
 
 ### Plugin configuration
 
-`PUT /plugins/{id}/configuration` requires the current `digest`, a `settings` object and a `server_ids` array of up to 256 distinct IDs. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
+Send the current `digest`, `settings` and `server_ids` to `PUT /plugins/{id}/configuration`. You can assign up to 256 distinct servers. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
 
-For a plugin with an update URL, include the optional top-level boolean `automatic` to save [daily check consent](#plugin-update-checks). Omitting it preserves current consent. A rejected configuration changes neither settings nor consent. Changing only consent leaves the installation revision and running work intact.
+For a plugin with an update URL, include `automatic` to save [daily check consent](#plugin-update-checks). Omitting it preserves current consent. A rejected configuration changes neither settings nor consent. Changing only consent leaves the installation revision and running work intact.
 
-Use strings for all values inside `settings`, including booleans and integers. For secrets only, omit the key to keep its value, send a new string to replace it, or send `""` to delete it.
+Omit an optional non-secret setting to remove it. Secrets are write-only: omit the key to keep its value, send a new value to replace it, or send `""` to delete it.
 
 For a plugin declaring `auth_provider`, set `settings._auth_client_id` and optionally the write-only `settings._auth_client_secret`. Both are reserved for Campfire. See [sign-in providers](/Campfire/plugins/#sign-in-providers).
 
@@ -217,7 +217,12 @@ Saving while enabled applies the configuration immediately without another appro
 ```json
 {
   "digest": "<current digest>",
-  "settings": { "chat_id": "-100123456", "bot_token": "<secret>" },
+  "settings": {
+    "channel": "game",
+    "details": false,
+    "limit": 12,
+    "token": "<secret>"
+  },
   "server_ids": ["example-survival"],
   "automatic": false
 }

@@ -3,6 +3,8 @@
 package plugins
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -127,6 +129,34 @@ type Summary struct {
 	Error        string            `json:"error,omitempty"`
 }
 
+// Settings holds the administrator's manifest-typed configuration.
+type Settings map[string]any
+
+// UnmarshalJSON decodes integers without rounding through float64. Leave other
+// JSON values (including fractions and overflow) for manifest validation so
+// callers can distinguish invalid settings from malformed JSON.
+func (s *Settings) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	var values map[string]any
+	if err := decoder.Decode(&values); err != nil {
+		return err
+	}
+
+	for key, value := range values {
+		if number, ok := value.(json.Number); ok {
+			if n, err := number.Int64(); err == nil {
+				values[key] = n
+			}
+		}
+	}
+
+	*s = values
+
+	return nil
+}
+
 // View projects the installation for administrators without credential references.
 type View struct {
 	Revision          string            `json:"revision"`
@@ -136,7 +166,7 @@ type View struct {
 	PreviousManifest  *Manifest         `json:"previous_manifest,omitempty"`
 	AuthCallbackURL   string            `json:"auth_callback_url,omitempty"`
 	Error             string            `json:"error,omitempty"`
-	Settings          map[string]string `json:"settings"`
+	Settings          Settings          `json:"settings"`
 	ConfiguredSecrets []string          `json:"configured_secrets"`
 	ServerIDs         []string          `json:"server_ids"`
 	Failures          int               `json:"failures"`
@@ -145,10 +175,10 @@ type View struct {
 
 // Config replaces settings and server scope for a reviewed package digest.
 type Config struct {
-	Digest    string            `json:"digest"`
-	Settings  map[string]string `json:"settings"`
-	ServerIDs []string          `json:"server_ids"`
-	Automatic *bool             `json:"automatic,omitempty"`
+	Digest    string   `json:"digest"`
+	Settings  Settings `json:"settings"`
+	ServerIDs []string `json:"server_ids"`
+	Automatic *bool    `json:"automatic,omitempty"`
 }
 
 // Approval binds trust to the exact package, permissions and destinations.

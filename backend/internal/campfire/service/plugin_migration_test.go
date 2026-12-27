@@ -21,7 +21,7 @@ func TestPluginSettingMigrations(t *testing.T) {
 	var examples []struct {
 		Name              string
 		Before, After     plugins.Manifest
-		Settings          map[string]string
+		Settings          plugins.Settings
 		ConfiguredSecrets []string `json:"configured_secrets"`
 		LostCredentials   []string `json:"lost_credentials"`
 		LostSettings      []string `json:"lost_settings"`

@@ -53,7 +53,7 @@ func NewPluginService(db *gorm.DB, stateDir string, lifecycle *ServerLifecycleSe
 func pluginView(item plugins.Installation) plugins.View {
 	view := plugins.View{
 		Manifest: item.Manifest, Digest: item.Digest, Revision: item.Generation, State: item.State, Error: item.Error,
-		Settings: item.Settings, ConfiguredSecrets: slices.Sorted(maps.Keys(item.Secrets)), ServerIDs: item.ServerIDs,
+		Settings: publicSettings(item), ConfiguredSecrets: slices.Sorted(maps.Keys(item.Secrets)), ServerIDs: item.ServerIDs,
 		Failures: item.Failures, UpdatedAt: item.UpdatedAt,
 	}
 	if item.PreviousDigest != "" {

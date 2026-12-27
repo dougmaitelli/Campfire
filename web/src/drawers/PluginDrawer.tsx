@@ -106,9 +106,7 @@ export function PluginDrawer({
       required &&
       (type === "secret"
         ? !plugin.configured_secrets?.includes(key)
-        : !plugin.settings ||
-          !Object.hasOwn(plugin.settings, key) ||
-          !plugin.settings[key]),
+        : !Object.hasOwn(plugin.settings, key)),
   );
 
   const confirmDiscard = useCallback(async () => {

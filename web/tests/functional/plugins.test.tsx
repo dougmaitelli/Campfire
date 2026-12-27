@@ -60,7 +60,7 @@ const installed: Plugin = {
   digest: "package-v1",
   revision: "installed-v1",
   state: "disabled",
-  settings: { message: "first\r\nsecond", limit: "+007", verbose: "false" },
+  settings: { message: "first\r\nsecond", limit: 12345, verbose: false },
   configured_secrets: ["credential"],
   server_ids: ["one"],
   failures: 0,
@@ -617,7 +617,7 @@ test("review compares setting definitions without displaying saved values", asyn
   expect(row("credential")).toMatch(/Removed.*secret/);
   expect(changes.queryByText("optional")).toBeNull();
   expect(screen.getByRole("alert").textContent).toContain("limit, credential");
-  expect(changes.queryByText(/first|\+007/)).toBeNull();
+  expect(changes.queryByText(/first|12345/)).toBeNull();
 });
 
 test("a changed candidate refreshes discovery and requires a new review", async () => {
@@ -1490,7 +1490,7 @@ test("saving scope preserves raw values and leaves unset switches and saved secr
   expect(new Headers(stale.headers).get("If-Match")).toBe('"saved"');
   expect(JSON.parse(String(stale.body)).settings).toEqual({
     ...installed.settings,
-    optional: "false",
+    optional: false,
     message: "draft\nmessage",
     credential: "replacement",
   });
@@ -1676,6 +1676,47 @@ test("moving a sidebar page to a server tab changes the reviewed audience and al
     "everyone who can view the assigned servers",
   );
   expect(dialog.textContent).not.toContain("all signed-in users");
+});
+
+test("required false and zero values can be saved and approved", async () => {
+  const plugin: Plugin = {
+    ...installed,
+    manifest: {
+      ...installed.manifest,
+      settings: [
+        { key: "limit", type: "integer", label: "Limit", required: true },
+        { key: "verbose", type: "boolean", label: "Verbose", required: true },
+      ],
+    },
+    settings: {},
+  };
+  const api = await open(plugin);
+  tab("Settings");
+  fireEvent.change(screen.getByLabelText("Limit"), { target: { value: "0" } });
+  const settings = { limit: 0, verbose: false };
+  api.write.mockReturnValueOnce(
+    Response.json({ ...plugin, settings, revision: "saved" }),
+  );
+  await click(button("Save changes"));
+  expect(JSON.parse(String(api.write.mock.calls[0]![1].body)).settings).toEqual(
+    settings,
+  );
+  expect(button("Enable plugin").disabled).toBe(false);
+});
+
+test("clearing an optional integer omits it rather than sending zero", async () => {
+  const api = await open();
+  tab("Settings");
+  fireEvent.change(screen.getByLabelText("Limit"), { target: { value: "" } });
+  await click(screen.getByRole("switch", { name: "Verbose" }));
+  const settings = { message: installed.settings.message, verbose: true };
+  api.write.mockReturnValueOnce(
+    Response.json({ ...installed, settings, revision: "saved" }),
+  );
+  await click(button("Save changes"));
+  expect(JSON.parse(String(api.write.mock.calls[0]![1].body)).settings).toEqual(
+    settings,
+  );
 });
 
 test("a missing required setting named constructor blocks approval", async () => {

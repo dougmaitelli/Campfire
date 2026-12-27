@@ -120,12 +120,14 @@ export interface PluginUpdate {
   error?: string;
 }
 
+type PluginSettings = Record<string, string | boolean | number | bigint>;
+
 export interface Plugin extends PluginStatus {
   manifest: PluginManifest;
   digest: string;
   previous_manifest?: PluginManifest;
   auth_callback_url?: string;
-  settings: Record<string, string> | null;
+  settings: PluginSettings;
   configured_secrets?: string[] | null;
   server_ids?: string[] | null;
 }
@@ -173,8 +175,20 @@ export async function listPlugins(signal: AbortSignal) {
   return readJSONArray<PluginSummary>(await apiFetch(base, { signal }));
 }
 
+// Preserve the original JSON digits outside JavaScript's safe integer range.
+// Saving an unrelated field resubmits the entire configuration.
+function readPlugin(response: Response) {
+  return readJSON<Plugin>(
+    response,
+    (_key, value: unknown, context?: { source: string }) =>
+      typeof value === "number" && !Number.isSafeInteger(value)
+        ? BigInt(context!.source)
+        : value,
+  );
+}
+
 export async function getPlugin(id: string, signal: AbortSignal) {
-  return readJSON<Plugin>(await apiFetch(pluginURL(id), { signal }));
+  return readPlugin(await apiFetch(pluginURL(id), { signal }));
 }
 
 export async function listServerPluginActions(
@@ -317,17 +331,17 @@ export async function previewPlugin(
 }
 
 export async function installPlugin(file: Blob) {
-  return readJSON<Plugin>(await expectStatus(await upload(base, file), 201));
+  return readPlugin(await expectStatus(await upload(base, file), 201));
 }
 
 export async function updatePlugin(plugin: Plugin, file: Blob) {
-  return readJSON<Plugin>(
+  return readPlugin(
     await upload(`${pluginURL(plugin.manifest.id)}/package`, file, plugin),
   );
 }
 
 export interface PluginConfiguration {
-  settings: Record<string, string>;
+  settings: PluginSettings;
   server_ids: string[];
   automatic?: boolean | undefined;
 }
@@ -336,10 +350,18 @@ export async function configurePlugin(
   plugin: Plugin,
   configuration: PluginConfiguration,
 ) {
-  return readJSON<Plugin>(
+  let settings: Record<string, unknown> = configuration.settings;
+  for (const key in configuration.settings) {
+    const value = configuration.settings[key];
+    if (typeof value !== "bigint") continue;
+    if (settings === configuration.settings) settings = { ...settings };
+    const json = JSON as JSON & { rawJSON(text: string): unknown };
+    settings[key] = json.rawJSON(value.toString());
+  }
+  return readPlugin(
     await apiJSON(
       `${pluginURL(plugin.manifest.id)}/configuration`,
-      { digest: plugin.digest, ...configuration },
+      { digest: plugin.digest, ...configuration, settings },
       { method: "PUT", headers: revisionHeaders(plugin) },
     ),
   );
@@ -347,7 +369,7 @@ export async function configurePlugin(
 
 export async function enablePlugin(plugin: Plugin) {
   const { manifest, digest } = plugin;
-  return readJSON<Plugin>(
+  return readPlugin(
     await apiJSON(
       `${pluginURL(manifest.id)}/enable`,
       {
@@ -361,7 +383,7 @@ export async function enablePlugin(plugin: Plugin) {
 }
 
 export async function disablePlugin(plugin: Plugin) {
-  return readJSON<Plugin>(
+  return readPlugin(
     await apiJSON(
       `${pluginURL(plugin.manifest.id)}/disable`,
       {},
@@ -373,7 +395,7 @@ export async function disablePlugin(plugin: Plugin) {
 }
 
 export async function rollbackPlugin(plugin: Plugin) {
-  return readJSON<Plugin>(
+  return readPlugin(
     await apiJSON(
       `${pluginURL(plugin.manifest.id)}/rollback`,
       {},

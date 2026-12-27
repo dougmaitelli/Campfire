@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -153,7 +154,7 @@ func TestServerPluginActions(t *testing.T) {
 
 	view, err = setup.Configure(ctx, view.Manifest.ID, view.Revision, plugins.Config{
 		Digest: view.Digest, ServerIDs: []string{server, other},
-		Settings: map[string]string{plugins.WebhookSecretKey: "private-webhook-key-with-32-bytes"},
+		Settings: plugins.Settings{plugins.WebhookSecretKey: "private-webhook-key-with-32-bytes"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -358,6 +359,69 @@ func TestPluginLoginCallbackOrigin(t *testing.T) {
 	}
 }
 
+func TestPluginConfigurationJSONTypes(t *testing.T) {
+	f := newAccessFixture(t)
+	s := service.NewPluginService(f.db.ORM(), t.TempDir(), nil)
+	t.Cleanup(s.Close)
+	admin := authenticatedTestAPI(t, f.db, api.New(nil, nil, nil).WithPlugins(s))
+
+	const path = "/api/v1/plugins/test.typed"
+
+	view, err := s.Install(t.Context(), pluginArchive(t, `{
+		"schema":1,"api_version":1,"id":"test.typed","name":"Typed","version":"1.0.0",
+		"permissions":["events.game"],"settings":[
+			{"key":"active","type":"boolean","required":true},
+			{"key":"limit","type":"integer","required":true},
+			{"key":"label","type":"string"},
+			{"key":"token","type":"secret"}
+		]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body := func(settings string) string {
+		return `{"digest":"` + view.Digest + `","settings":{` + settings + `},"server_ids":[]}`
+	}
+
+	reviewed := withPluginRevision(admin, view.Revision)
+	for _, invalid := range []string{
+		`"active":"false"`, `"active":0`, `"active":null`, `"limit":"7"`, `"limit":""`, `"limit":true`,
+		`"limit":1.5`, `"limit":1e3`, `"limit":9223372036854775808`, `"limit":-9223372036854775809`,
+		`"label":12`, `"label":{}`, `"token":false`, `"token":[]`, `"token":null`,
+	} {
+		expectAccess(t, reviewed, "PUT", path+"/configuration", body(invalid), http.StatusBadRequest)
+	}
+
+	for _, values := range []string{
+		`"active":false,"limit":0,"label":"123"`,
+		`"active":true,"limit":9223372036854775807,"label":"false"`,
+		`"active":false,"limit":-9223372036854775808`,
+	} {
+		var want map[string]json.RawMessage
+		if err := json.Unmarshal([]byte("{"+values+"}"), &want); err != nil {
+			t.Fatal(err)
+		}
+
+		response := request(withPluginRevision(admin, view.Revision), "PUT", path+"/configuration", body(values+`,"token":"hidden"`))
+		for _, result := range []*httptest.ResponseRecorder{response, request(admin, "GET", path, "")} {
+			var detail struct {
+				Revision string                     `json:"revision"`
+				Settings map[string]json.RawMessage `json:"settings"`
+			}
+			if result.Code != http.StatusOK || json.Unmarshal(result.Body.Bytes(), &detail) != nil ||
+				bytes.Contains(result.Body.Bytes(), []byte("hidden")) {
+				t.Fatal("invalid plugin response", result.Code)
+			}
+
+			if !maps.EqualFunc(want, detail.Settings, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+				t.Fatalf("settings changed type or precision: got %s, want {%s}", detail.Settings, values)
+			}
+
+			view.Revision = detail.Revision
+		}
+	}
+}
+
 func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	var (
 		deployment *service.ServerLifecycleService
@@ -488,7 +552,7 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	// Another administrator rotates only the credential; every visible
 	// package, scope and permission field in the pending approval still matches.
 	changed, err := setup.Configure(t.Context(), view.Manifest.ID, view.Revision, plugins.Config{
-		Digest: view.Digest, Settings: map[string]string{"token": "replacement"}, ServerIDs: view.ServerIDs,
+		Digest: view.Digest, Settings: plugins.Settings{"token": "replacement"}, ServerIDs: view.ServerIDs,
 	})
 	if err != nil {
 		t.Fatal(err)

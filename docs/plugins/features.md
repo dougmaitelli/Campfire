@@ -75,9 +75,11 @@ See [Handle a webhook](/Campfire/plugins/api/#handle-a-webhook) for the request 
 
 ## Settings
 
-Declare [settings](/Campfire/plugins/manifest/#settings) to let an administrator configure the installation without rebuilding the package. The handler reads each value through [`setting.<key>`](/Campfire/plugins/api/#read-input). All assigned servers share the same settings. Browser pages cannot read them.
+Declare [settings](/Campfire/plugins/manifest/#settings) to let an administrator [configure the installation](/Campfire/api/administration/#plugin-configuration) without rebuilding the package. All assigned servers share the same settings. Browser pages cannot read them.
 
-All configured values are read as text: `string`, `secret`, `boolean` (`true` or `false`) or `integer` (signed decimal 64-bit). Each value must be nonblank UTF-8 without NUL and at most 4,096 bytes. A secret is protected at rest and hidden from panel readback, but the plugin **can read its plaintext**. Do not copy it to storage or expose it in error messages. Keep setting keys and types stable across releases and design storage formats to survive rollback.
+The handler reads [`setting.<key>`](/Campfire/plugins/api/#read-input) as UTF-8 text. Each value must be nonblank, contain no NUL and fit in 4,096 bytes.
+
+A secret is protected at rest and hidden from panel readback, but the plugin **can read its plaintext**. Do not copy it to storage or expose it in error messages. Keep setting keys and types stable across releases and design storage formats to survive rollback.
 
 See [Telegram](/Campfire/plugins/examples/#telegram) for a plugin that uses both a secret and a text setting.
 

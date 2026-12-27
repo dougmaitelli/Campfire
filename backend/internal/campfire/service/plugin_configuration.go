@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"campfire/internal/campfire/plugins"
@@ -31,6 +32,55 @@ func configurationFields(m plugins.Manifest) []plugins.Setting {
 	}
 
 	return fields
+}
+
+// Storage and the guest read interface use text. Only the manifest determines
+// whether a stored value such as "123" is a number or a string.
+func publicSettings(item plugins.Installation) plugins.Settings {
+	values := make(plugins.Settings, len(item.Settings))
+	for _, field := range configurationFields(item.Manifest) {
+		text, ok := item.Settings[field.Key]
+		if !ok {
+			continue
+		}
+
+		switch field.Type {
+		case "string":
+			values[field.Key] = text
+		case "boolean":
+			values[field.Key] = text == "true"
+		case "integer":
+			if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+				values[field.Key] = n
+			}
+		}
+	}
+
+	return values
+}
+
+func settingText(field plugins.Setting, value any, previous string) (string, bool) {
+	switch v := value.(type) {
+	case string:
+		return v, field.Type == "string" || field.Type == "secret"
+	case bool:
+		return strconv.FormatBool(v), field.Type == "boolean"
+	case int64:
+		if field.Type != "integer" {
+			return "", false
+		}
+
+		// Keep existing spellings such as +007 on unrelated edits.
+		if previous != "" {
+			if n, err := strconv.ParseInt(previous, 10, 64); err == nil && v == n {
+				return previous, true
+			}
+		}
+
+		return strconv.FormatInt(v, 10), true
+	}
+
+	return "", false
 }
 
 // Configure replaces ordinary settings. Only an explicit empty secret clears
@@ -70,12 +120,12 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 	changesSecrets := false
 
 	for _, field := range fields {
-		value, ok := c.Settings[field.Key]
-		if item.State == plugins.Enabled && field.Required && value == "" && (ok || previous[field.Key] == "") {
-			return plugins.View{}, plugins.ErrInvalid
-		}
-
+		raw, ok := c.Settings[field.Key]
 		if !ok {
+			if item.State == plugins.Enabled && field.Required && previous[field.Key] == "" {
+				return plugins.View{}, plugins.ErrInvalid
+			}
+
 			if ref := previous[field.Key]; ref != "" {
 				item.Secrets[field.Key] = ref
 			}
@@ -84,6 +134,11 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 		}
 
 		remaining--
+
+		value, valid := settingText(field, raw, previousSettings[field.Key])
+		if !valid || (item.State == plugins.Enabled && field.Required && value == "") {
+			return plugins.View{}, plugins.ErrInvalid
+		}
 
 		if field.Type == "secret" && (value != "" || previous[field.Key] != "") {
 			changesSecrets = true
@@ -131,11 +186,12 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 	track := func(ref string) error { return s.store.TrackSecret(ctx, ref) }
 
 	for _, field := range fields {
-		if field.Type != "secret" || c.Settings[field.Key] == "" {
+		secret, _ := c.Settings[field.Key].(string)
+		if field.Type != "secret" || secret == "" {
 			continue
 		}
 
-		ref, err := s.secrets.PutTracked(c.Settings[field.Key], track)
+		ref, err := s.secrets.PutTracked(secret, track)
 		if err != nil {
 			return plugins.View{}, plugins.ErrUnavailable
 		}

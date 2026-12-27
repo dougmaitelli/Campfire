@@ -206,6 +206,9 @@ test("review a package, configure scoped access, retry a failure, update, roll b
     drawer.getByRole("switch", { name: "Include details" }),
   ).toBeChecked();
   await screenshot(page, "plugins-settings.png", drawer);
+  // Subsequent saves replace all settings, including untouched int64 values.
+  const maxInt64 = "9223372036854775807";
+  await drawer.getByLabel("Message limit").fill(maxInt64);
   await drawer.getByLabel("Channel", { exact: true }).fill("game-room");
   await action("Save changes").click();
   const approval = page.getByRole("dialog", {
@@ -313,6 +316,7 @@ test("review a package, configure scoped access, retry a failure, update, roll b
   await expect(drawer.getByText("1.1.0", { exact: true })).toBeVisible();
   await expect(drawer.getByText("Update URL", { exact: true })).toHaveCount(0);
   await tab("Settings").click();
+  await expect(drawer.getByLabel("Message limit")).toHaveValue(maxInt64);
   await expect(drawer.getByLabel("Channel", { exact: true })).toHaveValue(
     "live-room",
   );
@@ -498,7 +502,7 @@ test("a failed session check after saving an enabled sign-in provider hides mana
   );
   await save.click();
   const plugin: Plugin = await (await saved).json();
-  expect(plugin.settings?._auth_client_id).toBe("campfire-replacement");
+  expect(plugin.settings._auth_client_id).toBe("campfire-replacement");
 
   const retry = page.getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
@@ -588,7 +592,7 @@ test("review a publisher update before disabling, replacing and reapproving", as
   await expect(daily).toBeChecked();
   await overview.click();
   const updated = await installed();
-  expect(updated.settings?.channel).toBe("community");
+  expect(updated.settings.channel).toBe("community");
   expect(updated.configured_secrets).toContain("token");
   expect(updated.previous_manifest?.version).toBe("1.0.0");
   await actions.click();

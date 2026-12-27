@@ -69,7 +69,7 @@ export function PluginSettingChanges({
     const saved =
       before.type === "secret"
         ? plugin.configured_secrets?.includes(key)
-        : plugin.settings && Object.hasOwn(plugin.settings, key);
+        : Object.hasOwn(plugin.settings, key);
     // Credentials belong to the issuer even when both field definitions match.
     if (
       saved &&

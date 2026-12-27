@@ -297,13 +297,7 @@ func (a *API) updatePlugin(w http.ResponseWriter, r *http.Request, data []byte) 
 	a.writePluginView(w, http.StatusOK, item)
 }
 
-type pluginConfiguration struct {
-	Digest string `json:"digest"`
-	// A JSON null must not be decoded as an empty string: that deletes a secret.
-	Settings  map[string]*string `json:"settings"`
-	ServerIDs []string           `json:"server_ids"`
-	Automatic *bool              `json:"automatic,omitempty"`
-}
+type pluginConfiguration plugins.Config
 
 // UnmarshalJSON receives syntactically valid JSON. Check the original bytes
 // before encoding/json silently replaces malformed credential text with U+FFFD.
@@ -312,12 +306,10 @@ func (c *pluginConfiguration) UnmarshalJSON(data []byte) error {
 		return plugins.ErrInvalid
 	}
 
-	type config pluginConfiguration
-
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 
-	return decoder.Decode((*config)(c))
+	return decoder.Decode((*plugins.Config)(c))
 }
 
 func validPluginEscapes(data []byte) bool {
@@ -363,19 +355,7 @@ func (a *API) configurePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	settings := make(map[string]string, len(input.Settings))
-	for key, value := range input.Settings {
-		if value == nil {
-			writeError(w, plugins.ErrInvalid)
-			return
-		}
-
-		settings[key] = *value
-	}
-
-	item, err := a.plugins.Configure(r.Context(), r.PathValue("id"), pluginMatch(r), plugins.Config{
-		Digest: input.Digest, Settings: settings, ServerIDs: input.ServerIDs, Automatic: input.Automatic,
-	})
+	item, err := a.plugins.Configure(r.Context(), r.PathValue("id"), pluginMatch(r), plugins.Config(input))
 	if err != nil {
 		writeError(w, err)
 		return

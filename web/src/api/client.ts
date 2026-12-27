@@ -113,10 +113,15 @@ export function jsonRequest(
 }
 
 // Panel callers may supply the expected response type. This does not validate its shape.
-export async function readJSON<T = unknown>(response: Response): Promise<T> {
+export async function readJSON<T = unknown>(
+  response: Response,
+  reviver?: Parameters<typeof JSON.parse>[1],
+): Promise<T> {
   let body: unknown;
   try {
-    body = await response.json();
+    body = reviver
+      ? JSON.parse(await response.text(), reviver)
+      : await response.json();
   } catch (cause) {
     if (!(cause instanceof SyntaxError)) throw requestFailure(cause);
     const path = response.url ? new URL(response.url).pathname : "the API";

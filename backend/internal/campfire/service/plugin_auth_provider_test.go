@@ -90,7 +90,7 @@ func TestPluginAuthProviderEnable(t *testing.T) {
 		t.Fatal("enabled provider without a client ID", err)
 	}
 
-	config := plugins.Config{Digest: pkg.Digest, Settings: map[string]string{"_auth_client_id": "   "}}
+	config := plugins.Config{Digest: pkg.Digest, Settings: plugins.Settings{"_auth_client_id": "   "}}
 	if _, err := s.Configure(ctx, m.ID, pkg.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
 		t.Fatal("accepted blank client ID", err)
 	}
@@ -127,7 +127,7 @@ func TestPluginAuthProviderEnable(t *testing.T) {
 		t.Fatal("missing provider approval", err)
 	}
 
-	config.Settings = map[string]string{}
+	config.Settings = plugins.Settings{}
 	if _, err := s.Configure(ctx, m.ID, enabled.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
 		t.Fatal("removed the ID of an enabled client", err)
 	}
@@ -145,7 +145,7 @@ func TestPluginAuthProviderCredentials(t *testing.T) {
 	}
 
 	secret := rand.Text()
-	config := plugins.Config{Digest: pkg.Digest, Settings: map[string]string{
+	config := plugins.Config{Digest: pkg.Digest, Settings: plugins.Settings{
 		"_auth_client_id": "campfire", "_auth_client_secret": secret, plugins.WebhookSecretKey: strings.Repeat("x", 32), "channel": "public",
 	}}
 
@@ -182,7 +182,7 @@ func TestPluginAuthProviderCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config.Settings = map[string]string{plugins.AuthClientIDKey: "campfire"}
+	config.Settings = plugins.Settings{plugins.AuthClientIDKey: "campfire"}
 
 	saved, err := s.Configure(ctx, m.ID, enabled.Revision, config)
 	if err != nil || !slices.Equal(saved.ConfiguredSecrets, configured.ConfiguredSecrets) {
@@ -210,7 +210,7 @@ func TestPluginAuthProviderMissingSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: pkg.Digest, Settings: map[string]string{plugins.AuthClientIDKey: "campfire", plugins.AuthClientSecretKey: rand.Text()}}
+	config := plugins.Config{Digest: pkg.Digest, Settings: plugins.Settings{plugins.AuthClientIDKey: "campfire", plugins.AuthClientSecretKey: rand.Text()}}
 	if _, err := s.Configure(ctx, m.ID, pkg.Revision, config); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestPluginAuthProviderIssuerChange(t *testing.T) {
 	configure := func(view plugins.View) plugins.Installation {
 		t.Helper()
 
-		config := plugins.Config{Digest: view.Digest, Settings: map[string]string{
+		config := plugins.Config{Digest: view.Digest, Settings: plugins.Settings{
 			plugins.AuthClientIDKey: "campfire", plugins.AuthClientSecretKey: rand.Text(), "channel": "public",
 		}}
 		if _, err := s.Configure(ctx, m.ID, view.Revision, config); err != nil {

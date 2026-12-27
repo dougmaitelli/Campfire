@@ -80,12 +80,12 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: first.Digest, ServerIDs: []string{"game"}, Settings: map[string]string{"token": "never-public", "chat": "bad"}}
+	config := plugins.Config{Digest: first.Digest, ServerIDs: []string{"game"}, Settings: plugins.Settings{"token": "never-public", "chat": "-10"}}
 	if _, err := s.Configure(ctx, m.ID, first.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
 		t.Fatal("invalid setting was accepted", err)
 	}
 
-	config.Settings["chat"] = "-10"
+	config.Settings["chat"] = int64(-10)
 
 	configured, err := s.Configure(ctx, m.ID, first.Revision, config)
 	if err != nil {
@@ -116,7 +116,7 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 	}
 
 	updated, err := s.Update(ctx, m.ID, saved.Revision, pkg)
-	if err != nil || updated.State != "disabled" || updated.Settings["chat"] != "-10" || !slices.Equal(updated.ConfiguredSecrets, []string{"token"}) {
+	if err != nil || updated.State != "disabled" || updated.Settings["chat"] != int64(-10) || !slices.Equal(updated.ConfiguredSecrets, []string{"token"}) {
 		t.Fatal("compatible settings not retained", updated, err)
 	}
 
@@ -153,7 +153,7 @@ func TestPluginReplacementRequiresNewApprovalAndRetiresIncompatibleSecrets(t *te
 	m.Settings[0].Type = "string"
 
 	updated, err = s.Update(ctx, m.ID, disabled.Revision, pluginBundle(t, m, 0))
-	if err != nil || len(updated.ConfiguredSecrets) != 0 || updated.Settings["token"] != "" {
+	if err != nil || len(updated.ConfiguredSecrets) != 0 || updated.Settings["token"] != nil {
 		t.Fatal("secret was reclassified as public", err)
 	}
 
@@ -216,7 +216,7 @@ func TestPluginSecretCleanupRequiresKnownRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: p.Digest, ServerIDs: []string{"missing"}, Settings: map[string]string{"token": "rejected"}}
+	config := plugins.Config{Digest: p.Digest, ServerIDs: []string{"missing"}, Settings: plugins.Settings{"token": "rejected"}}
 	if _, err := s.Configure(ctx, m.ID, p.Revision, config); !errors.Is(err, plugins.ErrScope) {
 		t.Fatal("invalid server scope accepted", err)
 	}
@@ -301,7 +301,7 @@ func TestPluginCredentialRecoveryAcrossRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: p.Digest, Settings: map[string]string{"token": "initial"}}
+	config := plugins.Config{Digest: p.Digest, Settings: plugins.Settings{"token": "initial"}}
 	if _, err := s.Configure(ctx, m.ID, p.Revision, config); err != nil {
 		t.Fatal(err)
 	}
@@ -383,6 +383,65 @@ func TestPluginCredentialRecoveryAcrossRestart(t *testing.T) {
 	}
 }
 
+func TestPluginTypedSettingsPreserveGuestInput(t *testing.T) {
+	ctx := t.Context()
+	activity, db, _, _ := activityFixture(t)
+	s := NewPluginService(db.ORM(), t.TempDir(), activity.lifecycle)
+	t.Cleanup(s.Close)
+
+	m := plugins.Manifest{
+		ID: "example.typed", Schema: 1, APIVersion: 1, Name: "Typed", Version: "1.0.0",
+		Permissions: []string{"events.power"}, UpdateURL: "https://example.org/latest",
+		Settings: []plugins.Setting{{Key: "limit", Type: "integer", Required: true}, {Key: "active", Type: "boolean", Required: true}},
+	}
+
+	view, err := s.Install(ctx, pluginBundle(t, m, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	item, err := s.store.Get(ctx, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An existing installation may have a signed, zero-padded integer.
+	item.Settings = map[string]string{"limit": "+007", "active": "false"}
+
+	saved, err := s.save(ctx, item)
+	if err != nil || saved.Settings["limit"] != int64(7) || saved.Settings["active"] != false {
+		t.Fatal("could not read the stored settings", saved.Settings, err)
+	}
+
+	config := plugins.Config{Digest: view.Digest, Settings: saved.Settings, Automatic: new(true)}
+
+	updated, err := s.Configure(ctx, m.ID, saved.Revision, config)
+	if err != nil || updated.Revision != saved.Revision {
+		t.Fatal("resubmitting existing settings interrupted the plugin", err)
+	}
+
+	config.Settings["limit"] = int64(0)
+
+	updated, err = s.Configure(ctx, m.ID, updated.Revision, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Enable(ctx, m.ID, updated.Revision, plugins.Approval{Digest: view.Digest, Permissions: m.Permissions}); err != nil {
+		t.Fatal("false and zero must satisfy required settings", err)
+	}
+
+	item, err = s.store.Get(ctx, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	values, err := s.values(item)
+	if err != nil || values["limit"] != "0" || values["active"] != "false" {
+		t.Fatal("guest read interface lost zero or false", values, err)
+	}
+}
+
 func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *testing.T) {
 	ctx := t.Context()
 	activity, db, _, _ := activityFixture(t)
@@ -398,7 +457,7 @@ func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *test
 		t.Fatal(err)
 	}
 
-	config := plugins.Config{Digest: installed.Digest, Settings: map[string]string{"token": "original", "channel": "old"}}
+	config := plugins.Config{Digest: installed.Digest, Settings: plugins.Settings{"token": "original", "channel": "old"}}
 
 	configured, err := s.Configure(ctx, m.ID, installed.Revision, config)
 	if err != nil {
@@ -411,21 +470,21 @@ func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *test
 	}
 
 	config.ServerIDs = []string{"game"}
-	config.Settings = map[string]string{"channel": "new"}
+	config.Settings = plugins.Settings{"channel": "new"}
 
 	assigned, err := s.Configure(ctx, m.ID, enabled.Revision, config)
 	if err != nil || assigned.State != "enabled" || !slices.Equal(assigned.ConfiguredSecrets, []string{"token"}) {
 		t.Fatal("assignment lost authorization or saved secret", assigned, err)
 	}
 
-	for _, settings := range []map[string]string{{"token": "", "channel": "new"}, {"token": "replacement"}} {
+	for _, settings := range []plugins.Settings{{"token": "", "channel": "new"}, {"token": "replacement"}} {
 		config.Settings = settings
 		if _, err := s.Configure(ctx, m.ID, assigned.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
 			t.Fatal("live edit cleared a required setting", err)
 		}
 	}
 
-	config.Settings = map[string]string{"token": "rotated", "channel": "latest"}
+	config.Settings = plugins.Settings{"token": "rotated", "channel": "latest"}
 	if _, err := s.Configure(ctx, m.ID, enabled.Revision, config); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("stale configuration changed a live plugin", err)
 	}
@@ -436,7 +495,7 @@ func TestPluginLiveConfigurationRequiresCompleteSettingsAndFreshRevision(t *test
 	}
 
 	changed, err := s.Configure(ctx, m.ID, assigned.Revision, config)
-	if err != nil || changed.State != "enabled" || changed.Revision == assigned.Revision || changed.Settings["token"] != "" {
+	if err != nil || changed.State != "enabled" || changed.Revision == assigned.Revision || changed.Settings["token"] != nil {
 		t.Fatal("rotation changed approval or exposed a secret", changed, err)
 	}
 

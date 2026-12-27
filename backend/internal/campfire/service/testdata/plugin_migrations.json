@@ -80,7 +80,7 @@
         { "key": "unused", "type": "secret" }
       ]
     },
-    "settings": { "limit": "12345" },
+    "settings": { "limit": 12345 },
     "configured_secrets": ["token"],
     "lost_credentials": [],
     "lost_settings": ["limit", "token"],

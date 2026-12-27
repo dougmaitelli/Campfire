@@ -52,9 +52,8 @@ function SettingField({
   const requiredNow = required && plugin.state === "enabled";
   const configured = secret && plugin.configured_secrets?.includes(key);
   const value =
-    !secret && plugin.settings && Object.hasOwn(plugin.settings, key)
-      ? plugin.settings[key]
-      : "";
+    !secret && Object.hasOwn(plugin.settings, key) ? plugin.settings[key] : "";
+  const text = String(value ?? "");
 
   // Password inputs silently strip line breaks before the change event.
   function rejectMultiline(event: { preventDefault(): void }, text: string) {
@@ -79,7 +78,7 @@ function SettingField({
         {type === "boolean" ? (
           <ToggleSwitch
             name={name}
-            defaultChecked={value === "true"}
+            defaultChecked={value === true}
             disabled={conflict}
             aria-label={label}
           />
@@ -87,7 +86,7 @@ function SettingField({
           <TextInput
             type="text"
             name={name}
-            defaultValue={value}
+            defaultValue={text}
             required
             readOnly={conflict}
             autoComplete="off"
@@ -95,7 +94,7 @@ function SettingField({
         ) : type === "string" ? (
           <Textarea
             name={name}
-            defaultValue={value}
+            defaultValue={text}
             required={requiredNow}
             rows={2}
             readOnly={conflict}
@@ -137,7 +136,8 @@ function SettingField({
             type="text"
             inputMode="numeric"
             pattern="[+\-]?[0-9]+"
-            defaultValue={value}
+            maxLength={4096}
+            defaultValue={text}
             required={requiredNow}
             readOnly={conflict}
             autoComplete="off"
@@ -218,9 +218,16 @@ export function PluginSettings({
         else if (value) settings[key] = value;
       } else if (type === "boolean") {
         if (required || edited.current.has(name))
-          settings[key] = String(data.has(name));
-      } else if (edited.current.has(name))
-        settings[key] = data.get(name) as string;
+          settings[key] = data.has(name);
+      } else if (edited.current.has(name)) {
+        const value = data.get(name) as string;
+        if (type === "string") settings[key] = value;
+        else if (!value) delete settings[key];
+        else {
+          const n = Number(value);
+          settings[key] = Number.isSafeInteger(n) ? n : BigInt(value);
+        }
+      }
     }
     const ids = data.getAll("server") as string[];
     setSubmitted(ids);

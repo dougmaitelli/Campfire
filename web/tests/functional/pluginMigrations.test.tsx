@@ -14,7 +14,7 @@ const examples: {
   name: string;
   before: Definition;
   after: Definition;
-  settings: Record<string, string>;
+  settings: Plugin["settings"];
   configured_secrets: string[];
   lost_credentials: string[];
   lost_settings: string[];
@@ -78,5 +78,5 @@ test.each(examples)("$name", (example) => {
     ),
   );
   for (const value of Object.values(example.settings))
-    expect(container.textContent).not.toContain(value);
+    expect(container.textContent).not.toContain(String(value));
 });

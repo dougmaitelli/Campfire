@@ -28,7 +28,7 @@ func TestPluginWebhookSigningKeyLifecycle(t *testing.T) {
 		t.Fatal("enabled without a key", err)
 	}
 
-	config := plugins.Config{Digest: pkg.Digest, ServerIDs: []string{"game"}, Settings: map[string]string{plugins.WebhookSecretKey: strings.Repeat("s", 31)}}
+	config := plugins.Config{Digest: pkg.Digest, ServerIDs: []string{"game"}, Settings: plugins.Settings{plugins.WebhookSecretKey: strings.Repeat("s", 31)}}
 	if _, err := s.Configure(ctx, m.ID, pkg.Revision, config); !errors.Is(err, plugins.ErrInvalid) {
 		t.Fatal("accepted short signing key", err)
 	}
