@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 
 	"campfire/internal/shared/model"
@@ -177,8 +175,8 @@ func (m *Manager) preflightRuntimeUpdate(ctx context.Context, d model.Deployment
 		return err
 	}
 
-	if _, err := os.Lstat(filepath.Join(m.root(d.ServerID), "restore-previous")); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("previous restore data requires operator recovery before updating")
+	if err := m.requireRestoreRecoveryClear(d.ServerID, "updating"); err != nil {
+		return err
 	}
 
 	if _, err := m.seccompPath(); err != nil {

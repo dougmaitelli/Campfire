@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"campfire/internal/shared/model"
 	"campfire/internal/spark/runtime/fileops"
@@ -31,8 +30,8 @@ func (m *Manager) pullInstallImages(ctx context.Context, d model.Deployment, e *
 // A failed installer leaves the server uninstalled until a successful retry.
 // Clean installs clear only game files; local backups remain available.
 func (m *Manager) reinstallMode(ctx context.Context, d model.Deployment, e *entry, action model.ServerAction, clean bool) error {
-	if _, err := os.Lstat(filepath.Join(m.root(d.ServerID), "restore-previous")); !errors.Is(err, os.ErrNotExist) {
-		return errors.New("previous restore data requires operator recovery before reinstalling")
+	if err := m.requireRestoreRecoveryClear(d.ServerID, "reinstalling"); err != nil {
+		return err
 	}
 
 	volume, err := m.volume(d.ServerID)
