@@ -1,6 +1,6 @@
 {
   "manifest": {
-    "version": 1, "name": "Fixture", "base": "fjord", "tokens": {"accent":"#aabbcc"},
+    "version": 1, "name": "Fixture", "tokens": {"accent":"#aabbcc"},
     "appearance": {
       "fonts": {"body":["Open Sans","sans-serif"],"monospace":["Consolas","monospace"],"headingWeight":700},
       "roles": {"control":{"radius":8,"border":{"width":2,"style":"dashed","color":"#123456"},"hover":{"translateY":-2,"borderColor":"#abcdef"},"durationMs":200},"panel":{"shadow":[{"x":0,"y":1,"blur":3,"spread":0,"color":"#abcdef44","inset":true}]}},

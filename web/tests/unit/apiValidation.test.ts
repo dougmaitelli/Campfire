@@ -21,6 +21,7 @@ import {
   readPersonalHistory,
 } from "../../src/api/fleetHistory";
 import { readThemeCatalog } from "../../src/themes/catalog";
+import { defaultTheme } from "../../src/themes/builtins";
 
 test.each(["backup", "health", "schedule", "alert", "recovery", "test"])(
   "notification responses retain the %s message kind",
@@ -229,7 +230,7 @@ test("connected diagnostics require a live sample; offline diagnostics cannot in
 test("installed themes require a display name", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
     Response.json([
-      { version: 1, file: "local.json", base: "campfire", tokens: {} },
+      { version: 1, file: "local.json", base: defaultTheme, tokens: {} },
     ]),
   );
   await expect(readThemeCatalog(new AbortController().signal)).rejects.toThrow(

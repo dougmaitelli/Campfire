@@ -2,6 +2,7 @@ import { test, expect, pageFixture, screenshot } from "./fixtures";
 import { login } from "./screens";
 import { readdirSync, readFileSync } from "node:fs";
 import type english from "../web/src/i18n/locales/en.json";
+import { defaultTheme, names } from "./themeNames";
 const dir = new URL("../web/src/i18n/locales/", import.meta.url);
 const file = readdirSync(dir)
   .sort()
@@ -108,4 +109,12 @@ test("profile language persists on the account and sets the panel request langua
     `profile-${language}-mobile.png`,
     page.getByRole("dialog", { name: labels.profile.title, exact: true }),
   );
+  await page.getByRole("combobox", { name: labels.appearance.theme }).click();
+  for (const [theme, label] of Object.entries(names)) {
+    const name =
+      theme === defaultTheme
+        ? labels.appearance.defaultTheme.replace("{{name}}", label)
+        : label;
+    await expect(page.getByRole("option", { name, exact: true })).toBeVisible();
+  }
 });

@@ -9,7 +9,8 @@ import {
   subscribeTheme,
   installedThemes,
 } from "../../themes/theme";
-import { builtIns, type ThemeKey } from "../../themes/catalog";
+import { builtIns, defaultTheme } from "../../themes/builtins";
+import type { ThemeKey } from "../../themes/catalog";
 import { Button } from "./Button";
 import { FormField } from "./FormField";
 import { Select } from "./Select";
@@ -23,10 +24,7 @@ export function ThemeField() {
     retryThemeCatalog();
   }, []);
   const names = new Map<string, number>();
-  for (const name of [
-    ...builtIns.map((base) => t(`appearance.${base}`)),
-    ...installed.map((theme) => theme.name),
-  ])
+  for (const { name } of [...builtIns, ...installed])
     names.set(name, (names.get(name) ?? 0) + 1);
   return (
     <>
@@ -39,9 +37,11 @@ export function ThemeField() {
           value={current}
           onValueChange={selectTheme}
         >
-          {builtIns.map((theme) => (
-            <option key={theme} value={theme}>
-              {t(`appearance.${theme}`)}
+          {builtIns.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {id === defaultTheme
+                ? t("appearance.defaultTheme", { name })
+                : name}
             </option>
           ))}
           {installed.map((theme) => (

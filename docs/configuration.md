@@ -45,7 +45,7 @@ services:
       - ./themes:/var/lib/campfire/themes:ro
 ```
 
-The panel process must be able to read the files. Recreate the container after adding the mount; restart it after editing the files, then reload the browser. No image rebuild is needed. Users choose the installed names under **My profile → Theme**. The picker saves the filename, including `.json`, in this browser, not in the account or under the display name. Renaming the display name keeps the selection; renaming or removing the file falls back to Campfire.
+The panel process must be able to read the files. Recreate the container after adding the mount; restart it after editing the files, then reload the browser. No image rebuild is needed. Users choose the installed names under **My profile → Theme**. The picker saves the filename, including `.json`, in this browser, not in the account or under the display name. Renaming the display name keeps the selection; renaming or removing the file falls back to Cinder.
 
 The catalog is public so themes also work before sign-in. Do not store secrets in manifests. Invalid files are skipped with a panel log warning. Files larger than 16 KiB, nested directories, and symbolic links are not loaded. Use a dedicated directory with at most 512 entries, including non-theme files and directories. A larger directory is skipped entirely with a warning. Within that budget, up to 128 themes are loaded in filename order.
 

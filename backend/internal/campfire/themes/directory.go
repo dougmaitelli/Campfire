@@ -90,11 +90,19 @@ func loadFile(c *Catalog, dir string, entry fs.DirEntry) error {
 		return errors.New("theme exceeds 16 KiB")
 	}
 
+	var m Manifest
+	if err := decodeManifest(data, &m); err != nil {
+		return err
+	}
+
+	return c.Register(entry.Name(), m)
+}
+
+func decodeManifest(data []byte, dst any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 
-	var m Manifest
-	if err := dec.Decode(&m); err != nil {
+	if err := dec.Decode(dst); err != nil {
 		return fmt.Errorf("invalid manifest: %w", err)
 	}
 
@@ -102,5 +110,5 @@ func loadFile(c *Catalog, dir string, entry fs.DirEntry) error {
 		return errors.New("unexpected data after manifest")
 	}
 
-	return c.Register(entry.Name(), m)
+	return nil
 }

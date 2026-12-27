@@ -4,13 +4,9 @@ For installation, see [installed panel themes](../configuration.md#installed-pan
 
 ## Update a built-in theme
 
-Built-in themes use the same compiler as installed themes, but the UI loads their generated CSS without a catalog request. After editing a manifest in `web/src/themes/builtins/`, run this from the repository root:
+Add or edit **one JSON file** in `backend/internal/campfire/themes/builtins/`. Copy a nearby palette, choose a unique lowercase filename such as `pine-green.json`, and set `name`, `colorScheme` (`dark` or `light`), `surfaceGrain`, the complete `tokens` palette and optional `appearance`. The filename without `.json` is the saved ID and the base available to installed themes. Built-ins have no `base`. The picker uses `name` in every language; only the default marker is translated.
 
-```sh
-go -C backend generate ./internal/campfire/themes
-```
-
-Commit `web/src/themes/builtins.css` with the manifest changes. The Go tests reject stale CSS.
+Run `go -C backend test ./internal/campfire/themes/...` and `pnpm --dir web run build`. The build discovers the manifests and compiles each into a separate stylesheet. The browser loads only the selected base and keeps it visible while a replacement loads. Do not register the theme or commit generated CSS. Change `web/src/themes/default.json` only to choose a different application default.
 
 ## Path from manifest to component
 

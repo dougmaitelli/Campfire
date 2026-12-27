@@ -1,9 +1,17 @@
 # syntax=docker/dockerfile:1
+FROM golang:1.27-alpine AS theme-assets
+WORKDIR /src/backend
+COPY backend/go.mod backend/go.sum ./
+COPY backend/internal/campfire/themes/ internal/campfire/themes/
+RUN go run ./internal/campfire/themes/generate > /themes.json
+
 FROM node:26-alpine AS web-source
 WORKDIR /src/web
 RUN npm install --global pnpm@11.28.5
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
+COPY --from=theme-assets /themes.json /themes.json
+ENV CAMPFIRE_THEME_ASSETS=/themes.json
 COPY web/ ./
 
 FROM web-source AS frontend

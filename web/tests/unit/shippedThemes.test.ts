@@ -1,10 +1,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { expect, test } from "vitest";
-import { builtIns } from "../../src/themes/catalog";
+import { builtIns } from "../../src/themes/builtins";
 
 interface Manifest {
   version: number;
-  base: string;
+  name: string;
+  base?: string;
   tokens: Record<string, string>;
 }
 function manifests(dir: string) {
@@ -17,12 +18,15 @@ function manifests(dir: string) {
       ]),
   ) as Record<string, Manifest>;
 }
-const bases = manifests("src/themes/builtins");
+const bases = manifests("../backend/internal/campfire/themes/builtins");
 const examples = manifests("../config/themes");
 test("every picker base has a version 1 manifest and all sixteen terminal colors", () => {
-  expect(Object.keys(bases).sort()).toEqual([...builtIns].sort());
-  for (const [id, m] of Object.entries(bases)) {
-    expect(m.base).toBe(id);
+  expect(Object.keys(bases).sort()).toEqual(builtIns.map((t) => t.id).sort());
+  for (const { id, name, background } of builtIns) {
+    const m = bases[id]!;
+    expect(m.base).toBeUndefined();
+    expect(m.name).toBe(name);
+    expect(m.tokens.bg).toBe(background);
     expect(m.version).toBe(1);
     expect(
       Object.keys(m.tokens).filter((k) => k.startsWith("ansi-")),
@@ -40,11 +44,7 @@ function luminance(hex: string) {
 test.each(Object.entries({ ...bases, ...examples }))(
   "%s has legible text, action and status palette pairs after inheritance",
   (_, m) => {
-    const t = {
-      ...bases.campfire!.tokens,
-      ...bases[m.base]!.tokens,
-      ...m.tokens,
-    };
+    const t = m.base ? { ...bases[m.base]!.tokens, ...m.tokens } : m.tokens;
     const pairs = [
       ...["bg", "surface", "control-bg", "sidebar-bg"].flatMap((bg) =>
         ["text", "muted"].map((fg) => [fg, bg]),
@@ -54,7 +54,7 @@ test.each(Object.entries({ ...bases, ...examples }))(
         `${fg}-surface`,
       ]),
       ...["accent", "secondary", "danger-accent"].map((bg) => [
-        t["on-fill"] ? "on-fill" : "bg",
+        t["on-fill"] === "var(--bg)" ? "bg" : "on-fill",
         bg,
       ]),
     ];

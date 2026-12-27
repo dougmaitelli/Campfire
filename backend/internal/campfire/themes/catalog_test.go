@@ -18,7 +18,10 @@ func TestDirectoryIsolatesBadFiles(t *testing.T) {
 		}
 	}
 
-	const good = `{"version":1,"name":"Winter","base":"fjord","tokens":{"ansi-blue":"#abcdef","corner-unit":"1.25px"}}`
+	good := string(encodeFixture(t, Manifest{
+		Version: 1, Name: "Winter", Base: testBase(t),
+		Tokens: map[string]string{"ansi-blue": "#abcdef", "corner-unit": "1.25px"},
+	}))
 	put("winter.json", good)
 	put("z.json", good)
 	put("broken.json", "{")
@@ -41,7 +44,9 @@ func TestDirectoryIsolatesBadFiles(t *testing.T) {
 }
 func TestDirectoryBudgetCountsNonThemeFiles(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "ok.json"), []byte(`{"version":1,"name":"Valid","base":"campfire","tokens":{}}`), 0600); err != nil {
+	valid := encodeFixture(t, Manifest{Version: 1, Name: "Valid", Base: testBase(t), Tokens: map[string]string{}})
+
+	if err := os.WriteFile(filepath.Join(dir, "ok.json"), valid, 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -64,20 +69,27 @@ func TestDirectoryBudgetCountsNonThemeFiles(t *testing.T) {
 	}
 }
 
-func TestAdditionalBuiltinBases(t *testing.T) {
+func TestBuiltinBases(t *testing.T) {
+	builtins, err := CompileBuiltins()
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	var c Catalog
-	for _, base := range []string{"mocha", "emerald", "porcelain"} {
-		if err := c.Register(base+".json", Manifest{Version: 1, Name: "Variant", Base: base, Tokens: map[string]string{}}); err != nil {
-			t.Fatal(base, err)
+	for _, theme := range builtins {
+		if err := c.Register(theme.ID+".json", Manifest{Version: 1, Name: "Variant", Base: theme.ID, Tokens: map[string]string{}}); err != nil {
+			t.Fatal(theme.ID, err)
 		}
 	}
 }
 
 func TestFocusWidthCannotHideFocus(t *testing.T) {
+	base := testBase(t)
+
 	for _, value := range []string{"0px", "1.99px", "2px", "3.75px", "4px", "4.01px"} {
 		var c Catalog
 
-		err := c.Register("test.json", Manifest{Version: 1, Name: "Test", Base: "campfire", Tokens: map[string]string{"corner-unit": "0px", "border-width": "0px", "focus-width": value}})
+		err := c.Register("test.json", Manifest{Version: 1, Name: "Test", Base: base, Tokens: map[string]string{"corner-unit": "0px", "border-width": "0px", "focus-width": value}})
 
 		wantValid := value == "2px" || value == "3.75px" || value == "4px"
 		if (err == nil) != wantValid {
@@ -87,6 +99,8 @@ func TestFocusWidthCannotHideFocus(t *testing.T) {
 }
 
 func TestBackgroundTokens(t *testing.T) {
+	base := testBase(t)
+
 	for value, valid := range map[string]bool{
 		"#313244":   true,
 		"#334455aa": true,
@@ -101,7 +115,7 @@ func TestBackgroundTokens(t *testing.T) {
 		for _, key := range []string{"sidebar-background", "button-background"} {
 			var c Catalog
 
-			err := c.Register("test.json", Manifest{Version: 1, Name: "Test", Base: "campfire", Tokens: map[string]string{key: value}})
+			err := c.Register("test.json", Manifest{Version: 1, Name: "Test", Base: base, Tokens: map[string]string{key: value}})
 			if (err == nil) != valid {
 				t.Errorf("%s %q: %v", key, value, err)
 			}
@@ -112,7 +126,9 @@ func TestBackgroundTokens(t *testing.T) {
 func TestRegisterValidatesEverySource(t *testing.T) {
 	var c Catalog
 
-	m := Manifest{Version: 1, Name: "Winter", Base: "fjord", Tokens: map[string]string{}}
+	valid := testBase(t)
+	m := Manifest{Version: 1, Name: "Winter", Base: valid, Tokens: map[string]string{}}
+
 	if err := c.Register("winter.json", m); err != nil {
 		t.Fatal(err)
 	}
@@ -130,12 +146,14 @@ func TestRegisterValidatesEverySource(t *testing.T) {
 
 	m.Tokens = map[string]string{}
 
-	m.Base = "other.json"
-	if c.Register("bad.json", m) == nil {
-		t.Fatal("non-built-in base")
+	for _, base := range []string{"", "unregistered-theme", valid + ".json", "../" + valid} {
+		m.Base = base
+		if c.Register("bad.json", m) == nil {
+			t.Fatalf("accepted non-built-in base %q", base)
+		}
 	}
 
-	m.Base = "campfire"
+	m.Base = valid
 
 	m.Version = 2
 	if c.Register("v2.json", m) == nil {

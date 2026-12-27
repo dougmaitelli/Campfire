@@ -1,5 +1,4 @@
 @import "./themes/foundation.css";
-@import "./themes/builtins.css";
 
 :root {
   --page-gutter: 32px;

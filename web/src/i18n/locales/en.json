@@ -550,12 +550,7 @@
     "retryCatalog": "Retry loading themes",
     "namedFile": "{{name}} ({{file}})",
     "theme": "Theme",
-    "campfire": "Campfire (default)",
-    "parchment": "Parchment",
-    "fjord": "Fjord",
-    "mocha": "Mocha",
-    "emerald": "Emerald",
-    "porcelain": "Porcelain",
+    "defaultTheme": "{{name}} (default)",
     "localPreference": "Applies immediately in this browser."
   },
   "accountMenu": {
@@ -1188,6 +1183,7 @@
     "working": "Working…"
   },
   "main": {
+    "stylesUnavailable": "Campfire could not load its styles. Reload the page to try again.",
     "unableToStartCampfireRootElementWasNotFound": "Unable to start Campfire: root element was not found"
   },
   "dataSize": {

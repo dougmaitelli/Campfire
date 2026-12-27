@@ -4,6 +4,17 @@
 // Icons are checked in; normal builds do not require a browser.
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { chromium } from "../e2e/node_modules/@playwright/test/index.mjs";
+import defaults from "../web/src/themes/default.json" with { type: "json" };
+
+const { tokens } = JSON.parse(
+  await readFile(
+    new URL(
+      `../backend/internal/campfire/themes/builtins/${defaults.defaultTheme}.json`,
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
 
 const directory = new URL("../web/public/icons/", import.meta.url);
 const svg = await readFile(
@@ -21,14 +32,14 @@ try {
     ["apple-touch-icon.png", 180, 0.8],
   ]) {
     const data = await page.evaluate(
-      async ({ svg, size, scale }) => {
+      async ({ svg, size, scale, background }) => {
         const image = new Image();
         image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
         await image.decode();
         const canvas = document.createElement("canvas");
         canvas.width = canvas.height = size;
         const context = canvas.getContext("2d");
-        context.fillStyle = "#1c1c18";
+        context.fillStyle = background;
         context.fillRect(0, 0, size, size);
         // The maskable artwork fits entirely inside the central 80% safe circle.
         const height = size * scale;
@@ -42,7 +53,7 @@ try {
         );
         return canvas.toDataURL("image/png").split(",")[1];
       },
-      { svg, size, scale },
+      { svg, size, scale, background: tokens.bg },
     );
     await writeFile(new URL(name, directory), Buffer.from(data, "base64"));
   }

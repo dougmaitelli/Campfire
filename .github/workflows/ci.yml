@@ -150,6 +150,7 @@ jobs:
           cache-dependency-path: |
             e2e/pnpm-lock.yaml
             web/pnpm-lock.yaml
+      - *setup-go
       - run: make dependencies-frontend
       - if: needs.changes.outputs.app == 'true'
         run: make format-check-frontend lint-frontend test-frontend build-ui

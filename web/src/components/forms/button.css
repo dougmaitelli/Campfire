@@ -143,7 +143,7 @@ input[type="file"]:not(:disabled)::file-selector-button:hover {
 .button:disabled,
 input[type="file"]:disabled::file-selector-button {
   border-color: var(--border);
-  --_button-fill: var(--surface-hover);
+  --_button-fill: color-mix(in srgb, var(--surface-hover) 82%, var(--muted));
   color: var(--muted);
   cursor: default;
   box-shadow: var(

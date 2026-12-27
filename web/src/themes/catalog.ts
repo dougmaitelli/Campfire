@@ -1,29 +1,27 @@
 import { validThemeToken } from "./appearance";
 import { readJSONArray } from "../api/client";
+import { builtIns, type BaseTheme } from "./builtins";
 
-export const builtIns = [
-  "campfire",
-  "parchment",
-  "fjord",
-  "mocha",
-  "emerald",
-  "porcelain",
-] as const;
-export type BaseTheme = (typeof builtIns)[number];
 export type ThemeKey = BaseTheme | `${string}.json`;
+
 export interface InstalledTheme {
   file: `${string}.json`;
   name: string;
   base: BaseTheme;
   tokens: Record<string, string>;
 }
-type ThemeManifest = InstalledTheme & { version: number };
+type ThemeManifest = Omit<InstalledTheme, "base"> & {
+  version: number;
+  base: string;
+};
 
-function safeTheme(theme: ThemeManifest): boolean {
+function safeTheme(
+  theme: ThemeManifest,
+): theme is InstalledTheme & { version: number } {
   return (
     theme.version === 1 &&
     !!theme.name &&
-    builtIns.includes(theme.base) &&
+    builtIns.some(({ id }) => id === theme.base) &&
     theme.file.endsWith(".json") &&
     !/[\\/]/.test(theme.file) &&
     Object.entries(theme.tokens).every(([key, token]) =>

@@ -1,4 +1,16 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+import {
+  defaultLabel,
+  defaultTheme,
+  Emerald,
+  Fjord,
+  installed,
+  Mocha,
+  names,
+  northernLightsBase,
+  Parchment,
+  Porcelain,
+} from "./themeNames";
 import { test, expect } from "./fixtures";
 import { login, openServerTab } from "./screens";
 
@@ -11,6 +23,111 @@ async function seedTheme(page: Page, baseURL: string, theme: string) {
     { origin: new URL(baseURL).origin, theme },
   );
 }
+
+const themeSheet = "link[rel='stylesheet'][href*='/assets/theme-']";
+
+for (const [selection, base, background] of [
+  [null, defaultTheme, "rgb(24, 25, 27)"],
+  [Parchment, Parchment, "rgb(246, 242, 233)"],
+  ["northern-lights.json", northernLightsBase, "rgb(16, 38, 34)"],
+] as const) {
+  test(`startup loads only the stylesheet for ${selection ?? "the default theme"}`, async ({
+    page,
+    baseURL,
+  }) => {
+    if (selection) await seedTheme(page, baseURL!, selection);
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (/\/assets\/theme-.*\.css$/.test(pathname)) requests.push(pathname);
+    });
+    await page.goto("/");
+    await expect(page.locator("#auth-title")).toBeVisible();
+    await expect(page.locator("body")).toHaveCSS(
+      "background-color",
+      background,
+    );
+    await expect(page.locator("html")).toHaveAttribute("data-theme", base);
+    if (selection === null) {
+      const color = await page
+        .locator('meta[name="theme-color"]')
+        .getAttribute("content");
+      expect(color).toMatch(/^#[a-f\d]{6}$/i);
+      const manifest = await page.request.get("/manifest.webmanifest");
+      expect(await manifest.json()).toMatchObject({
+        theme_color: color,
+        background_color: color,
+      });
+    }
+    const sheet = page.locator(themeSheet);
+    await expect(sheet).toHaveCount(1);
+    await expect(sheet).toHaveAttribute(
+      "href",
+      new RegExp(`/assets/theme-${base}-[^/]+\\.css$`),
+    );
+    expect(requests).toEqual([
+      await sheet.evaluate(
+        (link: HTMLLinkElement) => new URL(link.href).pathname,
+      ),
+    ]);
+  });
+}
+
+async function openProfile(page: Page) {
+  await page
+    .getByRole("button", { name: "Account options for Developer", exact: true })
+    .click();
+  await page.getByRole("button", { name: "My profile", exact: true }).click();
+}
+
+test("a delayed stylesheet leaves the current theme visible and cannot override a later choice", async ({
+  page,
+}) => {
+  await login(page);
+  await openProfile(page);
+  const picker = page.getByRole("combobox", { name: "Theme", exact: true });
+  const root = page.locator("html");
+  const body = page.locator("body");
+  const savedTheme = () =>
+    page.evaluate(() => localStorage.getItem("campfire:theme"));
+  const original = await savedTheme();
+  let route!: Route;
+  await page.route(`**/assets/theme-${Parchment}-*.css`, (request) => {
+    route = request;
+  });
+  await picker.click();
+  await page
+    .getByRole("option", { name: names[Parchment]!, exact: true })
+    .click();
+  await expect.poll(() => route).toBeDefined();
+  try {
+    await expect(root).toHaveAttribute("data-theme", defaultTheme);
+    await expect(body).toHaveCSS("background-color", "rgb(24, 25, 27)");
+    expect(await savedTheme()).toBe(original);
+    await picker.click();
+    await page
+      .getByRole("option", { name: names[Fjord]!, exact: true })
+      .click();
+    await expect(root).toHaveAttribute("data-theme", Fjord);
+    await expect(body).toHaveCSS("background-color", "rgb(16, 27, 40)");
+  } finally {
+    await route.continue();
+  }
+  const response = await route.request().response();
+  expect(response?.ok()).toBe(true);
+  await response!.finished();
+  // Let the browser dispatch the stylesheet load and paint the result.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect(picker).toHaveText(names[Fjord]!);
+  expect(await savedTheme()).toBe(Fjord);
+  await expect(root).toHaveAttribute("data-theme", Fjord);
+  await expect(body).toHaveCSS("background-color", "rgb(16, 27, 40)");
+});
 
 test("profile retries unavailable themes and distinguishes colliding names", async ({
   page,
@@ -25,9 +142,9 @@ test("profile retries unavailable themes and distinguishes colliding names", asy
     return route.fulfill({
       json: ["first", "second"].map((file, i) => ({
         file: `${file}.json`,
-        name: "Fjord",
+        name: names[Fjord],
         version: 1,
-        base: "fjord",
+        base: Fjord,
         tokens: {
           bg: i === 0 ? "#123456" : "#654321",
           "sidebar-background":
@@ -38,17 +155,14 @@ test("profile retries unavailable themes and distinguishes colliding names", asy
   });
   await login(page);
   const startupAttempts = attempts;
-  await page
-    .getByRole("button", { name: "Account options for Developer", exact: true })
-    .click();
-  await page.getByRole("button", { name: "My profile", exact: true }).click();
+  await openProfile(page);
   const retry = page.getByRole("button", { name: "Retry loading themes" });
   await expect(retry).toBeVisible();
   expect(attempts).toBeGreaterThan(startupAttempts);
   online = true;
   await retry.click();
   const picker = page.getByRole("combobox", { name: "Theme", exact: true });
-  await expect(picker).toHaveText("Fjord (first.json)");
+  await expect(picker).toHaveText(`${names[Fjord]} (first.json)`);
   const sidebar = page.locator(".desktop-sidebar");
   await expect(sidebar).toHaveCSS("background-image", "none");
   await expect(sidebar).toHaveCSS("background-color", "rgb(18, 52, 86)");
@@ -58,10 +172,10 @@ test("profile retries unavailable themes and distinguishes colliding names", asy
   );
   await picker.click();
   await expect(
-    page.getByRole("option", { name: "Fjord", exact: true }),
+    page.getByRole("option", { name: names[Fjord]!, exact: true }),
   ).toBeVisible();
   await page
-    .getByRole("option", { name: "Fjord (second.json)", exact: true })
+    .getByRole("option", { name: `${names[Fjord]} (second.json)`, exact: true })
     .click();
   await expect(page.locator("body")).toHaveCSS(
     "background-color",
@@ -72,7 +186,7 @@ test("profile retries unavailable themes and distinguishes colliding names", asy
     /linear-gradient\(135deg/,
   );
   await picker.click();
-  await page.getByRole("option", { name: "Fjord", exact: true }).click();
+  await page.getByRole("option", { name: names[Fjord]!, exact: true }).click();
   await expect(sidebar).toHaveCSS("background-image", /radial-gradient/);
 });
 
@@ -92,7 +206,7 @@ for (const [kind, background] of [
             file: "buttons.json",
             name: "Buttons",
             version: 1,
-            base: "fjord",
+            base: Fjord,
             tokens: {
               "button-background": background,
             },
@@ -148,17 +262,17 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
 }) => {
   await login(page);
   const root = page.locator("html");
-  await expect(root).toHaveAttribute("data-theme", "campfire");
+  await expect(root).toHaveAttribute("data-theme", defaultTheme);
   await expect(page.locator("body")).toHaveCSS(
     "background-color",
-    "rgb(28, 28, 24)",
+    "rgb(24, 25, 27)",
   );
   const other = await context.newPage();
   try {
     await other.goto(page.url());
     await expect(other.locator("html")).toHaveAttribute(
       "data-theme",
-      "campfire",
+      defaultTheme,
     );
     let streams = 0;
     other.on("request", (r) => {
@@ -187,18 +301,7 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
     await expect(counter).toHaveText("2 / 3");
     const originalStreams = streams;
     expect(originalStreams).toBeGreaterThan(0);
-    const openProfile = async () => {
-      await page
-        .getByRole("button", {
-          name: "Account options for Developer",
-          exact: true,
-        })
-        .click();
-      await page
-        .getByRole("button", { name: "My profile", exact: true })
-        .click();
-    };
-    await openProfile();
+    await openProfile(page);
     const picker = page.getByRole("combobox", { name: "Theme", exact: true });
     const change = async (name: string) => {
       await picker.click();
@@ -209,7 +312,7 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
       .getByRole("dialog")
       .locator("footer")
       .getByRole("button", { name: "Cancel", exact: true });
-    await change("Parchment");
+    await change(names[Parchment]!);
     await expect(cancelButton).toHaveCSS(
       "background-color",
       "rgb(255, 253, 247)",
@@ -223,7 +326,7 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
     );
     await expect(other.locator("html")).toHaveAttribute(
       "data-theme",
-      "parchment",
+      Parchment,
     );
     await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
       "content",
@@ -258,13 +361,14 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
     });
     expect(contrast).toBeGreaterThanOrEqual(4.5);
     expect(streams).toBe(originalStreams);
-    for (const [name, scheme, background] of [
-      ["Mocha", "dark", "rgb(30, 30, 46)"],
-      ["Emerald", "dark", "rgb(16, 37, 30)"],
-      ["Porcelain", "light", "rgb(238, 243, 248)"],
+    for (const [theme, scheme, background] of [
+      [Mocha, "dark", "rgb(30, 30, 46)"],
+      [Emerald, "dark", "rgb(16, 37, 30)"],
+      [Porcelain, "light", "rgb(238, 243, 248)"],
     ] as const) {
-      await change(name);
-      if (name === "Emerald") {
+      await change(names[theme]!);
+      await expect(root).toHaveAttribute("data-theme", theme);
+      if (theme === Emerald) {
         await expect(cancelButton).toHaveCSS(
           "background-image",
           /linear-gradient/,
@@ -276,34 +380,31 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
         );
         await expect(cancelButton).toHaveCSS(
           "background-color",
-          name === "Mocha" ? "rgb(39, 39, 56)" : "rgb(252, 253, 255)",
+          theme === Mocha ? "rgb(39, 39, 56)" : "rgb(252, 253, 255)",
         );
       }
       await expect(sidebar).toHaveCSS(
         "background-image",
-        name === "Emerald" ? /radial-gradient/ : "none",
+        theme === Emerald ? /radial-gradient/ : "none",
       );
       await expect(root).toHaveCSS("color-scheme", scheme);
       await expect(page.locator("body")).toHaveCSS(
         "background-color",
         background,
       );
-      await expect(other.locator("html")).toHaveAttribute(
-        "data-theme",
-        name.toLowerCase(),
-      );
+      await expect(other.locator("html")).toHaveAttribute("data-theme", theme);
     }
-    await change("Fjord");
+    await change(names[Fjord]!);
     await expect(root).toHaveCSS("color-scheme", "dark");
     await page.reload();
-    await expect(root).toHaveAttribute("data-theme", "fjord");
+    await expect(root).toHaveAttribute("data-theme", Fjord);
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
       "rgb(16, 27, 40)",
     );
-    await openProfile();
-    await expect(picker).toHaveText("Fjord");
-    await change("Northern Lights");
+    await openProfile(page);
+    await expect(picker).toHaveText(names[Fjord]!);
+    await change(installed.northernLights);
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
       "rgb(16, 38, 34)",
@@ -314,19 +415,19 @@ test("profile themes recolor the panel and persist across reloads and tabs", asy
     );
     await expect(root).toHaveCSS("color-scheme", "dark");
     await page.reload();
-    await openProfile();
-    await expect(picker).toHaveText("Northern Lights");
-    await change("Soft Paper");
+    await openProfile(page);
+    await expect(picker).toHaveText(installed.northernLights);
+    await change(installed.softPaper);
     await expect(output.locator(".xterm-rows")).toHaveCSS(
       "font-family",
       /^"?Consolas"?, monospace$/,
     );
     await expect(counter).toHaveText("2 / 3");
     expect(streams).toBe(originalStreams);
-    await change("Campfire (default)");
+    await change(defaultLabel);
     await expect(other.locator("html")).toHaveAttribute(
       "data-theme",
-      "campfire",
+      defaultTheme,
     );
   } finally {
     await other.close();

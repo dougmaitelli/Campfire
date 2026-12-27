@@ -1,4 +1,14 @@
 import type { Page } from "@playwright/test";
+import {
+  defaultLabel,
+  Emerald,
+  Fjord,
+  installed,
+  Mocha,
+  names,
+  Parchment,
+  Porcelain,
+} from "./themeNames";
 import { loginWithApi } from "./auth";
 import { login } from "./screens";
 import { test, expect, prepareScreenshot } from "./fixtures";
@@ -85,16 +95,23 @@ test("retrying a failed theme catalog makes installed themes available", async (
 }) => {
   const catalog = "**/api/v1/public/themes";
   await page.route(catalog, (route) => route.abort());
-  const { drawer, picker } = await profile(page);
+  const { drawer, picker, choose } = await profile(page);
   const retry = drawer.getByRole("button", { name: "Retry loading themes" });
   const message = drawer.getByText(/Installed themes could not be loaded/);
   await expect(message).toBeVisible();
+  await expect(picker).toHaveText(defaultLabel);
+  await choose(names[Fjord]!);
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(16, 27, 40)",
+  );
   await page.unroute(catalog);
   await retry.click();
   await expect(message).toBeHidden();
+  await expect(picker).toHaveText(names[Fjord]!);
   await picker.click();
   await expect(
-    page.getByRole("option", { name: "Graphite Grid" }),
+    page.getByRole("option", { name: installed.graphiteGrid }),
   ).toBeVisible();
 });
 
@@ -102,7 +119,7 @@ test("optional version 1 appearance is loaded from disk, inherited and cleared",
   page,
 }) => {
   const { drawer, picker, choose, button } = await profile(page);
-  await choose("Graphite Grid");
+  await choose(installed.graphiteGrid);
   await expect(button).toHaveCSS("border-radius", "0px");
   await expect(button).toHaveCSS("box-shadow", "none");
   await expect(picker).toHaveCSS("border-radius", "0px");
@@ -120,8 +137,8 @@ test("optional version 1 appearance is loaded from disk, inherited and cleared",
       }
     });
   expect(await fileRadius()).toBe("0px");
-  await choose("Soft Paper");
-  expect(await fileRadius()).toBe("7px");
+  await choose(installed.softPaper);
+  await expect.poll(fileRadius).toBe("7px");
   await expect(button).toHaveCSS("border-radius", "7px");
   await expect(button).toHaveCSS(
     "background-image",
@@ -157,7 +174,7 @@ test("optional version 1 appearance is loaded from disk, inherited and cleared",
   await expect(focused).toBeVisible();
   await expect(focused).not.toHaveCSS("outline-style", "none");
   await page.emulateMedia({ forcedColors: "none" });
-  await choose("Campfire (default)");
+  await choose(names[Fjord]!);
   await expect(drawer).toHaveCSS("border-top-left-radius", "0px");
   await expect(button).not.toHaveCSS("box-shadow", "none");
   await expect(page.locator("html")).not.toHaveAttribute(
@@ -171,22 +188,23 @@ test("built-in themes distinguish button depth, headings and popup surfaces", as
 }) => {
   const { drawer, picker, choose, button } = await profile(page);
   const heading = drawer.getByRole("heading", { name: "My profile" });
-  for (const name of ["Mocha", "Parchment", "Porcelain", "Emerald"]) {
-    await choose(name);
-    if (name === "Emerald") {
+  for (const theme of [Mocha, Parchment, Porcelain, Emerald] as const) {
+    await choose(names[theme]!);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    if (theme === Emerald) {
       await expect(button).toHaveCSS("border-radius", "4px");
       await expect(button).not.toHaveCSS("box-shadow", "none");
       await expect(picker).not.toHaveCSS("border-radius", "4px");
     } else {
       await expect(button).toHaveCSS("box-shadow", "none");
     }
-    if (name === "Parchment") {
+    if (theme === Parchment) {
       await expect(heading).toHaveCSS("font-family", /Georgia/);
       await expect(picker).not.toHaveCSS("font-family", /Georgia/);
     } else {
       await expect(heading).not.toHaveCSS("font-family", /Georgia/);
     }
-    if (name === "Mocha") {
+    if (theme === Mocha) {
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await button.hover();
       await page.mouse.down();
@@ -199,17 +217,17 @@ test("built-in themes distinguish button depth, headings and popup surfaces", as
     const menu = page.getByRole("listbox");
     await expect(menu).toBeVisible();
     await expect(menu).not.toHaveCSS("box-shadow", "none");
-    if (name === "Parchment")
+    if (theme === Parchment)
       await expect(menu).toHaveCSS("box-shadow", /0px 4px 16px/);
-    if (name === "Porcelain")
+    if (theme === Porcelain)
       await expect(menu).toHaveCSS("box-shadow", /0px 3px 10px/);
     await page.keyboard.press("Escape");
   }
 });
 
 for (const [theme, width] of [
-  ["Graphite Grid", 1400],
-  ["Soft Paper", 390],
+  [installed.graphiteGrid, 1400],
+  [installed.softPaper, 390],
 ] as const) {
   test(`installed appearance ${theme} at ${width}px`, async ({ page }) => {
     const { drawer, choose } = await profile(page);

@@ -135,6 +135,7 @@ Campfire-generated inbox alerts use the recipient’s saved language (English if
 
 ## Appearance
 
+Cinder is the default. If your saved theme is no longer available, Campfire uses the default.
 In **My profile → Theme**, choose a built-in theme or one
 [installed by the operator](/Campfire/configuration/#installed-panel-themes).
 The change applies immediately across Campfire tabs, including the sign-in

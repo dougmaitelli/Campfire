@@ -138,14 +138,12 @@ async function rebuild() {
 
 function scheduleRebuild(_event, filename) {
   if (!filename) return;
-  const path = filename.toString();
+  const path = filename.toString().replaceAll("\\", "/");
   const mockDiscordAsset =
-    mock &&
-    path
-      .replaceAll("\\", "/")
-      .startsWith("internal/devfixture/integrations/discord-viewer/");
+    mock && path.startsWith("internal/devfixture/integrations/discord-viewer/");
   if (
     !path.endsWith(".go") &&
+    !path.startsWith("internal/campfire/themes/builtins/") &&
     path !== "go.mod" &&
     path !== "go.sum" &&
     !mockDiscordAsset

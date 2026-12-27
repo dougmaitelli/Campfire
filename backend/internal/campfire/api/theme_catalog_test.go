@@ -29,7 +29,12 @@ func TestPublicThemeCatalogIsOptionalAndRevalidates(t *testing.T) {
 		t.Fatal(empty.Code, empty.Body)
 	}
 
-	if err := catalog.Register("snow.json", themes.Manifest{Version: 1, Name: "Snow", Base: "parchment", Tokens: map[string]string{}}); err != nil {
+	builtins, err := themes.CompileBuiltins()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := catalog.Register("snow.json", themes.Manifest{Version: 1, Name: "Snow", Base: builtins[0].ID, Tokens: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}
 

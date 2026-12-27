@@ -1,19 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-
-const manifest = JSON.parse(
-  readFileSync("public/manifest.webmanifest", "utf8"),
-) as {
-  id: string;
-  name: string;
-  short_name: string;
-  start_url: string;
-  scope: string;
-  display: string;
-  theme_color: string;
-  background_color: string;
-  icons: { src: string; sizes: string; purpose: string; type: string }[];
-};
+import manifest from "../../manifest.json";
 
 test("installation has stable same-origin identity and starts at the panel, not a private deep link", () => {
   expect(manifest.id).toBe("/");
@@ -22,8 +9,6 @@ test("installation has stable same-origin identity and starts at the panel, not 
   expect(manifest.display).toBe("standalone");
   expect(manifest.name).toBe("Campfire");
   expect(manifest.short_name).toBe("Campfire");
-  expect(manifest.theme_color).toBe("#1c1c18");
-  expect(manifest.background_color).toBe("#1c1c18");
 });
 
 test("manifest icons exist at their advertised PNG sizes, with a separate maskable icon", () => {
@@ -45,9 +30,6 @@ test("entrypoint links the manifest and a real Apple touch icon", () => {
   expect(
     document.querySelector('link[rel="manifest"]')?.getAttribute("href"),
   ).toBe("/manifest.webmanifest");
-  expect(
-    document.querySelector('meta[name="theme-color"]')?.getAttribute("content"),
-  ).toBe(manifest.theme_color);
   const icon = document.querySelector('link[rel="apple-touch-icon"]');
   expect(icon?.getAttribute("href")).toBe("/icons/apple-touch-icon.png");
   const png = readFileSync("public/icons/apple-touch-icon.png");

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -9,24 +8,7 @@ import (
 )
 
 func TestShippedThemes(t *testing.T) {
-	root := "../../../../.."
-	dir := filepath.Join(root, "web/src/themes")
-
-	want, err := stylesheet(filepath.Join(dir, "builtins"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := os.ReadFile(filepath.Join(dir, "builtins.css"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(got) != want {
-		t.Fatal("built-in CSS is stale: run go generate ./internal/campfire/themes from backend/")
-	}
-
-	examples := filepath.Join(root, "config/themes")
+	examples := filepath.Join("../../../../..", "config/themes")
 
 	files, err := filepath.Glob(filepath.Join(examples, "*.json"))
 	if err != nil {

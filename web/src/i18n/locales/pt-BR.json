@@ -550,12 +550,7 @@
     "retryCatalog": "Tentar carregar os temas novamente",
     "namedFile": "{{name}} ({{file}})",
     "theme": "Tema",
-    "campfire": "Campfire (padrão)",
-    "parchment": "Parchment",
-    "fjord": "Fjord",
-    "mocha": "Mocha",
-    "emerald": "Emerald",
-    "porcelain": "Porcelain",
+    "defaultTheme": "{{name}} (padrão)",
     "localPreference": "Aplicado imediatamente neste navegador."
   },
   "accountMenu": {
@@ -1188,6 +1183,7 @@
     "working": "Processando…"
   },
   "main": {
+    "stylesUnavailable": "O Campfire não conseguiu carregar os estilos. Recarregue a página para tentar novamente.",
     "unableToStartCampfireRootElementWasNotFound": "Não foi possível iniciar o Campfire: elemento raiz não encontrado"
   },
   "dataSize": {
