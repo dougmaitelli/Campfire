@@ -6,6 +6,8 @@ overrides:
   "@emnapi/runtime": 1.11.3
   # SVGO 4 and css-select 6 still request the vulnerable 7.x selector parser.
   "css-what@^7.0.0": 8.1.0
+  # css-select 6 requests domutils 3, which lacks the traversal fixes in 4.1.
+  "domutils@^3.2.2": 4.1.2
 
 allowBuilds:
   esbuild: true
