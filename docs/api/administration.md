@@ -150,9 +150,9 @@ and [server tabs](/Campfire/api/servers/#plugin-tabs).
 
 Only a signed-in administrator using a browser session can use these routes. Campfire rejects **View as** sessions and bearer tokens, even with `*`. Include the session's `X-CSRF-Token` on every write, including preview.
 
-For writes under `/plugins/{id}`, send the reviewed plugin's JSON `revision` in double quotes as `If-Match: "revision"`. [Retry](#plugin-activity-and-retries) requires the run's quoted revision instead.
+`If-Match` is optional for writes under `/plugins/{id}`. Omit it to act on the current state, or send `If-Match: "revision"` to require the version you reviewed. Use the plugin's `revision` except for [retries](#plugin-activity-and-retries), which use the run's `revision`. The Campfire UI always sends it.
 
-Send exactly one strong, nonempty tag. A missing `If-Match` returns `428`; a malformed value, weak tag, wildcard or list returns `400`. A stale revision returns `412`. Review the changes before resubmitting. Never substitute the latest revision automatically.
+An empty or malformed tag, weak tag, wildcard or list returns `400`. A stale revision returns `412`. Review the changes before resubmitting.
 
 | Method and path                           | Request                            | Result                                                                      |
 | ----------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------- |
@@ -194,13 +194,13 @@ Disable an enabled plugin before [replacement, rollback or removal](/Campfire/pl
 
 `check-update` checks the installed source immediately, regardless of `automatic`. A completed check returns `200` even when the publisher cannot be reached or the package is invalid. Inspect `error` before treating `available: false` as up to date. Checking does not advance the installation revision. To stop daily checks, send `automatic: false` in the [plugin configuration](#plugin-configuration).
 
-For `download-update`, send the **candidate digest** from the check, not the installed digest. The panel downloads and validates the archive again. A stale revision returns `412`; a changed candidate returns `409`. In either case, refresh the status and review again. Neither checking nor downloading installs code. Preview the returned bytes, disable the plugin if necessary and send the same bytes to `PUT /plugins/{id}/package` with the reviewed disabled revision. [Approve the replacement](/Campfire/plugins/#install-and-approve) separately.
+For `download-update`, send the **candidate digest** from the check, not the installed digest. The panel downloads and validates the archive again. A stale revision returns `412`; a changed candidate returns `409`. In either case, refresh the status and review again. Neither checking nor downloading installs code. Preview the returned bytes, disable the plugin if necessary and send the same bytes to `PUT /plugins/{id}/package`. To guard against intervening changes, use the revision from the disabled plugin. [Approve the replacement](/Campfire/plugins/#install-and-approve) separately.
 
 Checks and downloads can return `503` (`plugin.update_busy`) if another check is still running, or `504` (`plugin.update_timeout`) if the check exceeds its time limit. Try again later. Allow up to three minutes for a package download including the transfer to your client.
 
 ### Plugin configuration
 
-Send `settings` and `server_ids` to `PUT /plugins/{id}/configuration` with the reviewed revision in `If-Match`. You can assign up to 256 distinct servers. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
+Send `settings` and `server_ids` to `PUT /plugins/{id}/configuration`. You can assign up to 256 distinct servers. **This replaces all non-secret settings and server assignments.** Resend those you want to keep, even when rotating a credential.
 
 For a plugin with an update URL, include `automatic` to save [daily check consent](#plugin-update-checks). Omitting it preserves current consent. A rejected configuration changes neither settings nor consent. Changing only consent leaves the installation revision and running work intact.
 
@@ -241,7 +241,7 @@ Saving while enabled applies the configuration immediately without another appro
 
 ### Plugin actions
 
-Action options contain `plugin_id`, `plugin_name`, `plugin_digest` and the manifest's [actions](/Campfire/plugins/features/#named-actions). Use the [schedules API](/Campfire/api/automation/#plugin-actions) for `schedule`, the [signed endpoint](#plugin-webhooks) for `webhook` and the reviewed plugin revision for direct `manual` actions. `202` means queued, not completed.
+Action options contain `plugin_id`, `plugin_name`, `plugin_digest` and the manifest's [actions](/Campfire/plugins/features/#named-actions). Use the [schedules API](/Campfire/api/automation/#plugin-actions) for `schedule`, the [signed endpoint](#plugin-webhooks) for `webhook` and `POST /plugins/{id}/actions/{actionID}` for `manual`. `202` means queued, not completed.
 
 Direct actions share [limits with delegated runs](/Campfire/api/servers/#manual-plugin-actions). Wait before retrying `429` (`plugin.manual_limit`) or `409` (`plugin.queue_full`).
 
@@ -259,7 +259,7 @@ A successful run that requested a [server operation](/Campfire/plugins/#server-a
 
 `operation_available: true` means the operation is still available in server **Activity**. The run retains `operation_id` for audit correlation after the server or operation history is removed.
 
-Retry only when `can_retry` is true. Use the positive decimal run `id` for `{run}` without a sign or leading zeros and its quoted `revision` for `If-Match`. Each attempt gets a new revision but keeps the run ID.
+Retry only when `can_retry` is true. Use the positive decimal run `id` for `{run}` without a sign or leading zeros. Each attempt gets a new revision but keeps the run ID. To retry only the attempt you reviewed, send its quoted `revision` in `If-Match`.
 
 The original package must be enabled, the original grant and trigger must still match, and the queue must have space. `retry_blocked` or `error` explains why a retry is unavailable. If the queue fills before the retry, Campfire returns `409` (`plugin.queue_full`).
 

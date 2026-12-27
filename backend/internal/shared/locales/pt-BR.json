@@ -111,7 +111,6 @@
     "password.symbol": "um símbolo",
     "password.uppercase": "uma letra maiúscula",
     "request.content_type": "O cabeçalho Content-Type deve ser application/json.",
-    "request.if_match_required": "O cabeçalho If-Match é obrigatório.",
     "request.invalid_if_match": "If-Match deve conter uma única revisão entre aspas duplas.",
     "request.invalid_json": "Solicitação JSON inválida.",
     "schedule.changed": "O agendamento foi alterado. Recarregue e revise antes de tentar novamente.",

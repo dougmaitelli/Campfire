@@ -243,7 +243,7 @@ func TestServerPluginActions(t *testing.T) {
 		t.Fatal("expected only public manual action fields", response.Code, err, options)
 	}
 
-	expectAccess(t, member, "POST", path+run, "", http.StatusPreconditionRequired)
+	expectAccess(t, withPluginRevision(member, ""), "POST", path+run, "", http.StatusBadRequest)
 	expectAccess(t, withPluginRevision(member, stale), "POST", path+run, "", http.StatusPreconditionFailed)
 	expectAccess(t, reviewed, "POST", path+"/plugins/test.events/actions/daily", "", http.StatusConflict)
 	expectAccess(t, reviewed, "POST", path+"/plugins/test.events/actions/hook", "", http.StatusConflict)
@@ -259,7 +259,7 @@ func TestServerPluginActions(t *testing.T) {
 		t.Fatal("audit retained unverified identifiers", leaked, err)
 	}
 
-	expectAccess(t, reviewed, "POST", path+run, "", http.StatusAccepted)
+	expectAccess(t, member, "POST", path+run, "", http.StatusAccepted)
 
 	var runs []database.PluginRun
 	if err := f.db.ORM().Find(&runs).Error; err != nil || len(runs) != 1 || runs[0].Type != "manual.report" ||
@@ -357,6 +357,45 @@ func TestPluginLoginCallbackOrigin(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPluginLifecycleWithoutIfMatch(t *testing.T) {
+	f := newAccessFixture(t)
+	s := service.NewPluginService(f.db.ORM(), t.TempDir(), nil)
+	t.Cleanup(s.Close)
+	admin := authenticatedTestAPI(t, f.db, api.New(nil, nil, nil).WithPlugins(s))
+
+	const (
+		path     = "/api/v1/plugins/test.lifecycle"
+		manifest = `{"schema":1,"api_version":1,"id":"test.lifecycle","name":"Lifecycle","version":"1.0.0","permissions":["events.game"]}`
+	)
+
+	view, err := s.Install(t.Context(), pluginArchive(t, manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	approval := fmt.Sprintf(`{"digest":%q,"permissions":["events.game"],"hosts":[]}`, view.Digest)
+	archive := pluginArchive(t, strings.Replace(manifest, "1.0.0", "2.0.0", 1))
+	req := httptest.NewRequestWithContext(t.Context(), "PUT", path+"/package", bytes.NewReader(archive))
+	req.Header.Set("Content-Type", "application/zip")
+
+	response := httptest.NewRecorder()
+	admin.ServeHTTP(response, req)
+
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.Manifest.Version != "2.0.0" {
+		t.Fatal("package replacement failed", response.Code, response.Body)
+	}
+
+	// Omitting the precondition must not approve a different package.
+	expectAccess(t, admin, "POST", path+"/enable", approval, http.StatusConflict)
+	expectAccess(t, admin, "POST", path+"/rollback", `{}`, http.StatusOK)
+	expectAccess(t, withPluginRevision(admin, view.Revision), "POST", path+"/enable", approval, http.StatusPreconditionFailed)
+	expectAccess(t, admin, "POST", path+"/enable", approval, http.StatusOK)
+	expectAccess(t, admin, "DELETE", path, "", http.StatusConflict)
+	expectAccess(t, admin, "POST", path+"/disable", `{}`, http.StatusOK)
+	expectAccess(t, admin, "DELETE", path, "", http.StatusNoContent)
+	expectAccess(t, admin, "GET", path, "", http.StatusNotFound)
 }
 
 func TestPluginConfigurationJSONTypes(t *testing.T) {
@@ -467,8 +506,6 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 
 	config := fmt.Sprintf(`{"settings":{"token":"%s%s"},"server_ids":[%q]}`, secret, suffix, server.ID)
 
-	expectAccess(t, admin, "PUT", path+"/configuration", config, http.StatusPreconditionRequired)
-
 	tag := `"` + view.Revision + `"`
 	for _, tags := range [][]string{{""}, {`""`}, {"*"}, {view.Revision}, {"W/" + tag}, {tag + ", " + tag}, {tag, tag}} {
 		invalid := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -513,7 +550,7 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 		}
 	}
 
-	response = request(withPluginRevision(admin, view.Revision), "PUT", path+"/configuration", config)
+	response = request(admin, "PUT", path+"/configuration", config)
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), secret) || json.Unmarshal(response.Body.Bytes(), &view) != nil || !slices.Equal(view.ConfiguredSecrets, []string{"token"}) {
 		t.Fatal("configuration should return only the name of the secret", response.Code)
 	}
@@ -588,10 +625,9 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 		t.Fatal("rejected action retained unverified request details")
 	}
 
-	expectAccess(t, admin, "POST", path+"/actions/report", body, http.StatusPreconditionRequired)
 	expectAccess(t, reviewed, "POST", path+"/actions/report", body, http.StatusPreconditionFailed)
 	expectAccess(t, enabled, "POST", path+"/actions/report", `{"server_id":"unassigned"}`, http.StatusConflict)
-	expectAccess(t, enabled, "POST", path+"/actions/report", body, http.StatusAccepted)
+	expectAccess(t, admin, "POST", path+"/actions/report", body, http.StatusAccepted)
 
 	var queued database.PluginRun
 	if err := f.db.ORM().Where("server_id = ?", server.ID).Take(&queued).Error; err != nil ||
@@ -615,10 +651,10 @@ func TestPluginAPIProtectsSecretsAndRequiresExplicitApproval(t *testing.T) {
 	}
 
 	retry := fmt.Sprintf("%s/activity/%d/retry", path, queued.ID)
-	expectAccess(t, admin, "POST", retry, `{}`, http.StatusPreconditionRequired)
 	expectAccess(t, enabled, "POST", retry, `{}`, http.StatusPreconditionFailed)
-	expectAccess(t, withPluginRevision(admin, work.Revision), "POST", retry, `{}`, http.StatusNoContent)
+	expectAccess(t, admin, "POST", retry, `{}`, http.StatusNoContent)
 	expectAccess(t, withPluginRevision(admin, work.Revision), "POST", retry, `{}`, http.StatusConflict)
+	expectAccess(t, admin, "POST", retry, `{}`, http.StatusConflict)
 
 	// A live edit preserves a concurrent delivery failure. The response must
 	// contain the caller's translation, not the stored diagnostic key.

@@ -130,13 +130,14 @@ on the server. API tokens (including `*`) and **View as** are not accepted.
 | Method and path                                            | Request and result                                                |
 | ---------------------------------------------------------- | ----------------------------------------------------------------- |
 | `GET /servers/{id}/plugins/actions`                        | List enabled plugins with manual actions assigned to this server. |
-| `POST /servers/{id}/plugins/{pluginID}/actions/{actionID}` | Send `If-Match` and no body. Returns `202` with no body.          |
+| `POST /servers/{id}/plugins/{pluginID}/actions/{actionID}` | Send no body. Returns `202` with no body.                         |
 
 Each list entry contains `plugin_id`, `plugin_name`, an opaque `revision` and
-`actions` with `id`, `name` and optional `description`. Send the reviewed
-`revision` as a quoted `If-Match` value with the session's `X-CSRF-Token`.
-An omitted header returns `428`, a malformed tag `400`, and a stale revision
-`412`. A missing plugin, manual action or server assignment returns `409`
+`actions` with `id`, `name` and optional `description`. Send the session's
+`X-CSRF-Token`. To run only the revision you reviewed, include its quoted
+`revision` in `If-Match`. Omitting `If-Match` uses the current installation.
+A malformed tag returns `400` and a stale revision returns `412`.
+A missing plugin, manual action or server assignment returns `409`
 (`plugin.conflict`); reload and review the available actions.
 For `409` (`plugin.queue_full`), wait for pending work to finish.
 A `202` confirms queueing, not success.

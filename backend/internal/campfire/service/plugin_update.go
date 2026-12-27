@@ -116,7 +116,7 @@ func (s *PluginUpdateService) check(ctx context.Context, id, revision string, sc
 		return plugins.UpdateStatus{}, nil, err
 	}
 
-	if source.Revision != revision {
+	if revision != "" && source.Revision != revision {
 		return plugins.UpdateStatus{}, nil, plugins.ErrRevision
 	}
 

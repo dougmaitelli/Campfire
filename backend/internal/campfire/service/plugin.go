@@ -163,15 +163,15 @@ func (s *PluginService) removeRejectedModule(dir *os.File, id, digest string) {
 	}
 }
 
-// Check the revision the operator saw, then use the same generation for the
-// repository's atomic compare-and-swap in case another write races this one.
+// Without a client precondition, start from the current installation. The
+// repository still compares its generation at commit to catch racing writes.
 func (s *PluginService) reviewed(ctx context.Context, id, revision string) (plugins.Installation, error) {
 	item, err := s.store.Get(ctx, id)
 	if err != nil {
 		return plugins.Installation{}, err
 	}
 
-	if item.Generation != revision {
+	if revision != "" && item.Generation != revision {
 		return plugins.Installation{}, plugins.ErrRevision
 	}
 

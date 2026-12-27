@@ -325,7 +325,7 @@ func (r *PluginRepository) Retry(ctx context.Context, id string, run int64, revi
 			return err
 		}
 
-		if revision == "" || row.Revision != revision {
+		if revision != "" && row.Revision != revision {
 			return plugins.ErrRevision
 		}
 

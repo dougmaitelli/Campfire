@@ -114,17 +114,16 @@ func TestPluginUpdateAPI(t *testing.T) {
 	})
 
 	reviewed := withPluginRevision(admin, view.Revision)
-	expectAccess(t, admin, "POST", path+"/check-update", `{}`, http.StatusPreconditionRequired)
 	expectAccess(t, withPluginRevision(admin, "stale"), "POST", path+"/check-update", `{}`, http.StatusPreconditionFailed)
 	expectAccess(t, reviewed, "POST", path+"/check-update", `{"url":"https://another.example.com"}`, http.StatusBadRequest)
-	expectAccess(t, reviewed, "PUT", path+"/configuration", `{"settings":{},"server_ids":[],"automatic":true}`, http.StatusOK)
+	expectAccess(t, admin, "PUT", path+"/configuration", `{"settings":{},"server_ids":[],"automatic":true}`, http.StatusOK)
 	expectAccess(t, reviewed, "POST", path+"/download-update", `{"digest":"unknown"}`, http.StatusConflict)
 
 	if calls != 0 {
 		t.Fatal("invalid requests or changing preference contacted publisher")
 	}
 
-	response := request(reviewed, "POST", path+"/check-update", `{}`)
+	response := request(admin, "POST", path+"/check-update", `{}`)
 
 	var check plugins.UpdateStatus
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &check) != nil || !check.Available || check.Version != "2.0.0" || check.Digest == "" || check.Automatic {
@@ -146,7 +145,7 @@ func TestPluginUpdateAPI(t *testing.T) {
 	download := &pluginUploadRecorder{ResponseRecorder: httptest.NewRecorder()}
 	start := time.Now()
 
-	reviewed.ServeHTTP(download, req)
+	admin.ServeHTTP(download, req)
 
 	if download.writeDeadline.Before(start.Add(2*time.Minute)) || download.writeDeadline.After(time.Now().Add(2*time.Minute)) {
 		t.Fatal("download deadline", download.writeDeadline)

@@ -76,14 +76,8 @@ func (a *API) pluginRequest(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		if r.PathValue("id") != "" && r.Method != http.MethodGet && r.Method != http.MethodHead {
-			revision, ok := ifMatchRevision(r)
-			if !ok {
+			if _, ok := ifMatchRevision(r); !ok {
 				writeMessage(w, http.StatusBadRequest, localizedError("request.invalid_if_match"), nil)
-				return
-			}
-
-			if revision == "" {
-				writeMessage(w, http.StatusPreconditionRequired, localizedError("request.if_match_required"), nil)
 				return
 			}
 		}
@@ -92,9 +86,13 @@ func (a *API) pluginRequest(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// pluginRequest validates the tag before any mutation handler reads the body.
+// pluginRequest validates any supplied tag before a handler reads the body.
 func pluginMatch(r *http.Request) string {
 	tag := r.Header.Get("If-Match")
+	if tag == "" {
+		return ""
+	}
+
 	return tag[1 : len(tag)-1]
 }
 

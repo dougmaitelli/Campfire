@@ -111,7 +111,6 @@
     "password.symbol": "a symbol",
     "password.uppercase": "an uppercase letter",
     "request.content_type": "Content-Type must be application/json",
-    "request.if_match_required": "The If-Match header is required.",
     "request.invalid_if_match": "If-Match must contain a single revision in double quotes.",
     "request.invalid_json": "invalid JSON request",
     "schedule.changed": "The schedule has changed. Reload and review it before trying again.",

@@ -119,6 +119,13 @@ func TestPluginDuplicateInstallPreservesSharedAndRepairedModules(t *testing.T) {
 }
 
 func TestPluginRejectedUpdateRemovesOnlyNewModule(t *testing.T) {
+	t.Run("conditional", func(t *testing.T) { rejectRacingPluginUpdate(t, true) })
+	t.Run("unconditional", func(t *testing.T) { rejectRacingPluginUpdate(t, false) })
+}
+
+func rejectRacingPluginUpdate(t *testing.T, conditional bool) {
+	t.Helper()
+
 	ctx := t.Context()
 	_, db, _, _ := activityFixture(t)
 	s := NewPluginService(db.ORM(), t.TempDir(), nil)
@@ -146,7 +153,12 @@ func TestPluginRejectedUpdateRemovesOnlyNewModule(t *testing.T) {
 
 	m.Version = "2.0.0"
 
-	if _, err := s.Update(ctx, m.ID, first.Revision, pluginBundle(t, m, 1)); !errors.Is(err, plugins.ErrConflict) {
+	var revision string
+	if conditional {
+		revision = first.Revision
+	}
+
+	if _, err := s.Update(ctx, m.ID, revision, pluginBundle(t, m, 1)); !errors.Is(err, plugins.ErrRevision) {
 		t.Fatal("expected a stale update rejection", err)
 	}
 

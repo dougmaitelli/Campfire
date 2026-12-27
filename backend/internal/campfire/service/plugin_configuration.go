@@ -161,7 +161,7 @@ func (s *PluginService) Configure(ctx context.Context, id, revision string, c pl
 		// Consent does not affect execution. Keep the live generation, leases
 		// and grant order when the form resubmits the same runtime settings.
 		if c.Automatic != nil && maps.Equal(previousSettings, item.Settings) && sameGrant(previousServers, item.ServerIDs) {
-			if _, err := s.store.SetUpdateChecks(ctx, id, revision, *c.Automatic); err != nil {
+			if _, err := s.store.SetUpdateChecks(ctx, id, item.Generation, *c.Automatic); err != nil {
 				return plugins.View{}, err
 			}
 

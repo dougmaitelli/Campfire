@@ -156,8 +156,8 @@ func (r *ActivityRepository) PluginRunAuditTarget(ctx context.Context, id, serve
 	return target, nil
 }
 
-// RunAction queues a manual invocation against the reviewed installation and
-// returns its invocation ID only after the transaction commits.
+// RunAction queues a manual invocation against the current grant, checking
+// the installation revision when supplied.
 func (r *PluginRepository) RunAction(ctx context.Context, id, revision, server, action string, userID int64) (string, error) {
 	var runID string
 
@@ -175,7 +175,7 @@ func (r *PluginRepository) RunAction(ctx context.Context, id, revision, server, 
 			return plugins.ErrConflict
 		}
 
-		if target.Generation != revision {
+		if revision != "" && target.Generation != revision {
 			return plugins.ErrRevision
 		}
 
