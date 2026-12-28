@@ -5,7 +5,7 @@
 </h1>
 
 <p align="center">
-  <a href="https://youtu.be/EOXTpOSfXlo">Watch the one-minute demo</a> ·
+  <a href="https://youtu.be/mWl06I5ni9g">Watch the one-minute demo</a> ·
   <a href="#try-it-in-2-minutes">Try it in 2 minutes</a> ·
   <a href="#quick-start-with-docker-compose">Install with Docker Compose</a> ·
   <a href="https://github.com/dougmaitelli/campfire-embers/tree/main/embers">Official game catalog</a>

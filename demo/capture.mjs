@@ -8,7 +8,7 @@ import { displaySessionVersion } from "../e2e/scripts/session-version.ts";
 import storyboard from "./storyboard.cjs";
 import { publishCapture } from "./capture-publication.mjs";
 import { importEmber, createServer, installServer } from "./provision.mjs";
-import { schedule } from "./operations.mjs";
+import { connectAgent, openApiTokens, schedule } from "./operations.mjs";
 import {
   discordCard,
   gameIntegration,
@@ -163,7 +163,7 @@ async function capture(
     await expect(dirty).toBeHidden();
     await expect(editor).toHaveValue(edited);
   }
-  async function record(name, route, act) {
+  async function record(name, route, act, prepare) {
     // A hash change alone keeps the previous shot's open drawer and unsaved draft.
     await page.goto("about:blank");
     await page.goto("/#" + route);
@@ -173,6 +173,7 @@ async function capture(
         page.getByRole("combobox", { name: "Command", exact: true }),
       ).toBeVisible();
     }
+    await prepare?.(tools);
     await page.evaluate(() => globalThis.document.fonts.ready);
     await hold(300);
     const raw = path.join(scratch, name + ".webm");
@@ -247,6 +248,7 @@ async function capture(
   await record("discord", `${route}/console`, discordCard);
   await record("files", `${route}/files`, editServerFile);
   await record("schedule", "schedules", schedule);
+  await record("mcp", "dashboard", connectAgent, openApiTokens);
   await record("status", "statusPages", statusPage);
 
   // Keep optional navigation out of every built-in workflow.

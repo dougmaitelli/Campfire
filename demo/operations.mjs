@@ -20,3 +20,27 @@ export async function schedule({ page, click, hold, expect }) {
   await expect(named(overview, "checkbox", "Recurring")).toBeChecked();
   await hold(1850);
 }
+
+export async function openApiTokens({ page, click, expect }) {
+  await click(named(page, "button", "Account options for Developer"));
+  await click(named(page, "button", "My profile"));
+  const profile = named(page, "dialog", "My profile");
+  await click(named(profile, "button", "Actions"));
+  await click(named(page, "menuitem", "API tokens"));
+  const drawer = named(page, "dialog", "API tokens");
+  await expect(drawer.getByText("No active API tokens.")).toBeVisible();
+}
+
+export async function connectAgent({ page, click, hold, expect }) {
+  const drawer = named(page, "dialog", "API tokens");
+  await click(drawer.getByText("Connect an AI agent (MCP)", { exact: true }));
+  await expect(named(drawer, "button", "Copy Codex command")).toBeVisible();
+  await hold(1000);
+  await click(named(drawer, "button", "Claude Code"));
+  await hold(650);
+  await click(named(drawer, "button", "Copy Claude Code command"));
+  const command = await page.evaluate(() => navigator.clipboard.readText());
+  expect(command).toMatch(/^claude mcp add /);
+  expect(command).toContain(`${new URL(page.url()).origin}/mcp`);
+  expect(command).toContain("Bearer ${CAMPFIRE_TOKEN}");
+}

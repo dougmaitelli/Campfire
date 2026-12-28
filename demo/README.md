@@ -4,6 +4,8 @@ The [TrailerKit](https://github.com/tayyab-ilyas/trailerkit) film follows one Mi
 
 **Find a party** and **Invite players** come from the optional [Game Club plugin](../plugins/examples/club), not Campfire itself. The trailer shows the administrator installing the package, assigning Lantern Grove, and approving permissions before inviting players. Invitations stay in the disposable panel.
 
+The [MCP setup](../docs/mcp.md) scene shows the built-in Codex and Claude Code options. It copies a command that references `CAMPFIRE_TOKEN` without creating a token or connecting an agent.
+
 The scripts, artwork, and soundtrack are versioned. Recordings, catalog metadata, and finished videos stay in the Git-ignored `demo/out/` directory.
 
 ## First render
@@ -27,7 +29,7 @@ export FFMPEG_PATH="$(command -v ffmpeg)"
 npm --prefix demo run render
 ```
 
-This records the eleven interactions and renders the 60-second `demo/out/campfire-ember-crackle.mp4` with the bundled soundtrack. To use a different recording, pass its path after `--`. The renderer uses the first 60 seconds and keeps the Ember Crackle timings.
+This records the twelve interactions and renders the 60-second `demo/out/campfire-ember-crackle.mp4` with the bundled soundtrack. To use a different recording, pass its path after `--`. The renderer uses the first 60 seconds and keeps the Ember Crackle timings.
 
 For the 68-second `demo/out/campfire-launch.mp4` with a generated score, run:
 
