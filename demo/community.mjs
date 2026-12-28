@@ -26,7 +26,46 @@ export async function gameIntegration({ page, click, hold, expect }) {
   const details = named(page, "dialog", title);
   await expect(details.getByText("Alex", { exact: true })).toBeVisible();
   await expect(details.locator("img, video")).toHaveCount(0);
-  await hold(1200);
+}
+
+export async function installGameClub({ page, click, hold, expect }, archive) {
+  await click(named(page, "button", "Install plugin"));
+  const install = named(page, "dialog", "Install plugin");
+  const upload = install.getByLabel("Plugin package");
+  await upload.hover();
+  await hold(350);
+  await upload.setInputFiles(archive);
+  await expect(install).toContainText("Find a party");
+  await hold(900);
+  await click(named(install, "button", "Install plugin"));
+
+  const plugin = named(page, "dialog", "Game club");
+  await click(named(plugin, "tab", "Settings"));
+  await click(plugin.getByRole("checkbox", { name: serverName }));
+  await click(named(plugin, "button", "Save changes"));
+  await click(named(plugin, "button", "Enable plugin"));
+  const approval = named(page, "dialog", "Enable plugin?");
+  await expect(approval).toContainText("example.club");
+  await expect(approval).toContainText(serverName);
+  await hold(1100);
+  await click(named(approval, "button", "Approve and enable"));
+  await expect(plugin.getByText("Enabled", { exact: true })).toBeVisible();
+}
+
+export async function invitePlayers({ page, click, hold, expect }) {
+  await click(page.getByRole("link", { name: /Find a party.*Game club/ }));
+  const club = page
+    .frameLocator('iframe[title="Find a party"]')
+    .frameLocator("iframe");
+  await expect(named(club, "heading", serverName)).toBeVisible();
+  await hold(650);
+  await click(named(club, "button", "Invite players"));
+  const dialog = named(page, "dialog", "Run plugin action");
+  await expect(dialog).toContainText("example.club");
+  await expect(dialog).toContainText(serverName);
+  await hold(1100);
+  await click(named(dialog, "button", "Run now"));
+  await expect(club.getByRole("status")).toHaveText("Invitation queued.");
 }
 
 // Register only the E2E harness's in-process Discord double, off camera.

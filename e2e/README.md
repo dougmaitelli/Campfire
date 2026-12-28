@@ -33,8 +33,9 @@ Only a clean reinstall clears existing game files. The seeded servers are alread
 inventory by default (`profile=normal`). Use `profile=empty` for the same fixed
 clock, accounts, Sparks, and Minecraft Ember but no servers. The launch recorder
 uses `profile=launch`: the same empty inventory and install/start lifecycle,
-but with wall-clock timestamps, slower installer output, and a sample Minecraft
-session. An unknown profile returns 400 without changing the world or its sessions.
+but with wall-clock timestamps, slower installer output, a sample Minecraft
+session, and no simulated Spark update announcements. An unknown profile
+returns 400 without changing the world or its sessions.
 
 Browser specs, shared screen helpers, fixtures, Playwright configs,
 package dependencies, runner scripts, and reports are self-contained in `e2e/`.

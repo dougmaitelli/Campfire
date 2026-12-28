@@ -8,10 +8,12 @@ import { displaySessionVersion } from "../e2e/scripts/session-version.ts";
 import storyboard from "./storyboard.cjs";
 import { publishCapture } from "./capture-publication.mjs";
 import { importEmber, createServer, installServer } from "./provision.mjs";
-import { schedule, backup } from "./operations.mjs";
+import { schedule } from "./operations.mjs";
 import {
   discordCard,
   gameIntegration,
+  installGameClub,
+  invitePlayers,
   prepareDiscord,
   statusPage,
 } from "./community.mjs";
@@ -48,6 +50,11 @@ if (import.meta.main) {
     out,
     { clips, viewport, signal },
     async (stage, scratch) => {
+      const club = path.join(scratch, "game-club.campfire-plugin");
+      await run("plugins/build.sh", ["plugins/examples/club", club], {
+        cwd: path.resolve(import.meta.dirname, ".."),
+        signal,
+      });
       const browser = await chromium.launch({
         handleSIGINT: false,
         handleSIGTERM: false,
@@ -61,6 +68,7 @@ if (import.meta.main) {
           expect,
           signal,
           version,
+          club,
         });
       } finally {
         signal.removeEventListener("abort", stop);
@@ -70,7 +78,12 @@ if (import.meta.main) {
   );
 }
 
-async function capture(browser, stage, scratch, { expect, signal, version }) {
+async function capture(
+  browser,
+  stage,
+  scratch,
+  { expect, signal, version, club },
+) {
   const page = await browser.newPage({
     baseURL,
     viewport,
@@ -234,7 +247,10 @@ async function capture(browser, stage, scratch, { expect, signal, version }) {
   await record("discord", `${route}/console`, discordCard);
   await record("files", `${route}/files`, editServerFile);
   await record("schedule", "schedules", schedule);
-  await record("backup", `${route}/backups`, backup);
   await record("status", "statusPages", statusPage);
+
+  // Keep optional navigation out of every built-in workflow.
+  await record("plugin", "plugins", (tools) => installGameClub(tools, club));
+  await record("club", `${route}/console`, invitePlayers);
   return catalog;
 }

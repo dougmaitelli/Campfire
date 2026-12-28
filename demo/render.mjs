@@ -3,14 +3,16 @@ import { existsSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import storyboard from "./storyboard.cjs";
 
-const track = process.argv[2];
 const root = import.meta.dirname;
-const cut = track ? "ember-crackle" : "default";
+const generated = process.argv[2] === "--generated";
+const cut = generated ? "default" : "ember-crackle";
 const chapters = storyboard.timeline(cut);
 const { entry, duration } = storyboard.cuts[cut];
 const music = [];
-if (track) {
-  const file = path.resolve(track);
+if (!generated) {
+  const file = path.resolve(
+    process.argv[2] ?? path.join(root, "music/ember-crackle.mp3"),
+  );
   const seconds = Number(
     execFileSync(
       process.env.FFPROBE_PATH || "ffprobe",
@@ -45,7 +47,7 @@ if (
 }
 
 const dir = path.join(root, storyboard.output);
-const basename = `campfire-${track ? cut : "launch"}`;
+const basename = `campfire-${generated ? "launch" : cut}`;
 const pending = path.join(dir, `.${basename}-${process.pid}.mp4`);
 try {
   execFileSync(

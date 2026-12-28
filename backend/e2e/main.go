@@ -252,9 +252,10 @@ func (r *browserRunner) open(profile resetProfile, sessions []retainedSession) (
 		game.remote = g.remote
 		game.games = panel.Games
 		panel.History.Interval = time.Second
+	} else {
+		panel.Deployment.Sparks.Updates.WithFetcher(g.remote.LatestSparkVersion).Start(ctx)
 	}
 
-	panel.Deployment.Sparks.Updates.WithFetcher(g.remote.LatestSparkVersion).Start(ctx)
 	panel.Plugins.Updates.WithFetcher(g.remote.FetchPluginUpdate)
 	panel.Jobs.Start(ctx)
 
