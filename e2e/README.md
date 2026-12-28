@@ -8,8 +8,9 @@ are local substitutes; the harness needs no Docker daemon, TLS keys, or privileg
 Docker is used separately to reproduce CI's browser and fonts.
 Local nodes account for game-data files but do not enforce kernel disk quotas.
 
-`make dev-mock` keeps its database and node data and adds examples. The browser
-harness binds to loopback and resets its database and nodes together. Fixture
+`make dev-mock` resets the database and node data at launch, adds examples,
+and keeps changes through automatic rebuilds. The browser harness binds to
+loopback and resets its database and nodes together between tests. Fixture
 dates stay fixed while runtime operations advance. A successful action submission
 is not completion: wait for its operation or job before inspecting the result.
 Tests can hold an installer to exercise cancellation without racing its exit.

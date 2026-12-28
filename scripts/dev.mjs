@@ -8,12 +8,11 @@ import { setTimeout as delay } from "node:timers/promises";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mock = process.argv.includes("--mock");
 if (mock && process.platform !== "linux" && process.platform !== "darwin") {
-  console.error(
-    "dev-mock requires Linux or macOS. On Windows, use WSL2; see docs/development.md.",
-  );
+  console.error("dev-mock requires Linux or macOS.");
   process.exit(1);
 }
-let resetWorld = mock && process.argv.includes("--reset");
+// Reset once per launch, not when the watcher rebuilds the backend.
+let resetWorld = mock;
 const backendDirectory = join(root, "backend");
 const database =
   process.env.CAMPFIRE_DATABASE ?? join(root, "data", "panel.db");

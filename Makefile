@@ -145,10 +145,6 @@ dev:
 dev-mock:
 	node scripts/dev.mjs --mock
 
-.PHONY: dev-mock-reset
-dev-mock-reset:
-	node scripts/dev.mjs --mock --reset
-
 dev-ui:
 	pnpm --dir web run dev
 

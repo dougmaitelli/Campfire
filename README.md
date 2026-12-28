@@ -181,7 +181,7 @@ or [Administrator recovery](https://dougmaitelli.github.io/Campfire/operations/a
 
 ## Development
 
-On macOS or Linux (including WSL2 on Windows), install the
+On macOS or Linux, install the
 [development prerequisites](https://dougmaitelli.github.io/Campfire/development/)
 and start the app with simulated game hosts:
 
@@ -194,7 +194,8 @@ Open `http://localhost:8081` and sign in with `admin` / `Campfire-Dev-Password1!
 Mock mode runs the panel and Spark file operations on isolated local directories
 under `data/mock`, with synthetic game containers. You can extract archives,
 restore backups, and transfer servers without Docker or elevated privileges.
-`make dev-mock` reopens your world; `make dev-mock-reset` deletes it and starts fresh. See the
+Each `make dev-mock` launch replaces the database and files in `data/mock` with
+fresh examples. Automatic rebuilds keep your changes. See the
 [development guide](https://dougmaitelli.github.io/Campfire/development/) for tests
 and local documentation commands.
 

@@ -6,11 +6,14 @@ description: Set up Campfire locally, choose between mock and real Sparks, and r
 ## Start the application
 
 Use **macOS or Linux** for the mock panel and frontend work. Use **Linux** for
-the standalone Spark, full backend checks, and `make build`. On Windows, use
-WSL2 and clone the repository onto its Linux filesystem so file permissions,
-directory locks, and change notifications work correctly.
+the standalone Spark, full backend checks, and `make build`.
 
-Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make. On macOS, the Xcode Command Line Tools provide the compiler and Make. From the repository root:
+Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make. On macOS, the Xcode Command Line Tools provide the compiler and Make.
+
+Each `make dev-mock` launch **deletes the contents of `data/mock`** and seeds
+a fresh database and Spark files. Automatic rebuilds keep your changes.
+Before starting, unmount anything inside `data/mock` and copy any files you
+want to keep elsewhere. Then run from the repository root:
 
 ```sh
 make dependencies
@@ -22,11 +25,6 @@ Port 8081 serves the web panel and proxies `/api`, `/mcp`, and the [mock Discord
 Open `http://127.0.0.1:8081` and sign in with `admin` / `Campfire-Dev-Password1!`. Each mock Spark has its own directory under `data/mock`. Uploads, archive extraction and conflict resolution, backups, restores, and transfers use Spark’s normal file operations on real local files. The panel talks to these nodes in-process. No Docker daemon, Spark TLS credentials, game download, or elevated privileges are required.
 
 Mock files follow the host filesystem’s rules. On a typical case-insensitive Mac volume, `World` and `world` refer to the same name. Use Linux to check case-sensitive paths, bind mounts, and production Spark behavior. The standalone Spark agent still requires Linux.
-
-`make dev-mock` reopens the same world across restarts and automatic rebuilds.
-Stop the runner before backing up the entire `data/mock` directory (not just
-`panel.db`). To **delete the world and start fresh**, stop the runner, unmount
-anything inside `data/mock`, then run `make dev-mock-reset`.
 
 ## Test with a real Spark
 
@@ -128,37 +126,7 @@ For Discord delivery, open the local viewer URL printed at startup. Survival sen
 
 ### Testing two-factor authentication
 
-Sign in as `mfa-demo` with the shared mock password. Use the development-only TOTP key `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` (six digits, 30 seconds), or the single-use recovery code `11111111-22222222-33333333-44444444`. As `admin`, use **Users → mfa-demo → Reset user’s 2FA** to test recovery, or open **Active sessions** to test revocation. `make dev-mock-reset` recreates these examples along with the rest of the world. Never use mock credentials outside mock mode.
-
-## Mock troubleshooting
-
-If the world is in use, stop the other runner before starting or resetting it.
-The lock is released even after a crash; there is no lock file to delete. If a
-reset stops at a mount boundary, unmount the nested filesystem before retrying.
-The reset may already have removed other files inside the world.
-
-### Upgrading from the SQLite-backed simulator
-
-The first startup imports saved game files, local backups, and runtime state
-into the node directories. If import fails, the original SQLite records remain
-intact. Stop the runner and back up `data/mock` before correcting the reported
-backup and retrying.
-
-- **Backup rejected:** Spark must be able to restore the saved selection and
-  every path. Reserved names such as `.campfire-backup.json` or private staging
-  filenames can block import. Recompression can also change the archive bytes.
-  A local-only backup without a recorded digest can adopt the new size; one
-  with a checksum or remote copy must match its recorded identity.
-- **Copy restarted:** An in-progress copy resumes from the receiver's verified
-  bytes unless the current Go version compresses the source files differently.
-  In that case the copy may restart at byte zero. Published copies keep their
-  original archive bytes.
-- **Game status changed:** Running games keep their readiness and active or
-  dismissed log alerts. An interrupted start or restart recovers as stopped,
-  with the previous console available.
-- **Steam build unknown:** If existing files prevent creation of an app
-  manifest, the upgrade preserves those files rather than overwriting them
-  based on the old build number.
+Sign in as `mfa-demo` with the shared mock password. Use the development-only TOTP key `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` (six digits, 30 seconds), or the single-use recovery code `11111111-22222222-33333333-44444444`. As `admin`, use **Users → mfa-demo → Reset user’s 2FA** to test recovery, or open **Active sessions** to test revocation. Stop and rerun `make dev-mock` to restore the examples. Never use mock credentials outside mock mode.
 
 ## Campfire-specific checks
 
