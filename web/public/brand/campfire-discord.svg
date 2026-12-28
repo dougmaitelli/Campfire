@@ -1,48 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 68" fill="none">
-  <defs>
-    <mask
-      id="log-gap"
-      maskUnits="userSpaceOnUse"
-      x="0"
-      y="0"
-      width="64"
-      height="68"
-    >
-      <path fill="white" d="M0 0H64V68H0Z" />
-      <path
-        d="M12 58L51 44"
-        stroke="black"
-        stroke-width="13"
-        stroke-linecap="round"
-      />
-    </mask>
-  </defs>
-  <g mask="url(#log-gap)">
-    <path
-      d="M12 44L51 58"
-      stroke="#926044"
-      stroke-width="10"
-      stroke-linecap="round"
-    />
-    <path
-      d="M10.5 46.3L49.5 60.3"
-      stroke="#754933"
-      stroke-width="4"
-      stroke-linecap="round"
-    />
+  <g transform="translate(31.5 47.4) scale(.147 .14) translate(-241 -327)">
+    <path fill="#754933" d="M129 312L116 290Q115 287 120 285Q125 283 127 286L144 315ZM340 387L359 373Q362 370 367 373Q372 375 368 379L352 394Z" />
+    <path fill="#ae7047" d="M116 290Q115 287 120 285Q125 283 127 286Q127 289 122 290Q118 292 116 290ZM359 373Q362 370 367 373Q372 375 368 379Q362 379 359 373Z" />
+    <path fill="#683c29" d="M85 348L103 299L170 316L198 318L246 334L305 367L336 378L379 394L358 445L286 418L235 400L187 383L148 367Z" />
+    <path fill="#926044" d="M103 299L148 311L173 323L195 339L167 350L133 339L100 328ZM283 394L331 377L379 394L368 422L320 406Z" />
+    <ellipse cx="94" cy="323.5" rx="12.2" ry="26.4" transform="rotate(23 94 323.5)" fill="#efad55" />
+    <ellipse cx="368.5" cy="419.5" rx="12.5" ry="27.2" transform="rotate(24 368.5 419.5)" fill="#efad55" />
+    <path fill="#683c29" d="M102 389L163 365L215 344L228 335L284 321L332 305L377 289L395 341L312 369L269 388L236 400L187 421L125 443Z" />
+    <path fill="#985f40" d="M102 389L163 365L219 343L238 347L277 335L311 322L339 302L377 289L389 319L348 333L312 345L290 361L277 365L254 366L229 379L202 390L193 398L184 393L127 416Z" />
+    <ellipse cx="113.5" cy="416" rx="14.4" ry="30" transform="rotate(-28 113.5 416)" fill="#f3b357" />
+    <ellipse cx="387.3" cy="315" rx="12.6" ry="28" transform="rotate(-24 387.3 315)" fill="#f3b357" />
   </g>
-  <path
-    d="M12 58L51 44"
-    stroke="#926044"
-    stroke-width="10"
-    stroke-linecap="round"
-  />
-  <path
-    d="M13 60.7L52 46.7"
-    stroke="#754933"
-    stroke-width="4"
-    stroke-linecap="round"
-  />
   <g transform="translate(0 4)">
     <path
       fill="#f99a48"
