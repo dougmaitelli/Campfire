@@ -8,7 +8,7 @@ description: Set up Campfire locally, choose between mock and real Sparks, and r
 Use **macOS or Linux** for the mock panel and frontend work. Use **Linux** for
 the standalone Spark, full backend checks, and `make build`.
 
-Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.28.5, and Make. On macOS, the Xcode Command Line Tools provide the compiler and Make.
+Install Go 1.26 or newer, a C compiler for SQLite/CGO, Node.js 26, pnpm 11.29.1, and Make. On macOS, the Xcode Command Line Tools provide the compiler and Make.
 
 Each `make dev-mock` launch **deletes the contents of `data/mock`** and seeds
 a fresh database and Spark files. Automatic rebuilds keep your changes.

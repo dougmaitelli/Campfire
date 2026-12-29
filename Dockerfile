@@ -7,7 +7,7 @@ RUN go run ./internal/campfire/themes/generate > /themes.json
 
 FROM node:26-alpine AS web-source
 WORKDIR /src/web
-RUN npm install --global pnpm@11.28.5
+RUN npm install --global pnpm@11.29.1
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY --from=theme-assets /themes.json /themes.json

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -61,10 +62,10 @@ func testGeneratedServerTLS(t *testing.T, host, savedURL, commandURL string) {
 	listener := &pipeListener{incoming: make(chan net.Conn), done: make(chan struct{})}
 	server := &http.Server{Handler: hub.Handler(), ReadHeaderTimeout: 5 * time.Second}
 
-	stopped := make(chan error, 1)
-	go func() { stopped <- server.Serve(tls.NewListener(listener, config)) }()
+	var serving sync.WaitGroup
+	serving.Go(func() { _ = server.Serve(tls.NewListener(listener, config)) })
 
-	t.Cleanup(func() { _ = server.Close(); _ = listener.Close(); <-stopped })
+	t.Cleanup(func() { _ = server.Close(); _ = listener.Close(); serving.Wait() })
 
 	enrollment, err := hub.CreateEnrollment(ctx, "generated-tls")
 	if err != nil {

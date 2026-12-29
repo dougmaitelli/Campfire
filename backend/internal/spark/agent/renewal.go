@@ -167,18 +167,24 @@ func maintainIdentity(ctx context.Context, address string, identity *agentIdenti
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	done := make(chan error, 1)
+	var sessionErr error
 
+	done := make(chan struct{})
 	id := identity.ID
-	go func() { done <- connectAgent(session, address, id, config, dial, store) }()
+
+	go func() {
+		defer close(done)
+
+		sessionErr = connectAgent(session, address, id, config, dial, store)
+	}()
 
 	ticker := time.NewTicker(15 * time.Minute)
 	defer ticker.Stop()
 
 	for {
 		select {
-		case err := <-done:
-			return false, err
+		case <-done:
+			return false, sessionErr
 		case <-ctx.Done():
 			cancel()
 			<-done

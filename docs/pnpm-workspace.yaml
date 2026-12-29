@@ -1,9 +1,7 @@
 packages:
   - .
 
-# astro2tsx uses emnapi core 1.x; its WASM bridge needs the matching runtime.
 overrides:
-  "@emnapi/runtime": 1.11.3
   # SVGO 4 and css-select 6 still request the vulnerable 7.x selector parser.
   "css-what@^7.0.0": 8.1.0
   # css-select 6 requests domutils 3, which lacks the traversal fixes in 4.1.
@@ -12,3 +10,19 @@ overrides:
 allowBuilds:
   esbuild: true
   sharp: true
+
+minimumReleaseAgeExclude:
+  - "@astrojs/runtime@0.1.6"
+  - "@astrojs/vite-plugin-astro@0.1.9"
+  - "@typescript-eslint/eslint-plugin@8.79.0"
+  - "@typescript-eslint/parser@8.79.0"
+  - "@typescript-eslint/project-service@8.79.0"
+  - "@typescript-eslint/scope-manager@8.79.0"
+  - "@typescript-eslint/tsconfig-utils@8.79.0"
+  - "@typescript-eslint/type-utils@8.79.0"
+  - "@typescript-eslint/types@8.79.0"
+  - "@typescript-eslint/typescript-estree@8.79.0"
+  - "@typescript-eslint/utils@8.79.0"
+  - "@typescript-eslint/visitor-keys@8.79.0"
+  - astro@7.5.4
+  - typescript-eslint@8.79.0

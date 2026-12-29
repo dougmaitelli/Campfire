@@ -173,10 +173,10 @@ func TestAgentEnrollmentConnectionAndRestart(t *testing.T) {
 	listener := &pipeListener{incoming: make(chan net.Conn), done: make(chan struct{})}
 	server := &http.Server{Handler: hub.Handler(), ReadHeaderTimeout: 5 * time.Second}
 
-	stopped := make(chan error, 1)
-	go func() { stopped <- server.Serve(tls.NewListener(listener, config)) }()
+	var serving sync.WaitGroup
+	serving.Go(func() { _ = server.Serve(tls.NewListener(listener, config)) })
 
-	t.Cleanup(func() { hub.Close(); _ = server.Close(); _ = listener.Close(); <-stopped })
+	t.Cleanup(func() { hub.Close(); _ = server.Close(); _ = listener.Close(); serving.Wait() })
 
 	caPath := filepath.Join(dir, "panel-ca.crt")
 	if err := os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {

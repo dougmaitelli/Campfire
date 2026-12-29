@@ -8,7 +8,7 @@ ENV PATH="/usr/local/go/bin:${PATH}"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install --global pnpm@11.28.5
+    && npm install --global pnpm@11.29.1
 WORKDIR /work/e2e
 ENV CI=true CAMPFIRE_E2E_RENDERER=docker
 

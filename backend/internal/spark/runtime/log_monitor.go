@@ -427,7 +427,7 @@ func (m *logMonitor) runSource(phase model.LogPhase) {
 
 	var cancel context.CancelFunc
 
-	var streamDone chan error
+	var streamDone <-chan bool
 
 	var execution, completed string
 
@@ -483,12 +483,12 @@ func (m *logMonitor) runSource(phase model.LogPhase) {
 		case <-m.ctx.Done():
 			timer.Stop()
 			return
-		case err := <-streamDone:
+		case success := <-streamDone:
 			timer.Stop()
 			cancel()
 			cancel, streamDone = nil, nil
 
-			if err == nil {
+			if success {
 				completed = execution
 			} else if m.ctx.Err() == nil {
 				m.mu.Lock()
@@ -508,14 +508,14 @@ func (m *logMonitor) runSource(phase model.LogPhase) {
 	}
 }
 
-func (m *logMonitor) startSource(name string, since time.Time, phase model.LogPhase, execution string) (context.CancelFunc, chan error) {
+func (m *logMonitor) startSource(name string, since time.Time, phase model.LogPhase, execution string) (context.CancelFunc, <-chan bool) {
 	ctx, cancel := context.WithCancel(m.ctx)
-	done := make(chan error, 1)
+	done := make(chan bool, 1)
 
 	go func() {
 		defer cancel()
 
-		done <- m.followSource(ctx, name, since, phase, execution)
+		done <- m.followSource(ctx, name, since, phase, execution) == nil
 	}()
 
 	return cancel, done

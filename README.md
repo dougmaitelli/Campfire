@@ -15,7 +15,7 @@
 [![GitHub release](https://img.shields.io/github/v/release/dougmaitelli/Campfire)](https://github.com/dougmaitelli/Campfire/releases)
 [![GHCR](https://img.shields.io/badge/container-ghcr.io-blue)](https://github.com/dougmaitelli/Campfire/pkgs/container/campfire)
 
-Campfire is a self-hosted game server management panel. Run games across Linux hosts, stream their consoles, edit their files, manage backups, and give friends access to the servers they use—all from one web interface.
+Campfire is a self-hosted game server management panel. Run games across Linux hosts, stream their consoles, edit their files, manage backups, and give friends access to the servers they use, all from one web interface.
 
 ## Try it in 2 minutes
 
@@ -54,42 +54,42 @@ for an example.
 
 ### Game servers and hosts
 
-- **[Multiple game hosts](https://dougmaitelli.github.io/Campfire/spark-agent/)** — enroll Sparks, track connectivity, update agents remotely, and clean up unused Docker resources
-- **[Ember catalog and imports](https://dougmaitelli.github.io/Campfire/embers/)** — browse the official game catalog, create your own definitions, or import supported Pterodactyl and Pelican Eggs. Review changes before applying updates to servers
-- **[Server configuration](https://dougmaitelli.github.io/Campfire/servers/#edit-a-server)** — allocate CPU, memory, disk space, and game ports. Stage changes while a server runs and see which ones require a restart
-- **[Game server controls](https://dougmaitelli.github.io/Campfire/servers/)** — install, start, stop, restart, or reinstall games and configure automatic restart policies
-- **[Game and runtime updates](https://dougmaitelli.github.io/Campfire/servers/#update-the-runtime-image)** — check for and apply Docker runtime image updates separately from [SteamCMD game updates](https://dougmaitelli.github.io/Campfire/servers/#update-game-files)
-- **[Server copies and transfers](https://dougmaitelli.github.io/Campfire/server-transfers/)** — copy settings with or without game files, or move an existing server to another Spark and track progress
+- **[Multiple game hosts](https://dougmaitelli.github.io/Campfire/spark-agent/)**: enroll Sparks, track connectivity, update agents remotely, and clean up unused Docker resources
+- **[Ember catalog and imports](https://dougmaitelli.github.io/Campfire/embers/)**: browse the official game catalog, create your own definitions, or import supported Pterodactyl and Pelican Eggs. Review changes before applying updates to servers
+- **[Server configuration](https://dougmaitelli.github.io/Campfire/servers/#edit-a-server)**: allocate CPU, memory, disk space, and game ports. Stage changes while a server runs and see which ones require a restart
+- **[Game server controls](https://dougmaitelli.github.io/Campfire/servers/)**: install, start, stop, restart, or reinstall games and configure automatic restart policies
+- **[Game and runtime updates](https://dougmaitelli.github.io/Campfire/servers/#update-the-runtime-image)**: check for and apply Docker runtime image updates separately from [SteamCMD game updates](https://dougmaitelli.github.io/Campfire/servers/#update-game-files)
+- **[Server copies and transfers](https://dougmaitelli.github.io/Campfire/server-transfers/)**: copy settings with or without game files, or move an existing server to another Spark and track progress
 
 ### Console, files, and backups
 
-- **[Console and resource history](https://dougmaitelli.github.io/Campfire/servers/#console)** — stream game and installer output, reuse command snippets and recent commands, and follow CPU, memory, and uptime history
-- **[Actionable console alerts](https://dougmaitelli.github.io/Campfire/servers/#respond-to-console-alerts)** — detect errors using Ember rules and open the relevant file or settings from **Needs attention**
-- **[File management](https://dougmaitelli.github.io/Campfire/server-files/)** — search filenames and contents, edit text, transfer files, change permissions, verify checksums, and browse, create, or extract archives
-- **[Optional SFTP gateway](https://dougmaitelli.github.io/Campfire/server-files/#sftp)** — access game files with a personal API token or SSH key using the same permissions as in the panel
-- **[Backups and restoration](https://dougmaitelli.github.io/Campfire/server-backups/)** — back up a whole server or just its save data, pin snapshots, restore portable backups, and configure S3-compatible storage and per-server retention
-- **[Scheduled actions](https://dougmaitelli.github.io/Campfire/schedules/)** — run actions once or on a recurring cron schedule in your chosen time zone, review execution history, and retry eligible failures
+- **[Console and resource history](https://dougmaitelli.github.io/Campfire/servers/#console)**: stream game and installer output, reuse command snippets and recent commands, and follow CPU, memory, and uptime history
+- **[Actionable console alerts](https://dougmaitelli.github.io/Campfire/servers/#respond-to-console-alerts)**: detect errors using Ember rules and open the relevant file or settings from **Needs attention**
+- **[File management](https://dougmaitelli.github.io/Campfire/server-files/)**: search filenames and contents, edit text, transfer files, change permissions, verify checksums, and browse, create, or extract archives
+- **[Optional SFTP gateway](https://dougmaitelli.github.io/Campfire/server-files/#sftp)**: access game files with a personal API token or SSH key using the same permissions as in the panel
+- **[Backups and restoration](https://dougmaitelli.github.io/Campfire/server-backups/)**: back up a whole server or just its save data, pin snapshots, restore portable backups, and configure S3-compatible storage and per-server retention
+- **[Scheduled actions](https://dougmaitelli.github.io/Campfire/schedules/)**: run actions once or on a recurring cron schedule in your chosen time zone, review execution history, and retry eligible failures
 
 ### Monitoring and integrations
 
-- **[Server activity](https://dougmaitelli.github.io/Campfire/api/servers/#events-and-activity)** — follow operations, jobs, game events, and alerts. Inspect [crash records](https://dougmaitelli.github.io/Campfire/servers/#inspect-crash-records) for exit codes, recent console output, and evidence of out-of-memory kills
-- **[Monitoring and notifications](https://dougmaitelli.github.io/Campfire/notifications/)** — receive resource and health alerts in your inbox, enable [push notifications](https://dougmaitelli.github.io/Campfire/notifications/#push-on-this-device) in the installed app, or forward alerts through Apprise
-- **[Game integrations](https://dougmaitelli.github.io/Campfire/game-integrations/)** — display player counts, player lists, and custom game state, and retain events with screenshots and clips from game mods or adapters
-- **[Discord integration](https://dougmaitelli.github.io/Campfire/discord/)** — send filtered event notifications and game media to multiple channels and publish live server cards with selected game fields
-- **[Public status pages](https://dougmaitelli.github.io/Campfire/status-pages/#what-visitors-can-see)** — share availability, uptime history, connection addresses, and game integration data without requiring a panel account
-- **[Panel plugins](https://dougmaitelli.github.io/Campfire/plugins/)** — run sandboxed WebAssembly plugins on events, schedules, signed webhooks, or manual requests. Delegate actions, add isolated pages and console tabs, and [review plugin updates](https://dougmaitelli.github.io/Campfire/plugins/#check-for-updates)
-- **[Panel API](https://dougmaitelli.github.io/Campfire/api/) and [MCP](https://dougmaitelli.github.io/Campfire/mcp/#available-tools)** — build integrations or connect an MCP client directly to `/mcp` over Streamable HTTP. Start with read-only diagnostics and opt in to power controls or server, schedule, and backup creation
+- **[Server activity](https://dougmaitelli.github.io/Campfire/api/servers/#events-and-activity)**: follow operations, jobs, game events, and alerts. Inspect [crash records](https://dougmaitelli.github.io/Campfire/servers/#inspect-crash-records) for exit codes, recent console output, and evidence of out-of-memory kills
+- **[Monitoring and notifications](https://dougmaitelli.github.io/Campfire/notifications/)**: receive resource and health alerts in your inbox, enable [push notifications](https://dougmaitelli.github.io/Campfire/notifications/#push-on-this-device) in the installed app, or forward alerts through Apprise
+- **[Game integrations](https://dougmaitelli.github.io/Campfire/game-integrations/)**: display player counts, player lists, and custom game state, and retain events with screenshots and clips from game mods or adapters
+- **[Discord integration](https://dougmaitelli.github.io/Campfire/discord/)**: send filtered event notifications and game media to multiple channels and publish live server cards with selected game fields
+- **[Public status pages](https://dougmaitelli.github.io/Campfire/status-pages/#what-visitors-can-see)**: share availability, uptime history, connection addresses, and game integration data without requiring a panel account
+- **[Panel plugins](https://dougmaitelli.github.io/Campfire/plugins/)**: run sandboxed WebAssembly plugins on events, schedules, signed webhooks, or manual requests. Delegate actions, add isolated pages and console tabs, and [review plugin updates](https://dougmaitelli.github.io/Campfire/plugins/#check-for-updates)
+- **[Panel API](https://dougmaitelli.github.io/Campfire/api/) and [MCP](https://dougmaitelli.github.io/Campfire/mcp/#available-tools)**: build integrations or connect an MCP client directly to `/mcp` over Streamable HTTP. Start with read-only diagnostics and opt in to power controls or server, schedule, and backup creation
 
 ### Accounts and administration
 
-- **[User accounts and roles](https://dougmaitelli.github.io/Campfire/authentication/#roles-and-server-membership)** — share servers with individual users or platform roles and choose who can create servers on each Spark
-- **[Permission preview](https://dougmaitelli.github.io/Campfire/authentication/#view-as-another-user)** — administrators can use **View as…** to inspect another user's access without making changes
-- **[Authentication](https://dougmaitelli.github.io/Campfire/authentication/profile/#my-profile-and-two-factor-authentication)** — sign in with a local password and optional two-factor authentication, [OpenID Connect](https://dougmaitelli.github.io/Campfire/authentication/oidc/), or an approved [plugin provider](https://dougmaitelli.github.io/Campfire/plugins/#sign-in-providers). Give integrations [scoped, expiring API tokens](https://dougmaitelli.github.io/Campfire/authentication/tokens/)
-- **[Personal settings](https://dougmaitelli.github.io/Campfire/authentication/profile/)** — choose a language and theme, review active sessions, sign out other devices, and [install Campfire as an app](https://dougmaitelli.github.io/Campfire/authentication/profile/#install-campfire-as-an-app)
-- **[Audit history](https://dougmaitelli.github.io/Campfire/operations/audit/)** — record administrative changes, authentication events, and operation outcomes with configurable retention
-- **[SQLite or PostgreSQL](https://dougmaitelli.github.io/Campfire/configuration/#core-panel-settings)** — use the embedded SQLite database or connect to an existing PostgreSQL service
-- **[Docker Compose](https://dougmaitelli.github.io/Campfire/getting-started/) or [Linux binary](https://dougmaitelli.github.io/Campfire/binary-installation/)** — run the panel in a container or install the standalone binary with the web UI included
-- **[Panel update notices](https://dougmaitelli.github.io/Campfire/operations/#panel-update-notices)** — administrators can review release notes when a new stable version is available
+- **[User accounts and roles](https://dougmaitelli.github.io/Campfire/authentication/#roles-and-server-membership)**: share servers with individual users or platform roles and choose who can create servers on each Spark
+- **[Permission preview](https://dougmaitelli.github.io/Campfire/authentication/#view-as-another-user)**: administrators can use **View as…** to inspect another user's access without making changes
+- **[Authentication](https://dougmaitelli.github.io/Campfire/authentication/profile/#my-profile-and-two-factor-authentication)**: sign in with a local password and optional two-factor authentication, [OpenID Connect](https://dougmaitelli.github.io/Campfire/authentication/oidc/), or an approved [plugin provider](https://dougmaitelli.github.io/Campfire/plugins/#sign-in-providers). Give integrations [scoped, expiring API tokens](https://dougmaitelli.github.io/Campfire/authentication/tokens/)
+- **[Personal settings](https://dougmaitelli.github.io/Campfire/authentication/profile/)**: choose a language and theme, review active sessions, sign out other devices, and [install Campfire as an app](https://dougmaitelli.github.io/Campfire/authentication/profile/#install-campfire-as-an-app)
+- **[Audit history](https://dougmaitelli.github.io/Campfire/operations/audit/)**: record administrative changes, authentication events, and operation outcomes with configurable retention
+- **[SQLite or PostgreSQL](https://dougmaitelli.github.io/Campfire/configuration/#core-panel-settings)**: use the embedded SQLite database or connect to an existing PostgreSQL service
+- **[Docker Compose](https://dougmaitelli.github.io/Campfire/getting-started/) or [Linux binary](https://dougmaitelli.github.io/Campfire/binary-installation/)**: run the panel in a container or install the standalone binary with the web UI included
+- **[Panel update notices](https://dougmaitelli.github.io/Campfire/operations/#panel-update-notices)**: administrators can review release notes when a new stable version is available
 
 ## Screenshots
 
@@ -97,21 +97,21 @@ for an example.
 <tr>
 <td width="50%">
 <a href="screenshots/pages/dashboard.png"><img src="screenshots/pages/dashboard.png" alt="Campfire overview with resource allocations and server status"></a>
-<p><em>Overview — resource usage, allocations, and server status across your Sparks.</em></p>
+<p><em>Overview: resource usage, allocations, and server status across your Sparks.</em></p>
 </td>
 <td width="50%">
 <a href="screenshots/pages/server-console.png"><img src="screenshots/pages/server-console.png" alt="Server console with live game logs and command input"></a>
-<p><em>Console — live game output and command input alongside server details.</em></p>
+<p><em>Console: live game output and command input alongside server details.</em></p>
 </td>
 </tr>
 <tr>
 <td width="50%">
 <a href="screenshots/pages/schedules.png"><img src="screenshots/pages/schedules.png" alt="Recurring schedules and scheduled execution history"></a>
-<p><em>Schedules — recurring server actions and their execution history.</em></p>
+<p><em>Schedules: recurring server actions and their execution history.</em></p>
 </td>
 <td width="50%">
 <a href="screenshots/pages/server-backups.png"><img src="screenshots/pages/server-backups.png" alt="Backups tab inside the server console"></a>
-<p><em>Server backups — inspect snapshots and storage availability from the console's Backups tab.</em></p>
+<p><em>Server backups: inspect snapshots and storage availability from the console's Backups tab.</em></p>
 </td>
 </tr>
 </table>

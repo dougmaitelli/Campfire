@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,12 +78,12 @@ func checkPausedFileDispatch(t *testing.T, op model.FileOperation) {
 	}))
 	defer server.Close()
 
-	done := make(chan error, 1)
-	go func() {
-		done <- connectAgent(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), "node", nil, nil, store)
-	}()
+	var agent sync.WaitGroup
+	agent.Go(func() {
+		_ = connectAgent(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), "node", nil, nil, store)
+	})
 
-	defer func() { cancel(); <-done }()
+	defer func() { cancel(); agent.Wait() }()
 
 	var conn *websocket.Conn
 	select {
