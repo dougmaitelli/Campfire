@@ -42,6 +42,27 @@ export default tseslint.config(
   },
   {
     basePath,
+    files: ["web/{src,tests}/**/*.{ts,tsx}", "e2e/**/*.ts"],
+    rules: {
+      // Check bindings and type declarations, not imports, class members
+      // (e.g. DOM test doubles), object literals or external property accesses.
+      "@typescript-eslint/naming-convention": [
+        "error",
+        {
+          selector: ["variableLike", "typeLike", "typeProperty", "typeMethod"],
+          format: null,
+          custom: {
+            // Match acronym words, including plurals, but not Identity or Apiary.
+            regex:
+              "(Id|Url|Cpu|Api|Http|Https|Mfa|Oidc|Ssh|Uuid|Json|Html|Css|Totp|Ip|Qr|Ui|Otp|Tls|Ram|Sftp)s?($|[A-Z0-9])",
+            match: false,
+          },
+        },
+      ],
+    },
+  },
+  {
+    basePath,
     files: ["backend/internal/devfixture/integrations/discord-viewer/*.js"],
     extends: [eslint.configs.recommended],
     languageOptions: { globals: globals.browser },
