@@ -7,6 +7,11 @@ Open **Audit** to review administrative actions. For your own recent actions,
 use [My action history](/Campfire/authentication/profile/#my-action-history).
 To query records from a script, see [the audit API](/Campfire/api/guide/#read-audit-history-by-page).
 
+Filter by the exact action name, such as `server.restart` or `ssh_key.add`.
+To find updates to a specific status page, use `status_page.update` as the
+action and `status-page:my-page` as the target, replacing `my-page` with the
+page ID.
+
 ## Audit coverage
 
 The Audit page records administrative actions, permission changes, console-command

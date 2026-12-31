@@ -27,6 +27,26 @@ func historyStore(t *testing.T) (*database.Database, *repository.ActivityReposit
 	return db, repository.NewActivityRepository(db.ORM())
 }
 
+func TestAuditRecoveryPreservesOriginalAction(t *testing.T) {
+	db, store := historyStore(t)
+	ctx := t.Context()
+
+	pending := database.AuditEvent{ID: "request", Action: "status_page.create", Target: "status-page:my-page", Outcome: audit.Pending}
+	if err := store.BeginAudit(ctx, &pending); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Recover(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	var row database.AuditEvent
+	if err := db.ORM().First(&row, "id = ?", pending.ID).Error; err != nil ||
+		row.Action != pending.Action || row.Target != pending.Target || row.Outcome != audit.Interrupted {
+		t.Fatal("unexpected stored request after recovery", row, err)
+	}
+}
+
 func TestScheduleHistoryExcludesDirectOperationsBeforePagination(t *testing.T) {
 	db, store := historyStore(t)
 	ctx := t.Context()

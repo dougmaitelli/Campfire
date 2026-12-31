@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"campfire/internal/campfire/audit"
 	"campfire/internal/campfire/database"
+	"campfire/internal/campfire/pagination"
 	"campfire/internal/shared/model"
 )
 
@@ -26,6 +28,54 @@ func assertAuditOutcome(t *testing.T, f *accessFixture, action audit.Action, out
 	}
 
 	return rows[0]
+}
+
+func TestAuditActionFiltersAreExact(t *testing.T) {
+	f := newAccessFixtureWithAudit(t, true)
+	user, member := f.seededRegularUser(t, "audit-reader")
+	now := time.Now().Unix()
+
+	rows := []database.AuditEvent{
+		{ID: "old", UserID: &user.ID, Action: "plugin.check_update", Target: "plugin:my-tool", Outcome: audit.Succeeded, CreatedAt: now - 1},
+		{ID: "new", Action: "plugin.check_update", Target: "plugin:my-tool", Outcome: audit.Succeeded, CreatedAt: now},
+		{ID: "other", Action: "plugin.check_update", Target: "plugin:my_tool", Outcome: audit.Succeeded, CreatedAt: now},
+		{ID: "custom", UserID: &user.ID, Action: "plugin.my-action", Target: "plugin:my-tool", Outcome: audit.Succeeded, CreatedAt: now},
+	}
+	if err := f.db.ORM().Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for i, id := range []string{"new", "old"} {
+		path := fmt.Sprintf("/api/v1/audit?action=plugin.check_update&target=plugin:my-tool&page_size=1&page=%d", i+1)
+		response := request(f.admin, "GET", path, "")
+
+		var page pagination.Page[database.AuditEvent]
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil ||
+			page.Pagination.TotalItems != 2 || len(page.Items) != 1 || page.Items[0].ID != id || page.Items[0].Action != "plugin.check_update" {
+			t.Fatal(path, response.Code, response.Body)
+		}
+	}
+
+	response := request(f.admin, "GET", "/api/v1/audit?action=plugin.check-update", "")
+
+	var page pagination.Page[database.AuditEvent]
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil || page.Pagination.TotalItems != 0 || len(page.Items) != 0 {
+		t.Fatal("non-matching action returned events", response.Code, response.Body)
+	}
+
+	response = request(member, "GET", "/api/v1/auth/profile/history", "")
+
+	var items []database.AuditEvent
+	if response.Code != http.StatusOK || unmarshalPageItems(response.Body.Bytes(), &items) != nil ||
+		len(items) != 2 || items[0].Action != "plugin.my-action" || items[1].Action != "plugin.check_update" || items[1].Target != "plugin:my-tool" {
+		t.Fatal("personal history changed an action or target", response.Code, response.Body)
+	}
+}
+
+func TestForcedSparkUpdateAuditAction(t *testing.T) {
+	f := newAccessFixtureWithAudit(t, true)
+	expectAccess(t, f.admin, "POST", "/api/v1/sparks/test-spark/update", `{"force":true}`, http.StatusServiceUnavailable)
+	assertAuditOutcome(t, f, "spark.force_update", audit.Failed, "spark:test-spark")
 }
 
 func TestAuditServerFilterIncludesPluginOperations(t *testing.T) {

@@ -4,7 +4,7 @@ package audit
 // Action identifies a logical operation in the audit log.
 type Action string
 
-// ResourceAction builds a namespaced action without changing its stored value.
+// ResourceAction builds an audit name without changing the source operation.
 func ResourceAction(resource, action string) Action {
 	return Action(resource + "." + action)
 }

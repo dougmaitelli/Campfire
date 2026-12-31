@@ -123,4 +123,8 @@ without a target filter and match the server identifier in your client.
 Use `action=server.restart` for both successful and denied restart attempts.
 Requests rejected before Campfire can identify the operation use the route
 action (`server.action`). `server.update` covers both configuration edits
-and game updates. Previously recorded events keep their original action names.
+and game updates. `ember.check_update` covers both checking an Ember source
+and downloading its preview.
+
+Action names use lowercase, dot-separated segments with underscores between
+words, such as `plugin.check_update`, `status_page.create` and `spark.force_update`.

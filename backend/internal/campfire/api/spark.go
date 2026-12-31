@@ -68,7 +68,7 @@ func (a *API) updateSparkClient(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if input.Force {
-		auditOperation(r, "spark.force-update")
+		auditOperation(r, "spark.force_update")
 	}
 
 	if a.sparks.Updates == nil {

@@ -496,18 +496,8 @@ func (r *ActivityRepository) Recover(ctx context.Context, now time.Time) error {
 		}
 	}
 
-	var requests []database.AuditEvent
-
-	return r.db.WithContext(ctx).Where("outcome = ?", audit.Pending).FindInBatches(&requests, 100, func(_ *gorm.DB, _ int) error {
-		for _, request := range requests {
-			request.Outcome = audit.Interrupted
-			if err := r.FinishAudit(ctx, request); err != nil {
-				return err
-			}
-		}
-
-		return nil
-	}).Error
+	return r.db.WithContext(ctx).Model(&database.AuditEvent{}).
+		Where("outcome = ?", audit.Pending).Update("outcome", audit.Interrupted).Error
 }
 
 // BeginAudit durably records intent before an authenticated mutation.

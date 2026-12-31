@@ -85,6 +85,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	36: migrateCPUAllocationHistory,
 	37: migrateIndexNames,
 	38: migrateEmberURLs,
+	39: migrateAuditActions,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1
@@ -158,6 +159,20 @@ func ensureColumns(tx *gorm.DB, row any, fields ...string) error {
 	}
 
 	return nil
+}
+
+func migrateAuditActions(tx *gorm.DB) error {
+	// Only these first-party identifiers changed. Hyphens in other actions
+	// and in targets such as status-page:<id> are significant.
+	return tx.Model(&AuditEvent{}).Where("action IN ?", []string{
+		"ember.check-update", "ember.preview-url",
+		"notification.retry-deliveries",
+		"plugin.check-update", "plugin.download-update",
+		"server.log-alert.dismiss", "spark.force-update",
+		"ssh-key.add", "ssh-key.revoke",
+		"status-page.create", "status-page.delete", "status-page.update",
+		"status-page.discord.preview", "status-page.discord.retry",
+	}).UpdateColumn("action", gorm.Expr("REPLACE(action, '-', '_')")).Error
 }
 
 func migrateCPUAllocationHistory(tx *gorm.DB) error {
