@@ -7,9 +7,15 @@ import {
   seedServerIDs,
 } from "./fixtures";
 import { readAuthenticatedSession } from "./auth";
-import { expandServerUpdates, login, openServerTab } from "./screens";
+import {
+  expandServerUpdates,
+  login,
+  openScreen,
+  openServerEditor,
+  openServerTab,
+} from "./screens";
 import type { Ember } from "../web/src/contracts/ember";
-
+import type { MonitoringSnapshot } from "../web/src/api/monitoring";
 import type { Server } from "../web/src/api/servers";
 
 const serverURL = `/api/v1/servers/${seedServerIDs.survival}`;
@@ -599,6 +605,119 @@ test("renaming a legacy server sends both unchanged target aliases", async ({
     name: "Renamed legacy server",
     ports,
   });
+});
+
+test("usage follows applied limits while earlier CPU readings keep their allocation", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-10-22T12:00:00Z") });
+  const to = Date.parse("2026-10-22T12:00:00Z") / 1000;
+  await page.route("**/api/v1/servers/survival/metrics/history?*", (route) =>
+    route.fulfill({
+      json: {
+        from: to - 600,
+        to,
+        interval_seconds: 300,
+        samples: [
+          {
+            collected_at: to - 600,
+            cpu_limit: 3,
+            usage: {
+              cpu_percent: 120,
+              cpu_allocation_percent: 45,
+              memory_bytes: 1048576,
+            },
+          },
+          {
+            collected_at: to - 300,
+            cpu_limit: 2,
+            usage: { cpu_percent: 100, memory_bytes: 1048576 },
+          },
+        ],
+      },
+    }),
+  );
+  await login(page);
+  const editor = await openServerEditor(page, "Survival");
+  await editor
+    .getByRole("button", { name: "Resources & ports", exact: true })
+    .click();
+  await editor.getByLabel("CPU cores", { exact: true }).fill("4");
+  await editor.getByLabel("Memory", { exact: true }).fill("2048");
+  await editor.getByRole("button", { name: "Review", exact: true }).click();
+  await editor
+    .getByRole("button", { name: "Save changes", exact: true })
+    .click();
+  await expect(editor).toHaveCount(0);
+  await expandServerUpdates(page);
+  await expect(
+    page.getByText("Restart required", { exact: true }),
+  ).toBeVisible();
+  const readings = page.locator(".operations-resources");
+  const cpu = page.getByRole("region", { name: "CPU", exact: true });
+  const memory = page.getByRole("region", { name: "Memory", exact: true });
+  await expect(readings).toContainText(/9%\s*\/ 2 cores/);
+  await expect(readings).toContainText("/ 4 GiB");
+  await expect(memory).toContainText("4 GiB");
+  await expect(cpu.locator("circle title")).toHaveText([/45%$/, /50%$/]);
+
+  await openScreen(page, "dashboard", "Overview");
+  await expect(page.locator(".overview-metrics")).toContainText("/ 8 cores");
+  const open = page.getByRole("button", { name: "Open Survival", exact: true });
+  const row = page.getByRole("row").filter({ has: open });
+  await expect(row).toContainText("9%");
+  await expect(row).toContainText("/ 4 GiB");
+  await openScreen(page, "servers", "Servers");
+  await expect(row).toContainText("9%");
+  await open.click();
+  await expandServerUpdates(page);
+  await page
+    .getByRole("button", { name: "Restart server", exact: true })
+    .click();
+  await expect(page.getByText("Restart required", { exact: true })).toHaveCount(
+    0,
+    { timeout: 20_000 },
+  );
+  await expect
+    .poll(() => runtimeStatus(page, seedServerIDs.survival))
+    .toMatchObject({
+      state: "running",
+      running_resources: { cpu_limit: 4, memory_mb: 2048 },
+    });
+
+  // The fixture's monitoring snapshot still belongs to the previous container.
+  await expect(readings).toContainText(/9%\s*\/ 2 cores/);
+  await expect(readings).toContainText("/ 4 GiB");
+  await expect(memory).toContainText("4 GiB");
+  await openScreen(page, "dashboard", "Overview");
+  await expect(page.locator(".overview-metrics")).toContainText("/ 8 cores");
+  await expect(row).toContainText("9%");
+  await openScreen(page, "servers", "Servers");
+  await expect(row).toContainText("9%");
+  await open.click();
+  await expect(readings).toContainText(/9%\s*\/ 2 cores/);
+
+  await page.route("**/api/v1/monitoring", async (route) => {
+    const response = await route.fetch();
+    const snapshot = (await response.json()) as MonitoringSnapshot;
+    const sample = snapshot.servers.find(
+      (s) => s.id === seedServerIDs.survival,
+    );
+    if (!sample) throw new Error("Missing Survival sample");
+    sample.cpu_limit = 4;
+    sample.memory_mb = 2048;
+    sample.usage.cpu_percent = 100;
+    sample.usage.memory_bytes = 512 * 1048576;
+    sample.usage.sample_age_seconds = 0;
+    sample.usage.sampled_at = snapshot.collected_at;
+    await route.fulfill({ response, json: snapshot });
+  });
+  await page.clock.fastForward(10_000);
+  await expect(readings).toContainText(/25%\s*\/ 4 cores/);
+  await expect(readings).toContainText(/512 MiB\s*\/ 2 GiB/);
+  await expect(memory).toContainText("2 GiB");
+  await expect(memory).not.toContainText("4 GiB");
+  await expect(cpu.locator("circle title")).toHaveText([/45%$/, /50%$/]);
 });
 
 test("ordinary runtime edits request a restart and metadata edits do not", async ({

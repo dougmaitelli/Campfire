@@ -92,8 +92,22 @@ func readContainerSample(ctx context.Context, client *http.Client, name string) 
 	return sample, nil
 }
 
+// A lifecycle change can replace or stop the sampled container inside the
+// one-second cache window. The disk scan has its own, independent lifetime.
+type metricsSource struct {
+	revision, operationID string
+	phase                 model.RuntimeState
+	busy                  bool
+}
+
+func (e *entry) metricsSource() metricsSource {
+	return metricsSource{e.Revision, e.Status.OperationID, e.Status.State, e.Status.Busy}
+}
+
 type metricsEntry struct {
 	gate             chan struct{}
+	source           metricsSource
+	running          *model.RunningResources
 	usage            model.ResourceUsage
 	containerAt      time.Time
 	diskAt           time.Time
@@ -120,6 +134,10 @@ func (m *Manager) metricEntry(id string) *metricsEntry {
 
 // Measure samples usage independently of lifecycle locks and coalesces concurrent readers.
 func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.ResourceUsage, error) {
+	return m.measure(ctx, &d, nil)
+}
+
+func (m *Manager) measure(ctx context.Context, d *model.Deployment, status *model.RuntimeStatus) (model.ResourceUsage, error) {
 	if !utils.IsValidResourceID(d.ServerID) {
 		return model.ResourceUsage{}, errors.New("invalid server identity")
 	}
@@ -148,19 +166,22 @@ func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.Resour
 
 		return usage, nil
 	}
-	installed, busy, phase, operation := state.Installed, state.Status.Busy, state.Status.State, state.Status.Operation
+
+	source := state.metricsSource()
+	installed, operation := state.Installed, state.Status.Operation
+	active, accounted, verified := state.RunningResources, state.AccountedDiskMB, state.LastVerifiedQuotaMB
 	state.mu.Unlock()
 
 	now := time.Now()
-	if now.Sub(entry.containerAt) >= time.Second {
-		entry.containerAt = now
+	if now.Sub(entry.containerAt) >= time.Second || entry.source != source {
+		entry.containerAt, entry.source, entry.running = now, source, nil
 		entry.usage.CPUPercent, entry.usage.MemoryBytes = nil, nil
 		entry.usage.ContainerError = ""
 		entry.usage.SampledAt = 0
 		entry.usage.StartedAt, entry.usage.StoppedAt = 0, 0
 
 		name := container(d.ServerID)
-		if busy && operation == model.ServerActionInstall {
+		if source.busy && operation == model.ServerActionInstall {
 			name += "-install"
 		}
 
@@ -184,6 +205,10 @@ func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.Resour
 			entry.usage.State = model.RuntimeStateUnknown
 			entry.usage.ContainerError = "Docker state unavailable."
 		} else if actual == "running" || actual == "paused" {
+			if !source.busy || source.phase == model.RuntimeStateRunning || source.phase == model.RuntimeStatePaused {
+				entry.running = activeContainerResources(active, source.revision, d)
+			}
+
 			provider, ok := m.hostProvider().(interface {
 				Stats(context.Context, string) (ContainerSample, error)
 			})
@@ -227,13 +252,13 @@ func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.Resour
 				entry.usage.State = model.RuntimeStateStopped
 			}
 
-			if phase == model.RuntimeStateDeleted {
+			if source.phase == model.RuntimeStateDeleted {
 				entry.usage.State = model.RuntimeStateDeleted
 			}
 		}
 
-		if busy {
-			entry.usage.State = phase
+		if source.busy {
+			entry.usage.State = source.phase
 		}
 	}
 
@@ -258,16 +283,57 @@ func (m *Manager) Measure(ctx context.Context, d model.Deployment) (model.Resour
 	entry.usage.DiskQuotaEnforced = false
 	entry.usage.DiskQuotaError = ""
 
-	if volume, err := m.volume(d.ServerID); err == nil && m.Quota != nil && d.Configuration.DiskMB > 0 {
-		if err := m.Quota.Verify(ctx, volume, d.Configuration.DiskMB); err != nil {
-			entry.usage.DiskQuotaError = "The configured game-data quota could not be verified. Check host filesystem quotas and apply the allocation by starting the server."
-		} else {
-			entry.usage.DiskQuotaEnforced = true
-			entry.usage.DiskQuotaError = ""
+	disk := accounted
+	if m.Quota != nil {
+		disk = m.verifyMetricsQuota(ctx, d, entry, verified)
+	}
+
+	if status != nil {
+		// A restart may have crossed the Docker reads. Without a matching
+		// source, returning counters alone would invite a reserved-limit fallback.
+		if !state.mu.TryLock() {
+			return model.ResourceUsage{ServerID: d.ServerID, State: source.phase}, nil
+		}
+
+		current := state.metricsSource()
+		status.Busy, status.FileSystemBusy = current.busy, state.Status.FileSystemBusy
+		state.mu.Unlock()
+
+		if source != current {
+			return model.ResourceUsage{ServerID: d.ServerID, State: current.phase}, nil
+		}
+
+		if running := entry.running; running != nil {
+			status.RunningResources = &model.RunningResources{CPULimit: running.CPULimit, MemoryMB: running.MemoryMB, DiskMB: disk}
 		}
 	}
 
 	return entry.snapshot(), nil
+}
+
+func (m *Manager) verifyMetricsQuota(ctx context.Context, d *model.Deployment, entry *metricsEntry, verified *int64) *int64 {
+	// A saved edit need not have reached the mounted volume. Check the last
+	// observed limit, including an explicit zero, rather than trusting it.
+	running := entry.usage.State == model.RuntimeStateRunning || entry.usage.State == model.RuntimeStatePaused
+
+	limit := &d.Configuration.DiskMB
+	if running && verified != nil {
+		limit = verified
+	}
+
+	if *limit == 0 && !running {
+		return nil
+	}
+
+	volume, err := m.volume(d.ServerID)
+	if err != nil || m.Quota.Verify(ctx, volume, *limit) != nil {
+		entry.usage.DiskQuotaError = "The configured game-data quota could not be verified. Check host filesystem quotas and apply the allocation by starting the server."
+		return nil
+	}
+
+	entry.usage.DiskQuotaEnforced = *limit > 0
+
+	return limit
 }
 
 func (entry *metricsEntry) snapshot() model.ResourceUsage {

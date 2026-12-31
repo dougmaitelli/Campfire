@@ -7,7 +7,12 @@ export interface ResourceHistory {
   interval_seconds: number;
   samples: {
     collected_at: number;
-    usage: { cpu_percent: number | null; memory_bytes: number | null };
+    cpu_limit: number;
+    usage: {
+      cpu_percent: number | null;
+      cpu_allocation_percent?: number;
+      memory_bytes: number | null;
+    };
   }[];
 }
 

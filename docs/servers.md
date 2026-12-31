@@ -129,8 +129,10 @@ viewer can follow output without power controls or command access. See the
 [permission hierarchy](/Campfire/authentication/permissions/#permission-hierarchy).
 
 **Console** shows current CPU, memory, and game-data disk usage. CPU and memory
-history covers the last hour. Gaps indicate unavailable readings. Disk usage
-has no history. For [secondary game readings](/Campfire/game-integrations/publishing/#secondary-state-fields),
+history covers the last hour. CPU percentages use the allocation in effect
+when each reading was taken. Changing the core count does not rescale earlier
+readings. Gaps indicate unavailable readings. Disk usage has no history.
+For [secondary game readings](/Campfire/game-integrations/publishing/#secondary-state-fields),
 choose **Show details**.
 
 **Uptime history** covers the last 24 hours in 15-minute intervals, even for
@@ -296,6 +298,10 @@ not require a restart.
 
 You can edit CPU, memory, disk, and host ports while the server runs. Resources
 still in use stay reserved until Spark confirms they’re free.
+The dashboard, server list, and console show the limits Spark reports with each
+reading. After a restart, the meters switch to the new limits with the first
+new reading. A gap during restart means Campfire could not match the reading
+to a container. Saving a higher limit can reserve capacity before it takes effect.
 Compare the running and saved limits in server details. **Current: Unknown**
 means Spark has not reported the running limit.
 

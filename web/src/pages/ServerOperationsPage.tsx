@@ -155,9 +155,10 @@ export function ServerOperationsPage({
     onServerSaved,
     onAccessDenied,
   );
-  const usage = monitoring.snapshot?.servers.find(
-    (item) => item.id === serverID,
-  )?.usage;
+  const monitored = monitoring.snapshot?.servers.find(
+    (item) => item.id === serverID && item.spark_id === server?.spark_id,
+  );
+  const usage = monitored?.usage;
   const spark = monitoring.snapshot?.sparks?.find(
     (item) => item.id === server?.spark_id,
   );
@@ -330,7 +331,9 @@ export function ServerOperationsPage({
   }
   function renderBuiltInTab(selected: ServerTab, server: Server): ReactElement {
     switch (selected) {
-      case ServerTab.Console:
+      case ServerTab.Console: {
+        // Runtime status may already refer to the next container.
+        const limits = monitored ?? server;
         return (
           <>
             {controls.install && !acting && !status?.busy && installAction && (
@@ -342,20 +345,21 @@ export function ServerOperationsPage({
             <div className="operations-resources console-panel page-inset">
               <ResourceTiles
                 usage={usage}
-                cpuLimit={server.cpu_limit}
-                memoryMB={server.memory_mb}
-                diskMB={server.disk_mb}
+                cpuLimit={limits.cpu_limit}
+                memoryMB={limits.memory_mb}
+                diskMB={limits.disk_mb}
                 elapsed={monitoring.elapsed}
               />
             </div>
             <ResourceGraphs
               serverID={server.id}
-              cpuLimit={server.cpu_limit}
-              memoryMB={server.memory_mb}
+              cpuLimit={limits.cpu_limit}
+              memoryMB={limits.memory_mb}
             />
             <ServerUptimeHistory serverID={server.id} />
           </>
         );
+      }
       case ServerTab.Files:
         return (
           <ServerFileBrowser
@@ -439,10 +443,7 @@ export function ServerOperationsPage({
         <GameStateReadings
           key={`${serverID}:${pluginPath ?? activeTab}`}
           allowDetails={activeTab === ServerTab.Console}
-          game={
-            monitoring.snapshot?.servers.find((item) => item.id === serverID)
-              ?.game
-          }
+          game={monitored?.game}
           now={(monitoring.snapshot?.collected_at ?? 0) + monitoring.elapsed}
           usage={usage}
           elapsed={monitoring.elapsed}

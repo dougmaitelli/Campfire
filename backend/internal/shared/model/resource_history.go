@@ -4,8 +4,9 @@ package model
 // Disk usage is a current sampled value, not a historical series; raw collector
 // snapshots may contain it, but history rollups and this API deliberately omit it.
 type ResourceHistoryUsage struct {
-	CPUPercent  *float64 `json:"cpu_percent"`
-	MemoryBytes *int64   `json:"memory_bytes"`
+	CPUPercent           *float64 `json:"cpu_percent"`
+	CPUAllocationPercent *float64 `json:"cpu_allocation_percent,omitempty"`
+	MemoryBytes          *int64   `json:"memory_bytes"`
 }
 
 // ResourceSample preserves measurements and the limits in effect when collected.

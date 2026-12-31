@@ -53,6 +53,16 @@ func applyObservation(dst *model.RuntimeStatus, status model.RuntimeStatus) {
 	dst.DiskQuotaEnforced = status.DiskQuotaEnforced
 }
 
+// Older entries may only have the revision. The saved deployment is a valid
+// source of limits only if it describes that exact container.
+func activeContainerResources(active *model.RunningResources, revision string, d *model.Deployment) *model.RunningResources {
+	if active == nil && revision != "" && revision == model.ContainerRevision(*d) {
+		return d.Configuration.RunningResources()
+	}
+
+	return active
+}
+
 func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (model.RuntimeStatus, error) {
 	observation, ready, monitored := m.logSnapshot(d.ServerID)
 
@@ -148,12 +158,7 @@ func (m *Manager) observe(ctx context.Context, d model.Deployment, e *entry) (mo
 			}
 		}
 
-		active := e.RunningResources
-		if active == nil && e.Revision == model.ContainerRevision(d) {
-			active = d.Configuration.RunningResources()
-		}
-
-		if active != nil {
+		if active := activeContainerResources(e.RunningResources, e.Revision, &d); active != nil {
 			observed := *active
 
 			observed.DiskMB = status.VerifiedDiskMB

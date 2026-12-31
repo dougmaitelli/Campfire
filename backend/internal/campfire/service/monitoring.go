@@ -196,6 +196,11 @@ func (s *ServerLifecycleService) monitoring(ctx context.Context, principal Princ
 			if sample, ok := samples[target.ID]; ok && sample.SparkID == target.SparkID {
 				usage = ageResourceUsage(sample.Usage, sample.ReceivedAt, snapshot.CollectedAt)
 				info.ReceivedAt = sample.ReceivedAt
+				// Keep the denominator paired with the measurement. Fleet and
+				// Spark allocations above still account for outstanding holds.
+				if usage.State == model.RuntimeStateRunning || usage.State == model.RuntimeStatePaused {
+					info.CPULimit, info.MemoryMB, info.DiskMB = sample.CPULimit, sample.MemoryMB, sample.DiskMB
+				}
 			}
 
 			info.Game = s.monitoredGameView(target.ID, target.SparkID, usage, snapshot.SampleIntervalSeconds, snapshot.CollectedAt, window != nil)

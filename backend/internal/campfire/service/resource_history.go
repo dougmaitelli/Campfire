@@ -38,7 +38,7 @@ type ResourceHistoryService struct {
 	Notifications *NotificationService
 	sparks        *SparkService
 	metrics       RuntimeDispatcher
-	games         *gameObservations
+	observer      *RuntimeObserver
 	collectMu     sync.Mutex
 	cancel        context.CancelFunc
 	wg            sync.WaitGroup
@@ -46,7 +46,7 @@ type ResourceHistoryService struct {
 
 // NewResourceHistoryService constructs fleet sampling, compaction and retention jobs.
 func NewResourceHistoryService(store *repository.ResourceHistoryRepository, lifecycle *ServerLifecycleService) *ResourceHistoryService {
-	return &ResourceHistoryService{Store: store, sparks: lifecycle.Sparks, metrics: lifecycle.actions, games: &lifecycle.gameObservations, Interval: DefaultResourceInterval, Retention: DefaultResourceRetention}
+	return &ResourceHistoryService{Store: store, sparks: lifecycle.Sparks, metrics: lifecycle.actions, observer: &lifecycle.RuntimeObserver, Interval: DefaultResourceInterval, Retention: DefaultResourceRetention}
 }
 
 // Start begins bounded background jobs, including immediate collection and maintenance.
@@ -155,8 +155,8 @@ func (s *ResourceHistoryService) Collect(ctx context.Context) error {
 		return err
 	}
 
-	if s.games.gameState != nil {
-		s.games.gameState.Retain(targets)
+	if s.observer.gameState != nil {
+		s.observer.gameState.Retain(targets)
 	}
 
 	nodeMap := make(map[string]model.Spark, len(nodes))
@@ -180,19 +180,15 @@ func (s *ResourceHistoryService) Collect(ctx context.Context) error {
 			defer wg.Done()
 
 			for i := range jobs {
-				target := targets[i]
+				row := &rows[i]
+				node := nodeMap[row.SparkID]
 
-				node := nodeMap[target.SparkID]
 				if node.Disabled || !node.Connected {
 					continue
 				}
 
-				usage, err := s.sample(cycle, target)
-				if err == nil {
-					rows[i].Usage = usage
-				}
-
-				rows[i].ReceivedAt = time.Now().Unix()
+				s.sample(cycle, row)
+				row.ReceivedAt = time.Now().Unix()
 			}
 		}()
 	}
@@ -236,26 +232,62 @@ queue:
 	return nil
 }
 
-func (s *ResourceHistoryService) sample(ctx context.Context, target model.ResourceTarget) (model.ResourceUsage, error) {
+func (s *ResourceHistoryService) sample(ctx context.Context, row *database.ServerResourceSample) {
+	if s.metrics == nil {
+		return
+	}
+
 	began := time.Now()
 
 	ctx, cancel := context.WithTimeout(ctx, resourceSampleTimeout)
 	defer cancel()
 
-	if s.metrics == nil {
-		return model.ResourceUsage{}, ErrDeploymentUnavailable
+	status, err := s.metrics.Action(ctx, row.SparkID, model.RuntimeRequest{ServerID: row.ServerID, Action: model.ServerActionMetrics})
+	if err != nil || status.ServerID != row.ServerID || status.Metrics == nil || status.Metrics.ServerID != row.ServerID || !validUsage(*status.Metrics) {
+		return
 	}
 
-	status, err := s.metrics.Action(ctx, target.SparkID, model.RuntimeRequest{ServerID: target.ID, Action: model.ServerActionMetrics})
-	if err != nil || status.ServerID != target.ID || status.Metrics == nil || status.Metrics.ServerID != target.ID || !validUsage(*status.Metrics) {
-		return model.ResourceUsage{}, ErrDeploymentUnavailable
+	row.Usage = *status.Metrics
+	if s.observer.gameState != nil {
+		s.observer.gameState.Observe(row.ServerID, row.SparkID, row.Usage, began, status.Busy)
 	}
 
-	if s.games.gameState != nil {
-		s.games.gameState.Observe(target.ID, target.SparkID, *status.Metrics, began, status.Busy)
+	switch row.Usage.State {
+	case model.RuntimeStateStarting, model.RuntimeStateStopping, model.RuntimeStateRestarting:
+		// A power operation can span two containers. Keep lifecycle timestamps
+		// for power events, but don't attribute either container to a reservation.
+		row.Usage.CPUPercent, row.Usage.MemoryBytes, row.Usage.DiskBytes = nil, nil, nil
+		return
+	case model.RuntimeStateRunning, model.RuntimeStatePaused:
+	default:
+		return
 	}
 
-	return *status.Metrics, nil
+	// Older Sparks only report applied limits on status. Use the fresh
+	// observation for this placement without issuing another runtime request.
+	active := status.RunningResources
+	if active == nil {
+		cached, _ := s.observer.cachedStatus(row.ServerID, row.SparkID)
+		if cached.State == row.Usage.State && !cached.Busy {
+			active = cached.RunningResources
+		}
+	}
+
+	if active == nil {
+		return
+	}
+
+	if active.CPULimit >= limits.ServerMinCPU && active.CPULimit <= limits.MaxCPU {
+		row.CPULimit = active.CPULimit
+	}
+
+	if active.MemoryMB >= limits.MinMemoryMiB && active.MemoryMB <= limits.MaxMemoryMiB {
+		row.MemoryMB = active.MemoryMB
+	}
+
+	if active.DiskMB != nil && *active.DiskMB >= 0 && *active.DiskMB <= limits.MaxDiskMiB {
+		row.DiskMB = *active.DiskMB
+	}
 }
 
 func aggregateResources(node model.Spark, rows []database.ServerResourceSample, collected int64) model.ResourceUsage {

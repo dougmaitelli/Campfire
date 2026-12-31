@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { formatBytes, BYTES_PER_MEBIBYTE } from "../../utils/formatBytes";
 import { useResourceHistory } from "../../hooks/useResourceHistory";
-import { cpuUsageDivisor, formatCPUUsage } from "../../utils/cpuUsage";
+import { formatCPUUsage } from "../../utils/cpuUsage";
 import { InlineMessage } from "../status/InlineMessage";
 import { ResourceGraph, type GraphHistory } from "./ResourceGraph";
 
@@ -28,10 +28,12 @@ export function ResourceGraphs({
           points: history.samples.map((sample) => ({
             time: sample.collected_at,
             value:
-              sample.usage[metric] === null
-                ? null
-                : sample.usage[metric] /
-                  (metric === "cpu_percent" ? cpuUsageDivisor(cpuLimit) : 1),
+              metric === "memory_bytes"
+                ? sample.usage.memory_bytes
+                : (sample.usage.cpu_allocation_percent ??
+                  (sample.usage.cpu_percent !== null && sample.cpu_limit > 0
+                    ? sample.usage.cpu_percent / sample.cpu_limit
+                    : null)),
           })),
         }
       : undefined;

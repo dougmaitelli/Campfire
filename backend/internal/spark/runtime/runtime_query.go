@@ -10,15 +10,11 @@ import (
 )
 
 func (m *Manager) queryMetrics(ctx context.Context, d *model.Deployment) (model.RuntimeStatus, error) {
-	usage, err := m.Measure(ctx, *d)
+	status := model.RuntimeStatus{ServerID: d.ServerID, Busy: true, FileSystemBusy: true}
+	usage, err := m.measure(ctx, d, &status)
+	status.State, status.Metrics = usage.State, &usage
 
-	busy, fileSystemBusy := true, true
-	if state, loadErr := m.loadState(d.ServerID); err == nil && loadErr == nil && state.mu.TryLock() {
-		busy, fileSystemBusy = state.Status.Busy, state.Status.FileSystemBusy
-		state.mu.Unlock()
-	}
-
-	return model.RuntimeStatus{ServerID: d.ServerID, State: usage.State, Busy: busy, FileSystemBusy: fileSystemBusy, Metrics: &usage}, err
+	return status, err
 }
 
 func (m *Manager) loadErrorStatus(q *model.RuntimeRequest, err error) (model.RuntimeStatus, error) {

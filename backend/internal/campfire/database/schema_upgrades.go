@@ -82,6 +82,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	},
 	34: func(tx *gorm.DB) error { return ensureTables(tx, &PanelRelease{}) },
 	35: migrateUserIdentities,
+	36: migrateCPUAllocationHistory,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1
@@ -151,6 +152,28 @@ func ensureColumns(tx *gorm.DB, row any, fields ...string) error {
 			if err := tx.Migrator().AddColumn(row, field); err != nil {
 				return err
 			}
+		}
+	}
+
+	return nil
+}
+
+func migrateCPUAllocationHistory(tx *gorm.DB) error {
+	for _, row := range []any{&ServerResourceBucket{}, &SparkResourceBucket{}} {
+		if err := ensureColumns(tx, row, "CPUAllocationCount", "CPUAllocationSum"); err != nil {
+			return err
+		}
+
+		// Legacy buckets kept only the mean limit, not its pairing with each
+		// reading. Approximate within each five-minute bucket before regrouping;
+		// any unlimited sample makes that bucket's denominator unknowable.
+		if err := tx.Model(row).
+			Where("cpu_allocation_count = 0 AND cpu_count > 0 AND sample_count > 0 AND cpu_unlimited = 0 AND cpu_limit_sum > 0").
+			Updates(map[string]any{
+				"cpu_allocation_count": gorm.Expr("cpu_count"),
+				"cpu_allocation_sum":   gorm.Expr("cpu_sum * sample_count / cpu_limit_sum"),
+			}).Error; err != nil {
+			return err
 		}
 	}
 

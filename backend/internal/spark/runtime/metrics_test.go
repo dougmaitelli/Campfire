@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"campfire/internal/shared/model"
 )
 
 func sample(t *testing.T, id string, total, system uint64) ContainerSample {
@@ -55,6 +57,147 @@ func (d *metricsDocker) Run(ctx context.Context, input io.Reader, args ...string
 	data, err := json.Marshal(state)
 
 	return string(data), err
+}
+
+func metricsStatus(t *testing.T, m *Manager, d model.Deployment) model.RuntimeStatus {
+	t.Helper()
+
+	status, err := m.Execute(t.Context(), d, model.RuntimeRequest{ServerID: d.ServerID, Action: model.ServerActionMetrics})
+	if err != nil || status.Metrics == nil {
+		t.Fatalf("metrics request failed: %+v, %v", status, err)
+	}
+
+	return status
+}
+
+func TestMetricsPausedDiskLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		quota  bool
+		active int64
+		staged int64
+	}{
+		{"verified unlimited", true, 0, 32},
+		{"verified limited", true, 16, 0},
+		{"accounted unlimited", false, 0, 32},
+		{"accounted limited", false, 16, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := readyRuntimeFixture()
+			d.Configuration.DiskMB = tc.active
+			m := newTestManager(t.Context(), t.TempDir())
+			t.Cleanup(m.Close)
+
+			docker := &fakeDocker{states: make(map[string]string)}
+			m.Docker, m.Ownership = docker, func(string, string) error { return nil }
+			m.Quota = nil
+
+			q := &pendingQuota{}
+			if tc.quota {
+				m.Quota = q
+			}
+
+			awaitOperation(t, m, d, "install", "install")
+			awaitOperation(t, m, d, "start", "start")
+			docker.mu.Lock()
+			docker.states[container(d.ServerID)] = "paused"
+			docker.mu.Unlock()
+
+			d.Configuration.DiskMB = tc.staged
+
+			s := metricsStatus(t, m, d)
+			if s.State != model.RuntimeStatePaused || s.RunningResources == nil || s.RunningResources.DiskMB == nil || *s.RunningResources.DiskMB != tc.active {
+				t.Fatalf("paused container lost active disk limit: %+v", s.RunningResources)
+			}
+
+			if s.Metrics.DiskQuotaError != "" || s.Metrics.DiskQuotaEnforced != (tc.quota && tc.active > 0) {
+				t.Fatalf("quota check did not follow the mounted volume: %+v", s.Metrics)
+			}
+
+			if tc.quota {
+				q.limit = 8
+
+				s = metricsStatus(t, m, d)
+				if s.RunningResources == nil || s.RunningResources.DiskMB != nil || s.Metrics.DiskQuotaEnforced || s.Metrics.DiskQuotaError == "" {
+					t.Fatalf("reported an unverified quota: %+v, %+v", s.RunningResources, s.Metrics)
+				}
+			}
+		})
+	}
+}
+
+type restartingMetricsDocker struct {
+	*metricsDocker
+	state *entry
+}
+
+func (d *restartingMetricsDocker) Stats(ctx context.Context, name string) (ContainerSample, error) {
+	sample, err := d.metricsDocker.Stats(ctx, name)
+	d.state.mu.Lock()
+	d.state.Status = model.RuntimeStatus{State: model.RuntimeStateRestarting, Busy: true, OperationID: "restart"}
+	d.state.mu.Unlock()
+
+	return sample, err
+}
+
+func TestMetricsDiscardCountersWhenRestartCrossesSample(t *testing.T) {
+	m := newTestManager(t.Context(), t.TempDir())
+	t.Cleanup(m.Close)
+
+	d := readyRuntimeFixture()
+
+	state, err := m.load(d.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state.mu.Lock()
+	state.Status.State = model.RuntimeStateRunning
+	state.RunningResources = d.Configuration.RunningResources()
+	state.mu.Unlock()
+
+	m.Docker = &restartingMetricsDocker{
+		metricsDocker: &metricsDocker{
+			fakeDocker: &fakeDocker{states: map[string]string{container(d.ServerID): "running"}},
+			samples:    []ContainerSample{sample(t, "old", 100, 1000)},
+		},
+		state: state,
+	}
+
+	s := metricsStatus(t, m, d)
+	if s.State != model.RuntimeStateRestarting || !s.Busy || s.RunningResources != nil ||
+		s.Metrics.MemoryBytes != nil || s.Metrics.SampledAt != 0 {
+		t.Fatalf("counter from an unconfirmed container escaped: %+v, %+v", s, s.Metrics)
+	}
+}
+
+func TestMetricsOnlyUseMatchingLegacyRevision(t *testing.T) {
+	m := newTestManager(t.Context(), t.TempDir())
+	t.Cleanup(m.Close)
+
+	d := readyRuntimeFixture()
+	d.Configuration.CPULimit = 2
+	m.Docker = &fakeDocker{states: map[string]string{container(d.ServerID): "running"}}
+
+	state, err := m.load(d.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state.mu.Lock()
+	state.Revision = model.ContainerRevision(d)
+	state.mu.Unlock()
+
+	if s := metricsStatus(t, m, d); s.RunningResources == nil || s.RunningResources.CPULimit != 2 {
+		t.Fatalf("matching revision not recognized: %+v", s.RunningResources)
+	}
+
+	d.Configuration.CPULimit = 4
+	m.metricEntry(d.ServerID).containerAt = time.Time{}
+
+	if s := metricsStatus(t, m, d); s.RunningResources != nil {
+		t.Fatalf("staged deployment supplied unconfirmed limits: %+v", s.RunningResources)
+	}
 }
 
 func TestMetricsPreserveDockerLifecycleTimes(t *testing.T) {

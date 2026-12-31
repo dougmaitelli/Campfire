@@ -107,6 +107,7 @@ test("history requests use bounded ranges and preserve missing measurements", as
     samples: [
       {
         collected_at: 100,
+        cpu_limit: 2,
         usage: {
           cpu_percent: null,
           memory_bytes: 0,

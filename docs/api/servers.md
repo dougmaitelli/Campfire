@@ -23,7 +23,11 @@ Use `/servers/summary?page=1&page_size=20` for a compact inventory. Pages start 
 
 CPU and memory history defaults to the last 24 hours and up to 240 points. Request up to 1,000 points across at most 365 days. The result has `from`, `to`, `interval_seconds`, and `samples`. Each sample includes `collected_at`, counts of measurements, and `usage.cpu_percent` and `usage.memory_bytes`, which can be null.
 
+`usage.cpu_percent` measures CPU use with one core equal to 100%. For a chart relative to the server's allocation, use `usage.cpu_allocation_percent` when present. It averages the percentages calculated at each reading, so a change in core count within a bucket does not rescale earlier readings. For older compacted history, Campfire estimates the percentage from the bucket's average limit.
+
 The returned `from` is inclusive and `to` is exclusive. Both are rounded down to five-minute boundaries. History excludes the current, unfinished bucket: a request ending at 10:02 returns data before 10:00, even before compaction. If no bucket is covered, `from` equals `to` and `samples` is empty. Use `/metrics` for the latest reading.
+
+In `GET /monitoring`, each running server's `cpu_limit`, `memory_mb`, and `disk_mb` use the limits reported with the measurement when available. These can differ from the saved configuration in `GET /servers` and the capacity reserved in `allocated`.
 
 In `GET /monitoring`, `servers[].game.secondary_fields` optionally lists state field IDs for console details. Other readings are primary. This hint does not remove any values from `game.state`.
 

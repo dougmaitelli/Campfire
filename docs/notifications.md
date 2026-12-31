@@ -54,8 +54,10 @@ or Discord settings.
 ## Monitoring alerts
 
 Campfire monitors servers in the background, including when no browser is open.
-Resource thresholds use each server's allocation. For example, 180% CPU usage
-on a two-core allocation is 90% of that allocation.
+Resource thresholds use the limits in effect when Spark samples the server.
+For example, 180% CPU usage on a two-core allocation is 90% of that allocation.
+Saving a four-core limit does not lower that reading to 45% until the server
+runs with four cores.
 
 Alerts are evaluated after each resource collection cycle, every 10 seconds by
 default. A threshold or recovery condition must persist for 120 seconds by default

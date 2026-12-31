@@ -19,6 +19,14 @@ func resourceHistoryStore(t *testing.T) (*database.Database, *repository.Resourc
 	t.Helper()
 
 	db, _ := historyStore(t)
+	seedResourceHistory(t, db)
+
+	return db, repository.NewResourceHistoryRepository(db.ORM())
+}
+
+func seedResourceHistory(t *testing.T, db *database.Database) {
+	t.Helper()
+
 	for _, row := range []any{
 		&database.Spark{ID: "node", Name: "Node"},
 		&database.Ember{ID: "ember", Name: "Game", Definition: model.Ember{Schema: 1}},
@@ -28,8 +36,6 @@ func resourceHistoryStore(t *testing.T) (*database.Database, *repository.Resourc
 			t.Fatal(err)
 		}
 	}
-
-	return db, repository.NewResourceHistoryRepository(db.ORM())
 }
 
 func TestMonitoringPageCountsRetainedReservations(t *testing.T) {
@@ -135,6 +141,144 @@ func saveResourcePoint(t *testing.T, store *repository.ResourceHistoryRepository
 	}
 }
 
+func TestResourceHistoryNormalizesEachMeasuredCPUAllocation(t *testing.T) {
+	_, store := resourceHistoryStore(t)
+
+	const base int64 = 1800000000
+
+	samples := []struct {
+		offset int64
+		limit  float64
+		cpu    *float64
+		fault  string
+	}{
+		{10, 2, new(100.0), ""},
+		{20, 4, new(100.0), ""},
+		{30, 4, nil, ""},
+		{40, 4, new(400.0), "unavailable"},
+		{310, 4, new(0.0), ""},
+		{610, 0, new(200.0), ""},
+		{910, 2, nil, ""},
+	}
+
+	rows := make([]database.ServerResourceSample, len(samples))
+	for i, sample := range samples {
+		at := base + sample.offset
+		rows[i] = database.ServerResourceSample{
+			ServerID: "game", SparkID: "node", CollectedAt: at, ReceivedAt: at, CPULimit: sample.limit, MemoryMB: 4096,
+			Usage: model.ResourceUsage{ServerID: "game", State: "running", CPUPercent: sample.cpu, ContainerError: sample.fault, SampledAt: at},
+		}
+	}
+
+	if err := store.Save(t.Context(), rows, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(t *testing.T) {
+		t.Helper()
+
+		points, err := store.History(t.Context(), false, "game", base, base+1200, 300, 4)
+		if err != nil || len(points) != 4 {
+			t.Fatal(points, err)
+		}
+
+		first := points[0]
+		if first.Usage.CPUAllocationPercent == nil || *first.Usage.CPUAllocationPercent != 37.5 ||
+			first.CPUSamples != 2 || *first.Usage.CPUPercent != 100 || first.CPULimit != 3.5 || first.MemoryMB != 4096 {
+			t.Fatal("expected mean of 100/2 and 100/4 without changing raw values", first)
+		}
+
+		if zero := points[1].Usage.CPUAllocationPercent; zero == nil || *zero != 0 {
+			t.Fatal("measured zero became a gap", points[1])
+		}
+
+		if points[2].Usage.CPUAllocationPercent != nil || *points[2].Usage.CPUPercent != 200 || points[3].Usage.CPUAllocationPercent != nil {
+			t.Fatal("unlimited or missing CPU became an allocation percentage", points)
+		}
+
+		group, err := store.History(t.Context(), false, "game", base, base+1200, 1200, 1)
+		if err != nil || len(group) != 1 || group[0].Usage.CPUAllocationPercent == nil || *group[0].Usage.CPUAllocationPercent != 25 ||
+			group[0].CPUSamples != 4 || group[0].CPULimit != 0 || *group[0].Usage.CPUPercent != 100 {
+			t.Fatal("expected only the three measured, limited readings in the allocation average", group, err)
+		}
+	}
+
+	check(t)
+
+	if err := store.Rollup(t.Context(), base+1200); err != nil {
+		t.Fatal(err)
+	}
+
+	check(t)
+}
+
+func TestResourceHistoryMigratesLegacyCPUAllocations(t *testing.T) {
+	source := testDatabaseSource(t)
+
+	db, err := database.Open(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seedResourceHistory(t, db)
+
+	const base int64 = 1800000000
+
+	for _, bucket := range []database.ResourceAggregate{
+		{BucketStart: base, SampleCount: 3, CPUCount: 2, CPUSum: 200, CPULimitSum: 6},
+		{BucketStart: base + 300, SampleCount: 1, CPUCount: 1, CPUSum: 100, CPULimitSum: 4},
+		{BucketStart: base + 600, SampleCount: 2, CPUCount: 2, CPUSum: 400, CPULimitSum: 4, CPUUnlimited: 1},
+	} {
+		if err := db.ORM().Omit("Server").Create(&database.ServerResourceBucket{ServerID: "game", ResourceAggregate: bucket}).Error; err != nil {
+			t.Fatal(err)
+		}
+
+		if err := db.ORM().Omit("Spark").Create(&database.SparkResourceBucket{SparkID: "node", ResourceAggregate: bucket}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, row := range []any{&database.ServerResourceBucket{}, &database.SparkResourceBucket{}} {
+		for _, field := range []string{"CPUAllocationCount", "CPUAllocationSum"} {
+			if err := db.ORM().Migrator().DropColumn(row, field); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	if err := db.ORM().Exec("UPDATE schema_migrations SET version = 35").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = database.Open(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	store := repository.NewResourceHistoryRepository(db.ORM())
+
+	for spark, id := range map[bool]string{false: "game", true: "node"} {
+		points, err := store.History(t.Context(), spark, id, base, base+900, 600, 2)
+		if err != nil || len(points) != 2 {
+			t.Fatal(id, points, err)
+		}
+
+		if got := points[0].Usage.CPUAllocationPercent; got == nil || *got != 125.0/3 {
+			t.Fatal("legacy readings must use each original bucket's mean allocation", id, points[0])
+		}
+
+		if points[1].Usage.CPUAllocationPercent != nil || *points[1].Usage.CPUPercent != 200 {
+			t.Fatal("legacy mixed unlimited bucket must retain only raw CPU", id, points[1])
+		}
+	}
+}
+
 func TestResourceRollupWeightedAveragesPeaksAndRawTail(t *testing.T) {
 	db, store := resourceHistoryStore(t)
 	base := time.Now().Truncate(5 * time.Minute).Add(-30 * time.Minute).Unix()
@@ -195,7 +339,8 @@ func TestResourceRollupWeightedAveragesPeaksAndRawTail(t *testing.T) {
 	}
 
 	late, err := store.History(t.Context(), true, "node", base, base+2100, 600, 10)
-	if err != nil || late[0].SampleCount != 5 || math.Abs(*late[0].Usage.CPUPercent-52) > 0.001 {
+	if err != nil || late[0].SampleCount != 5 || math.Abs(*late[0].Usage.CPUPercent-52) > 0.001 ||
+		late[0].Usage.CPUAllocationPercent == nil || *late[0].Usage.CPUAllocationPercent != 13 {
 		t.Fatal("late sample was not merged exactly once", late, err)
 	}
 }

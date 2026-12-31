@@ -122,10 +122,16 @@ export function DashboardPage() {
     (sum, server) => sum + (server.usage.disk_bytes ?? 0),
     0,
   );
-  const allocation = monitor.snapshot?.allocated;
-  const allocatedCPU = allocation?.cpu_limit ?? 0;
-  const allocatedMemory = (allocation?.memory_mb ?? 0) * BYTES_PER_MEBIBYTE;
-  const allocatedDisk = (allocation?.disk_mb ?? 0) * BYTES_PER_MEBIBYTE;
+  // Placement reservations can include pending increases and transfer holds.
+  // Live totals use the same limits as the unfiltered server rows.
+  let allocatedCPU = 0;
+  let allocatedMemory = 0;
+  let allocatedDisk = 0;
+  for (const server of servers) {
+    allocatedCPU += server.cpu_limit;
+    allocatedMemory += server.memory_mb * BYTES_PER_MEBIBYTE;
+    allocatedDisk += server.disk_mb * BYTES_PER_MEBIBYTE;
+  }
   const formatCPU = (value: number) =>
     value.toLocaleString(formattingLocale(), { maximumFractionDigits: 2 });
   const enabledSchedules = schedules.items.filter(

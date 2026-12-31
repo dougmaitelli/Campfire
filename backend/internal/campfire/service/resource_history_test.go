@@ -95,6 +95,99 @@ func TestResourceCollectionSharedAcrossReadersAndPersistsFailures(t *testing.T) 
 	}
 }
 
+func TestMonitoringPairsSamplesWithAppliedLimits(t *testing.T) {
+	activity, db, _, owner := activityFixture(t)
+	deployment := activity.lifecycle
+	online := &activityConnectivity{}
+	online.online.Store(true)
+	deployment.Sparks.connectivity = online
+
+	ctx := t.Context()
+	saved := database.Server{CPULimit: 4, MemoryMB: 4096, DiskMB: 2048}
+
+	if err := db.ORM().Model(&database.Server{}).Where("id = ?", "game").Updates(saved).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	active := &model.RunningResources{CPULimit: 2, MemoryMB: 2048, DiskMB: new(int64(0))}
+	runtime := &notificationRuntime{
+		usage: model.ResourceUsage{ServerID: "game", State: model.RuntimeStateRunning, CPUPercent: new(100.0), SampledAt: time.Now().Unix()},
+	}
+	deployment.History.metrics = runtime
+
+	check := func(cpu float64, memory, disk int64) {
+		t.Helper()
+
+		if err := deployment.History.Collect(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		snapshot, err := deployment.Monitoring(ctx, owner)
+		if err != nil || len(snapshot.Servers) != 1 {
+			t.Fatal(snapshot, err)
+		}
+
+		server := snapshot.Servers[0]
+		if server.CPULimit != cpu || server.MemoryMB != memory || server.DiskMB != disk {
+			t.Fatal("wrong usage limits", server)
+		}
+
+		if snapshot.Allocated.CPULimit != 4 || snapshot.Allocated.MemoryMB != 4096 || snapshot.Allocated.DiskMB != 2048 {
+			t.Fatal("monitoring changed placement holds", snapshot.Allocated)
+		}
+	}
+
+	status := model.RuntimeStatus{ServerID: "game", State: model.RuntimeStateRunning, RunningResources: active, RestartRequired: true}
+	deployment.cacheStatus("previous-spark", status)
+	check(4, 4096, 2048)
+	deployment.cacheStatus("node", status)
+	check(2, 2048, 0)
+
+	// A metrics reply from the new container wins over a stale status poll.
+	runtime.running = &model.RunningResources{CPULimit: 4, MemoryMB: 4096, DiskMB: new(int64(2048))}
+
+	check(4, 4096, 2048)
+
+	runtime.usage.State = model.RuntimeStateStopped
+	runtime.running = nil
+
+	check(4, 4096, 2048)
+}
+
+func TestResourceCollectionLeavesGapsDuringPowerTransitions(t *testing.T) {
+	activity, _, _, owner := activityFixture(t)
+	deployment := activity.lifecycle
+	online := &activityConnectivity{}
+	online.online.Store(true)
+	deployment.Sparks.connectivity = online
+
+	now := time.Now().Unix()
+	runtime := &notificationRuntime{usage: model.ResourceUsage{
+		ServerID: "game", StartedAt: now - 300, SampledAt: now, DiskSampledAt: now,
+		CPUPercent: new(180.0), MemoryBytes: new(int64(1024)), DiskBytes: new(int64(4096)),
+	}}
+	deployment.History.metrics = runtime
+
+	for _, phase := range []model.RuntimeState{model.RuntimeStateStarting, model.RuntimeStateStopping, model.RuntimeStateRestarting} {
+		runtime.usage.State = phase
+
+		if err := deployment.History.Collect(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		snapshot, err := deployment.Monitoring(t.Context(), owner)
+		if err != nil || len(snapshot.Servers) != 1 {
+			t.Fatal(snapshot, err)
+		}
+
+		usage := snapshot.Servers[0].Usage
+		if usage.State != phase || usage.StartedAt != now-300 || usage.SampledAt != now ||
+			usage.CPUPercent != nil || usage.MemoryBytes != nil || usage.DiskBytes != nil {
+			t.Fatalf("expected a measurement gap without losing lifecycle data during %s: %+v", phase, usage)
+		}
+	}
+}
+
 func TestMonitoringExposesStoredSparkTotalsWithoutServerAccess(t *testing.T) {
 	activity, db, _, _ := activityFixture(t)
 	deployment := activity.lifecycle

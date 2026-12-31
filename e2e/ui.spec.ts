@@ -236,6 +236,7 @@ test("resource usage and uptime history are available only on the Console tab", 
     interval_seconds: 300,
     samples: Array.from({ length: 13 }, (_, index) => ({
       collected_at: to - 3600 + index * 300,
+      cpu_limit: 2,
       usage: {
         cpu_percent:
           index === 5

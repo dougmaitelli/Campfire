@@ -19,8 +19,9 @@ import (
 )
 
 type notificationRuntime struct {
-	usage model.ResourceUsage
-	fail  bool
+	usage   model.ResourceUsage
+	running *model.RunningResources
+	fail    bool
 }
 
 func (*notificationRuntime) Deploy(_ context.Context, _ string, input model.Deployment) (model.ConfigurationReceipt, error) {
@@ -31,7 +32,7 @@ func (r *notificationRuntime) Action(_ context.Context, _ string, q model.Runtim
 		return model.RuntimeStatus{}, errors.New("unavailable")
 	}
 
-	return model.RuntimeStatus{ServerID: q.ServerID, Metrics: &r.usage}, nil
+	return model.RuntimeStatus{ServerID: q.ServerID, Metrics: &r.usage, RunningResources: r.running}, nil
 }
 
 func TestAlertTransitionsAreSustainedAndUnknownDoesNotRecover(t *testing.T) {
@@ -78,11 +79,16 @@ func TestCollectionCreatesPersistentNotificationsWithoutApprise(t *testing.T) {
 	online.online.Store(true)
 	deployment.Sparks.connectivity = online
 
-	if err := db.ORM().Model(&database.Server{}).Where("id = ?", "game").Update("cpu_limit", 2).Error; err != nil {
+	// The larger saved allocation must not silence alerts on the running container.
+	saved := database.Server{CPULimit: 4, MemoryMB: 256, DiskMB: 2048}
+	if err := db.ORM().Model(&database.Server{}).Where("id = ?", "game").Updates(saved).Error; err != nil {
 		t.Fatal(err)
 	}
 
-	runtime := &notificationRuntime{usage: model.ResourceUsage{ServerID: "game", State: "running", CPUPercent: new(float64(190)), MemoryBytes: new(int64(120 * 1048576)), DiskBytes: new(int64(950 * 1048576)), SampledAt: time.Now().Unix(), DiskSampledAt: time.Now().Unix(), DiskQuotaEnforced: true}}
+	runtime := &notificationRuntime{
+		running: &model.RunningResources{CPULimit: 2, MemoryMB: 128, DiskMB: new(int64(1024))},
+		usage:   model.ResourceUsage{ServerID: "game", State: "running", CPUPercent: new(float64(190)), MemoryBytes: new(int64(120 * 1048576)), DiskBytes: new(int64(950 * 1048576)), SampledAt: time.Now().Unix(), DiskSampledAt: time.Now().Unix(), DiskQuotaEnforced: true},
+	}
 	deployment.History.metrics = runtime
 	service := NewNotificationService(repository.NewNotificationRepository(db.ORM()), deployment, activity.auth)
 	service.Config.Duration = 0

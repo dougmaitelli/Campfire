@@ -52,6 +52,9 @@ func aggregateRaw(row resourceRawRow, start int64) database.ResourceAggregate {
 	if row.Usage.ContainerError == "" {
 		if value := row.Usage.CPUPercent; value != nil {
 			result.CPUCount, result.CPUSum, result.CPUPeak = 1, *value, *value
+			if row.CPULimit > 0 {
+				result.CPUAllocationCount, result.CPUAllocationSum = 1, *value/row.CPULimit
+			}
 		}
 
 		if value := row.Usage.MemoryBytes; value != nil {
@@ -67,6 +70,8 @@ func mergeResourceAggregate(target *database.ResourceAggregate, value database.R
 	target.CPUCount += value.CPUCount
 	target.CPUSum += value.CPUSum
 	target.CPUPeak = max(target.CPUPeak, value.CPUPeak)
+	target.CPUAllocationCount += value.CPUAllocationCount
+	target.CPUAllocationSum += value.CPUAllocationSum
 	target.MemoryCount += value.MemoryCount
 	target.MemorySum += value.MemorySum
 	target.MemoryPeak = max(target.MemoryPeak, value.MemoryPeak)
@@ -77,7 +82,10 @@ func mergeResourceAggregate(target *database.ResourceAggregate, value database.R
 	target.LatestAt = max(target.LatestAt, value.LatestAt)
 }
 
-var resourceSumColumns = []string{"sample_count", "cpu_count", "cpu_sum", "memory_count", "memory_sum", "cpu_limit_sum", "memory_limit_sum", "cpu_unlimited", "memory_unlimited"}
+var resourceSumColumns = []string{
+	"sample_count", "cpu_count", "cpu_sum", "cpu_allocation_count", "cpu_allocation_sum",
+	"memory_count", "memory_sum", "cpu_limit_sum", "memory_limit_sum", "cpu_unlimited", "memory_unlimited",
+}
 var resourceMaxColumns = []string{"cpu_peak", "memory_peak", "latest_at"}
 
 // Rollup compacts closed buckets transactionally in bounded batches. Keeping the
@@ -127,7 +135,14 @@ func (r *ResourceHistoryRepository) Rollup(ctx context.Context, now int64) error
 				}
 
 				for key, bucket := range buckets {
-					row := map[string]any{table.key: key.id, "bucket_start": key.start, "sample_count": bucket.SampleCount, "cpu_count": bucket.CPUCount, "cpu_sum": bucket.CPUSum, "cpu_peak": bucket.CPUPeak, "memory_count": bucket.MemoryCount, "memory_sum": bucket.MemorySum, "memory_peak": bucket.MemoryPeak, "cpu_limit_sum": bucket.CPULimitSum, "memory_limit_sum": bucket.MemoryLimitSum, "cpu_unlimited": bucket.CPUUnlimited, "memory_unlimited": bucket.MemoryUnlimited, "latest_at": bucket.LatestAt}
+					row := map[string]any{
+						table.key: key.id, "bucket_start": key.start, "sample_count": bucket.SampleCount, "latest_at": bucket.LatestAt,
+						"cpu_count": bucket.CPUCount, "cpu_sum": bucket.CPUSum, "cpu_peak": bucket.CPUPeak,
+						"cpu_allocation_count": bucket.CPUAllocationCount, "cpu_allocation_sum": bucket.CPUAllocationSum,
+						"memory_count": bucket.MemoryCount, "memory_sum": bucket.MemorySum, "memory_peak": bucket.MemoryPeak,
+						"cpu_limit_sum": bucket.CPULimitSum, "memory_limit_sum": bucket.MemoryLimitSum,
+						"cpu_unlimited": bucket.CPUUnlimited, "memory_unlimited": bucket.MemoryUnlimited,
+					}
 					if err := tx.Table(table.bucket).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: table.key}, {Name: "bucket_start"}}, DoUpdates: clause.Assignments(updates)}).Create(&row).Error; err != nil {
 						return err
 					}
@@ -169,6 +184,10 @@ func aggregateResourcePoint(value database.ResourceAggregate) model.ResourceSamp
 	if value.CPUCount > 0 {
 		point.Usage.CPUPercent = new(value.CPUSum / float64(value.CPUCount))
 		point.CPUPeak = new(value.CPUPeak)
+	}
+
+	if value.CPUAllocationCount > 0 {
+		point.Usage.CPUAllocationPercent = new(value.CPUAllocationSum / float64(value.CPUAllocationCount))
 	}
 
 	if value.MemoryCount > 0 {

@@ -261,7 +261,11 @@ export function ServersPage() {
           </thead>
           <tbody>
             {visible.map((server) => {
-              const usage = monitoredByID.get(server.id)?.usage;
+              const sample = monitoredByID.get(server.id);
+              const monitored =
+                sample?.spark_id === server.spark_id ? sample : undefined;
+              const limits = monitored ?? server;
+              const usage = monitored?.usage;
               const status = runtime.statuses[server.id];
               const work = status?.work_progress;
               return (
@@ -310,9 +314,9 @@ export function ServersPage() {
                     <ResourceReadings
                       layout="compact"
                       usage={usage}
-                      cpuLimit={server.cpu_limit}
-                      memoryMB={server.memory_mb}
-                      diskMB={server.disk_mb}
+                      cpuLimit={limits.cpu_limit}
+                      memoryMB={limits.memory_mb}
+                      diskMB={limits.disk_mb}
                       elapsed={monitoring.elapsed}
                     />
                   </td>
