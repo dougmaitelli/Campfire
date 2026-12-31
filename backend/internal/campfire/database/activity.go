@@ -12,7 +12,7 @@ const ScheduleActionPlugin model.ServerAction = "plugin"
 // Schedule defines a scheduled action. History survives schedule deletion.
 type Schedule struct {
 	Revision            int64                `gorm:"not null;default:1" json:"revision"`
-	InitialServerID     *string              `gorm:"type:text;uniqueIndex" json:"-"`
+	InitialServerID     *string              `gorm:"type:text;uniqueIndex:uidx_schedules_initial_server_id" json:"-"`
 	InitialBackup       bool                 `gorm:"-" json:"-"`
 	BackupStopServer    bool                 `gorm:"not null;default:false" json:"backup_stop_server"`
 	BackupMode          model.BackupMode     `gorm:"type:text;not null;default:'full'" json:"backup_mode"`

@@ -21,7 +21,7 @@ func TestCalendarMigrationKeepsExistingArchivesUnderServerLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, q := range []string{"DROP INDEX idx_schedules_initial_server_id", "ALTER TABLE schedules DROP COLUMN initial_server_id", "ALTER TABLE backup_policies DROP COLUMN local_preset", "ALTER TABLE backup_policies DROP COLUMN remote_preset", "ALTER TABLE backup_policies DROP COLUMN savedata_local_preset", "ALTER TABLE backup_policies DROP COLUMN savedata_remote_preset", "UPDATE schema_migrations SET version=13"} {
+	for _, q := range []string{"DROP INDEX uidx_schedules_initial_server_id", "ALTER TABLE schedules DROP COLUMN initial_server_id", "ALTER TABLE backup_policies DROP COLUMN local_preset", "ALTER TABLE backup_policies DROP COLUMN remote_preset", "ALTER TABLE backup_policies DROP COLUMN savedata_local_preset", "ALTER TABLE backup_policies DROP COLUMN savedata_remote_preset", "UPDATE schema_migrations SET version=13"} {
 		if err := db.ORM().Exec(q).Error; err != nil {
 			t.Fatal(err)
 		}

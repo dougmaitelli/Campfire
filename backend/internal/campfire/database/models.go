@@ -9,7 +9,7 @@ import (
 // Spark is the persistence model; ORM tags stay outside the domain model.
 type Spark struct {
 	ID              string                 `gorm:"type:text;primaryKey"`
-	Name            string                 `gorm:"type:text;not null;uniqueIndex:sparks_name,expression:lower(name)"`
+	Name            string                 `gorm:"type:text;not null;uniqueIndex:uidx_sparks_name,expression:lower(name)"`
 	Description     string                 `gorm:"type:text;not null;default:''"`
 	Disabled        bool                   `gorm:"not null;default:false"`
 	GameAddress     string                 `gorm:"type:text;not null;default:''"`
@@ -19,15 +19,15 @@ type Spark struct {
 	PortAllocations []model.PortAllocation `gorm:"serializer:json;type:text;not null;default:'[]'"`
 	// Retain RFC3339 text storage for compatibility with existing databases.
 	CreatedAt           string  `gorm:"type:text;not null;autoCreateTime:false"`
-	EnrollmentTokenHash *string `gorm:"type:text;uniqueIndex"`
+	EnrollmentTokenHash *string `gorm:"type:text;uniqueIndex:uidx_sparks_enrollment_token_hash"`
 	EnrollmentExpiresAt int64   `gorm:"not null;default:0"`
 }
 
 // Role defines platform or server permissions. Built-in roles cannot be changed.
 type Role struct {
 	ID          int64            `gorm:"primaryKey;autoIncrement" json:"id"`
-	Name        string           `gorm:"type:text;not null;uniqueIndex:roles_name_scope,expression:lower(name)" json:"name"`
-	Scope       model.RoleScope  `gorm:"type:text;not null;check:roles_scope,scope IN ('platform','server');uniqueIndex:roles_name_scope" json:"scope"`
+	Name        string           `gorm:"type:text;not null;uniqueIndex:uidx_roles_name_scope,expression:lower(name)" json:"name"`
+	Scope       model.RoleScope  `gorm:"type:text;not null;check:roles_scope,scope IN ('platform','server');uniqueIndex:uidx_roles_name_scope" json:"scope"`
 	Builtin     bool             `gorm:"not null" json:"builtin"`
 	Permissions []RolePermission `gorm:"foreignKey:RoleID;constraint:OnDelete:CASCADE" json:"-"`
 }
@@ -51,10 +51,10 @@ type PanelRelease struct {
 type User struct {
 	Language          string         `gorm:"type:text;not null;default:''" json:"language"`
 	ID                int64          `gorm:"primaryKey;autoIncrement" json:"id"`
-	Username          string         `gorm:"type:text;not null;uniqueIndex:users_username,expression:lower(username)" json:"username"`
+	Username          string         `gorm:"type:text;not null;uniqueIndex:uidx_users_username,expression:lower(username)" json:"username"`
 	Name              string         `gorm:"type:text;not null;default:''" json:"name"`
 	Email             string         `gorm:"type:text;not null;default:''" json:"email"`
-	OIDCLinkEmail     *string        `gorm:"column:oidc_link_email;uniqueIndex:users_oidc_link_email" json:"-"`
+	OIDCLinkEmail     *string        `gorm:"column:oidc_link_email;uniqueIndex:uidx_users_oidc_link_email" json:"-"`
 	Picture           string         `gorm:"type:text;not null;default:''" json:"picture"`
 	OIDCNameManaged   bool           `gorm:"column:oidc_name_managed;not null;default:false" json:"oidc_name_managed"`
 	OIDCEmailManaged  bool           `gorm:"column:oidc_email_managed;not null;default:false" json:"oidc_email_managed"`
@@ -88,9 +88,9 @@ const OIDCProvider = "native:oidc"
 // UserIdentity binds a provider's stable subject to one account. A zero
 // CreatedAt means the link predates timestamp tracking.
 type UserIdentity struct {
-	Provider  string `gorm:"type:text;primaryKey;uniqueIndex:identity_user_provider,priority:2"`
+	Provider  string `gorm:"type:text;primaryKey;uniqueIndex:uidx_user_identities_user_provider,priority:2"`
 	Subject   string `gorm:"type:text;primaryKey"`
-	UserID    int64  `gorm:"not null;uniqueIndex:identity_user_provider,priority:1"`
+	UserID    int64  `gorm:"not null;uniqueIndex:uidx_user_identities_user_provider,priority:1"`
 	User      User   `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
 	CreatedAt int64  `gorm:"not null;autoCreateTime:false"`
 }
@@ -105,7 +105,7 @@ type Server struct {
 	ID              string             `gorm:"type:text;primaryKey"`
 	OwnerUserID     *int64             `gorm:"index"`
 	Owner           *User              `gorm:"foreignKey:OwnerUserID;constraint:OnDelete:RESTRICT"`
-	Name            string             `gorm:"type:text;not null;uniqueIndex:servers_name,expression:lower(name)"`
+	Name            string             `gorm:"type:text;not null;uniqueIndex:uidx_servers_name,expression:lower(name)"`
 	Description     string             `gorm:"type:text;not null;default:''"`
 	SparkID         string             `gorm:"type:text;not null;index"`
 	Spark           Spark              `gorm:"foreignKey:SparkID;constraint:OnDelete:RESTRICT"`

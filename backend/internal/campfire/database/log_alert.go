@@ -6,7 +6,7 @@ import "campfire/internal/shared/model"
 // Spark connection and the personal notification inbox.
 type LogAlertIssue struct {
 	ID          string                 `gorm:"type:text;primaryKey"`
-	ServerID    string                 `gorm:"type:text;primaryKey;index:log_alert_server,priority:1"`
+	ServerID    string                 `gorm:"type:text;primaryKey;index:idx_log_alert_issues_server,priority:1"`
 	Server      Server                 `gorm:"foreignKey:ServerID;constraint:OnDelete:CASCADE"`
 	SparkID     string                 `gorm:"type:text;not null"`
 	ExecutionID string                 `gorm:"type:text;not null"`
@@ -14,6 +14,6 @@ type LogAlertIssue struct {
 	DetectedAt  int64                  `gorm:"not null"`
 	ReceivedAt  int64                  `gorm:"not null;default:0"`
 	Detection   model.DetectedLogAlert `gorm:"serializer:json;type:text;not null"`
-	DismissedAt int64                  `gorm:"not null;default:0;index:log_alert_server,priority:2"`
-	Archived    bool                   `gorm:"not null;default:false;index:log_alert_server,priority:3"`
+	DismissedAt int64                  `gorm:"not null;default:0;index:idx_log_alert_issues_server,priority:2"`
+	Archived    bool                   `gorm:"not null;default:false;index:idx_log_alert_issues_server,priority:3"`
 }

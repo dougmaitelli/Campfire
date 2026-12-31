@@ -29,7 +29,7 @@ func TestSchemaThirteenPreservesExistingServerCards(t *testing.T) {
 	}
 
 	for _, statement := range []string{
-		"DROP INDEX idx_server_integrations_status_page_id",
+		"DROP INDEX uidx_server_integrations_status_page_id",
 		"ALTER TABLE server_integrations DROP COLUMN status_page_id",
 		"ALTER TABLE server_integrations DROP COLUMN deleted_page_title",
 		"ALTER TABLE server_integrations ALTER COLUMN server_id SET NOT NULL",

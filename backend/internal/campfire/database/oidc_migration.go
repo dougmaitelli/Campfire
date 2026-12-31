@@ -22,8 +22,8 @@ func ensureOIDCLinkEmail(tx *gorm.DB, from int) error {
 		}
 	}
 
-	if !tx.Migrator().HasIndex(&User{}, "users_oidc_link_email") {
-		if err := tx.Migrator().CreateIndex(&User{}, "users_oidc_link_email"); err != nil {
+	if !tx.Migrator().HasIndex(&User{}, "uidx_users_oidc_link_email") {
+		if err := tx.Migrator().CreateIndex(&User{}, "uidx_users_oidc_link_email"); err != nil {
 			return err
 		}
 	}

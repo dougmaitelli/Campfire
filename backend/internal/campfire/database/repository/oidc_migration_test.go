@@ -95,7 +95,7 @@ func TestUserIdentityUpgrade(t *testing.T) {
 
 func TestUserIdentityRejectsMissingUniquenessIndex(t *testing.T) {
 	db, _, path := authStore(t)
-	if err := db.ORM().Migrator().DropIndex(&database.UserIdentity{}, "identity_user_provider"); err != nil {
+	if err := db.ORM().Migrator().DropIndex(&database.UserIdentity{}, "uidx_user_identities_user_provider"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -106,7 +106,7 @@ func TestUserIdentityRejectsMissingUniquenessIndex(t *testing.T) {
 		t.Fatal("opened a database without user/provider uniqueness")
 	}
 
-	if !strings.Contains(err.Error(), "identity_user_provider") {
+	if !strings.Contains(err.Error(), "uidx_user_identities_user_provider") {
 		t.Fatal("missing index was not identified", err)
 	}
 }
@@ -162,7 +162,7 @@ func testOIDCLinkUpgrade(t *testing.T, version int) {
 		t.Fatal(err)
 	}
 
-	if err := db.ORM().Migrator().DropIndex(&database.User{}, "users_oidc_link_email"); err != nil {
+	if err := db.ORM().Migrator().DropIndex(&database.User{}, "uidx_users_oidc_link_email"); err != nil {
 		t.Fatal(err)
 	}
 

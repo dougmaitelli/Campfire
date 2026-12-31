@@ -15,8 +15,8 @@ import (
 
 func TestCardPollingUsesCategoryIndex(t *testing.T) {
 	db, _, _ := integrationStore(t)
-	if !db.ORM().Migrator().HasIndex(&database.IntegrationMessage{}, "integration_message_category_due") ||
-		!db.ORM().Migrator().HasIndex(&database.IntegrationMessage{}, "integration_message_retention") {
+	if !db.ORM().Migrator().HasIndex(&database.IntegrationMessage{}, "idx_integration_messages_category_due") ||
+		!db.ORM().Migrator().HasIndex(&database.IntegrationMessage{}, "idx_integration_messages_retention") {
 		t.Fatal("integration maintenance indexes are missing")
 	}
 
@@ -30,7 +30,7 @@ func TestCardPollingUsesCategoryIndex(t *testing.T) {
 	}
 
 	for _, step := range plan {
-		if strings.Contains(step.Detail, "integration_message_category_due") {
+		if strings.Contains(step.Detail, "idx_integration_messages_category_due") {
 			return
 		}
 	}

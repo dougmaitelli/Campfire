@@ -6,8 +6,8 @@ import "campfire/internal/campfire/notification"
 // inbox recipients and delivery outcomes. AlertState remains the current latch.
 type MonitoringAlert struct {
 	ID         string                `gorm:"type:text;primaryKey" json:"id"`
-	TargetType notification.Target   `gorm:"type:text;not null;index:monitoring_alert_target,priority:1" json:"target_type"`
-	TargetID   string                `gorm:"type:text;not null;index:monitoring_alert_target,priority:2" json:"target_id"`
+	TargetType notification.Target   `gorm:"type:text;not null;index:idx_monitoring_alerts_target,priority:1" json:"target_type"`
+	TargetID   string                `gorm:"type:text;not null;index:idx_monitoring_alerts_target,priority:2" json:"target_id"`
 	Code       string                `gorm:"type:text;not null" json:"code"`
 	Kind       notification.Kind     `gorm:"type:text;not null" json:"kind"`
 	Severity   notification.Severity `gorm:"type:text;not null" json:"severity"`

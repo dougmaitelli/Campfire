@@ -38,8 +38,8 @@ type Backup struct {
 	Pinned         bool             `gorm:"not null;default:false"`
 	Portable       bool             `gorm:"not null;default:false"`
 	Mode           model.BackupMode `gorm:"type:text;not null;default:'full'"`
-	ServerID       string           `gorm:"type:text;default:null;uniqueIndex:idx_backups_server_name"`
-	Name           string           `gorm:"type:text;not null;uniqueIndex:idx_backups_server_name"`
+	ServerID       string           `gorm:"type:text;default:null;uniqueIndex:uidx_backups_server_name"`
+	Name           string           `gorm:"type:text;not null;uniqueIndex:uidx_backups_server_name"`
 	Size           int64            `gorm:"not null"`
 	CreatedAt      int64            `gorm:"not null;autoCreateTime:false"`
 	Remote         bool             `gorm:"not null"`

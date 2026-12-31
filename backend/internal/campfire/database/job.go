@@ -13,7 +13,7 @@ import (
 // ServerJob is the durable workflow checkpoint. Execution inputs live on servers
 // and Embers, protected by the job until cleanup reaches a terminal status.
 type ServerJob struct {
-	ID               string          `gorm:"type:text;primaryKey;index:server_jobs_history,priority:2" json:"id"`
+	ID               string          `gorm:"type:text;primaryKey;index:idx_server_jobs_history,priority:2" json:"id"`
 	Type             model.JobType   `gorm:"type:text;not null;check:server_jobs_type,type IN ('copy','transfer')" json:"type"`
 	SourceServerID   string          `gorm:"type:text;not null;index" json:"source_server_id"`
 	TargetServerID   string          `gorm:"type:text;not null;index" json:"target_server_id"`
@@ -27,7 +27,7 @@ type ServerJob struct {
 	TotalBytes       int64           `gorm:"not null;default:0;check:server_jobs_size,total_bytes >= 0" json:"total_bytes"`
 	Digest           string          `gorm:"type:text;not null;default:''" json:"-"`
 	Error            string          `gorm:"type:text;not null;default:''" json:"error"`
-	CreatedAt        int64           `gorm:"not null;autoCreateTime:false;index:server_jobs_history,priority:1" json:"created_at"`
+	CreatedAt        int64           `gorm:"not null;autoCreateTime:false;index:idx_server_jobs_history,priority:1" json:"created_at"`
 	UpdatedAt        int64           `gorm:"not null;autoUpdateTime:false" json:"updated_at"`
 	FinishedAt       *int64          `gorm:"index" json:"finished_at"`
 }

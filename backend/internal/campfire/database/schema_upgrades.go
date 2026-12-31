@@ -59,11 +59,11 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 			return err
 		}
 
-		if tx.Migrator().HasIndex(&Notification{}, "notification_plugin_time") {
+		if tx.Migrator().HasIndex(&Notification{}, "idx_notifications_plugin_time") {
 			return nil
 		}
 
-		return tx.Migrator().CreateIndex(&Notification{}, "notification_plugin_time")
+		return tx.Migrator().CreateIndex(&Notification{}, "idx_notifications_plugin_time")
 	},
 	29: migrateNotificationHistory,
 	30: migratePluginWebhooks,
@@ -83,6 +83,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	34: func(tx *gorm.DB) error { return ensureTables(tx, &PanelRelease{}) },
 	35: migrateUserIdentities,
 	36: migrateCPUAllocationHistory,
+	37: migrateIndexNames,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1
@@ -127,8 +128,8 @@ func upgradeSchema(tx *gorm.DB, from int) error {
 		return err
 	}
 
-	if !tx.Migrator().HasIndex(&UserIdentity{}, "identity_user_provider") {
-		return errors.New("user_identities is missing its user/provider uniqueness index (identity_user_provider)")
+	if !tx.Migrator().HasIndex(&UserIdentity{}, "uidx_user_identities_user_provider") {
+		return errors.New("user_identities is missing its user/provider uniqueness index (uidx_user_identities_user_provider)")
 	}
 
 	return reconcileOIDCLinks(tx, from)
@@ -213,11 +214,11 @@ func migrateNotificationHistory(tx *gorm.DB) error {
 		return err
 	}
 
-	if tx.Migrator().HasIndex(&Notification{}, "notification_expiry") {
+	if tx.Migrator().HasIndex(&Notification{}, "idx_notifications_expiry") {
 		return nil
 	}
 
-	return tx.Migrator().CreateIndex(&Notification{}, "notification_expiry")
+	return tx.Migrator().CreateIndex(&Notification{}, "idx_notifications_expiry")
 }
 
 func migrateMFADevices(tx *gorm.DB) error {

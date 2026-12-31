@@ -119,8 +119,8 @@ func TestPluginNotificationUpgradePreservesInbox(t *testing.T) {
 	}
 
 	for _, query := range []string{
-		"DROP INDEX notification_plugin_time",
-		"DROP INDEX notification_expiry",
+		"DROP INDEX idx_notifications_plugin_time",
+		"DROP INDEX idx_notifications_expiry",
 		"ALTER TABLE notifications DROP COLUMN plugin_id",
 		"ALTER TABLE notifications DROP COLUMN plugin_title",
 		"ALTER TABLE plugin_runs DROP COLUMN notice_outcome",

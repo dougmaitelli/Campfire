@@ -6,10 +6,10 @@ import "campfire/internal/shared/model"
 // Bytes stay off the control websocket and are excluded from event-list queries.
 type GameMedia struct {
 	ID           int64     `gorm:"primaryKey" json:"-"`
-	GameEventID  int64     `gorm:"not null;uniqueIndex:game_media_identity,priority:1;index" json:"-"`
+	GameEventID  int64     `gorm:"not null;uniqueIndex:uidx_game_media_event_attachment,priority:1;index" json:"-"`
 	Event        GameEvent `gorm:"foreignKey:GameEventID;constraint:OnDelete:CASCADE" json:"-"`
 	ServerID     string    `gorm:"not null;index" json:"-"`
-	AttachmentID string    `gorm:"not null;uniqueIndex:game_media_identity,priority:2" json:"id"`
+	AttachmentID string    `gorm:"not null;uniqueIndex:uidx_game_media_event_attachment,priority:2" json:"id"`
 	Name         string    `gorm:"not null" json:"name"`
 	ContentType  string    `gorm:"not null" json:"content_type"`
 	Size         int64     `gorm:"not null" json:"size"`

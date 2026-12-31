@@ -22,7 +22,7 @@ func validateBackupIdentity(tx *gorm.DB) error {
 		}
 	}
 
-	if !tx.Migrator().HasIndex(&Backup{}, "idx_backups_server_name") {
+	if !tx.Migrator().HasIndex(&Backup{}, "uidx_backups_server_name") {
 		return fmt.Errorf("database backup catalog is missing its server/name uniqueness index")
 	}
 

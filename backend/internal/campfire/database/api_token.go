@@ -11,7 +11,7 @@ type APIToken struct {
 	ID                int64                `gorm:"primaryKey;autoIncrement" json:"id"`
 	UserID            int64                `gorm:"not null;index" json:"-"`
 	User              User                 `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"-"`
-	Hash              string               `gorm:"type:text;not null;uniqueIndex" json:"-"`
+	Hash              string               `gorm:"type:text;not null;uniqueIndex:uidx_api_tokens_hash" json:"-"`
 	CredentialVersion int64                `gorm:"not null" json:"-"`
 	Name              string               `gorm:"type:text;not null" json:"name"`
 	Prefix            string               `gorm:"type:text;not null" json:"prefix"`
