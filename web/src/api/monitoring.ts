@@ -70,14 +70,14 @@ export async function readMonitoring(
     (snapshot.sparks !== undefined && !Array.isArray(snapshot.sparks))
   )
     throw new Error(i18n.t("monitoring.unexpectedMonitoringResponse"));
-  const fresh_for_seconds =
+  const freshForSeconds =
     snapshot.sample_fresh_for_seconds ??
     sampleFreshSeconds(snapshot.sample_interval_seconds);
   const withFreshness = <T extends { usage: ResourceUsage }>(item: T) => ({
     ...item,
     usage: {
       ...item.usage,
-      fresh_for_seconds,
+      fresh_for_seconds: freshForSeconds,
       disk_fresh_for_seconds: snapshot.disk_fresh_for_seconds,
     },
   });

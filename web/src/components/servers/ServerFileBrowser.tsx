@@ -1,5 +1,9 @@
 import { useTranslation } from "react-i18next";
-import { fileLimit, fileTransferLimit, type FileEntry } from "../../api/files";
+import {
+  FILE_LIMIT,
+  FILE_TRANSFER_LIMIT,
+  type FileEntry,
+} from "../../api/files";
 import type { Server } from "../../api/servers";
 import { FileKind } from "../../contracts/domains";
 import i18n from "../../i18n";
@@ -127,7 +131,7 @@ export function ServerFileBrowser({
       actions.setArchivePath(join(directory, entry.name));
       return;
     }
-    if (entry.size > fileLimit)
+    if (entry.size > FILE_LIMIT)
       throw new Error(
         i18n.t("serverFileBrowser.textEditingIsLimitedTo1MiBDownloadThisFile"),
       );
@@ -135,7 +139,7 @@ export function ServerFileBrowser({
   }
 
   function download(entry: FileEntry) {
-    if (entry.size > fileTransferLimit)
+    if (entry.size > FILE_TRANSFER_LIMIT)
       throw new Error(i18n.t("serverFileBrowser.downloadsAreLimitedTo100GiB"));
     const anchor = document.createElement("a");
     anchor.href = `/api/v1/servers/${encodeURIComponent(server.id)}/files/download?${new URLSearchParams({ path: join(directory, entry.name) })}`;

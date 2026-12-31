@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import type {
   CatalogBackupResponse,
   BackupListing,
@@ -10,7 +10,7 @@ import { BuiltinRole } from "../web/src/config/policies";
 test("overview and backup catalog show only backups from assigned servers", async ({
   page,
 }) => {
-  const session = await loginWithApi(page.request);
+  const session = await loginWithAPI(page.request);
   const grant = await page.request.post("/api/v1/servers/modded/members", {
     headers: { "X-CSRF-Token": session.csrf_token },
     data: { username: "jordan", role_id: BuiltinRole.Operator },
@@ -45,7 +45,7 @@ test("overview and backup catalog show only backups from assigned servers", asyn
 test("independent archives can be found by current storage Spark or archive ID", async ({
   page,
 }) => {
-  const session = await loginWithApi(page.request);
+  const session = await loginWithAPI(page.request);
   const listingResponse = await page.request.get(
     "/api/v1/servers/survival/backups",
   );

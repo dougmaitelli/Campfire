@@ -346,8 +346,8 @@ export function ServerGeneralStep({
           id="server-restart-policy"
           disabled={runtimeRestricted}
           value={value.restart_policy ?? RestartPolicy.UnlessStopped}
-          onValueChange={(restart_policy) =>
-            onChange({ ...value, restart_policy })
+          onValueChange={(restartPolicy) =>
+            onChange({ ...value, restart_policy: restartPolicy })
           }
         >
           {Object.values(RestartPolicy).map((policy) => (

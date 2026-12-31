@@ -1,5 +1,5 @@
 import { test, expect, screenshot, seedServerIDs } from "./fixtures";
-import { loginWithApi, readAuthenticatedSession } from "./auth";
+import { loginWithAPI, readAuthenticatedSession } from "./auth";
 import { addServerMember, createServerRole } from "./roles";
 import type { Server } from "../web/src/api/servers";
 import type { MonitoringSnapshot } from "../web/src/api/monitoring";
@@ -64,7 +64,7 @@ test("the installed changelog opens once, independently of available updates", a
       },
     });
   });
-  await loginWithApi(page.request);
+  await loginWithAPI(page.request);
   await page.goto("/#jobs");
   const dialog = page.getByRole("dialog", {
     name: "What’s new in Campfire v1.0.0",
@@ -481,7 +481,7 @@ test("view-only server rows hide power actions and fall back to an allowed tab",
   baseURL,
 }) => {
   await login(page, "viewer");
-  const { csrf_token } = await loginWithApi(request);
+  const { csrf_token } = await loginWithAPI(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const role = await createServerRole(request, headers, {
     name: "Overview only",

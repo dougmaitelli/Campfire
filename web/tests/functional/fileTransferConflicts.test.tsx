@@ -138,9 +138,9 @@ beforeEach(() => {
       );
     const result = { server_id: server.id, path: input.path };
     if (input.operation === FileOperation.UploadBegin) {
-      const upload_id = `upload-${++serial}`;
-      stages.set(upload_id, current);
-      return Response.json({ ...result, upload_id });
+      const uploadID = `upload-${++serial}`;
+      stages.set(uploadID, current);
+      return Response.json({ ...result, upload_id: uploadID });
     }
     if (input.operation === FileOperation.Write) {
       const revision = `revision-${++serial}`;

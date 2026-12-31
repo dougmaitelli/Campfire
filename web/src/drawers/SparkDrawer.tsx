@@ -6,7 +6,7 @@ import { Fieldset } from "../components/forms/Fieldset";
 import { FormField } from "../components/forms/FormField";
 import { EditableList } from "../components/forms/EditableList";
 import { DataAmountField } from "../components/forms/DataAmountField";
-import { CpuField } from "../components/forms/CpuField";
+import { CPUField } from "../components/forms/CPUField";
 import { TextInput } from "../components/forms/TextInput";
 import { Textarea } from "../components/forms/Textarea";
 import { Button } from "../components/forms/Button";
@@ -245,12 +245,12 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
               </p>
               <div className="form-grid">
                 <FormField label={t("sparkDrawer.cpuCores")}>
-                  <CpuField
+                  <CPUField
                     id="spark-cpu"
                     min={0}
                     value={settings.cpu_limit}
-                    onValueChange={(cpu_limit) =>
-                      setSettings({ ...settings, cpu_limit })
+                    onValueChange={(cpuLimit) =>
+                      setSettings({ ...settings, cpu_limit: cpuLimit })
                     }
                   />
                 </FormField>
@@ -262,8 +262,8 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
                     min={0}
                     max={Number.MAX_SAFE_INTEGER}
                     value={settings.memory_mb}
-                    onValueChange={(memory_mb) =>
-                      setSettings({ ...settings, memory_mb })
+                    onValueChange={(memoryMB) =>
+                      setSettings({ ...settings, memory_mb: memoryMB })
                     }
                   />
                 </FormField>
@@ -274,8 +274,8 @@ export function SparkDrawer({ spark, onClose, onSaved }: SparkDrawerProps) {
                     min={0}
                     max={Number.MAX_SAFE_INTEGER}
                     value={settings.disk_mb}
-                    onValueChange={(disk_mb) =>
-                      setSettings({ ...settings, disk_mb })
+                    onValueChange={(diskMB) =>
+                      setSettings({ ...settings, disk_mb: diskMB })
                     }
                   />
                 </FormField>

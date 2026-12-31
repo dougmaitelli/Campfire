@@ -4,7 +4,7 @@ import {
   type AuthenticatedSession,
 } from "../web/src/contracts/auth";
 
-export async function loginWithApi(
+export async function loginWithAPI(
   request: APIRequestContext,
   username = "admin",
 ) {

@@ -172,10 +172,12 @@ export function EmberLogAlertFields({
                   <EditorCheck
                     label={t("logAlerts.ignoreCase")}
                     value={match.ignore_case}
-                    onChange={(ignore_case) =>
+                    onChange={(ignoreCase) =>
                       change(index, {
                         any: alert.any.map((item, i) =>
-                          i === condition ? { ...item, ignore_case } : item,
+                          i === condition
+                            ? { ...item, ignore_case: ignoreCase }
+                            : item,
                         ),
                       })
                     }

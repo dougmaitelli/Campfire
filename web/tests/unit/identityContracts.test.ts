@@ -86,14 +86,14 @@ test.each([
 );
 
 test("view-as retains both identities and the effective principal's permissions", async () => {
-  const view_as = { admin_user_id: 1, admin_username: "admin", admin_name: "" };
+  const viewAs = { admin_user_id: 1, admin_username: "admin", admin_name: "" };
   vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    Response.json({ ...authenticatedSession, view_as }),
+    Response.json({ ...authenticatedSession, view_as: viewAs }),
   );
   const session = await readSession(new AbortController().signal);
   if (!session.authenticated) throw new Error("Expected a signed-in session");
   expect(session.user_id).toBe(2);
-  expect(session.view_as).toEqual(view_as);
+  expect(session.view_as).toEqual(viewAs);
   expect(session.admin).toBe(false);
   expect(session.permissions).toEqual([]);
   expectTypeOf(session.csrf_token).toEqualTypeOf<string>();

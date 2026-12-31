@@ -1,12 +1,12 @@
 import { test, expect } from "./fixtures";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { GameEvent } from "../web/src/api/gameEvents";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 
 test("game activity loads protected screenshots and playable clips", async ({
   page,
 }) => {
-  await loginWithApi(page.request);
+  await loginWithAPI(page.request);
   await page.goto("/#servers/survival/activity");
   await page
     .getByRole("button", { name: "Alex earned Stone Age", exact: true })
@@ -40,7 +40,7 @@ test("game activity loads protected screenshots and playable clips", async ({
 test("game media cannot be downloaded without server access", async ({
   page,
 }) => {
-  await loginWithApi(page.request);
+  await loginWithAPI(page.request);
   const response = await page.request.get("/api/v1/servers/survival/events");
   const events = (await response.json()) as Paginated<GameEvent>;
   const event = events.items.find((item) => item.attachments?.length);
@@ -49,6 +49,6 @@ test("game media cannot be downloaded without server access", async ({
   const anonymous = await page.request.get(url, { headers: { Cookie: "" } });
   expect(anonymous.status()).toBe(401);
   await page.context().clearCookies();
-  await loginWithApi(page.request, "viewer");
+  await loginWithAPI(page.request, "viewer");
   expect((await page.request.get(url)).status()).toBe(404);
 });

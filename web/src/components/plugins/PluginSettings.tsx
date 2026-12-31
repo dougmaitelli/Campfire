@@ -20,12 +20,12 @@ import {
   PluginProvider,
 } from "./PluginAccess";
 import {
-  authClientIDKey,
+  AUTH_CLIENT_ID_KEY,
   campfireFields,
   hasServerTriggers,
   pluginFields,
   usesServerScope,
-  webhookKey,
+  WEBHOOK_KEY,
 } from "./pluginFields";
 
 function SettingField({
@@ -82,7 +82,7 @@ function SettingField({
             disabled={conflict}
             aria-label={label}
           />
-        ) : key === authClientIDKey ? (
+        ) : key === AUTH_CLIENT_ID_KEY ? (
           <TextInput
             type="text"
             name={name}
@@ -117,7 +117,7 @@ function SettingField({
             onBeforeInput={(event) => rejectMultiline(event, event.data)}
             onChange={({ currentTarget }) => {
               setMultiline(false);
-              if (key !== webhookKey) return;
+              if (key !== WEBHOOK_KEY) return;
               const { value } = currentTarget;
               const bytes =
                 value.length > 4096

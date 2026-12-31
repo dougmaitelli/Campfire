@@ -4,7 +4,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import type { Plugin, PluginRun } from "../web/src/api/plugins";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import { Permission } from "../web/src/contracts/permissions";
-import { loginWithApi, readAuthenticatedSession } from "./auth";
+import { loginWithAPI, readAuthenticatedSession } from "./auth";
 import {
   expect,
   pageFixture,
@@ -1187,7 +1187,7 @@ async function grantSurvivalAccess(
   origin: string,
   permission: Permission.ServerView | Permission.ServerPluginsRun,
 ) {
-  const { csrf_token } = await loginWithApi(request);
+  const { csrf_token } = await loginWithAPI(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: origin };
   const role = await createServerRole(request, headers, {
     name: "Survival delegates",
@@ -1237,7 +1237,7 @@ test("a server delegate can run newly assigned manual actions without plugin man
 
   await page.goto("about:blank");
   await page.context().clearCookies();
-  await loginWithApi(page.request, "viewer");
+  await loginWithAPI(page.request, "viewer");
   await page.goto("/#servers/survival/console");
   await expect(
     page.getByRole("link", { name: "Plugins", exact: true }),
@@ -1485,7 +1485,7 @@ test("plugin console tabs bind reads and confirmed actions to one server", async
 
   await page.goto("about:blank");
   await page.context().clearCookies();
-  await loginWithApi(page.request, "viewer");
+  await loginWithAPI(page.request, "viewer");
   await page.goto("/#servers/survival/plugin:community.gamefeed:reports");
   await expect(guest.locator("#server")).toHaveText(/Survival.* · survival/);
   await send.click();

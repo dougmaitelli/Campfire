@@ -7,7 +7,7 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
   page,
 }) => {
   const { csrf_token } = await login(page);
-  const required_ports = Array.from({ length: 33 }, (_, i) => ({
+  const requiredPorts = Array.from({ length: 33 }, (_, i) => ({
     container: i === 1 ? 123 : 25567 + i,
     protocol: "udp",
   }));
@@ -21,7 +21,7 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
       work_dir: "/home/container",
       user: "1000:1000",
       variables: [],
-      required_ports,
+      required_ports: requiredPorts,
     },
   });
   expect(imported.ok(), await imported.text()).toBe(true);
@@ -96,7 +96,7 @@ test("an imported Ember can declare 33 ports and publish a chosen 32", async ({
   expect(saved.ok(), await saved.text()).toBe(true);
   const server = (await saved.json()) as Server;
   expect(server.ports.map((p) => p.container_port)).toEqual(
-    required_ports.slice(1).map((p) => p.container),
+    requiredPorts.slice(1).map((p) => p.container),
   );
   expect(server.ports[0]).toMatchObject({ host_port: 123, protocol: "udp" });
   await expect(drawer.getByRole("alert")).toContainText(

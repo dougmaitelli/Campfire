@@ -88,8 +88,8 @@ export function ServerIntegrationFields({
         value={input.integration_id}
         disabled={locked}
         readOnly={!!current}
-        onChange={(integration_id) =>
-          onChange({ ...input, integration_id, channel_id: "" })
+        onChange={(integrationID) =>
+          onChange({ ...input, integration_id: integrationID, channel_id: "" })
         }
       />
       {connection && (
@@ -108,7 +108,9 @@ export function ServerIntegrationFields({
               required
               value={input.channel_id}
               disabled={locked || !connection.enabled}
-              onValueChange={(channel_id) => onChange({ ...input, channel_id })}
+              onValueChange={(channelID) =>
+                onChange({ ...input, channel_id: channelID })
+              }
             >
               <option value="">{t("integrations.chooseChannel")}</option>
               {input.channel_id && !selected && (

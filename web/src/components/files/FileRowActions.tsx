@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { ActionMenu, type ActionMenuItem } from "../forms/ActionMenu";
 import { FileKind } from "../../contracts/domains";
-import { fileTransferLimit, type FileEntry } from "../../api/files";
+import { FILE_TRANSFER_LIMIT, type FileEntry } from "../../api/files";
 import { isExtractableArchive } from "./archiveFormats";
 
 export function FileRowActions({
@@ -34,13 +34,13 @@ export function FileRowActions({
       {
         label: t("serverFileBrowser.download"),
         icon: "download",
-        disabled: entry.size > fileTransferLimit,
+        disabled: entry.size > FILE_TRANSFER_LIMIT,
         onSelect: onDownload,
       },
       {
         label: t("fileChecksum.action"),
         icon: "checksum",
-        disabled: entry.size > fileTransferLimit,
+        disabled: entry.size > FILE_TRANSFER_LIMIT,
         onSelect: onChecksum,
       },
     );

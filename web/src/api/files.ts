@@ -25,8 +25,8 @@ export type {
   PublicationStatus,
 } from "./fileTypes";
 
-export const fileLimit = 1024 * 1024;
-export const fileTransferLimit = 100 * 1024 ** 3;
+export const FILE_LIMIT = 1024 * 1024;
+export const FILE_TRANSFER_LIMIT = 100 * 1024 ** 3;
 const compressionStates = new Set(Object.values(CompressionState));
 const extractionStates = new Set(Object.values(ExtractionState));
 const extractionOutcomes = new Set(Object.values(ExtractionOutcomeStatus));
@@ -42,8 +42,8 @@ export async function uploadLimit(
   );
   if (
     !Number.isSafeInteger(body.max_upload_bytes) ||
-    body.max_upload_bytes < fileLimit ||
-    body.max_upload_bytes > fileTransferLimit
+    body.max_upload_bytes < FILE_LIMIT ||
+    body.max_upload_bytes > FILE_TRANSFER_LIMIT
   )
     throw new Error(i18n.t("files.unexpectedUploadLimitResponse"));
   return body.max_upload_bytes;
@@ -59,7 +59,7 @@ export function fileExtension(name: string): string {
 // Unknown formats still go through the editor's UTF-8 and NUL checks.
 export function canOpenFile(entry: FileEntry): boolean {
   if (entry.kind === FileKind.Directory) return true;
-  if (entry.kind !== FileKind.File || entry.size > fileLimit) return false;
+  if (entry.kind !== FileKind.File || entry.size > FILE_LIMIT) return false;
   return !new Set([
     "jar",
     "class",
@@ -225,7 +225,7 @@ async function requestFiles(
 }
 
 export function encodeBytes(bytes: Uint8Array): string {
-  if (bytes.length > fileLimit)
+  if (bytes.length > FILE_LIMIT)
     throw new Error(
       i18n.t("files.textEditsAndIndividualUploadChunksAreLimitedTo1"),
     );

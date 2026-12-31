@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, screenshot } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import type { Ember } from "../web/src/contracts/ember";
 import { login, openScreen } from "./screens";
 import { completeEmber } from "../web/tests/fixtures/ember";
@@ -339,7 +339,7 @@ test("editing advanced fields and pasting JSON preserves the entire definition",
   page,
   baseURL,
 }) => {
-  const { csrf_token } = await loginWithApi(page.request);
+  const { csrf_token } = await loginWithAPI(page.request);
   const original = { ...completeEmber(), artUrl: "" };
   const created = await page.request.post("/api/v1/embers", {
     headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },

@@ -26,7 +26,7 @@ import type { CopyTemplate } from "../web/src/api/copies";
 import type { FileResult } from "../web/src/api/files";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { ServerJob } from "../web/src/api/jobs";
-import { loginWithApi, readAuthenticatedSession } from "./auth";
+import { loginWithAPI, readAuthenticatedSession } from "./auth";
 import { addServerMember, createServerRole } from "./roles";
 import { Permission } from "../web/src/contracts/permissions";
 
@@ -665,7 +665,7 @@ test("configuration access can read copy history without platform transfer or Sp
   baseURL,
 }) => {
   await login(page, "viewer");
-  const { csrf_token } = await loginWithApi(request);
+  const { csrf_token } = await loginWithAPI(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const role = await createServerRole(request, headers, {
     name: "Copy history reader",

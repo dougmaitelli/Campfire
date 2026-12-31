@@ -171,9 +171,9 @@ export function newAllocationBinds(
   const binds = ranges.length
     ? [...new Set(ranges.map((r) => r.bind_ip))]
     : ["0.0.0.0"];
-  return binds.filter((bind_ip) =>
+  return binds.filter((bindIP) =>
     hostAvailable(
-      { bind_ip, protocol: target.protocol },
+      { bind_ip: bindIP, protocol: target.protocol },
       target.container,
       used,
     ),

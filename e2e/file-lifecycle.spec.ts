@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect, seedServerIDs } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import { mockServerStatus } from "./screens";
 import type { FileRequest, FileResult } from "../web/src/api/files";
 import { RuntimeState, ServerAction } from "../web/src/contracts/domains";
@@ -22,7 +22,7 @@ async function openProperties(page: Page) {
 test("files can be edited and saved while a server starts", async ({
   page,
 }) => {
-  await loginWithApi(page.request);
+  await loginWithAPI(page.request);
   await mockServerStatus(page, seedServerIDs.survival, () => ({
     server_id: seedServerIDs.survival,
     state: RuntimeState.Starting,
@@ -72,7 +72,7 @@ for (const [state, locked] of [
   test(`files stay read-only ${locked ? "during backup" : "while paused"}`, async ({
     page,
   }) => {
-    await loginWithApi(page.request);
+    await loginWithAPI(page.request);
     await mockServerStatus(page, seedServerIDs.survival, () => ({
       server_id: seedServerIDs.survival,
       state,

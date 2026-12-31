@@ -5,7 +5,7 @@ import {
   runtimeStatus,
   seedServerIDs,
 } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import { addServerMember, createServerRole } from "./roles";
 import { Permission } from "../web/src/contracts/permissions";
 import { login, openServerTab } from "./screens";
@@ -16,7 +16,7 @@ for (const access of ["read", "create", "restore"] as const) {
     request,
     baseURL,
   }) => {
-    const { csrf_token } = await loginWithApi(request);
+    const { csrf_token } = await loginWithAPI(request);
     const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
     const permissions = [
       Permission.ServerView,
@@ -34,7 +34,7 @@ for (const access of ["read", "create", "restore"] as const) {
       username: "viewer",
       roleID: role.id,
     });
-    await loginWithApi(page.request, "viewer");
+    await loginWithAPI(page.request, "viewer");
     await page.goto("/#servers/survival/backups");
     const table = page.getByRole("table", {
       name: "Server backups",

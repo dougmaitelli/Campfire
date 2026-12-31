@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { RuntimeStatus } from "../web/src/api/runtime";
 import { expect } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 
 // Root directory measurements arrive together, after the listing is visible.
 export async function waitForRootFolderSizes(page: Page) {
@@ -60,7 +60,7 @@ export async function mockServerStatus(
 }
 
 export async function login(page: Page, username = "admin") {
-  const session = await loginWithApi(page.request, username);
+  const session = await loginWithAPI(page.request, username);
   await page.goto("/");
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),

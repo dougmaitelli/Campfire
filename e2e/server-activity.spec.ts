@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect, screenshot, pageFixture } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Notification } from "../web/src/api/notifications";
 import type {
@@ -33,7 +33,7 @@ test("Activity groups a game event with its destination notifications and links 
   page,
   baseURL,
 }) => {
-  const { csrf_token } = await loginWithApi(page.request);
+  const { csrf_token } = await loginWithAPI(page.request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   expect(
     (
@@ -47,7 +47,7 @@ test("Activity groups a game event with its destination notifications and links 
       })
     ).ok(),
   ).toBeTruthy();
-  for (const channel_id of ["400", "402"])
+  for (const channelID of ["400", "402"])
     expect(
       (
         await page.request.post(
@@ -56,7 +56,7 @@ test("Activity groups a game event with its destination notifications and links 
             headers,
             data: {
               enabled: true,
-              channel_id,
+              channel_id: channelID,
               subscriptions: [{ category: "game" }],
               card: { enabled: false, fields: [] },
             },
@@ -178,7 +178,7 @@ test("an authorized user can retry one failed notification from Activity", async
   page,
   baseURL,
 }) => {
-  const { csrf_token } = await loginWithApi(page.request);
+  const { csrf_token } = await loginWithAPI(page.request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   expect(
     (

@@ -143,7 +143,7 @@ test("only unchanged legacy target aliases survive a metadata edit", () => {
 });
 
 test("all declarations remain visible when the published mapping limit is exceeded", () => {
-  const required_ports = Array.from({ length: 33 }, (_, i) => ({
+  const requiredPorts = Array.from({ length: 33 }, (_, i) => ({
     container: 2456 + i,
     protocol,
   }));
@@ -152,7 +152,7 @@ test("all declarations remain visible when the published mapping limit is exceed
       ...spark,
       port_allocations: [{ ...spark.port_allocations[0]!, end: 2488 }],
     },
-    { ...ember, required_ports },
+    { ...ember, required_ports: requiredPorts },
     [],
   );
   expect(rows).toHaveLength(33);

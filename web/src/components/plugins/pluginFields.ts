@@ -1,9 +1,9 @@
 import type { Plugin, PluginManifest, PluginSetting } from "../../api/plugins";
 import i18n from "../../i18n";
 
-export const authClientIDKey = "_auth_client_id";
-export const authClientSecretKey = "_auth_client_secret";
-export const webhookKey = "_webhook_secret";
+export const AUTH_CLIENT_ID_KEY = "_auth_client_id";
+export const AUTH_CLIENT_SECRET_KEY = "_auth_client_secret";
+export const WEBHOOK_KEY = "_webhook_secret";
 
 export function hasServerTriggers({ actions, permissions }: PluginManifest) {
   return (
@@ -28,14 +28,14 @@ export function campfireFields(manifest: PluginManifest): PluginSetting[] {
   if (manifest.auth_provider) {
     fields.push(
       {
-        key: authClientIDKey,
+        key: AUTH_CLIENT_ID_KEY,
         type: "string",
         required: true,
         label: i18n.t("plugins.authClientID"),
         description: i18n.t("plugins.authClientIDHelp"),
       },
       {
-        key: authClientSecretKey,
+        key: AUTH_CLIENT_SECRET_KEY,
         type: "secret",
         label: i18n.t("plugins.authClientSecret"),
         description: i18n.t("plugins.authClientSecretHelp"),
@@ -44,7 +44,7 @@ export function campfireFields(manifest: PluginManifest): PluginSetting[] {
   }
   if (manifest.actions?.some(({ triggers }) => triggers.includes("webhook"))) {
     fields.push({
-      key: webhookKey,
+      key: WEBHOOK_KEY,
       type: "secret",
       required: true,
       label: i18n.t("plugins.webhookKey"),

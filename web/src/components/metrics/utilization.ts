@@ -1,13 +1,13 @@
 import i18n from "../../i18n";
 export type UtilizationTone = "neutral" | "warning" | "critical";
 
-export const utilizationThresholds = { warning: 0.8, critical: 0.9 } as const;
+export const UTILIZATION_THRESHOLDS = { warning: 0.8, critical: 0.9 } as const;
 
 export function resourceUtilization(
   used: number | null,
   allocated: number,
-  warningAt: number = utilizationThresholds.warning,
-  criticalAt: number = utilizationThresholds.critical,
+  warningAt: number = UTILIZATION_THRESHOLDS.warning,
+  criticalAt: number = UTILIZATION_THRESHOLDS.critical,
 ): { ratio: number | null; tone: UtilizationTone; title: string } {
   const ratio =
     used !== null &&

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { resourceUtilization, utilizationThresholds } from "./utilization";
+import { resourceUtilization, UTILIZATION_THRESHOLDS } from "./utilization";
 import { ProgressBar } from "../status/ProgressBar";
 import "./resource-meter.css";
 
@@ -7,8 +7,8 @@ export function ResourceMeter({
   label,
   used,
   allocated,
-  warningAt = utilizationThresholds.warning,
-  criticalAt = utilizationThresholds.critical,
+  warningAt = UTILIZATION_THRESHOLDS.warning,
+  criticalAt = UTILIZATION_THRESHOLDS.critical,
 }: {
   label: string;
   used: number | null;

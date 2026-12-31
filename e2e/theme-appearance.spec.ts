@@ -9,7 +9,7 @@ import {
   Parchment,
   Porcelain,
 } from "./themeNames";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import { login } from "./screens";
 import { test, expect, prepareScreenshot } from "./fixtures";
 
@@ -38,7 +38,7 @@ for (const mobile of [false, true]) {
     test("decorations leave the themed background visible", async ({
       page,
     }) => {
-      await loginWithApi(page.request);
+      await loginWithAPI(page.request);
       await page.goto("/#servers/survival/activity");
       const input = page.getByLabel("Recorded after", { exact: true });
       await expect(input).toBeVisible();

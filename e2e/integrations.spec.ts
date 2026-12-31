@@ -14,7 +14,7 @@ import type {
   IntegrationCard,
   DiscordStatus,
 } from "../web/src/api/integrations";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import { createServerRole, grantServerAccess } from "./roles";
 
 test("alert settings discovers game-card fields and limits selection before saving", async ({
@@ -22,7 +22,7 @@ test("alert settings discovers game-card fields and limits selection before savi
   baseURL,
 }) => {
   test.setTimeout(60_000);
-  const session = await loginWithApi(page.request);
+  const session = await loginWithAPI(page.request);
   expect(
     (
       await page.request.put("/api/v1/integrations/discord", {
@@ -125,7 +125,7 @@ test("server integrations require a saved connection when several are available"
   page,
   baseURL,
 }) => {
-  const session = await loginWithApi(page.request);
+  const session = await loginWithAPI(page.request);
   expect(
     (
       await page.request.put("/api/v1/integrations/discord", {
@@ -238,7 +238,7 @@ test("per-server Discord settings persist, enforce channel access, and keep card
   baseURL,
 }) => {
   test.setTimeout(90_000);
-  const { csrf_token } = await loginWithApi(page.request);
+  const { csrf_token } = await loginWithAPI(page.request);
   expect(
     (
       await page.request.put("/api/v1/integrations/discord", {
@@ -571,7 +571,7 @@ for (const scenario of [
   }) => {
     test.setTimeout(60_000);
     await page.clock.install();
-    const { csrf_token } = await loginWithApi(page.request);
+    const { csrf_token } = await loginWithAPI(page.request);
     const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
     expect(
       (
@@ -661,7 +661,7 @@ for (const access of ["viewer", "editor"] as const) {
     page,
     baseURL,
   }) => {
-    const { csrf_token } = await loginWithApi(page.request);
+    const { csrf_token } = await loginWithAPI(page.request);
     const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
     if (access === "editor") {
       expect(
@@ -707,7 +707,7 @@ for (const access of ["viewer", "editor"] as const) {
       roleID: role.id,
     });
     await page.context().clearCookies();
-    await loginWithApi(page.request, "viewer");
+    await loginWithAPI(page.request, "viewer");
     await page.goto("/#servers/survival/console");
     await expect(
       page.getByRole("heading", { name: "Survival", exact: true, level: 1 }),

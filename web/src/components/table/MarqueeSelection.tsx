@@ -6,7 +6,10 @@ import {
   type ReactNode,
 } from "react";
 import type { TableSelection } from "./useTableSelection";
-import { interactiveSelector, isInteractionTarget } from "./interactionTargets";
+import {
+  INTERACTIVE_SELECTOR,
+  isInteractionTarget,
+} from "./interactionTargets";
 import "./table-interactions.css";
 
 /** Mouse-only, opt-in surface. Touch keeps native scrolling and checkboxes. */
@@ -50,7 +53,7 @@ export function MarqueeSelection({
           isInteractionTarget(
             event.target,
             event.currentTarget,
-            `${interactiveSelector}, [draggable=true], thead`,
+            `${INTERACTIVE_SELECTOR}, [draggable=true], thead`,
           )
         )
           return;

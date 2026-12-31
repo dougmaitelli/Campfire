@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import { test, expect, screenshot, prepareScreenshot } from "./fixtures";
 import type { FileRequest } from "../web/src/api/files";
 import { login, openServerTab, waitForRootFolderSizes } from "./screens";
@@ -302,7 +302,7 @@ test.describe("touch file controls", () => {
   test("mobile file picker and icon actions remain usable", async ({
     page,
   }) => {
-    await loginWithApi(page.request);
+    await loginWithAPI(page.request);
     await page.goto("/#servers/survival/files");
     const browser = page.getByRole("region", {
       name: "File browser",

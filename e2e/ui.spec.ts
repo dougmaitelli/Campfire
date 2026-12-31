@@ -6,7 +6,7 @@ import {
   runtimeStatus,
   seedServerIDs,
 } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import { Capability } from "../web/src/contracts/capabilities";
 import type { Spark } from "../web/src/api/sparks";
 import type { Page as Paginated } from "../web/src/api/pagination";
@@ -93,7 +93,7 @@ for (const [id, heading] of screens) {
   test(`${heading} page`, async ({ page }) => {
     if (id === "audit") {
       // Omit the login's wall-clock audit record from both snapshots.
-      await loginWithApi(page.request);
+      await loginWithAPI(page.request);
       await expect(
         await page.request.post("/__test/reset?keep_session=true", {
           headers: { "X-Campfire-E2E": "reset" },

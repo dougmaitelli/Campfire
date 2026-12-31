@@ -1,5 +1,5 @@
 import { apiDelete, apiJSON, expectStatus, readJSON } from "./client";
-import { fileLimit, encodeBytes } from "./files";
+import { FILE_LIMIT, encodeBytes } from "./files";
 import type { BackupMode } from "./backups";
 import { type Ember } from "./embers";
 import type { ServerConfiguration } from "./servers";
@@ -57,10 +57,10 @@ export async function uploadPortableBackup(
   signal: AbortSignal,
   progress: (bytes: number | null) => void,
 ): Promise<BackupImport> {
-  for (let offset = 0; offset < file.size; offset += fileLimit) {
+  for (let offset = 0; offset < file.size; offset += FILE_LIMIT) {
     signal.throwIfAborted();
     const bytes = new Uint8Array(
-      await file.slice(offset, offset + fileLimit).arrayBuffer(),
+      await file.slice(offset, offset + FILE_LIMIT).arrayBuffer(),
     );
     const response = await apiJSON(
       `/api/v1/backup-imports/${encodeURIComponent(token)}/chunks`,

@@ -1,6 +1,6 @@
 import {
   encodeBytes,
-  fileLimit,
+  FILE_LIMIT,
   manageFiles,
   requestFileWrite,
 } from "../../api/files";
@@ -211,11 +211,11 @@ async function uploadFile(
     uploadID = started.upload_id;
     if (!uploadID)
       throw new Error(i18n.t("serverFileBrowser.uploadSessionIsMissing"));
-    for (let offset = 0; offset < file.size; offset += fileLimit) {
+    for (let offset = 0; offset < file.size; offset += FILE_LIMIT) {
       signal.throwIfAborted();
       const data = encodeBytes(
         new Uint8Array(
-          await file.slice(offset, offset + fileLimit).arrayBuffer(),
+          await file.slice(offset, offset + FILE_LIMIT).arrayBuffer(),
         ),
       );
       signal.throwIfAborted();
@@ -231,7 +231,7 @@ async function uploadFile(
         signal,
       );
       onProgress(
-        Math.min(file.size, offset + fileLimit),
+        Math.min(file.size, offset + FILE_LIMIT),
         FileUploadPhase.Uploading,
       );
     }

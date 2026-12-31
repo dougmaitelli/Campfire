@@ -44,7 +44,7 @@ export function BaseDialog({
   ...props
 }: BaseDialogProps) {
   const { t } = useTranslation();
-  const headingId = useId();
+  const headingID = useId();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -74,7 +74,7 @@ export function BaseDialog({
     <dialog
       {...props}
       aria-labelledby={
-        heading !== undefined ? headingId : props["aria-labelledby"]
+        heading !== undefined ? headingID : props["aria-labelledby"]
       }
       ref={ref}
       onCancel={(event) => {
@@ -93,7 +93,7 @@ export function BaseDialog({
     >
       {heading !== undefined && (
         <div className="confirm-dialog-header">
-          <h2 id={headingId}>{heading}</h2>
+          <h2 id={headingID}>{heading}</h2>
           <Button
             type="button"
             variant="ghost"

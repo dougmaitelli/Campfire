@@ -1,6 +1,6 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect, screenshot, seedServerIDs } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import { addServerMember, createServerRole, grantServerAccess } from "./roles";
 import { Permission } from "../web/src/contracts/permissions";
 import type { Role, ServerAccess } from "../web/src/api/access";
@@ -19,7 +19,7 @@ test("adding a collaborator preserves a concurrent downgrade", async ({
   baseURL,
 }) => {
   await login(page);
-  const { csrf_token } = await loginWithApi(request);
+  const { csrf_token } = await loginWithAPI(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const serverID = seedServerIDs.survival;
   const operator = await createServerRole(request, headers, {
@@ -321,7 +321,7 @@ async function setupFileReader(
   baseURL: string | undefined,
 ) {
   await login(page, "viewer");
-  const { csrf_token } = await loginWithApi(request);
+  const { csrf_token } = await loginWithAPI(request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const role = await createServerRole(request, headers, {
     name: "File reader",

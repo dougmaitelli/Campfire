@@ -2,7 +2,7 @@ import type { AriaAttributes } from "react";
 import { ResourceLimits } from "../../config/policies";
 import { TextInput } from "./TextInput";
 
-export function CpuField({
+export function CPUField({
   value,
   min,
   onValueChange,

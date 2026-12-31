@@ -16,7 +16,7 @@ import {
   type portMappingError,
   type PortRow,
 } from "../../utils/serverDefaults";
-import { CpuField } from "../forms/CpuField";
+import { CPUField } from "../forms/CPUField";
 import { DataAmountField } from "../forms/DataAmountField";
 import { EditableCombobox } from "../forms/EditableCombobox";
 import { EditableList } from "../forms/EditableList";
@@ -117,11 +117,13 @@ export function ServerResourcesStep({
           label={t("serverDrawer.cpuCores")}
           change={changes?.cpu_limit}
         >
-          <CpuField
+          <CPUField
             id="server-cpu"
             min={ResourceLimits.ServerMinCPU}
             value={value.cpu_limit}
-            onValueChange={(cpu_limit) => onLimitsChange({ cpu_limit })}
+            onValueChange={(cpuLimit) =>
+              onLimitsChange({ cpu_limit: cpuLimit })
+            }
           />
         </FormField>
         <FormField label={t("common.memory")} change={changes?.memory_mb}>
@@ -132,7 +134,9 @@ export function ServerResourcesStep({
             min={ResourceLimits.MinMemoryMiB}
             max={ResourceLimits.MaxMemoryMiB}
             value={value.memory_mb}
-            onValueChange={(memory_mb) => onLimitsChange({ memory_mb })}
+            onValueChange={(memoryMB) =>
+              onLimitsChange({ memory_mb: memoryMB })
+            }
           />
         </FormField>
         <FormField
@@ -148,7 +152,7 @@ export function ServerResourcesStep({
             min={0}
             max={ResourceLimits.MaxDiskMiB}
             value={value.disk_mb}
-            onValueChange={(disk_mb) => onLimitsChange({ disk_mb })}
+            onValueChange={(diskMB) => onLimitsChange({ disk_mb: diskMB })}
           />
         </FormField>
       </div>
@@ -208,10 +212,10 @@ export function ServerResourcesStep({
               return;
             }
             if (selection.startsWith("add:")) {
-              const bind_ip = selection.slice(4);
-              if (declaration && newBinds.includes(bind_ip))
+              const bindIP = selection.slice(4);
+              if (declaration && newBinds.includes(bindIP))
                 changePort({
-                  bind_ip,
+                  bind_ip: bindIP,
                   host_port: declaration.container,
                   protocol: declaration.protocol,
                   allocateOnCreate: true,

@@ -5,7 +5,7 @@ import {
   runtimeStatus,
   seedSparkIDs,
 } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 import type { Server } from "../web/src/api/servers";
 import type { Page as Paginated } from "../web/src/api/pagination";
 import type { Notification } from "../web/src/api/notifications";
@@ -18,7 +18,7 @@ test("actionable errors can be authored, detected without an open console, acted
   baseURL,
 }) => {
   test.setTimeout(60_000);
-  const { csrf_token } = await loginWithApi(page.request);
+  const { csrf_token } = await loginWithAPI(page.request);
   const headers = { "X-CSRF-Token": csrf_token, Origin: baseURL! };
   const imported = await page.request.post("/api/v1/embers", {
     headers,

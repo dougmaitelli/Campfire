@@ -94,7 +94,7 @@ export function BackupMetadataActions({
           submitLabel={t("common.saveChanges")}
           initialValue={label}
           onClose={() => setRenaming(false)}
-          onSubmit={(display_name) => save({ display_name })}
+          onSubmit={(displayName) => save({ display_name: displayName })}
         />
       )}
     </>

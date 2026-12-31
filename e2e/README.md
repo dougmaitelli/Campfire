@@ -102,7 +102,7 @@ style comparisons, and assertions about styling classes or decorative markup.
 Fixtures fix browser time, locale, timezone, and viewport; use stable IDs and seed
 data; block unexpected external requests; and fail on browser exceptions and server
 errors. Each test starts with a fresh backend. Use `login(page)` to open the
-dashboard or `loginWithApi(page.request)` before navigating directly to a page.
+dashboard or `loginWithAPI(page.request)` before navigating directly to a page.
 Both use real session cookies. Exercise the sign-in form in authentication tests.
 Only the Audit screenshot resets again to remove the login timestamp while
 retaining the session. No developer configuration or infrastructure credentials

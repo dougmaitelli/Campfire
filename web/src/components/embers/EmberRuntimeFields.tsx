@@ -56,7 +56,9 @@ export function EmberRuntimeFields({
           >
             <Select
               value={value.startup_mode ?? StartupMode.Direct}
-              onValueChange={(startup_mode) => patch({ startup_mode })}
+              onValueChange={(startupMode) =>
+                patch({ startup_mode: startupMode })
+              }
             >
               <option value={StartupMode.Direct}>
                 {t("emberEditor.runDirect")}
@@ -70,7 +72,9 @@ export function EmberRuntimeFields({
             <FormField label={t("emberEditor.shell")}>
               <Select
                 value={value.startup_shell ?? StartupShell.Sh}
-                onValueChange={(startup_shell) => patch({ startup_shell })}
+                onValueChange={(startupShell) =>
+                  patch({ startup_shell: startupShell })
+                }
               >
                 {Object.values(StartupShell).map((shell) => (
                   <option key={shell} value={shell}>
@@ -95,14 +99,16 @@ export function EmberRuntimeFields({
             label={t("emberEditor.workDirectory")}
             value={value.work_dir}
             required
-            onChange={(work_dir) => patch({ work_dir })}
+            onChange={(workDir) => patch({ work_dir: workDir })}
           />
         </div>
       </div>
       <EditorCheck
         label={t("emberEditor.consoleCommands")}
         value={value.console_commands ?? true}
-        onChange={(console_commands) => patch({ console_commands })}
+        onChange={(consoleCommands) =>
+          patch({ console_commands: consoleCommands })
+        }
       />
       <EditorGroup
         title={t("emberEditor.images")}
@@ -299,11 +305,13 @@ export function EmberRuntimeFields({
                   <EditorCheck
                     label={t("logAlerts.ignoreCase")}
                     value={match.ignore_case}
-                    onChange={(ignore_case) =>
+                    onChange={(ignoreCase) =>
                       changeReadiness({
                         ...readiness,
                         any: readiness.any.map((item, i) =>
-                          i === index ? { ...item, ignore_case } : item,
+                          i === index
+                            ? { ...item, ignore_case: ignoreCase }
+                            : item,
                         ),
                       })
                     }

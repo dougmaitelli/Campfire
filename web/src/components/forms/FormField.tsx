@@ -35,8 +35,8 @@ export function FormField({
   className?: string;
   change?: ConfigurationChange | undefined;
 }) {
-  const generatedId = useId();
-  const id = children.props.id ?? generatedId;
+  const generatedID = useId();
+  const id = children.props.id ?? generatedID;
   const describedBy = [
     children.props["aria-describedby"],
     description && `${id}-help`,

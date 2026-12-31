@@ -5,10 +5,10 @@ import type { ConfigurationChange } from "../../utils/serverConfigurationChanges
 import { DetailItem, DetailsList } from "../layout/DetailsList";
 import { InlineMessage } from "../status/InlineMessage";
 import {
-  authClientIDKey,
-  authClientSecretKey,
+  AUTH_CLIENT_ID_KEY,
+  AUTH_CLIENT_SECRET_KEY,
   pluginFields,
-  webhookKey,
+  WEBHOOK_KEY,
 } from "./pluginFields";
 
 export function PluginSettingChanges({
@@ -74,11 +74,11 @@ export function PluginSettingChanges({
     if (
       saved &&
       issuerChanged &&
-      (key === authClientIDKey || key === authClientSecretKey)
+      (key === AUTH_CLIENT_ID_KEY || key === AUTH_CLIENT_SECRET_KEY)
     )
       lostCredentials.push(before.label ?? key);
     else if (saved && before.type !== after?.type)
-      lost.push(key === webhookKey ? t("plugins.webhookKey") : key);
+      lost.push(key === WEBHOOK_KEY ? t("plugins.webhookKey") : key);
 
     if (
       after &&

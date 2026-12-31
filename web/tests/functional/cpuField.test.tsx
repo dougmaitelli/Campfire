@@ -1,13 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, test } from "vitest";
-import { CpuField } from "../../src/components/forms/CpuField";
+import { CPUField } from "../../src/components/forms/CPUField";
 
 test("CPU arrows step by one core without invalidating typed fractions", () => {
   function Example() {
     const [value, setValue] = useState(1);
     return (
-      <CpuField id="cpu" min={0.1} value={value} onValueChange={setValue} />
+      <CPUField id="cpu" min={0.1} value={value} onValueChange={setValue} />
     );
   }
   render(<Example />);

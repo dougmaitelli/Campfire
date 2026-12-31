@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures";
-import { loginWithApi } from "./auth";
+import { loginWithAPI } from "./auth";
 
 test.use({
   isMobile: true,
@@ -11,7 +11,7 @@ test.use({
 test("file dates wrap on mobile and stay on one line on desktop", async ({
   page,
 }) => {
-  await loginWithApi(page.request);
+  await loginWithAPI(page.request);
   const modified = "2026-12-28T23:59:59Z";
   await page.route("**/api/v1/servers/survival/files", (route) =>
     route.fulfill({

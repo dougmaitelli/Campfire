@@ -51,12 +51,12 @@ test("the push worker shows a private notification with the panel closed", async
   const inspector = await context.newPage();
   await inspector.goto("/favicon.png");
   const cdp = await context.newCDPSession(inspector);
-  let registrationId = "";
+  let registrationID = "";
   cdp.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => {
     const registration = registrations.find(
       (entry) => !entry.isDeleted && entry.scopeURL === `${origin}/`,
     );
-    if (registration) registrationId = registration.registrationId;
+    if (registration) registrationID = registration.registrationId;
   });
   await cdp.send("ServiceWorker.enable");
   await page.evaluate(async () => {
@@ -68,14 +68,14 @@ test("the push worker shows a private notification with the panel closed", async
     return registration.active?.state === "activated";
   });
   await page.close();
-  await expect.poll(() => registrationId).not.toBe("");
+  await expect.poll(() => registrationID).not.toBe("");
   // CDP acknowledges delivery before the worker finishes showNotification.
   // Wait for the push event's lifetime promises before reading notifications.
   let completed = false;
   cdp.on("BackgroundService.backgroundServiceEventReceived", (event) => {
     const entry = event.backgroundServiceEvent;
     if (
-      entry.serviceWorkerRegistrationId === registrationId &&
+      entry.serviceWorkerRegistrationId === registrationID &&
       entry.eventName === "Push event completed"
     ) {
       completed = true;
@@ -90,7 +90,7 @@ test("the push worker shows a private notification with the panel closed", async
   // Inject at Chromium's push boundary instead of depending on a live vendor.
   await cdp.send("ServiceWorker.deliverPushMessage", {
     origin,
-    registrationId,
+    registrationId: registrationID,
     data: JSON.stringify({ id: 41, body: "private server details" }),
   });
   await expect.poll(() => completed).toBe(true);
