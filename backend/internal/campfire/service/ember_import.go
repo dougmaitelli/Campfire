@@ -98,7 +98,7 @@ func PreviewEmber(data []byte, options ImportOptions) EmberPreview {
 			return report
 		}
 
-		if err := strictDefinition(normalized, &ember); err != nil {
+		if err := ember.DecodeJSON(strictDefinitionDecoder(normalized)); err != nil {
 			report.fail("definition", err)
 			return report
 		}

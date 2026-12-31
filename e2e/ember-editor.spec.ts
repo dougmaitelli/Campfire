@@ -27,7 +27,7 @@ test("Ember wizard screenshots cover whole steps and representative mobile layou
   await drawer.getByLabel("Definition", { exact: true }).fill(
     JSON.stringify({
       ...completeEmber(),
-      artUrl: "",
+      art_url: "",
       origin: undefined,
       log_alerts: [
         {
@@ -340,7 +340,7 @@ test("editing advanced fields and pasting JSON preserves the entire definition",
   baseURL,
 }) => {
   const { csrf_token } = await loginWithAPI(page.request);
-  const original = { ...completeEmber(), artUrl: "" };
+  const original = { ...completeEmber(), art_url: "" };
   const created = await page.request.post("/api/v1/embers", {
     headers: { "X-CSRF-Token": csrf_token, Origin: baseURL! },
     data: { definition: JSON.stringify(original), acknowledge_warnings: true },
@@ -498,7 +498,7 @@ test("editing advanced fields and pasting JSON preserves the entire definition",
   expect(definition.startup_commands.Debug).toBe(
     "echo Updated; sleep {{SECONDS}}",
   );
-  expect(definition.updateUrl).toBe(original.updateUrl);
+  expect(definition.update_url).toBe(original.update_url);
 });
 
 test("pasted invalid JSON stays intact and Pelican YAML can be edited visually with its warnings", async ({

@@ -12,7 +12,7 @@ export function EmberBasicsFields({
   const { t } = useTranslation();
   const value = draft.definition;
   function text(
-    key: "name" | "description" | "artUrl" | "updateUrl",
+    key: "name" | "description" | "art_url" | "update_url",
     next: string,
   ) {
     onChange({ ...draft, definition: { ...value, [key]: next } });
@@ -34,16 +34,16 @@ export function EmberBasicsFields({
       />
       <EditorText
         label={t("emberEditor.artURL")}
-        value={value.artUrl ?? ""}
+        value={value.art_url ?? ""}
         description={t("emberEditor.artHelp")}
-        onChange={(next) => text("artUrl", next)}
+        onChange={(next) => text("art_url", next)}
       />
       <EditorText
         label={t("emberEditor.updateURL")}
-        value={value.updateUrl ?? ""}
+        value={value.update_url ?? ""}
         type="url"
         description={t("emberEditor.updateHelp")}
-        onChange={(next) => text("updateUrl", next)}
+        onChange={(next) => text("update_url", next)}
       />
     </div>
   );

@@ -225,13 +225,13 @@ func yamlDocumentValue(n *yaml.Node, depth int, remaining *int) (any, error) {
 	}
 }
 
-func strictDefinition(data []byte, target any) error {
+func strictDefinitionDecoder(data []byte) *json.Decoder {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
+	return decoder
+}
 
-	return nil
+func strictDefinition(data []byte, target any) error {
+	return strictDefinitionDecoder(data).Decode(target)
 }

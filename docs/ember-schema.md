@@ -12,8 +12,7 @@ Definitions can be JSON or YAML, up to 1 MiB. Readers normalize supported inputs
 to the current model before presenting them in the panel or editor. Reading does
 not rewrite stored data; saving persists the normalized current definition.
 
-JSON property names are case-sensitive:
-`artUrl` and `updateUrl` use camel case; other compound names use underscores.
+Use lowercase property names with underscores, including `art_url` and `update_url`.
 
 This small definition runs a diagnostic process rather than a real game:
 
@@ -41,8 +40,8 @@ relevant fields into one Ember; do not combine mutually exclusive alternatives.
 | `schema`           | integer | Required; `2`                                                             |
 | `name`             | string  | Required display name                                                     |
 | `description`      | string  | Description; empty if omitted                                             |
-| `artUrl`           | string  | Optional artwork URL or panel asset path                                  |
-| `updateUrl`        | string  | Optional definition update source                                         |
+| `art_url`          | string  | Optional artwork URL or panel asset path                                  |
+| `update_url`       | string  | Optional definition update source                                         |
 | `id`, `revision`   | string  | Panel-managed identity and content revision                               |
 | `origin`           | object  | Optional import attribution and compatibility notes                       |
 | `images`           | object  | Required map of 1–32 image labels to container references                 |
@@ -75,8 +74,8 @@ not an additional Ember schema field.
   "schema": 2,
   "name": "My game",
   "description": "Dedicated server definition",
-  "artUrl": "https://example.com/game.png",
-  "updateUrl": "https://example.com/ember.json"
+  "art_url": "https://example.com/game.png",
+  "update_url": "https://example.com/ember.json"
 }
 ```
 
@@ -84,8 +83,8 @@ not an additional Ember schema field.
 | ------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `name`        | Nonblank, at most 120 bytes                                                                                             |
 | `description` | Descriptive text; does not affect execution                                                                             |
-| `artUrl`      | HTTPS URL or absolute panel asset path, at most 2,048 bytes; no embedded credentials, whitespace, or control characters |
-| `updateUrl`   | Public HTTPS definition source used by the update workflow                                                              |
+| `art_url`     | HTTPS URL or absolute panel asset path, at most 2,048 bytes; no embedded credentials, whitespace, or control characters |
+| `update_url`  | Public HTTPS definition source used by the update workflow                                                              |
 | `id`          | Assigned when importing; omit when authoring a new definition                                                           |
 | `revision`    | Computed by Campfire from definition content; omit when authoring                                                       |
 
@@ -104,7 +103,7 @@ Converted definitions may contain `origin`:
 
 `format`, `author`, and `update_url` are strings; `warnings` is an array of strings.
 This is provenance, not runtime configuration. The update workflow prefers
-`updateUrl`, falling back to `origin.update_url`. Importing from a URL records that
+`update_url`, falling back to `origin.update_url`. Importing from a URL records that
 source as the update URL. See [definition updates](/Campfire/embers/#definition-updates).
 
 ## Images and startup

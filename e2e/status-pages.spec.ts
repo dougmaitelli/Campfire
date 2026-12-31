@@ -635,7 +635,7 @@ test("public artwork cannot normalize into a private API request for a signed-in
   expect(new URL(unsafeArt).pathname).toBe("/api/v1/private-art");
   const updated = await page.request.put(`/api/v1/embers/${ember.id}`, {
     headers,
-    data: { ...ember, artUrl: unsafeArt },
+    data: { ...ember, art_url: unsafeArt },
   });
   expect(updated.ok(), await updated.text()).toBe(true);
   const created = await page.request.post("/api/v1/status-pages", {

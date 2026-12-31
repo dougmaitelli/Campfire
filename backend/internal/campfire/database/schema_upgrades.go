@@ -84,6 +84,7 @@ var schemaUpgrades = [...]func(*gorm.DB) error{
 	35: migrateUserIdentities,
 	36: migrateCPUAllocationHistory,
 	37: migrateIndexNames,
+	38: migrateEmberURLs,
 }
 
 const schemaVersion = len(schemaUpgrades) - 1

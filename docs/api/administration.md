@@ -128,7 +128,7 @@ All routes in this group require `embers.manage`. Local preview, import and repl
 2. **Review** the converted `ember` and `warnings`. If any warning lacks `informational: true`, the write requires `"acknowledge_warnings": true`. Acknowledgment cannot override errors.
 3. **Save** with `POST /embers` for a new import or `PUT /embers/{id}` to keep the existing ID. In the wrapper, send the preview's original `definition` string unchanged, not the converted `ember` object or the entire preview.
 
-To keep checking the same upstream source, send the preview's `ember.updateUrl` as `source_url` on import or replacement. It overrides any URL in the definition. For a catalog entry, preview its commit-pinned `preview_url` but send its branch `update_url` as `source_url` so future checks can find newer versions.
+To keep checking the same upstream source, send the preview's `ember.update_url` as `source_url` on import or replacement. It overrides any URL in the definition. For a catalog entry, preview its commit-pinned `preview_url` but send its branch `update_url` as `source_url` so future checks can find newer versions.
 
 ## Plugin sidebar pages
 

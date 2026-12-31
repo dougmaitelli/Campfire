@@ -194,10 +194,10 @@ export function ImportEmberDrawer({
     const definition = next.definition;
     if (
       sourceURL !== undefined &&
-      definition.updateUrl !== draft?.definition.updateUrl
+      definition.update_url !== draft?.definition.update_url
     )
       setSourceURL(
-        definition.updateUrl === "" ? undefined : definition.updateUrl,
+        definition.update_url === "" ? undefined : definition.update_url,
       );
     if (emberDraftIssue(next)) return;
     setText(JSON.stringify(serializeEmberDraft(next), null, 2));

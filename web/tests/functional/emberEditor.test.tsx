@@ -356,13 +356,52 @@ test("the JSON tab shows the generated Ember after viewing a converted definitio
   expect(JSON.parse(definition.value)).toEqual(completeEmber());
 });
 
+test("visual edits export canonical URLs without renaming image labels", async () => {
+  const user = userEvent.setup();
+  const ember = completeEmber();
+  ember.images = { artUrl: "alpine:3.22" };
+  render(
+    <ImportEmberDrawer
+      initialPreview={{
+        format: "ember",
+        definition: JSON.stringify({
+          ...ember,
+          art_url: undefined,
+          update_url: undefined,
+          artUrl: ember.art_url,
+          updateUrl: ember.update_url,
+        }),
+        ember,
+        errors: [],
+        warnings: [],
+      }}
+      onClose={vi.fn()}
+      onImported={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("tab", { name: "Visual editor" }));
+  expect(screen.getByDisplayValue(ember.art_url!)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Artwork URL"), {
+    target: { value: "https://example.org/new.svg" },
+  });
+  await user.click(screen.getByRole("tab", { name: "JSON / YAML" }));
+  const definition = JSON.parse(
+    screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Definition" })
+      .value,
+  );
+  expect(definition).toEqual({
+    ...ember,
+    art_url: "https://example.org/new.svg",
+  });
+});
+
 test("editing the update URL while an image is incomplete still updates the download source", async () => {
   const user = userEvent.setup();
   const original = completeEmber();
   render(
     <ImportEmberDrawer
       ember={original}
-      initialSourceURL={original.updateUrl}
+      initialSourceURL={original.update_url}
       onClose={vi.fn()}
       onImported={vi.fn()}
     />,
@@ -390,7 +429,7 @@ test("editing the update URL while an image is incomplete still updates the down
   await waitFor(() => expect(importEmber).toHaveBeenCalled());
   const submitted = vi.mocked(importEmber).mock.calls.at(-1)!;
   expect(submitted[2]).toBe("https://example.com/new.yaml");
-  expect(JSON.parse(submitted[0]).updateUrl).toBe(submitted[2]);
+  expect(JSON.parse(submitted[0]).update_url).toBe(submitted[2]);
 });
 
 test("setup acknowledgements remain required after converting an egg and changing visual fields", async () => {

@@ -80,7 +80,7 @@ func TestURLImportsPreserveUpdateURLThroughPreviewAndSave(t *testing.T) {
 			if meta, ok := definition["meta"].(map[string]any); ok {
 				meta["update_url"] = test.declared
 			} else if test.declared != "" {
-				definition["updateUrl"] = test.declared
+				definition["update_url"] = test.declared
 			}
 
 			data, err := json.Marshal(definition)

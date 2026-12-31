@@ -103,7 +103,7 @@ func TestDeploymentContainsOnlyExecutionData(t *testing.T) {
 		}
 	}
 
-	for _, key := range []string{"id", "schema", "name", "description", "revision", "artUrl", "updateUrl", "images", "startup_commands", "variables", "required_ports", "origin"} {
+	for _, key := range []string{"id", "schema", "name", "description", "revision", "art_url", "update_url", "artUrl", "updateUrl", "images", "startup_commands", "variables", "required_ports", "origin"} {
 		if _, ok := wire.Ember[key]; ok {
 			t.Fatal("authoring metadata leaked into execution definition", key)
 		}

@@ -31,7 +31,7 @@ export function EmbersPage() {
   const { t } = useTranslation();
   const { items, loading, error, canConfirmMissing, refresh, upsert } =
     useCollection(listEmbers);
-  const hasGameArt = items.some((ember) => ember.artUrl);
+  const hasGameArt = items.some((ember) => ember.art_url);
   const [importing, setImporting] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -47,7 +47,7 @@ export function EmbersPage() {
   function canUpdate(ember: Ember) {
     const status = updates.get(ember.id);
     return (
-      !!(ember.updateUrl ?? ember.origin?.update_url) &&
+      !!(ember.update_url ?? ember.origin?.update_url) &&
       !!status?.available &&
       !status.error
     );
@@ -70,7 +70,7 @@ export function EmbersPage() {
     const failed: string[] = [];
     try {
       for (const ember of items) {
-        if (!(ember.updateUrl ?? ember.origin?.update_url)) continue;
+        if (!(ember.update_url ?? ember.origin?.update_url)) continue;
         try {
           checks.upsert(await checkEmberUpdate(ember.id));
         } catch {
@@ -97,7 +97,7 @@ export function EmbersPage() {
       setEditing(ember);
       setUpdate({
         preview,
-        url: ember.updateUrl ?? ember.origin?.update_url ?? "",
+        url: ember.update_url ?? ember.origin?.update_url ?? "",
       });
       setImporting(true);
       await refreshChecks();
@@ -147,7 +147,7 @@ export function EmbersPage() {
             loading ||
             checking ||
             busy !== null ||
-            !items.some((ember) => ember.updateUrl ?? ember.origin?.update_url)
+            !items.some((ember) => ember.update_url ?? ember.origin?.update_url)
           }
           onClick={() => {
             void checkAll();
@@ -219,12 +219,12 @@ export function EmbersPage() {
           <tbody>
             {items.map((ember) => {
               const status = updates.get(ember.id);
-              const updateURL = ember.updateUrl ?? ember.origin?.update_url;
+              const updateURL = ember.update_url ?? ember.origin?.update_url;
               return (
                 <TableRow key={ember.id} onOpen={() => setEditing(ember)}>
                   {hasGameArt && (
                     <td className="game-art-cell">
-                      <GameArt src={ember.artUrl} />
+                      <GameArt src={ember.art_url} />
                     </td>
                   )}
                   <td

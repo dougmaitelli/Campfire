@@ -14,8 +14,8 @@ export function completeEmber(): Ember {
     schema: 2,
     name: "Authoring fixture",
     description: "Every supported authoring option.",
-    artUrl: "https://example.com/art.png",
-    updateUrl: "https://example.com/current.yaml",
+    art_url: "https://example.com/art.png",
+    update_url: "https://example.com/current.yaml",
     images: { Alpine: "alpine:3.22", Debian: "debian:bookworm-slim" },
     startup: "",
     startup_commands: {

@@ -48,8 +48,8 @@ test("official catalog previews a pinned file and imports only on confirmation",
   const ember = {
     ...completeEmber(),
     name: "Catalog game",
-    artUrl: "",
-    updateUrl: previewURL,
+    art_url: "",
+    update_url: previewURL,
   };
   const definition = JSON.stringify(ember);
   let previews = 0;
@@ -135,7 +135,7 @@ test("deleting the last available update removes the Ember actions column", asyn
       ...completeEmber(),
       id: name.toLowerCase(),
       name,
-      artUrl: "",
+      art_url: "",
     }),
   );
   await page.route("**/api/v1/embers", (route) =>
@@ -187,7 +187,7 @@ test("reviewing an Ember update shows the installed definition and confirms the 
   const ember = {
     ...completeEmber(),
     name: "E".repeat(96),
-    artUrl: "",
+    art_url: "",
     startup: "echo " + "x".repeat(400),
   };
   await page.route("**/api/v1/embers", (route) =>

@@ -227,9 +227,9 @@ func (r *StatusPageRepository) published(ctx context.Context, predicate, value s
 		ports := "COALESCE(json_extract(embers.definition, '$.required_ports'), '[]')"
 		schema := "COALESCE(json_extract(embers.definition, '$.schema'), 2)"
 
-		art := "COALESCE(json_extract(embers.definition, '$.artUrl'), '')"
+		art := "COALESCE(json_extract(embers.definition, '$.art_url'), json_extract(embers.definition, '$.artUrl'), '')"
 		if r.db.Name() == "postgres" {
-			art = "COALESCE(embers.definition::jsonb ->> 'artUrl', '')"
+			art = "COALESCE(embers.definition::jsonb ->> 'art_url', embers.definition::jsonb ->> 'artUrl', '')"
 			ports = "COALESCE(embers.definition::jsonb ->> 'required_ports', '[]')"
 			schema = "COALESCE((embers.definition::jsonb ->> 'schema')::integer, 2)"
 		}

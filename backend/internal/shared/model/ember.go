@@ -90,8 +90,8 @@ type Ember struct {
 	Schema          int               `json:"schema"`
 	Name            string            `json:"name"`
 	Description     string            `json:"description"`
-	ArtURL          string            `json:"artUrl,omitempty"`
-	UpdateURL       string            `json:"updateUrl,omitempty"`
+	ArtURL          string            `json:"art_url,omitempty"`
+	UpdateURL       string            `json:"update_url,omitempty"`
 	Images          map[string]string `json:"images"`
 	Startup         string            `json:"startup"`
 	StartupCommands map[string]string `json:"startup_commands,omitempty"`
@@ -139,7 +139,7 @@ func (e Ember) SupportsConsoleCommands() bool {
 // EmberHash identifies definition content without storing historical copies.
 func EmberHash(ember Ember) string {
 	ember.ID, ember.Revision, ember.UpdateURL, ember.Origin = "", "", "", nil
-	data, _ := json.Marshal(ember)
+	data, _ := json.Marshal(legacyEmberFields(ember))
 	digest := sha256.Sum256(data)
 
 	return hex.EncodeToString(digest[:])

@@ -74,6 +74,62 @@ func TestInspectLimitedBoundsCumulativeExpandedBytes(t *testing.T) {
 	}
 }
 
+func TestPortableEmberURLsUseCanonicalNames(t *testing.T) {
+	manifest := portableFixture()
+	manifest.Definition.Ember.ArtURL = "/game.svg"
+	manifest.Definition.Ember.UpdateURL = "https://example.org/game.json"
+	manifest.EmberRevision = model.EmberHash(manifest.Definition.Ember)
+
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var panel struct {
+		Definition struct {
+			Ember map[string]json.RawMessage `json:"ember"`
+		} `json:"definition"`
+	}
+	if err := json.Unmarshal(data, &panel); err != nil {
+		t.Fatal(err)
+	}
+
+	fields := panel.Definition.Ember
+	if string(fields["art_url"]) != `"/game.svg"` || string(fields["update_url"]) != `"https://example.org/game.json"` || fields["artUrl"] != nil || fields["updateUrl"] != nil {
+		t.Fatal("portable archive must use the current Ember URL fields")
+	}
+
+	read, err := Decode(bytes.NewReader(data), &tar.Header{Typeflag: tar.TypeReg, Size: int64(len(data))})
+	if err != nil || read.Definition.Ember.UpdateURL != manifest.Definition.Ember.UpdateURL || model.EmberHash(read.Definition.Ember) != manifest.EmberRevision {
+		t.Fatal("archive lost metadata or changed revision", err)
+	}
+}
+
+func TestPortableEmberWithRetiredFieldsRemainsRestorable(t *testing.T) {
+	const metadata = `{
+		"format":2,"mode":"full",
+		"definition":{
+			"ember":{
+				"id":"game","schema":1,"name":"Game","artUrl":"/logo.svg","updateUrl":"https://example.org/game.json",
+				"images":{"default":"alpine:3.22"},"startup":"sleep 60","work_dir":"/data","user":"1000",
+				"readiness":{"strip_ansi":true,"any":[{"value":"Ready"}]},
+				"configs":[{"path":"config.json","parser":"json","strings":true,"values":{"port":"1234"}}]
+			},
+			"configuration":{"ember_id":"game","image":"alpine:3.22","cpu_limit":1,"memory_mb":1024}
+		}
+	}`
+
+	read, err := Decode(bytes.NewBufferString(metadata), &tar.Header{Typeflag: tar.TypeReg, Size: int64(len(metadata))})
+	if err != nil {
+		t.Fatal("historical portable archive rejected", err)
+	}
+
+	ember := read.Definition.Ember
+	if ember.ArtURL != "/logo.svg" || ember.UpdateURL != "https://example.org/game.json" || ember.Readiness == nil || len(ember.Readiness.Any) != 1 || ember.Readiness.Any[0].Value != "Ready" || len(ember.Configs) != 1 || ember.Configs[0].Values["port"] != "1234" {
+		t.Fatal("historical archive lost URLs or runtime settings")
+	}
+}
+
 func TestPortableDefinitionRetainsSecretsAndExcludesPlacement(t *testing.T) {
 	manifest := portableFixture()
 	data := archiveFixture(t, manifest, &tar.Header{Name: "world.dat", Typeflag: tar.TypeReg, Mode: 0444})

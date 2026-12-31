@@ -65,8 +65,8 @@ export interface Ember {
   schema: number;
   name: string;
   description: string;
-  artUrl?: string;
-  updateUrl?: string;
+  art_url?: string;
+  update_url?: string;
   images: Record<string, string>;
   startup: string;
   startup_commands?: Record<string, string>;

@@ -49,7 +49,7 @@ export function EmberCatalogDialog({
   }, [attempt, t]);
   const imported = new Set(
     installed.map((e) => {
-      if (e.updateUrl) return e.updateUrl;
+      if (e.update_url) return e.update_url;
       return e.origin?.update_url;
     }),
   );
@@ -82,7 +82,7 @@ export function EmberCatalogDialog({
       onPreview(entry, {
         ...result,
         ember: result.ember
-          ? { ...result.ember, updateUrl: entry.update_url }
+          ? { ...result.ember, update_url: entry.update_url }
           : null,
       });
     } catch (cause) {
