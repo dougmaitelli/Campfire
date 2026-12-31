@@ -59,6 +59,41 @@ Both panels use `data/panel.db` and the identities in `data/` by default.
 Keep the same database, data directory, and agent URL so Spark can reconnect.
 Run only one panel at a time. `make dev` does not rebuild the installed Spark.
 
+## Naming conventions
+
+Choose the spelling for the layer you're working in. For example, a Go field
+`CPULimit` maps to `cpu_limit` in JSON and SQL. The TypeScript response type
+keeps `cpu_limit`, but a React component takes a `cpuLimit` prop.
+
+- **Go:** Use `PascalCase` for exported identifiers and `camelCase` for private
+  ones. Keep initialisms together: `ServerID`, `serverID`, `parseURL`.
+- **TypeScript:** Use `camelCase` for locals, functions and props, `PascalCase`
+  for types and components, and `UPPER_SNAKE_CASE` for shared constants.
+  Start a local with `api` or `url`, but write `serverID` and `previewURL` when
+  the initialism comes later. Keep library names such as React's `useId`.
+- **HTTP and JSON:** Use lowercase `kebab-case` for compound path segments
+  (`/status-pages`) and `snake_case` for query parameters (`page_size`) and
+  JSON fields (`server_id`). Route placeholders such as `{pageID}` are Go
+  names, not literal URL segments. Use `snake_case` for MCP tool names.
+- **Audit and permissions:** Separate parts with dots and words within a part
+  with underscores, as in `ember.check_update` and `servers.manage_all`.
+- **Database:** Use plural `snake_case` table names and `snake_case` columns.
+  Name ordinary indexes `idx_<table>_<columns_or_purpose>` and unique indexes
+  `uidx_<table>_<columns_or_purpose>`. Use the physical table name, as in
+  `idx_schedule_runs_schedule_state` and `uidx_servers_name`. Don't rename
+  database-managed indexes for primary keys or constraints.
+- **Configuration:** Use `UPPER_SNAKE_CASE` for environment and Ember variable
+  names, and `kebab-case` for CLI flags (`CAMPFIRE_ALERT_CPU_PERCENT` and
+  `--alert-cpu-percent`).
+
+Keep existing [theme keys](/Campfire/theme-development/), translation keys,
+third-party formats and user-defined map keys in their own conventions. When
+changing a published name, account for existing clients and stored data.
+Test that upgrades and new installations agree.
+
+Run `make test-go` for the backend naming checks and `make lint-frontend`
+for TypeScript. These checks are also part of `make check`.
+
 ## Commits and pull requests
 
 Use Conventional Commits for pull request titles and direct commits to `master`, for example `fix(spark): restore the deployed configuration` or `feat: add a backup schedule`. Mark breaking changes with `!` before the colon in the PR title, even if a commit already includes a `BREAKING CHANGE:` footer.
