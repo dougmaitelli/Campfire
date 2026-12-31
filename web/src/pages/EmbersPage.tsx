@@ -53,6 +53,8 @@ export function EmbersPage() {
     );
   }
   const hasUpdates = items.some(canUpdate);
+  const stackUpdates =
+    hasUpdates || items.some((ember) => updates.get(ember.id)?.error);
   const [busy, setBusy] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -171,7 +173,7 @@ export function EmbersPage() {
       )}
       <ContentPanel aria-busy={loading}>
         <Table
-          className={hasUpdates ? "embers-table table-stacked" : undefined}
+          className={stackUpdates ? "embers-table table-stacked" : undefined}
           empty={items.length === 0}
           loading={loading}
           error={error}

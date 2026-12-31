@@ -96,7 +96,8 @@ do not simply discard restrictions without understanding their purpose.
 
 ## Definition updates
 
-Definitions with a public update source can be checked and reviewed from **Embers**.
+Campfire checks definitions with a public update source once a day. Failed checks
+are due for retry after 10 minutes. To retry immediately, select **Embers → Check updates**.
 Review and accept changes before replacing the local definition. Historical Ember
 versions are not retained.
 

@@ -9,12 +9,14 @@ import (
 	"campfire/internal/shared/limits"
 )
 
+const updateSweepInterval = 10 * time.Minute
+
 // UpdateChecker refreshes due items, leaving manual checks to the service.
 type UpdateChecker interface {
 	Sweep(context.Context) error
 }
 
-// UpdateScheduler shares one ticker but never waits for an unrelated checker.
+// UpdateScheduler runs each checker independently without overlapping its sweeps.
 type UpdateScheduler struct {
 	checks []UpdateChecker
 	cancel context.CancelFunc
@@ -30,41 +32,35 @@ func updateDue(now time.Time, checkedAt int64) bool {
 	return checkedAt == 0 || now.Sub(time.Unix(checkedAt, 0)) >= limits.Day
 }
 
-// Start runs the first sweep immediately and repeats every ten minutes.
+// Start runs the first sweep immediately and waits ten minutes after each sweep.
 func (s *UpdateScheduler) Start(ctx context.Context) {
 	ctx, s.cancel = context.WithCancel(ctx)
-	s.wg.Go(func() {
-		ticker := time.NewTicker(10 * time.Minute)
-		defer ticker.Stop()
 
-		// Skip ticks for a busy checker instead of queuing catch-up work.
-		active := make([]sync.Mutex, len(s.checks))
-		for {
-			for i, check := range s.checks {
+	for _, check := range s.checks {
+		s.wg.Go(func() {
+			timer := time.NewTimer(0)
+			defer timer.Stop()
+
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-timer.C:
+				}
+
 				if ctx.Err() != nil {
 					return
 				}
 
-				if !active[i].TryLock() {
-					continue
+				if err := check.Sweep(ctx); err != nil && ctx.Err() == nil {
+					slog.Error("check for updates", "error", err)
 				}
 
-				s.wg.Go(func() {
-					defer active[i].Unlock()
-
-					if err := check.Sweep(ctx); err != nil && ctx.Err() == nil {
-						slog.Error("check for updates", "error", err)
-					}
-				})
+				// A fixed ticker could fire before a slow fetch is due for retry.
+				timer.Reset(updateSweepInterval)
 			}
-
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	})
+		})
+	}
 }
 
 // Close cancels pending downloads and waits for the current sweep to stop.

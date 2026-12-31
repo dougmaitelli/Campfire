@@ -24,9 +24,13 @@
 
     & .ember-updates {
       grid-column: 1 / -2;
+
+      &:last-child {
+        grid-column: 1 / -1;
+      }
     }
 
-    & .table-row-caret > .table-actions {
+    & .table-row-caret > td:last-child {
       padding-inline-end: var(--table-row-caret-space);
     }
   }

@@ -73,7 +73,7 @@ func TestUpdateDialCancellationAndMixedAnswers(t *testing.T) {
 				return nil, attempt.Err()
 			})
 			if phase == "mixed" {
-				if calls != 0 || err == nil {
+				if calls != 0 || !errors.Is(err, errNonPublicUpdateAddress) {
 					t.Fatal("dialed a mixed answer", calls, err)
 				}
 

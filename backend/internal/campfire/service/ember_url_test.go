@@ -2,14 +2,18 @@ package service
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
 
 	"campfire/internal/shared/utils"
 )
@@ -136,12 +140,68 @@ func TestDefinitionURLRestrictions(t *testing.T) {
 	}
 }
 
+func TestDefinitionFetchDiagnostics(t *testing.T) {
+	const source = "https://example.org/game.json?token=private"
+
+	for _, test := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"DNS", &net.DNSError{Err: "private", Name: "private"}, "DNS lookup failed"},
+		{"blocked DNS answer", errNonPublicUpdateAddress, "non-public IP"},
+		{"timeout", context.DeadlineExceeded, "timed out"},
+		{"certificate", &tls.CertificateVerificationError{Err: errors.New("private")}, "TLS certificate"},
+		{"TLS", tls.RecordHeaderError{Msg: "private"}, "TLS connection"},
+		{"refused", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, "refused"},
+		{"network", &net.OpError{Op: "dial", Err: errors.New("private")}, "Network connection"},
+		{"unknown", errors.New("private"), "download failed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := &http.Client{Transport: definitionTransport(func(*http.Request) (*http.Response, error) {
+				return nil, test.err
+			})}
+
+			_, err := fetchEmberURL(t.Context(), source, client, ImportOptions{})
+			if !errors.Is(err, ErrInvalidEmber) || !strings.Contains(err.Error(), test.want) ||
+				strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "invalid Ember definition") {
+				t.Fatalf("expected a safe %s diagnostic, got %v", test.name, err)
+			}
+		})
+	}
+
+	t.Run("redirect policy", func(t *testing.T) {
+		client := &http.Client{
+			Transport: definitionTransport(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {"https://127.0.0.1/private"}}, Body: http.NoBody, Request: r}, nil
+			}),
+			CheckRedirect: func(r *http.Request, _ []*http.Request) error { return validateEmberURL(r.URL) },
+		}
+
+		_, err := fetchEmberURL(t.Context(), source, client, ImportOptions{})
+		if !errors.Is(err, ErrInvalidEmber) || !strings.Contains(err.Error(), "public address") || strings.Contains(err.Error(), "private") {
+			t.Fatal("redirect policy was lost or leaked the URL", err)
+		}
+	})
+
+	t.Run("body timeout", func(t *testing.T) {
+		client := &http.Client{Transport: definitionTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(iotest.ErrReader(context.DeadlineExceeded)), Request: r}, nil
+		})}
+
+		_, err := fetchEmberURL(t.Context(), source, client, ImportOptions{})
+		if !errors.Is(err, ErrInvalidEmber) || !strings.Contains(err.Error(), "timed out") {
+			t.Fatal("timeout while reading the definition was lost", err)
+		}
+	})
+}
+
 func TestDefinitionFetchCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
 	client := &http.Client{Transport: definitionTransport(func(r *http.Request) (*http.Response, error) { return nil, r.Context().Err() })}
-	if _, err := fetchEmberURL(ctx, "https://example.com/game.json", client, ImportOptions{}); !errors.Is(err, ErrInvalidEmber) {
+	if _, err := fetchEmberURL(ctx, "https://example.com/game.json", client, ImportOptions{}); !errors.Is(err, ErrInvalidEmber) || !strings.Contains(err.Error(), "canceled") {
 		t.Fatalf("canceled fetch: %v", err)
 	}
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"campfire/internal/shared/model"
@@ -154,6 +156,12 @@ func TestEmberUpdateChecksCompareDefinitionsAndRespectDailyInterval(t *testing.T
 		t.Fatal("restart ignored saved last-check time", err, fetches)
 	}
 
+	now = now.Add(10*time.Minute - time.Second)
+
+	if err := restarted.Sweep(t.Context()); err != nil || fetches != before {
+		t.Fatal("retried a failed check before ten minutes", err, fetches)
+	}
+
 	if store.saved[0].Installer != imported.Installer {
 		t.Fatal("check modified immutable definition")
 	}
@@ -166,6 +174,46 @@ func TestEmberUpdateChecksCompareDefinitionsAndRespectDailyInterval(t *testing.T
 	if _, _, err := s.Check(t.Context(), imported.ID); err != nil {
 		t.Fatal("could not check the definition's current URL", err)
 	}
+}
+
+func TestEmberUpdateRetriesAfterFailureThenResumesDailyChecks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		embers := NewEmberService(&importMemoryStore{})
+
+		imported, err := embers.ImportDefinition(t.Context(), eggFixture(t, "native.json"), ImportOptions{SourceURL: "https://example.com/game.json"})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		checks := &memoryEmberUpdates{items: map[string]model.EmberUpdate{}}
+		s := NewEmberUpdateService(embers, checks)
+		start := time.Now()
+
+		var fetches []time.Duration
+
+		s.fetch = func(context.Context, string, ImportOptions) (EmberPreview, error) {
+			fetches = append(fetches, time.Since(start))
+			if len(fetches) <= 2 {
+				time.Sleep(5 * time.Second)
+
+				return EmberPreview{}, context.DeadlineExceeded
+			}
+
+			return EmberPreview{Ember: &imported}, nil
+		}
+
+		scheduler := NewUpdateScheduler(s)
+		scheduler.Start(t.Context())
+		time.Sleep(25 * time.Hour)
+		scheduler.Close()
+
+		const retry = 10*time.Minute + 5*time.Second
+
+		want := []time.Duration{0, retry, 2 * retry, 2*retry + 24*time.Hour}
+		if !slices.Equal(fetches, want) || checks.items[imported.ID].Error != "" {
+			t.Fatal("expected retries ten minutes after each failure, then daily checks", fetches, checks.items[imported.ID])
+		}
+	})
 }
 
 func TestEmberUpdateInvalidSourceAndCanceledQueue(t *testing.T) {

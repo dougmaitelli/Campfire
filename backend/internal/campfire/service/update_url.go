@@ -16,6 +16,8 @@ import (
 	"campfire/internal/shared/utils"
 )
 
+var errNonPublicUpdateAddress = errors.New("update URL resolved to a non-public address")
+
 // Each fetch owns its transport. net/http can detach dial cancellation from
 // the request, so bind DNS and TCP to the fetch lifetime instead.
 func dialPublic(ctx context.Context) func(context.Context, string, string) (net.Conn, error) {
@@ -51,7 +53,7 @@ func connectPublic(ctx context.Context, network, address string,
 
 	for _, ip := range addresses {
 		if !utils.IsPublicIP(ip) {
-			return nil, errors.New("update URL resolved to a non-public address")
+			return nil, errNonPublicUpdateAddress
 		}
 	}
 
@@ -80,7 +82,7 @@ func connectPublic(ctx context.Context, network, address string,
 		}
 	}
 
-	return nil, errors.New("no addresses for update host")
+	return nil, &net.DNSError{Name: host, Err: "no addresses for update host", IsNotFound: true}
 }
 
 func fetchPluginUpdate(ctx context.Context, address string) ([]byte, error) {

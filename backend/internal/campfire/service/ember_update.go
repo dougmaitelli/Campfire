@@ -91,6 +91,14 @@ func (s *EmberUpdateService) check(ctx context.Context, id string) (model.EmberU
 	return item, preview, nil
 }
 
+func emberUpdateDue(now time.Time, last model.EmberUpdate) bool {
+	if last.Error != "" {
+		return now.Sub(time.Unix(last.CheckedAt, 0)) >= updateSweepInterval
+	}
+
+	return updateDue(now, last.CheckedAt)
+}
+
 // Sweep checks due revisions, including never-checked imports.
 func (s *EmberUpdateService) Sweep(ctx context.Context) error {
 	items, err := s.Embers.List(ctx)
@@ -113,10 +121,7 @@ func (s *EmberUpdateService) Sweep(ctx context.Context) error {
 			return err
 		}
 
-		address := emberUpdateURL(ember)
-
-		last := previous[ember.ID]
-		if address == "" || !updateDue(s.now(), last.CheckedAt) {
+		if emberUpdateURL(ember) == "" || !emberUpdateDue(s.now(), previous[ember.ID]) {
 			continue
 		}
 
