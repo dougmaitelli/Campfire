@@ -143,8 +143,10 @@ not whether players can connect.
 
 ### Send a command
 
-Enter a game command and choose **Send command**. Commands go to the game's
-console input, not a shell on the Spark host. Use the syntax supported by the game.
+If the game supports interactive commands and you have console write access,
+enter a game command and choose **Send command**. Commands go to the game's
+console input, not a shell on the Spark host. Games without command support
+show console output without command entry or history.
 
 ### Reuse commands
 

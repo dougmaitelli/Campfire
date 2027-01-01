@@ -20,6 +20,35 @@ import type { Server } from "../web/src/api/servers";
 
 const serverURL = `/api/v1/servers/${seedServerIDs.survival}`;
 
+test("disabling Ember commands keeps console output without command controls", async ({
+  page,
+}) => {
+  await login(page);
+  await openServerTab(page, "console", "Console");
+  const { csrf_token } = await readAuthenticatedSession(
+    await page.request.get("/api/v1/auth/session"),
+  );
+  const server = (await (await page.request.get(serverURL)).json()) as Server;
+  const url = `/api/v1/embers/${server.ember_id}`;
+  const ember = (await (await page.request.get(url)).json()) as Ember;
+  const update = await page.request.put(url, {
+    headers: { "X-CSRF-Token": csrf_token, Origin: "http://127.0.0.1:8099" },
+    data: { ...ember, console_commands: false },
+  });
+  expect(update.ok(), await update.text()).toBeTruthy();
+  await page.reload();
+  await expect(
+    page.getByRole("region", { name: "Console output", exact: true }),
+  ).toContainText("Saved the game");
+  await expect(page.getByRole("combobox", { name: "Command" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send command" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: "Command history" }),
+  ).toHaveCount(0);
+});
+
 test("save-path-only Ember updates apply immediately without a restart notice", async ({
   page,
 }) => {

@@ -21,13 +21,15 @@ export function ServerTerminal({
   streamKey,
   streamMode,
   onBusyChange,
-  canWrite = true,
+  supportsCommands,
+  canWrite,
 }: {
   serverID: string;
   streamKey: string;
   streamMode: ConsoleStreamMode;
   onBusyChange: (busy: boolean) => void;
-  canWrite?: boolean;
+  supportsCommands: boolean;
+  canWrite: boolean;
 }) {
   const { t } = useTranslation();
   const terminal = useRef<LogTerminalHandle>(null);
@@ -45,9 +47,53 @@ export function ServerTerminal({
       }),
     [serverID, streamMode],
   );
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <LogTerminal
+      key={serverID}
+      ref={terminal}
+      className="console-panel"
+      source={source}
+      sourceKey={streamKey}
+      downloadPrefix={`console-${serverID}`}
+      label={t("serverTerminal.consoleOutput")}
+      searchLabel={t("serverTerminal.search")}
+      status={
+        <span role="status">
+          <StatusPill tone={connection.tone}>{connection.label}</StatusPill>
+        </span>
+      }
+      notice={error && <InlineMessage role="alert">{error}</InlineMessage>}
+    >
+      {supportsCommands && (
+        <CommandControls
+          serverID={serverID}
+          canWrite={canWrite}
+          onBusyChange={onBusyChange}
+          onError={setError}
+          onSent={() => terminal.current?.scrollToBottom()}
+        />
+      )}
+    </LogTerminal>
+  );
+}
+
+function CommandControls({
+  serverID,
+  canWrite,
+  onBusyChange,
+  onError,
+  onSent,
+}: {
+  serverID: string;
+  canWrite: boolean;
+  onBusyChange: (busy: boolean) => void;
+  onError: (message: string | null) => void;
+  onSent: () => void;
+}) {
+  const { t } = useTranslation();
   const [command, setCommand] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const history = useRef<string[]>([]);
   const historyIndex = useRef(0);
@@ -71,7 +117,7 @@ export function ServerTerminal({
     pending.current = true;
     setBusy(true);
     onBusyChange(true);
-    setError(null);
+    onError(null);
     try {
       await sendConsole(serverID, command);
       if (history.current.at(-1) !== command) history.current.push(command);
@@ -79,9 +125,9 @@ export function ServerTerminal({
       historyIndex.current = history.current.length;
       draft.current = "";
       setCommand("");
-      terminal.current?.scrollToBottom();
+      onSent();
     } catch (cause) {
-      setError(
+      onError(
         cause instanceof Error
           ? cause.message
           : t("serverTerminal.unableToSendCommand"),
@@ -93,22 +139,7 @@ export function ServerTerminal({
     }
   }
   return (
-    <LogTerminal
-      key={serverID}
-      ref={terminal}
-      className="console-panel"
-      source={source}
-      sourceKey={streamKey}
-      downloadPrefix={`console-${serverID}`}
-      label={t("serverTerminal.consoleOutput")}
-      searchLabel={t("serverTerminal.search")}
-      status={
-        <span role="status">
-          <StatusPill tone={connection.tone}>{connection.label}</StatusPill>
-        </span>
-      }
-      notice={error && <InlineMessage role="alert">{error}</InlineMessage>}
-    >
+    <>
       <div className="server-terminal-controls">
         {canWrite && (
           <form
@@ -126,7 +157,7 @@ export function ServerTerminal({
               command={command}
               busy={busy}
               onChange={changeCommand}
-              onError={setError}
+              onError={onError}
               onRecall={(direction) => {
                 if (historyIndex.current === history.current.length)
                   draft.current = command;
@@ -194,6 +225,6 @@ export function ServerTerminal({
           onConfirm={() => insertHistoryCommand(replacement)}
         />
       )}
-    </LogTerminal>
+    </>
   );
 }

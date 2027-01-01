@@ -59,6 +59,8 @@ test("console search supports shortcuts, navigation, empty results, and closing"
       serverID="server"
       streamKey="stream"
       streamMode="live"
+      supportsCommands
+      canWrite
       onBusyChange={() => {}}
     />,
   );

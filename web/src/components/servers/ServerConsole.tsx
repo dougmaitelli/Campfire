@@ -46,10 +46,8 @@ export function ServerConsole({
               : "snapshot"
         }
         onBusyChange={setBusy}
-        canWrite={
-          server.console_commands !== false &&
-          canPerformServer(server, "writeConsole")
-        }
+        supportsCommands={server.console_commands !== false}
+        canWrite={canPerformServer(server, "writeConsole")}
       />
     </Suspense>
   );

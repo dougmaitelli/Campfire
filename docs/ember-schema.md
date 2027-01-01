@@ -434,9 +434,10 @@ Omitting `stop` uses the image's default stop behavior.
 ### Interactive console commands
 
 Set `console_commands: false` for games that do not accept interactive
-console input. The console output remains available, but the terminal command input
-is hidden and command requests (including scheduled commands) are rejected. Users
-also need console write permission to see the input when commands are supported.
+console input. The console still shows output but hides command entry and
+history. Campfire rejects interactive and scheduled commands. When commands
+are supported, users with console read access can view history, but only users
+with console write access can enter commands.
 
 Omitting `console_commands` defaults to `true`. Converted Pterodactyl/Pelican Eggs
 also default to enabled because they do not declare this capability. This setting
